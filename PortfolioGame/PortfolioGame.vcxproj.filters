@@ -96,6 +96,12 @@
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemySleepVisual\EnemySleepVisual.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -279,6 +285,12 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemySleepVisual\EnemySleepVisual.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h">

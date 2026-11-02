@@ -17,6 +17,7 @@
 #include "../../../Engine/Utility/DebugUI.h"
 #include "../../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../../Component/EnemyController/EnemyController.h"
+#include "../../Component/EnemySleepVisual/EnemySleepVisual.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
@@ -24,6 +25,7 @@
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/PlayerPostureVisual/PlayerPostureVisual.h"
+#include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageFlow/StageFlow.h"
@@ -169,6 +171,8 @@ namespace {
 	// 仮の鬼はプレイヤーと同じ背丈の箱。紺色の体に、正面(+Z)の目の高さへ黄色い帯を付けて向きを示す。
 	const Engine::Color EnemyBodyColor(0.25f, 0.30f, 0.65f, 1.0f);
 	const Engine::Color EnemyVisorColor(1.0f, 0.85f, 0.2f, 1.0f);
+	// 麻酔銃で眠っている間の体の色（暗い紺）。目の帯は消す。
+	const Engine::Color EnemySleepingColor(0.10f, 0.12f, 0.28f, 1.0f);
 	constexpr float EnemyVisorWidth = 24.0f;
 	constexpr float EnemyVisorHeight = 8.0f;
 	constexpr float EnemyVisorDepth = 6.0f;
@@ -183,6 +187,19 @@ namespace {
 	constexpr float CaptureDistance = 40.0f;
 	static_assert(CaptureDistance >= EnemyChaseStopDistance, "捕獲距離は追跡で止まる距離以上にしてください。");
 	constexpr float ResultFadeSeconds = 0.5f;
+
+	// 企画書「麻酔銃（初版の値）」。
+	constexpr int TranquilizerAmmo = 3;
+	constexpr float TranquilizerRange = 1000.0f;
+	constexpr float TranquilizerCooldownSeconds = 1.0f;
+	constexpr float TranquilizerSleepSeconds = 30.0f;
+	constexpr float TranquilizerShotNoiseRadius = 150.0f;
+	constexpr float TranquilizerImpactNoiseRadius = 300.0f;
+	constexpr float EnemyWakeSuspicion = 0.5f;
+	// 構えの肩越し視点。注視点から60まで寄り、注視点を右へ30ずらす。0.15秒で切り替える。
+	constexpr float AimCameraDistance = 60.0f;
+	constexpr float AimShoulderOffset = 30.0f;
+	constexpr float AimBlendSeconds = 0.15f;
 
 	Engine::Vector3 GridPosition(int column, int row)
 	{
@@ -351,7 +368,11 @@ namespace {
 		controller->SetDebugLabel(label);
 		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
 		controller->SetChaseStopDistance(EnemyChaseStopDistance);
+		controller->SetWakeSuspicion(EnemyWakeSuspicion);
 		enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
+		// 眠っている間の見た目。EnemyControllerの状態を読むため、その後に追加する。
+		enemy->AddComponent<Game::Component::EnemySleepVisual>(
+			controller, body, visor, EnemyBodyColor, EnemySleepingColor);
 		return enemy;
 	}
 }
@@ -380,6 +401,7 @@ namespace Game {
 				// 背丈90の仮プレイヤーを、頭の少し上の後方から見下ろす。
 				playerCamera->SetFollowOffset(Vector3(0.0f, 110.0f, -120.0f));
 				playerCamera->SetLookAtOffset(Vector3(0.0f, 70.0f, 0.0f));
+				playerCamera->SetAimView(AimCameraDistance, AimShoulderOffset, AimBlendSeconds);
 				playerCamera->SetPerspective(
 					DirectX::XMConvertToRadians(60.0f),
 					0.1f,
@@ -410,6 +432,13 @@ namespace Game {
 				m_player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
 				// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
 				m_player->AddComponent<Game::Component::PlayerHiding>(pController, pModel, playerCollider);
+				// 麻酔銃。押し戻し後のカメラで撃つためLateUpdateで動き、鬼の視界（鬼のLateUpdate）より先に当たりを決める。
+				auto* tranquilizer = m_player->AddComponent<Game::Component::PlayerTranquilizer>(pController, playerCamera);
+				tranquilizer->SetMaxAmmo(TranquilizerAmmo);
+				tranquilizer->SetRange(TranquilizerRange);
+				tranquilizer->SetCooldownSeconds(TranquilizerCooldownSeconds);
+				tranquilizer->SetSleepSeconds(TranquilizerSleepSeconds);
+				tranquilizer->SetNoiseRadii(TranquilizerShotNoiseRadius, TranquilizerImpactNoiseRadius);
 			}
 
 			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
@@ -477,6 +506,15 @@ namespace Game {
 			for (const auto& enemy : m_enemies) {
 				playerHiding->AddWatcher(enemy->GetComponent<Game::Component::EnemyVision>());
 			}
+			// 眠っている仲間に気づけるよう、鬼どうしを互いに登録する。
+			for (const auto& watcher : m_enemies) {
+				for (const auto& ally : m_enemies) {
+					if (watcher != ally) {
+						watcher->GetComponent<Game::Component::EnemyController>()->AddAlly(
+							ally->GetComponent<Game::Component::EnemyController>());
+					}
+				}
+			}
 
 			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため最後に作る。
 			m_stageFlow = std::make_unique<GameObject>();
@@ -508,6 +546,8 @@ namespace Game {
 				}
 				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
 				targets.Hiding = playerHiding;
+				targets.Tranquilizer = m_player->GetComponent<Game::Component::PlayerTranquilizer>();
+				targets.Camera = m_camera->GetComponent<Game::Component::PlayerCamera>();
 				targets.Stage = stageFlow;
 				targets.LowCover = cover->GetComponent<Transform>();
 				m_stageObjects.push_back(std::move(cover));

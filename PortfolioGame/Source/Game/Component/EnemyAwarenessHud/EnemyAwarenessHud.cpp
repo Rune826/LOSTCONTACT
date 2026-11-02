@@ -26,6 +26,30 @@ namespace Game {
 			constexpr const char* InvestigateMark = "\xEF\xBC\x9F";	// 全角の「？」（UTF-8）
 			constexpr ImU32 InvestigateMarkColor = IM_COL32(255, 210, 60, 255);
 			constexpr float InvestigateMarkOffsetY = 12.0f;
+			// 眠っている鬼の「Zz」。
+			constexpr const char* SleepMark = "Zz";
+			constexpr ImU32 SleepMarkColor = IM_COL32(170, 210, 255, 255);
+
+			// 黒い縁取りを付けた文字を、centerXへ中央そろえで描く。centeredOnYなら上下の中央をy、そうでなければ下端をyにする。
+			void DrawOutlinedMark(ImDrawList* drawList, float centerX, float y, bool centeredOnY, const char* text, ImU32 color, float scale)
+			{
+				ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
+				if (!font) {
+					font = ImGui::GetFont();
+				}
+				const float fontSize = font->FontSize * scale;
+				const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text);
+				const float bottom = centeredOnY ? y + textSize.y * 0.5f : y;
+				const ImVec2 textPosition(centerX - textSize.x * 0.5f, bottom - textSize.y);
+				const ImVec2 outlineOffsets[] = {
+					ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f) };
+				for (const ImVec2& offset : outlineOffsets) {
+					drawList->AddText(font, fontSize,
+						ImVec2(textPosition.x + offset.x * scale, textPosition.y + offset.y * scale),
+						OutlineColor, text);
+				}
+				drawList->AddText(font, fontSize, textPosition, color, text);
+			}
 		}
 
 		EnemyAwarenessHud::EnemyAwarenessHud(float gaugeHeight) noexcept
@@ -72,7 +96,8 @@ namespace Game {
 			}
 			const float awareness = std::clamp(m_vision->GetAwareness(), 0.0f, 1.0f);
 			const bool isInvestigating = m_controller->GetState() == EnemyController::State::Investigate;
-			if (awareness <= 0.0f && !isInvestigating) {
+			const bool isSleeping = m_controller->IsSleeping();
+			if (awareness <= 0.0f && !isInvestigating && !isSleeping) {
 				return;
 			}
 
@@ -88,29 +113,20 @@ namespace Game {
 			}
 
 			const float scale = Utility::GetUiScale();
+			if (isSleeping) {
+				// 眠っている間はゲージを出さず（空のまま）、「Zz」だけをゲージの位置に出す。
+				DrawOutlinedMark(drawList, center.x, center.y, true, SleepMark, SleepMarkColor, scale);
+				return;
+			}
 			if (isInvestigating) {
-				// 黒い縁取りを付けた「？」を、ゲージの上へ中央そろえで描く。
-				ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
-				if (!font) {
-					font = ImGui::GetFont();
+				// 黒い縁取りを付けた「？」を、ゲージが出ている時はその上、出ていない時はゲージの位置に置く。
+				if (awareness > 0.0f) {
+					DrawOutlinedMark(drawList, center.x, center.y - InvestigateMarkOffsetY * scale, false,
+						InvestigateMark, InvestigateMarkColor, scale);
 				}
-				const float fontSize = font->FontSize * scale;
-				const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, InvestigateMark);
-				// ゲージが出ている時はその上、出ていない時はゲージの位置に置く。
-				const float markBottom = awareness > 0.0f
-					? center.y - InvestigateMarkOffsetY * scale
-					: center.y + textSize.y * 0.5f;
-				const ImVec2 textPosition(
-					center.x - textSize.x * 0.5f,
-					markBottom - textSize.y);
-				const ImVec2 outlineOffsets[] = {
-					ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f) };
-				for (const ImVec2& offset : outlineOffsets) {
-					drawList->AddText(font, fontSize,
-						ImVec2(textPosition.x + offset.x * scale, textPosition.y + offset.y * scale),
-						OutlineColor, InvestigateMark);
+				else {
+					DrawOutlinedMark(drawList, center.x, center.y, true, InvestigateMark, InvestigateMarkColor, scale);
 				}
-				drawList->AddText(font, fontSize, textPosition, InvestigateMarkColor, InvestigateMark);
 			}
 			if (awareness <= 0.0f) {
 				return;

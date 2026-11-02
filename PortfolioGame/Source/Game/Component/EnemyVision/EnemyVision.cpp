@@ -68,6 +68,13 @@ namespace Game {
 				return;
 			}
 
+			// 眠っている間は何も見ず、ゲージは空のまま。
+			if (m_isBlinded) {
+				m_canSeeTarget = false;
+				m_awareness = 0.0f;
+				return;
+			}
+
 			float distance = 0.0f;
 			m_canSeeTarget = CheckSight(distance);
 			if (m_canSeeTarget) {
@@ -110,6 +117,38 @@ namespace Game {
 			m_awareness = 1.0f;
 			m_lastSeenPosition = lastSeenPosition;
 			m_hasLastSeenPosition = true;
+		}
+
+		void EnemyVision::SetSuspicion(float level, const Engine::Vector3& lookPosition) noexcept
+		{
+			if (!std::isfinite(level)) {
+				return;
+			}
+			m_awareness = std::clamp((std::max)(m_awareness, level), 0.0f, 1.0f);
+			m_lastSeenPosition = lookPosition;
+			m_hasLastSeenPosition = true;
+		}
+
+		void EnemyVision::SetBlinded(bool blinded) noexcept
+		{
+			m_isBlinded = blinded;
+			if (blinded) {
+				m_awareness = 0.0f;
+				m_canSeeTarget = false;
+			}
+		}
+
+		bool EnemyVision::CanSeePoint(const Engine::Vector3& point)
+		{
+			if (!m_transform) {
+				ResolveTransform();
+			}
+			float distance = 0.0f;
+			if (!m_transform || m_isBlinded || !IsInViewFan(point, distance)) {
+				return false;
+			}
+			const Engine::Vector3 eye = m_transform->GetPosition() + Engine::Vector3(0.0f, m_eyeHeight, 0.0f);
+			return IsLineClear(eye, point);
 		}
 
 		void EnemyVision::SetTarget(Engine::Component::Transform* target) noexcept
@@ -208,22 +247,11 @@ namespace Game {
 				return false;
 			}
 
-			// 扇形は水平面で判定し、高さの差は視線のレイだけで扱う。
 			const Engine::Vector3 position = m_transform->GetPosition();
 			const Engine::Vector3 targetPosition = m_target->GetPosition();
-			Engine::Vector3 toTarget = targetPosition - position;
-			toTarget.y = 0.0f;
-			const float distance = toTarget.Length();
-			if (!std::isfinite(distance) || distance > m_viewDistance) {
+			float distance = 0.0f;
+			if (!IsInViewFan(targetPosition, distance)) {
 				return false;
-			}
-			// 重なるほど近ければ向きに関係なく見えているものとし、正規化の失敗も避ける。
-			if (distance > DirectionEpsilon) {
-				const Engine::Vector3 forward = GetForward();
-				const float cosine = forward.Dot(toTarget / distance);
-				if (cosine < std::cos(m_halfAngle)) {
-					return false;
-				}
 			}
 
 			// 頭と胴のどちらかへ視線が通れば見えている。物陰から頭だけ出ていても見つかる。
@@ -240,6 +268,30 @@ namespace Game {
 				}
 			}
 			return false;
+		}
+
+		bool EnemyVision::IsInViewFan(const Engine::Vector3& point, float& outDistance) const noexcept
+		{
+			if (!m_transform) {
+				return false;
+			}
+			// 扇形は水平面で判定し、高さの差は視線のレイだけで扱う。
+			Engine::Vector3 toPoint = point - m_transform->GetPosition();
+			toPoint.y = 0.0f;
+			const float distance = toPoint.Length();
+			if (!std::isfinite(distance) || distance > m_viewDistance) {
+				return false;
+			}
+			// 重なるほど近ければ向きに関係なく見えているものとし、正規化の失敗も避ける。
+			if (distance > DirectionEpsilon) {
+				const Engine::Vector3 forward = GetForward();
+				const float cosine = forward.Dot(toPoint / distance);
+				if (cosine < std::cos(m_halfAngle)) {
+					return false;
+				}
+			}
+			outDistance = distance;
+			return true;
 		}
 
 		bool EnemyVision::IsLineClear(const Engine::Vector3& from, const Engine::Vector3& to)

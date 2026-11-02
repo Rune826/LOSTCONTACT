@@ -41,6 +41,10 @@ namespace Game {
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
 			// 見回しでは、立ち止まった時の正面から左右へこの角度まで首を振る。
 			constexpr float LookSweepAngle = Engine::PI / 3.0f;	// 60度
+			// 眠った仲間へ視線を通す高さ（足元から）。体の真ん中あたり。
+			constexpr float SleepingAllySightHeight = 45.0f;
+			// 眠った仲間を調べに行く時は、体に触れる手前（自分の側へこの距離）を目指す。
+			constexpr float SleepingAllyInspectOffset = 40.0f;
 
 			// デバッグ表示の目印。
 			constexpr float MarkerRadius = 6.0f;
@@ -75,6 +79,7 @@ namespace Game {
 				case EnemyController::State::Chase: return "追跡";
 				case EnemyController::State::Search: return "捜索";
 				case EnemyController::State::Investigate: return "物音を調べる";
+				case EnemyController::State::Sleep: return "眠っている";
 				}
 				return "不明";
 			}
@@ -126,6 +131,15 @@ namespace Game {
 				m_transform->SetPosition(position);
 			}
 
+			// 眠っている間は、起きるまでの時間を数えるだけ。
+			if (m_state == State::Sleep) {
+				m_sleepTimer -= deltaTime;
+				if (m_sleepTimer <= 0.0f) {
+					WakeUp();
+				}
+				return;
+			}
+
 			// 状態は前フレームのLateUpdateで確定した気づきゲージから決める。
 			UpdateState();
 			switch (m_state) {
@@ -147,6 +161,8 @@ namespace Game {
 			case State::Investigate:
 				UpdateInvestigate(deltaTime);
 				break;
+			case State::Sleep:
+				break;
 			}
 		}
 
@@ -161,6 +177,10 @@ namespace Game {
 			m_isHalted = false;
 			m_waitTimer = 0.0f;
 			m_searchPoints.clear();
+			m_sleepTimer = 0.0f;
+			m_sleepCount = 0;
+			m_allies.clear();
+			m_noticedSleepCounts.clear();
 		}
 
 		void EnemyController::SetPatrolSpeed(float speed) noexcept
@@ -216,6 +236,97 @@ namespace Game {
 			}
 		}
 
+		void EnemyController::Sleep(float seconds, const Engine::Vector3& shooterPosition) noexcept
+		{
+			if (!std::isfinite(seconds) || seconds <= 0.0f) {
+				return;
+			}
+			if (m_state != State::Sleep) {
+				++m_sleepCount;
+			}
+			m_state = State::Sleep;
+			m_sleepTimer = seconds;
+			m_wakeLookPosition = shooterPosition;
+			m_searchPoints.clear();
+			m_isLooking = false;
+			ResetProgress();
+			if (m_vision) {
+				m_vision->SetBlinded(true);
+			}
+		}
+
+		void EnemyController::ResetSleep() noexcept
+		{
+			if (m_state == State::Sleep) {
+				m_state = State::Patrol;
+				ResetProgress();
+			}
+			m_sleepTimer = 0.0f;
+			if (m_vision) {
+				m_vision->SetBlinded(false);
+			}
+		}
+
+		void EnemyController::SetWakeSuspicion(float level) noexcept
+		{
+			if (std::isfinite(level)) {
+				m_wakeSuspicion = std::clamp(level, 0.0f, 1.0f);
+			}
+		}
+
+		void EnemyController::AddAlly(const EnemyController* ally)
+		{
+			if (ally && ally != this) {
+				m_allies.push_back(ally);
+				m_noticedSleepCounts.push_back(ally->GetSleepCount());
+			}
+		}
+
+		Engine::Vector3 EnemyController::GetPosition() const noexcept
+		{
+			return m_transform ? m_transform->GetPosition() : Engine::Vector3::Zero;
+		}
+
+		void EnemyController::WakeUp() noexcept
+		{
+			// 撃たれた位置の方を向いて確かめる（不審）。ゲージが空になれば、中断した巡回へ戻る。
+			m_sleepTimer = 0.0f;
+			m_state = State::Suspicious;
+			ResetProgress();
+			if (m_vision) {
+				m_vision->SetBlinded(false);
+				m_vision->SetSuspicion(m_wakeSuspicion, m_wakeLookPosition);
+			}
+		}
+
+		bool EnemyController::NoticeSleepingAlly(Engine::Vector3& outPosition)
+		{
+			if (!m_transform || !m_vision) {
+				return false;
+			}
+			for (std::size_t i = 0; i < m_allies.size(); ++i) {
+				const EnemyController* ally = m_allies[i];
+				if (!ally || !ally->IsSleeping() || m_noticedSleepCounts[i] == ally->GetSleepCount()) {
+					continue;
+				}
+				const Engine::Vector3 allyPosition = ally->GetPosition();
+				if (!m_vision->CanSeePoint(allyPosition + Engine::Vector3(0.0f, SleepingAllySightHeight, 0.0f))) {
+					continue;
+				}
+				m_noticedSleepCounts[i] = ally->GetSleepCount();
+				// 仲間の体にぶつからないよう、自分の側へ少し手前の位置を調べに行く。
+				Engine::Vector3 toSelf = m_transform->GetPosition() - allyPosition;
+				toSelf.y = 0.0f;
+				const float length = toSelf.Length();
+				outPosition = length > DirectionEpsilon
+					? allyPosition + toSelf / length * SleepingAllyInspectOffset
+					: allyPosition;
+				outPosition.y = allyPosition.y;
+				return true;
+			}
+			return false;
+		}
+
 		void EnemyController::SetDebugLabel(std::string label)
 		{
 			m_debugLabel = std::move(label);
@@ -245,7 +356,7 @@ namespace Game {
 				else if (awareness > 0.0f) {
 					m_state = State::Suspicious;
 				}
-				else if (HearNoise(noisePosition)) {
+				else if (NoticeSleepingAlly(noisePosition) || HearNoise(noisePosition)) {
 					EnterInvestigate(noisePosition);
 				}
 				break;
@@ -265,12 +376,14 @@ namespace Game {
 				if (awareness >= 1.0f) {
 					EnterChase();
 				}
-				else if (HearNoise(noisePosition)) {
+				else if (NoticeSleepingAlly(noisePosition) || HearNoise(noisePosition)) {
 					EnterInvestigate(noisePosition);
 				}
 				else if (m_searchTimer >= m_searchDuration) {
 					EnterPatrol(true);
 				}
+				break;
+			case State::Sleep:
 				break;
 			case State::Investigate:
 				if (awareness >= 1.0f) {
@@ -568,6 +681,9 @@ namespace Game {
 			if (ImGui::Begin(title.c_str())) {
 				ImGui::Separator();
 				ImGui::Text("状態: %s", GetStateName(m_state));
+				if (m_state == State::Sleep) {
+					ImGui::Text("起きるまで: %.1f秒", m_sleepTimer);
+				}
 				if (m_state == State::Search) {
 					ImGui::Text("捜索: %.1f / %.1f秒  地点 %zu / %zu",
 						m_searchTimer, m_searchDuration, m_searchIndex, m_searchPoints.size());

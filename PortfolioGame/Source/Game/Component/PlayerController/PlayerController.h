@@ -96,6 +96,9 @@ namespace Game {
 			bool IsRunning() const noexcept { return m_isRunning; }
 			// 直前のUpdateで移動入力があったか。
 			bool IsMoving() const noexcept { return m_isMoving; }
+			// 麻酔銃を構えているか。構え中は走れず、止まっていてもカメラの向きへ向き直る（横歩きになる）。
+			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
+			bool IsAiming() const noexcept { return m_isAiming; }
 
 			// 1秒あたりの最大旋回角をラジアンで設定・取得する。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
@@ -128,6 +131,7 @@ namespace Game {
 			bool m_isCrouching = false;
 			bool m_isRunning = false;
 			bool m_isMoving = false;
+			bool m_isAiming = false;
 			// キーボードの代わりに使う移動入力。
 			bool m_hasScriptedInput = false;
 			float m_scriptedForward = 0.0f;

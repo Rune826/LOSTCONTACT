@@ -9,9 +9,11 @@
 
 #include "../EnemyController/EnemyController.h"
 #include "../EnemyVision/EnemyVision.h"
+#include "../PlayerCamera/PlayerCamera.h"
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerFootsteps/PlayerFootsteps.h"
 #include "../PlayerHiding/PlayerHiding.h"
+#include "../PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../StageFlow/StageFlow.h"
 #include "../StageResultOverlay/StageResultOverlay.h"
@@ -76,6 +78,34 @@ namespace Game {
 			constexpr float GoalTouchTolerance = 2.5f;
 			constexpr float ClearTimeout = 3.0f;
 			constexpr float ResultFadeWait = 0.6f;
+			// 企画書「麻酔銃（初版の値）」。
+			constexpr int SpecTranquilizerAmmo = 3;
+			constexpr float SpecSleepSeconds = 30.0f;
+			constexpr float SpecShotNoiseRadius = 150.0f;
+			constexpr float SpecImpactNoiseRadius = 300.0f;
+			constexpr float SpecFireInterval = 1.0f;
+			constexpr float SpecWakeSuspicion = 0.5f;
+			// 構えの肩越し視点は注視点を右へ30ずらすので、まっすぐ北を向いて撃つと弾は主人公のX+30を通る。
+			constexpr float AimShoulderOffset = 30.0f;
+			// 構えの切り替え（0.15秒）が終わるまで待ってから撃つ。
+			constexpr float AimSettleSeconds = 0.3f;
+			constexpr float ShotTimeout = 0.3f;
+			constexpr float SleepWatchSeconds = 2.0f;
+			constexpr float SleepTolerance = 0.1f;
+			constexpr float WakeTurnCheckSeconds = 0.8f;
+			constexpr float WakeFacingTolerance = 0.18f;	// 約10度
+			constexpr float FireBlockedCheckSeconds = 0.5f;
+			constexpr float SecondFireDelay = 1.05f;
+			constexpr float EmptyFireDelay = 2.3f;
+			constexpr float AllyNoticeTimeout = 0.5f;
+			constexpr float AllyInvestigateTimeout = 15.0f;
+			constexpr float AllyArriveTolerance = 65.0f;
+			constexpr float AllyRepeatWatchSeconds = 3.0f;
+			// 麻酔銃の検証の立ち位置。主人公(300,150)から北を向き、北へ150の所（X+30）に鬼を置く。
+			const Engine::Vector3 ShooterPosition(300.0f, 0.0f, 150.0f);
+			const Engine::Vector3 TargetEnemyPosition(300.0f + AimShoulderOffset, 0.0f, 300.0f);
+			// 床を撃つときの見下ろす角度。主人公の100ほど前の床に当たる。
+			constexpr float FloorShotPitch = 0.6f;	// 約34度
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -112,6 +142,7 @@ namespace Game {
 		void SelfTest::Init()
 		{
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
+				!m_targets.Tranquilizer || !m_targets.Camera ||
 				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover) {
 				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
@@ -286,6 +317,55 @@ namespace Game {
 				m_targets.Hiding->RequestToggle();
 				m_targets.Enemies[EnemyB].Vision->ForceFullAwareness(LockerFront);
 			} });
+			// 麻酔銃。主人公は(300,150)で北を向いて構える。鬼Bは北へ150（X+30）に置き、背を向けさせる。
+			m_cases.push_back({ "構えていないと麻酔銃は撃てない", CaseKind::TranqNoAim, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Tranquilizer->SetScriptedAim(false);
+				m_targets.Tranquilizer->RequestFire();
+			} });
+			m_cases.push_back({ "構えて撃つと鬼に当たって30秒眠り、眠る間は見ない（発射音は半径150）", CaseKind::TranqHit, [this]() {
+				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
+				PlacePlayer(ShooterPosition, false);
+				m_viewYaw = FaceForward;
+				m_viewPitch = 0.0f;
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			}, SpecShotNoiseRadius });
+			m_cases.push_back({ "眠った鬼は30秒で起き、撃たれた方を向いて不審になる", CaseKind::TranqWake, [this]() {
+				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
+				PlacePlayer(ShooterPosition, false);
+				m_viewYaw = FaceForward;
+				m_viewPitch = 0.0f;
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			}, SpecSleepSeconds });
+			m_cases.push_back({ "外れた弾は当たった所で着弾音を出す（半径300）", CaseKind::TranqMiss, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_viewYaw = FaceForward;
+				m_viewPitch = FloorShotPitch;
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			}, SpecImpactNoiseRadius });
+			m_cases.push_back({ "次の発射まで1秒あき、弾が0なら撃てない", CaseKind::TranqCooldown, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_viewYaw = FaceForward;
+				m_viewPitch = FloorShotPitch;
+				m_targets.Tranquilizer->SetAmmo(2);
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			}, SpecFireInterval });
+			m_cases.push_back({ "隠れている間は構えられず、撃てない", CaseKind::TranqHidden, [this]() {
+				PlacePlayer(LockerFront, false);
+				m_targets.Hiding->RequestToggle();
+				m_targets.Tranquilizer->SetScriptedAim(true);
+				m_targets.Tranquilizer->RequestFire();
+			} });
+			// 鬼Aを(300,450)で眠らせ、鬼Bを(300,150)から北へ向けて動かす。鬼Bの視界の相手は外し、仲間だけを見させる。
+			m_cases.push_back({ "眠った鬼を見た鬼は、そばまで調べに行く（1回だけ）", CaseKind::TranqAllyNotice, [this]() {
+				const Engine::Vector3 sleeperPosition(300.0f, 0.0f, 450.0f);
+				PlaceEnemy(EnemyA, sleeperPosition, FaceForward, true);
+				m_targets.Enemies[EnemyA].Controller->Sleep(SpecSleepSeconds, sleeperPosition);
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
+				m_noisePosition = sleeperPosition;
+			} });
 			// 目標地点。クリアを確かめた後は決着を取り消し、残りの項目（追跡・捕獲）を続ける。
 			m_cases.push_back({ "目標地点に触れるとクリアになる", CaseKind::Clear, [this]() {
 				PlacePlayer(ClearStartPosition, false);
@@ -311,9 +391,17 @@ namespace Game {
 				m_targets.Hiding->RequestToggle();
 			}
 			m_targets.PlayerControl->ClearScriptedInput();
+			// 麻酔銃は構えを解き、弾数と間隔を戻す。
+			m_targets.Tranquilizer->ClearScriptedAim();
+			m_targets.Tranquilizer->SetAmmo(m_targets.Tranquilizer->GetMaxAmmo());
+			m_targets.Tranquilizer->ResetCooldown();
 			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
 				current.Kind != CaseKind::SoundAsset) {
 				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
+				// 眠っている鬼は起こしてから配置する（不審にはしない）。
+				for (const EnemyRefs& enemy : m_targets.Enemies) {
+					enemy.Controller->ResetSleep();
+				}
 				ParkEnemies();
 				HideLowCover();
 				ResetAllAwareness();
@@ -333,6 +421,10 @@ namespace Game {
 			m_startPlayed = Engine::Manager::AudioManager::Instance().GetPlayedCount();
 			m_minimumDistance = 1.0e9f;
 			m_sawChase = false;
+			m_startShotCount = m_targets.Tranquilizer->GetShotCount();
+			m_maximumAwareness = 0.0f;
+			m_shotTime = 0.0f;
+			m_note.clear();
 			m_caseTime = 0.0f;
 			m_phase = 0;
 			m_phaseTime = 0.0f;
@@ -589,6 +681,215 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::TranqNoAim:
+				if (m_caseTime >= FireBlockedCheckSeconds) {
+					const std::uint32_t shots = m_targets.Tranquilizer->GetShotCount() - m_startShotCount;
+					const int ammo = m_targets.Tranquilizer->GetAmmo();
+					FinishCase(shots == 0 && ammo == SpecTranquilizerAmmo && !m_targets.Tranquilizer->IsAiming(),
+						Format("撃った回数 %.0f、残弾 %.0f", static_cast<double>(shots), static_cast<double>(ammo)));
+				}
+				break;
+			case CaseKind::TranqHit: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				if (m_phase == 0) {
+					if (AimAndFire(deltaTime)) {
+						const PlayerTranquilizer::ShotResult& shot = m_targets.Tranquilizer->GetLastShot();
+						// 撃ったフレームのうちに、発射音の届く半径を真横で確かめる。
+						Engine::Vector3 heard;
+						const bool insideHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+							shot.Shooter + Engine::Vector3(current.Expected - NoiseRangeMargin, 0.0f, 0.0f), heard);
+						const bool outsideHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+							shot.Shooter + Engine::Vector3(current.Expected + NoiseRangeMargin, 0.0f, 0.0f), heard);
+						const bool hitOk = shot.HitEnemy && shot.Enemy == enemy.Controller;
+						const bool sleepOk = enemy.Controller->IsSleeping() &&
+							std::abs(enemy.Controller->GetSleepRemaining() - SpecSleepSeconds) <= SleepTolerance;
+						const bool ammoOk = m_targets.Tranquilizer->GetAmmo() == SpecTranquilizerAmmo - 1;
+						const bool noiseOk = insideHeard && !outsideHeard;
+						m_note = std::string(hitOk ? "鬼に当たった" : "鬼に当たらない") +
+							Format("、眠りの残り %.2f 秒", enemy.Controller->GetSleepRemaining()) +
+							Format("、残弾 %.0f", static_cast<double>(m_targets.Tranquilizer->GetAmmo())) +
+							(noiseOk ? "、発射音は 145 で聞こえ 155 で聞こえない" : "、発射音の半径が違う");
+						if (!(hitOk && sleepOk && ammoOk && noiseOk)) {
+							FinishCase(false, m_note);
+							break;
+						}
+						// 眠っている鬼を主人公の方へ向け、見えるはずの距離でもゲージが溜まらないことを見る。
+						enemy.Body->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceBackward, 0.0f, 0.0f));
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				m_maximumAwareness = (std::max)(m_maximumAwareness, enemy.Vision->GetAwareness());
+				if (m_phaseTime >= SleepWatchSeconds) {
+					const bool stillSleeping = enemy.Controller->IsSleeping();
+					FinishCase(stillSleeping && m_maximumAwareness <= 0.0f,
+						m_note + Format("。正面 150 で %.1f 秒、気づきの最大 %.2f", SleepWatchSeconds, m_maximumAwareness) +
+						(stillSleeping ? "、眠ったまま" : "、起きてしまった"));
+				}
+				break;
+			}
+			case CaseKind::TranqWake: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				if (m_phase == 0) {
+					if (AimAndFire(deltaTime)) {
+						if (!m_targets.Tranquilizer->GetLastShot().HitEnemy) {
+							FinishCase(false, "鬼に当たらない");
+							break;
+						}
+						// 眠りの時間を数えさせるため止めるのをやめる。起きた後に主人公を見ないよう、視界の相手は外す。
+						enemy.Controller->SetHalted(false);
+						enemy.Vision->SetTarget(nullptr);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phase == 1) {
+					if (!enemy.Controller->IsSleeping()) {
+						// 起きたフレーム。不審で、ゲージは半分（このフレームの減りの分だけ下がっている）。
+						m_shotTime = m_phaseTime;
+						m_maximumAwareness = enemy.Vision->GetAwareness();
+						m_note = Format("%.2f 秒で起きた（期待 %.0f 秒）", m_shotTime, current.Expected) +
+							(enemy.Controller->GetState() == EnemyController::State::Suspicious ? "、不審になった" : "、不審にならない") +
+							Format("、気づき %.2f", m_maximumAwareness);
+						m_phase = 2;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_phaseTime >= current.Expected + 1.0f) {
+						FinishCase(false, Format("%.1f 秒たっても起きない", m_phaseTime));
+					}
+					break;
+				}
+				if (m_phaseTime >= WakeTurnCheckSeconds) {
+					// 撃たれた位置（主人公）の方を向いているか。
+					const Engine::Vector3 toShooter = ShooterPosition - enemy.Body->GetPosition();
+					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, enemy.Body->GetRotation());
+					const float yawError = std::abs(DirectX::XMScalarModAngle(
+						std::atan2(forward.x, forward.z) - std::atan2(toShooter.x, toShooter.z)));
+					const bool wakeOk = std::abs(m_shotTime - current.Expected) <= SleepTolerance;
+					const bool suspiciousOk = m_note.find("不審になった") != std::string::npos &&
+						m_maximumAwareness >= SpecWakeSuspicion - 0.05f;
+					const bool facingOk = yawError <= WakeFacingTolerance;
+					FinishCase(wakeOk && suspiciousOk && facingOk,
+						m_note + Format("、%.1f 秒後に撃たれた方とのずれ %.1f 度", WakeTurnCheckSeconds,
+							DirectX::XMConvertToDegrees(yawError)));
+				}
+				break;
+			}
+			case CaseKind::TranqMiss:
+				if (AimAndFire(deltaTime)) {
+					const PlayerTranquilizer::ShotResult& shot = m_targets.Tranquilizer->GetLastShot();
+					Engine::Vector3 heard;
+					const bool insideHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+						shot.Point + Engine::Vector3(current.Expected - NoiseRangeMargin, 0.0f, 0.0f), heard);
+					const bool outsideHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+						shot.Point + Engine::Vector3(current.Expected + NoiseRangeMargin, 0.0f, 0.0f), heard);
+					const bool onFloor = shot.HitSurface && std::abs(shot.Point.y) <= 5.0f && shot.Point.z > ShooterPosition.z;
+					FinishCase(onFloor && insideHeard && !outsideHeard,
+						Format("当たった位置 (%.0f, %.1f, %.0f)", shot.Point.x, shot.Point.y, shot.Point.z) +
+						(shot.HitSurface ? "、床に当たった" : "、床に当たらない") +
+						(insideHeard ? "、着弾音は 295 で聞こえ" : "、着弾音が 295 で聞こえず") +
+						(outsideHeard ? " 305 でも聞こえる" : " 305 で聞こえない"));
+				}
+				break;
+			case CaseKind::TranqCooldown: {
+				const std::uint32_t shots = m_targets.Tranquilizer->GetShotCount() - m_startShotCount;
+				if (m_phase == 0) {
+					if (AimAndFire(deltaTime)) {
+						m_shotTime = m_caseTime;
+						m_phase = 1;
+					}
+					break;
+				}
+				const float sinceFirst = m_caseTime - m_shotTime;
+				if (m_phase == 1 && sinceFirst >= FireBlockedCheckSeconds) {
+					m_targets.Tranquilizer->RequestFire();
+					m_phase = 2;
+				}
+				else if (m_phase == 2) {
+					// 0.5秒での発射の要求は、次のフレームで断られているはず。
+					m_note = shots == 1 ? "0.5 秒後は撃てない" : "0.5 秒後に撃ててしまった";
+					m_phase = 3;
+				}
+				else if (m_phase == 3 && sinceFirst >= SecondFireDelay) {
+					m_targets.Tranquilizer->RequestFire();
+					m_phase = 4;
+				}
+				else if (m_phase == 4) {
+					if (shots >= 2) {
+						m_recordedDistance = sinceFirst;	// 2発目までの秒数
+						m_phase = 5;
+					}
+					else if (sinceFirst >= SecondFireDelay + ShotTimeout) {
+						FinishCase(false, m_note + Format("、%.2f 秒たっても2発目を撃てない", sinceFirst));
+					}
+				}
+				else if (m_phase == 5 && sinceFirst >= EmptyFireDelay) {
+					m_targets.Tranquilizer->RequestFire();
+					m_phase = 6;
+				}
+				else if (m_phase == 6) {
+					const int ammo = m_targets.Tranquilizer->GetAmmo();
+					FinishCase(m_note == "0.5 秒後は撃てない" && m_recordedDistance >= current.Expected &&
+						shots == 2 && ammo == 0,
+						m_note + Format("、2発目は %.2f 秒後、弾 0 で撃とうとして撃った回数 %.0f", m_recordedDistance,
+							static_cast<double>(shots)) + Format("、残弾 %.0f", static_cast<double>(ammo)));
+				}
+				break;
+			}
+			case CaseKind::TranqHidden:
+				if (m_caseTime >= FireBlockedCheckSeconds) {
+					const std::uint32_t shots = m_targets.Tranquilizer->GetShotCount() - m_startShotCount;
+					const bool hidden = m_targets.Hiding->IsHidden();
+					const bool aiming = m_targets.Tranquilizer->IsAiming() || m_targets.Camera->IsAiming();
+					FinishCase(hidden && !aiming && shots == 0,
+						std::string(hidden ? "隠れている" : "隠れていない") + (aiming ? "、構えてしまった" : "、構えられない") +
+						Format("、撃った回数 %.0f", static_cast<double>(shots)));
+				}
+				break;
+			case CaseKind::TranqAllyNotice: {
+				EnemyController* watcher = m_targets.Enemies[EnemyB].Controller;
+				const EnemyController::State state = watcher->GetState();
+				// 着くまでの距離だけを測る（鬼どうしは押し合わないので、捜索中に眠った鬼の体を通り抜けることがある）。
+				if (m_phase <= 1) {
+					m_minimumDistance = (std::min)(m_minimumDistance,
+						HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition));
+				}
+				// 段階0: 調べ始める → 段階1: そばで捜索へ移る → 段階2: 捜索の間、調べ直さない。
+				if (m_phase == 0) {
+					if (state == EnemyController::State::Investigate) {
+						m_recordedDistance = m_caseTime;
+						m_phase = 1;
+					}
+					else if (m_caseTime >= AllyNoticeTimeout) {
+						FinishCase(false, Format("%.2f 秒たっても眠った鬼に気づかない", m_caseTime));
+					}
+				}
+				else if (m_phase == 1) {
+					if (state == EnemyController::State::Search) {
+						m_phaseTime = 0.0f;
+						m_phase = 2;
+					}
+					else if (m_caseTime >= AllyInvestigateTimeout) {
+						FinishCase(false, Format("%.1f 秒で調べ終わらない（最も近づいた距離 %.1f）", m_caseTime, m_minimumDistance));
+					}
+				}
+				else {
+					m_phaseTime += deltaTime;
+					if (state == EnemyController::State::Investigate) {
+						FinishCase(false, "同じ眠りに2度気づいて、また調べに行った");
+					}
+					else if (m_phaseTime >= AllyRepeatWatchSeconds) {
+						FinishCase(m_minimumDistance <= AllyArriveTolerance,
+							Format("%.2f 秒で気づいて調べに行き、眠った鬼から %.1f の所で捜索へ移った", m_recordedDistance, m_minimumDistance) +
+							Format("。その後 %.0f 秒は調べ直さない", AllyRepeatWatchSeconds));
+					}
+				}
+				break;
+			}
 			case CaseKind::SoundAsset: {
 				auto& audio = Engine::Manager::AudioManager::Instance();
 				const auto sound = audio.Load(FootstepSoundPath);
@@ -657,6 +958,31 @@ namespace Game {
 			Engine::LogInfo(summary);
 			// 通常の終了と同じ経路で閉じる（WM_CLOSE → WM_DESTROY → メッセージループの終了）。
 			PostMessage(Engine::Application::GetWindowHandle(), WM_CLOSE, 0, 0);
+		}
+
+		bool SelfTest::AimAndFire(float deltaTime)
+		{
+			(void)deltaTime;
+			// 検証中にマウスでカメラが回っても、撃つ向きは毎フレームそろえ直す。
+			m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
+			if (m_shotTime < 0.0f) {
+				// 撃つ要求を出した後。直前のLateUpdateで撃てていれば発射回数が増えている。
+				if (m_targets.Tranquilizer->GetShotCount() != m_requestShotCount) {
+					m_shotTime = 0.0f;
+					return true;
+				}
+				if (m_caseTime >= AimSettleSeconds + ShotTimeout) {
+					FinishCase(false, std::string("撃てなかった") +
+						(m_targets.Tranquilizer->IsAiming() ? "（構えている）" : "（構えていない）"));
+				}
+				return false;
+			}
+			if (m_caseTime >= AimSettleSeconds) {
+				m_requestShotCount = m_targets.Tranquilizer->GetShotCount();
+				m_targets.Tranquilizer->RequestFire();
+				m_shotTime = -1.0f;
+			}
+			return false;
 		}
 
 		void SelfTest::PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted)

@@ -70,14 +70,14 @@ namespace Game {
 					(input.IsKeyPressed(DIK_A) ? 1.0f : 0.0f);
 			m_isMoving = forwardInput != 0.0f || rightInput != 0.0f;
 
-			// Ctrlを押した瞬間にしゃがみを切り替える。Shiftを押しながら動くと、しゃがみを解いて走る。
+			// Ctrlを押した瞬間にしゃがみを切り替える。Shiftを押しながら動くと、しゃがみを解いて走る（構え中は走れない）。
 			if (input.IsKeyTriggered(DIK_LCONTROL) || input.IsKeyTriggered(DIK_RCONTROL)) {
 				m_isCrouching = !m_isCrouching;
 			}
 			const bool isRunHeld = m_hasScriptedInput
 				? m_scriptedRun
 				: input.IsKeyPressed(DIK_LSHIFT) || input.IsKeyPressed(DIK_RSHIFT);
-			if (isRunHeld && m_isMoving) {
+			if (isRunHeld && m_isMoving && !m_isAiming) {
 				m_isCrouching = false;
 				m_isRunning = true;
 			}
@@ -87,6 +87,17 @@ namespace Game {
 
 			// 水平移動と上下移動を一つの位置へまとめ、Transformへの書き込みを最後に一度だけ行う。
 			Engine::Vector3 nextPosition = m_transform->GetPosition();
+			// 向き直る先のYaw。構え中はカメラの向き、それ以外は移動する向き。
+			bool hasTargetYaw = false;
+			float targetYaw = 0.0f;
+			if (m_isAiming) {
+				Engine::Vector3 cameraForward = m_camera->GetForward();
+				cameraForward.y = 0.0f;
+				if (cameraForward.LengthSquared() > MovementEpsilon) {
+					targetYaw = std::atan2(cameraForward.x, cameraForward.z);
+					hasTargetYaw = true;
+				}
+			}
 			if (forwardInput != 0.0f || rightInput != 0.0f) {
 				// カメラの上下角を除外し、XZ平面に沿う前方向を作る。
 				// 世界基準の差し替え入力なら+Zを前とし、それ以外はカメラの向きを前とする。
@@ -109,45 +120,50 @@ namespace Game {
 						if (moveDirection.LengthSquared() > MovementEpsilon) {
 							// 斜め入力でも単独キーと同じ速さになるよう、長さを1にそろえる。
 							moveDirection.Normalize();
-
-							// 現在の正面から目標方向まで、1フレームの上限内で旋回する。
-							Engine::Vector3 currentForward =
-								Engine::Vector3::Transform(
-									Engine::Vector3::UnitZ,
-									m_transform->GetRotation());
-							currentForward.y = 0.0f;
-
-							const float targetYaw = std::atan2(
-								moveDirection.x,
-								moveDirection.z);
-							float currentYaw = targetYaw;
-							if (currentForward.LengthSquared() > MovementEpsilon) {
-								currentForward.Normalize();
-								currentYaw = std::atan2(
-									currentForward.x,
-									currentForward.z);
+							if (!hasTargetYaw) {
+								targetYaw = std::atan2(
+									moveDirection.x,
+									moveDirection.z);
+								hasTargetYaw = true;
 							}
-
-							const float yawDelta = DirectX::XMScalarModAngle(
-								targetYaw - currentYaw);
-							const float maxTurnStep = m_turnSpeed * deltaTime;
-							const float turnStep = std::clamp(
-								yawDelta,
-								-maxTurnStep,
-								maxTurnStep);
-							const float newYaw = DirectX::XMScalarModAngle(
-								currentYaw + turnStep);
-							m_transform->SetRotation(
-								Engine::Quaternion::CreateFromYawPitchRoll(
-									newYaw,
-									0.0f,
-									0.0f));
 
 							nextPosition +=
 								moveDirection * moveSpeed * deltaTime;
 						}
 					}
 				}
+			}
+
+			// 現在の正面から目標方向まで、1フレームの上限内で旋回する。
+			if (hasTargetYaw) {
+				Engine::Vector3 currentForward =
+					Engine::Vector3::Transform(
+						Engine::Vector3::UnitZ,
+						m_transform->GetRotation());
+				currentForward.y = 0.0f;
+
+				float currentYaw = targetYaw;
+				if (currentForward.LengthSquared() > MovementEpsilon) {
+					currentForward.Normalize();
+					currentYaw = std::atan2(
+						currentForward.x,
+						currentForward.z);
+				}
+
+				const float yawDelta = DirectX::XMScalarModAngle(
+					targetYaw - currentYaw);
+				const float maxTurnStep = m_turnSpeed * deltaTime;
+				const float turnStep = std::clamp(
+					yawDelta,
+					-maxTurnStep,
+					maxTurnStep);
+				const float newYaw = DirectX::XMScalarModAngle(
+					currentYaw + turnStep);
+				m_transform->SetRotation(
+					Engine::Quaternion::CreateFromYawPitchRoll(
+						newYaw,
+						0.0f,
+						0.0f));
 			}
 
 			// 上下だけdeltaTimeを制限し、低FPS時の大きな落下移動を防ぐ。
@@ -188,6 +204,7 @@ namespace Game {
 			m_isCrouching = false;
 			m_isRunning = false;
 			m_isMoving = false;
+			m_isAiming = false;
 			m_hasScriptedInput = false;
 		}
 

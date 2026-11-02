@@ -19,9 +19,11 @@ namespace Game {
 	namespace Component {
 		class EnemyController;
 		class EnemyVision;
+		class PlayerCamera;
 		class PlayerController;
 		class PlayerFootsteps;
 		class PlayerHiding;
+		class PlayerTranquilizer;
 		class StageFlow;
 
 		// 実際のゲームの中で、鬼の気づき・主人公の速さ・追跡からの逃走・捕獲を決まった配置で測り、
@@ -42,6 +44,8 @@ namespace Game {
 				PlayerController* PlayerControl = nullptr;
 				PlayerFootsteps* Footsteps = nullptr;
 				PlayerHiding* Hiding = nullptr;
+				PlayerTranquilizer* Tranquilizer = nullptr;
+				PlayerCamera* Camera = nullptr;
 				std::vector<EnemyRefs> Enemies;	// [0]=鬼A（検証中は端へ退かす）、[1]=鬼B（検証に使う）
 				StageFlow* Stage = nullptr;
 				Engine::Component::Transform* LowCover = nullptr;	// 低い物陰。使わない間は床の下へ退かす
@@ -75,6 +79,13 @@ namespace Game {
 				HideSeenEntering,	// 隠れる瞬間を見ていた鬼には、すぐ見つかることを確かめる。
 				HideNotCaught,	// 見られずに隠れていれば、追ってきた鬼がそばまで来ても捕まらないことを確かめる。
 				Clear,			// 目標地点に触れた瞬間にクリアになり、止まって結果が出ることを確かめる。
+				TranqNoAim,		// 構えていないと麻酔銃を撃てないことを確かめる。
+				TranqHit,		// 構えて撃つと正面の鬼に当たって眠り、弾が減り、発射音が出て、眠る間は見ないことを確かめる。
+				TranqWake,		// 眠った鬼が決めた秒数で起き、撃たれた位置の方を向いて不審になることを確かめる。
+				TranqMiss,		// 外れた弾が当たった位置で着弾音を出すことを確かめる。
+				TranqCooldown,	// 次の発射まで間隔があき、弾が0なら撃てないことを確かめる。
+				TranqHidden,	// 隠れている間は構えられず、撃てないことを確かめる。
+				TranqAllyNotice,	// 眠っている鬼を見た鬼が、そのそばまで調べに行くことを確かめる（眠り1回に1度）。
 			};
 
 			struct Case {
@@ -90,6 +101,10 @@ namespace Game {
 			void UpdateCase(float deltaTime);
 			void FinishCase(bool passed, const std::string& detail);
 			void FinishAll();
+
+			// 麻酔銃の項目で、構えてから撃とうとする。構えの切り替えが終わるまで待ち、撃つと段階を進める。
+			// 撃てたらtrue（このフレームで直前の1発が確定している）。
+			bool AimAndFire(float deltaTime);
 
 			// 配置の補助。yawは+Zを0とした向き（ラジアン）。
 			void PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted);
@@ -120,6 +135,14 @@ namespace Game {
 			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
 			bool m_toggleResult = false;
 			bool m_sawChase = false;
+			// 麻酔銃の項目。カメラの向き、撃つ前の発射回数と時刻、眠りの記録。
+			float m_viewYaw = 0.0f;
+			float m_viewPitch = 0.0f;
+			std::uint32_t m_startShotCount = 0;
+			std::uint32_t m_requestShotCount = 0;
+			float m_maximumAwareness = 0.0f;
+			float m_shotTime = 0.0f;
+			std::string m_note;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

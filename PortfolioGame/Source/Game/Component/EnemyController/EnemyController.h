@@ -22,6 +22,8 @@ namespace Game {
 		// 通常は巡回路を歩き、気づきかけたら立ち止まって確かめ、満タンで追跡する。
 		// 巡回・捜索中に物音（NoiseManager）が届くと、立ち止まって音の方を向いてから音の地点を調べに行く。
 		// 見失ったら最後に見た位置まで追い、それでも見えなければ周りを捜索してから巡回へ戻る。
+		// 麻酔銃が当たると、その場で眠って何も見ず・聞かず、起きると撃たれた位置の方を向いて不審から再開する。
+		// 巡回・捜索中に眠っている仲間の鬼が見えると、そのそばまで調べに行く（眠り1回につき1度）。
 		// 移動はTransformへ直接書き、壁との押し戻しはColliderManagerに任せる（経路探索はしない）。
 		class EnemyController final : public Engine::Component::Component {
 		public:
@@ -30,7 +32,8 @@ namespace Game {
 				Suspicious,	// 気づきかけ。立ち止まって確かめている。
 				Chase,		// 発見して追っている。見失っても最後に見た位置までは追う。
 				Search,		// 見失った位置の周りを探している。
-				Investigate,	// 物音を聞いて、音の地点を調べに行っている。
+				Investigate,	// 物音を聞いて、音の地点を調べに行っている。眠った仲間のそばを調べに行く時もこの状態。
+				Sleep,		// 麻酔銃で眠っている。動かず、見ず、聞かない。
 			};
 
 			// waypointsは巡回する地点（足元の高さ）。先頭の地点から2番目の地点へ向かって歩き始める。
@@ -62,6 +65,22 @@ namespace Game {
 			// 物音を聞いてから、立ち止まって音の方を向いている秒数。
 			void SetHearingReactSeconds(float seconds) noexcept;
 
+			// 麻酔銃が当たった時に呼ぶ。seconds秒眠り、起きるとshooterPositionの方を向いて不審になる。
+			// 眠っている間に当たったら、眠りの残りをsecondsへ戻す（眠りの回数は増やさない）。
+			void Sleep(float seconds, const Engine::Vector3& shooterPosition) noexcept;
+			bool IsSleeping() const noexcept { return m_state == State::Sleep; }
+			float GetSleepRemaining() const noexcept { return m_sleepTimer; }
+			// これまでに眠った回数。眠っている仲間に気づいたかを、眠り1回ごとに覚えるために使う。
+			std::uint32_t GetSleepCount() const noexcept { return m_sleepCount; }
+			// 眠りをすぐに解き、見る状態へ戻して巡回を続ける（不審にはしない）。自己検証で条件をそろえる時に使う。
+			void ResetSleep() noexcept;
+			// 起きた時の気づきゲージ（0～1）。
+			void SetWakeSuspicion(float level) noexcept;
+			// 眠っているのに気づける仲間の鬼。Sceneが所有し、このComponentより長く生存させる。
+			void AddAlly(const EnemyController* ally);
+			// 足元の位置。Transformがなければ原点。
+			Engine::Vector3 GetPosition() const noexcept;
+
 			// デバッグウィンドウの見出しに使う名前。EnemyVisionと同じ名前にすると同じウィンドウへまとまる。
 			void SetDebugLabel(std::string label);
 
@@ -80,6 +99,9 @@ namespace Game {
 			void UpdateInvestigate(float deltaTime) noexcept;
 			// 届いている物音があれば、その発生位置を返す。
 			bool HearNoise(Engine::Vector3& outPosition) const;
+			// まだ気づいていない眠った仲間が見えたら、そのそばの調べに行く位置を返す。
+			bool NoticeSleepingAlly(Engine::Vector3& outPosition);
+			void WakeUp() noexcept;
 
 			void EnterPatrol(bool fromNearestWaypoint) noexcept;
 			void EnterChase() noexcept;
@@ -119,6 +141,15 @@ namespace Game {
 			float m_searchLookSeconds = 1.0f;
 			float m_searchDuration = 10.0f;
 			float m_hearingReactSeconds = 0.5f;
+			float m_wakeSuspicion = 0.5f;
+
+			// 眠りの状態。起きた時に向く位置と、眠った回数。
+			float m_sleepTimer = 0.0f;
+			std::uint32_t m_sleepCount = 0;
+			Engine::Vector3 m_wakeLookPosition = Engine::Vector3::Zero;
+			// 仲間の鬼（非所有）と、それぞれの何回目の眠りに気づいたか（m_alliesと同じ並び）。
+			std::vector<const EnemyController*> m_allies;
+			std::vector<std::uint32_t> m_noticedSleepCounts;
 
 			// 物音を調べる状態。音の地点と、聞いてから立ち止まっている時間。
 			Engine::Vector3 m_investigateTarget = Engine::Vector3::Zero;

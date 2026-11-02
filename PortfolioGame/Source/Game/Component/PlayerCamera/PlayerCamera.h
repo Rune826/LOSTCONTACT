@@ -16,6 +16,7 @@ namespace Game {
 		// Playerの位置へ追従し、Playerの旋回から独立して世界空間を周回するカメラ。
 		// Updateで入力を先に反映し、LateUpdateで衝突解決後のPlayer位置へ追従し直す。
 		// 壁との間にレイを飛ばし、遮蔽があれば手前へ寄って壁の向こう側を映さない。
+		// 麻酔銃を構えている間は、主人公の右肩の後ろへ寄る（注視点を画面の右へずらし、距離を縮める）。
 		class PlayerCamera final : public Engine::Component::CameraController {
 		public:
 			// targetは追従先の非所有Transform。シーン終了前にnullptrへ切り離す。
@@ -69,6 +70,18 @@ namespace Game {
 			float GetCurrentDistance() const noexcept {
 				return m_currentDistance;
 			}
+			// 構えの肩越し視点へ寄るか。切り替えは一定の秒数をかけて滑らかに行う。
+			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
+			bool IsAiming() const noexcept { return m_isAiming; }
+			// 肩越し視点への寄り具合（0＝通常、1＝構え）。
+			float GetAimBlend() const noexcept { return m_aimBlend; }
+			// 構えの時の、注視点からの距離・注視点を右へずらす量・切り替えの秒数。
+			void SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept;
+			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
+			// 自己検証で向きをそろえる時に使う。pitchは上下角の可動範囲に収める。
+			void SetViewAngles(float yaw, float pitch) noexcept;
+			// カメラの位置（直前の追従後）。
+			Engine::Vector3 GetViewPosition() const noexcept;
 
 		private:
 			void ResolveCameraTransform();
@@ -77,7 +90,14 @@ namespace Game {
 			// 壁の手前へ収めた追従距離を求める。遮蔽がなければ希望距離を返す。
 			float CalculateUnoccludedDistance(
 				const Engine::Vector3& worldLookAt,
-				const Engine::Vector3& orbitDirection);
+				const Engine::Vector3& orbitDirection,
+				float desiredDistance);
+			// 構えの寄り具合を反映した希望距離。
+			float GetDesiredDistance() const noexcept;
+			// 肩越しに注視点を右へずらす量。壁が近ければ壁の手前までにする。
+			float CalculateShoulderOffset(
+				const Engine::Vector3& baseLookAt,
+				const Engine::Vector3& right);
 			// 壁へ寄る方向は即座に、離れる方向はdeltaTimeぶんだけ戻す。
 			void AdvanceCurrentDistance(
 				float allowedDistance,
@@ -100,6 +120,12 @@ namespace Game {
 			float m_maxPitch = DirectX::XMConvertToRadians(80.0f);
 			bool m_hasReportedMissingTarget = false;
 			bool m_isOcclusionAvoidanceEnabled = true;
+			// 構えの肩越し視点。
+			bool m_isAiming = false;
+			float m_aimBlend = 0.0f;
+			float m_aimDistance = 60.0f;
+			float m_aimShoulderOffset = 30.0f;
+			float m_aimBlendSeconds = 0.15f;
 
 			// DebugUIはレイを飛ばし直さず、LateUpdateで確定した結果だけを表示する。
 			float m_allowedDistance = 0.0f;

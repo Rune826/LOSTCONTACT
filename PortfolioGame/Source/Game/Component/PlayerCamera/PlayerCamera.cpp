@@ -131,6 +131,14 @@ namespace Game {
 				return;
 			}
 
+			// 構えの肩越し視点へ、一定の秒数をかけて寄る・戻る。
+			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+				const float step = m_aimBlendSeconds > 0.0f ? deltaTime / m_aimBlendSeconds : 1.0f;
+				m_aimBlend = m_isAiming
+					? (std::min)(1.0f, m_aimBlend + step)
+					: (std::max)(0.0f, m_aimBlend - step);
+			}
+
 			auto& input = Engine::Manager::InputManager::Instance();
 
 			// EscはデバッグUIの状態に関係なく、いつでもマウスロックを解除する。
@@ -226,6 +234,8 @@ namespace Game {
 			m_allowedDistance = m_orbitDistance;
 			m_lastOcclusionHit = {};
 			m_hasOcclusionHit = false;
+			m_isAiming = false;
+			m_aimBlend = 0.0f;
 			Engine::Component::CameraController::Uninit();
 		}
 
@@ -285,11 +295,59 @@ namespace Game {
 			m_isOcclusionAvoidanceEnabled = enabled;
 			if (!enabled) {
 				// 無効化した時点で希望距離へ戻し、寄ったままにしない。
-				m_currentDistance = m_orbitDistance;
-				m_allowedDistance = m_orbitDistance;
+				m_currentDistance = GetDesiredDistance();
+				m_allowedDistance = m_currentDistance;
 				m_lastOcclusionHit = {};
 				m_hasOcclusionHit = false;
 			}
+		}
+
+		void PlayerCamera::SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept
+		{
+			if (std::isfinite(distance) && distance > MinFollowDistance &&
+				std::isfinite(shoulderOffset) && shoulderOffset >= 0.0f &&
+				std::isfinite(blendSeconds) && blendSeconds >= 0.0f) {
+				m_aimDistance = distance;
+				m_aimShoulderOffset = shoulderOffset;
+				m_aimBlendSeconds = blendSeconds;
+			}
+		}
+
+		void PlayerCamera::SetViewAngles(float yaw, float pitch) noexcept
+		{
+			if (!std::isfinite(yaw) || !std::isfinite(pitch)) {
+				return;
+			}
+			// 視線のYawがyawになるよう、カメラを反対側（軌道角）へ置く。
+			m_orbitYaw = DirectX::XMScalarModAngle(-yaw);
+			m_orbitPitch = std::clamp(pitch, m_minPitch, m_maxPitch);
+		}
+
+		Engine::Vector3 PlayerCamera::GetViewPosition() const noexcept
+		{
+			return m_cameraTransform ? m_cameraTransform->GetPosition() : Engine::Vector3::Zero;
+		}
+
+		float PlayerCamera::GetDesiredDistance() const noexcept
+		{
+			return m_orbitDistance + (m_aimDistance - m_orbitDistance) * m_aimBlend;
+		}
+
+		float PlayerCamera::CalculateShoulderOffset(
+			const Engine::Vector3& baseLookAt,
+			const Engine::Vector3& right)
+		{
+			const float offset = m_aimShoulderOffset * m_aimBlend;
+			if (offset <= 0.0f || !IsFiniteVector(baseLookAt)) {
+				return 0.0f;
+			}
+			// 右に壁が近ければ、注視点が壁へ入らないよう手前で止める。
+			Engine::Collision::RaycastHit hit;
+			if (Engine::Manager::ColliderManager::Instance().Raycast(
+				baseLookAt, right, offset + OcclusionMargin, OcclusionQueryMask, hit)) {
+				return std::clamp(hit.Distance - OcclusionMargin, 0.0f, offset);
+			}
+			return offset;
 		}
 
 		void PlayerCamera::ResolveCameraTransform()
@@ -353,13 +411,19 @@ namespace Game {
 			const Engine::Quaternion targetRotation = m_target->GetRotation();
 			const Engine::Vector3 rotatedLookAtOffset =
 				Engine::Vector3::Transform(m_lookAtOffset, targetRotation);
-			const Engine::Vector3 worldLookAt =
+			Engine::Vector3 worldLookAt =
 				m_target->GetPosition() + rotatedLookAtOffset;
+			// 構え中は、注視点を画面の右（カメラの右方向）へずらし、主人公を画面の左へ寄せる。
+			if (m_aimBlend > 0.0f) {
+				const Engine::Vector3 right(std::cos(m_orbitYaw), 0.0f, std::sin(m_orbitYaw));
+				worldLookAt += right * CalculateShoulderOffset(worldLookAt, right);
+			}
 
 			if (resolveOcclusion) {
 				m_allowedDistance = CalculateUnoccludedDistance(
 					worldLookAt,
-					orbitDirection);
+					orbitDirection,
+					GetDesiredDistance());
 				AdvanceCurrentDistance(m_allowedDistance, deltaTime);
 			}
 
@@ -373,17 +437,18 @@ namespace Game {
 
 		float PlayerCamera::CalculateUnoccludedDistance(
 			const Engine::Vector3& worldLookAt,
-			const Engine::Vector3& orbitDirection)
+			const Engine::Vector3& orbitDirection,
+			float desiredDistance)
 		{
 			m_lastOcclusionHit = {};
 			m_hasOcclusionHit = false;
 
 			// 距離がほぼ0の設定では詰める余地がなく、clampの下限が上限を超えてしまう。
 			if (!m_isOcclusionAvoidanceEnabled ||
-				m_orbitDistance <= MinFollowDistance ||
+				desiredDistance <= MinFollowDistance ||
 				!IsFiniteVector(worldLookAt) ||
 				!IsFiniteVector(orbitDirection)) {
-				return m_orbitDistance;
+				return desiredDistance;
 			}
 
 			// 希望距離より余白ぶん先まで調べ、すぐ後ろに壁がある場合も余白を確保する。
@@ -392,11 +457,11 @@ namespace Game {
 				Engine::Manager::ColliderManager::Instance().Raycast(
 					worldLookAt,
 					orbitDirection,
-					m_orbitDistance + OcclusionMargin,
+					desiredDistance + OcclusionMargin,
 					OcclusionQueryMask,
 					m_lastOcclusionHit);
 			if (!m_hasOcclusionHit) {
-				return m_orbitDistance;
+				return desiredDistance;
 			}
 
 			// 余白を引いた距離を基本にしつつ、壁が近すぎて余白を取れない場合は
@@ -409,7 +474,7 @@ namespace Game {
 			return std::clamp(
 				(std::max)(marginDistance, closeDistance),
 				MinFollowDistance,
-				m_orbitDistance);
+				desiredDistance);
 		}
 
 		void PlayerCamera::AdvanceCurrentDistance(
@@ -452,7 +517,7 @@ namespace Game {
 					"軌道角: Yaw %.1f度 / Pitch %.1f度",
 					DirectX::XMConvertToDegrees(m_orbitYaw),
 					DirectX::XMConvertToDegrees(m_orbitPitch));
-				ImGui::Text("希望距離: %.2f", m_orbitDistance);
+				ImGui::Text("希望距離: %.2f（構え %.0f%%）", GetDesiredDistance(), m_aimBlend * 100.0f);
 				ImGui::Text("許容距離: %.2f", m_allowedDistance);
 				ImGui::Text("実距離: %.2f", m_currentDistance);
 

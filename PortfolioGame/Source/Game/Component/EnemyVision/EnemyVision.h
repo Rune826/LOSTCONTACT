@@ -21,7 +21,7 @@ namespace Game {
 		// 押し戻し後の位置で判定するためLateUpdateで動き、結果は次フレームのEnemyController::Updateが使う。
 		// 見えているかは、目の高さから主人公の頭と胴への視線が壁・床に遮られないかをレイで確かめる。
 		// 主人公の姿勢（しゃがみ・走り）が分かれば、視線を通す高さとゲージの溜まる速さを変える。
-		// 主人公が隠れ場所に隠れている間は見えない。
+		// 主人公が隠れ場所に隠れている間は見えない。鬼が眠っている間（SetBlinded）は何も見ない。
 		class EnemyVision final : public Engine::Component::Component {
 		public:
 			// targetは主人公のTransform（足元）。Sceneが所有し、このComponentより長く生存させる。
@@ -67,6 +67,13 @@ namespace Game {
 			void ResetAwareness() noexcept;
 			// ゲージを満タンにし、lastSeenPositionで見つけたことにする。隠れる瞬間を見られた時に使う。
 			void ForceFullAwareness(const Engine::Vector3& lastSeenPosition) noexcept;
+			// ゲージを少なくともlevelまで上げ、lookPositionを最後に見た位置にする（不審にする）。眠りから覚めた時に使う。
+			void SetSuspicion(float level, const Engine::Vector3& lookPosition) noexcept;
+			// trueの間は何も見ず、ゲージを空のままにする。鬼が麻酔銃で眠っている間に使う。
+			void SetBlinded(bool blinded) noexcept;
+			bool IsBlinded() const noexcept { return m_isBlinded; }
+			// 主人公以外の点（眠っている鬼など）が、扇形の範囲内で視線も通るか。眠っている間は見えない。
+			bool CanSeePoint(const Engine::Vector3& point);
 			// 直前のLateUpdateで主人公が見えていたか。
 			bool CanSeeTarget() const noexcept { return m_canSeeTarget; }
 			// 最後に見えた主人公の足元の位置。一度も見ていなければfalse。
@@ -84,6 +91,8 @@ namespace Game {
 			void ResolveTransform() noexcept;
 			// 扇形の範囲と視線の両方を満たすか。見えていれば水平距離を返す。
 			bool CheckSight(float& outDistance);
+			// pointが扇形の範囲（水平の距離と角度）に入っているか。入っていれば水平距離を返す。
+			bool IsInViewFan(const Engine::Vector3& point, float& outDistance) const noexcept;
 			// fromからtoまでの間に、壁・床がなければtrue。
 			bool IsLineClear(const Engine::Vector3& from, const Engine::Vector3& to);
 			float GetFillSeconds(float distance) const noexcept;
@@ -116,6 +125,7 @@ namespace Game {
 			Engine::Vector3 m_lastSeenPosition = Engine::Vector3::Zero;
 			bool m_canSeeTarget = false;
 			bool m_hasLastSeenPosition = false;
+			bool m_isBlinded = false;
 
 			std::string m_debugLabel = "鬼";
 			bool m_isFanVisible = true;
