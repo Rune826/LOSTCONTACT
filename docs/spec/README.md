@@ -31,7 +31,7 @@
 | [02_設計思想と技術選定](02_設計思想と技術選定.md) | なぜこの構造にしたか、使用技術とその理由、規約 | 設計の意図を知りたい／新しい機能の置き場所を決めたい |
 | [03_処理の流れ](03_処理の流れ.md) | 起動から終了まで、1 フレームの処理順 | 「いつ何が呼ばれるか」を知りたい |
 | [04_エンジン基盤](04_エンジン基盤.md) | `Application` / `Renderer` / `GameObject` / `Component` / `SceneBase` / `Utility` | 基盤クラスの API を引きたい |
-| [05_Manager_Resource](05_Manager_Resource.md) | Manager 8 本 × Resource 対応表と各詳細 | どの Manager が何を持っているか調べたい |
+| [05_Manager_Resource](05_Manager_Resource.md) | Manager 10 本 × Resource 対応表と各詳細 | どの Manager が何を持っているか調べたい |
 | [06_Component](06_Component.md) | Engine 側 Component 一覧と詳細 | 既存コンポーネントを使いたい／真似したい |
 | [07_衝突判定](07_衝突判定.md) | Collider / Detector / Solver、形状ペア、レイ判定 | 当たり判定を追加・修正したい |
 | [08_描画とシェーダー](08_描画とシェーダー.md) | 描画パス、定数バッファと平行光源、hlsl 全 3 本 | 見た目・シェーダーをいじりたい |

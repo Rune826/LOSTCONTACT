@@ -1,8 +1,8 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` / `NoiseManager` の節は `ad1e51c`）
 
-Manager は 8 本、Resource は 5 種。
+Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
 
 ## Manager 一覧
@@ -16,6 +16,8 @@ Manager は 8 本、Resource は 5 種。
 | `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:98`）で `Clear()` |
 | `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:101`）で `Clear()` |
 | `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
+| `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
+| `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()`（`GameScene.cpp:427`） | `GameScene::Init` / `Uninit` で `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -319,7 +321,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 - **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
   更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
-- **8 本の Manager の中で唯一 `Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
+- `NoiseManager` とともに **`Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
 - **公開 API**
   - `static SceneManager& Instance()`
   - `void Init()` / `void Update(float deltaTime)` / `void Draw()` / `void Uninit()`
@@ -352,6 +354,37 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
+## AudioManager（`Source/Engine/Manager/AudioManager/` — 81 / 156 行）
+
+- **役割**: XAudio2 で効果音を鳴らす。鳴らしたら放っておけばよく、鳴り終わったボイスは `Update` で破棄する。
+  音声デバイスが無いなどで初期化できなくても、エラーを残して音なしで続ける。
+- **公開 API**: `bool Init()` / `void Uninit() noexcept` / `void Update()` /
+  `shared_ptr<SoundResource> Load(path)`（同じファイルは一度だけ読む）/
+  `bool Play(sound, volume = 1)`（0〜1 にクランプ。実際に鳴らし始めたら true）/
+  `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` /
+  `GetPlayRequestCount()` / `GetPlayedCount()` / `GetActiveVoiceCount()` / `GetLastError()`
+- **再生**（`Play`）: 要求回数を数えてから、消音中・未初期化・未読み込みなら何もせず false。
+  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM)` → `SetVolume` → `Start`。
+  **再生中は `SoundResource` の `shared_ptr` をボイスと一緒に保持**し、波形が先に解放されないようにする。
+- **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。
+- **消音**（`SetMuted`）: true にすると鳴っているボイスを全て止めて破棄し、マスターボイスの音量も 0 にする。
+  **`Init` より前に呼んでもよく**、`Game::Init` は `--mute` か `--selftest` が起動引数にあれば `Init` の前に消音する
+  （一度も鳴らさないことを保証するため）。消音中も `Play` の要求回数は数えるので、自己検証で「鳴らそうとしたが鳴らしていない」を確かめられる。
+- **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
+- **COM**: `main.cpp` の `CoInitializeEx(COINIT_MULTITHREADED)` の後で `Init` される。
+- **解放順**: `Game::Uninit` で `SceneManager::Uninit` の後に `Uninit`（Scene のコンポーネントが音を持たなくなってから）。
+
+## NoiseManager（`Source/Game/Manager/NoiseManager/` — 48 / 50 行）
+
+- **役割**: ゲーム内の物音を、聞こえる鬼へ渡すための受け渡し場所。**実際の音は鳴らさない**（音は `AudioManager`）。
+  物音は位置と届く半径だけを持ち、**水平距離が半径以内**の鬼が聞こえたことにする。初版は壁で遮らない。
+- **公開 API**: `BeginFrame()` / `Clear()` / `Emit(position, radius)`（半径 0 以下と非有限は無視）/
+  `bool FindNearestAudible(listener, outPosition)`（届く物音のうち、いちばん近い発生位置）/ `GetCurrentNoises()`
+- **2 フレームだけ聞こえる**: `GameScene::Update` の冒頭の `BeginFrame()` で、今のフレームの物音を「1 つ前」へ移し、それより古いものを捨てる。
+  `FindNearestAudible` は今と 1 つ前の両方を調べる。足音（`Update` で出す）は同じフレームの鬼の `Update` で聞こえ、
+  `LateUpdate` で出した物音（自己検証など）も次のフレームの鬼の `Update` で聞こえる。
+- `GameScene::Init` / `Uninit` で `Clear()` し、前の Scene の物音を持ち越さない。
+
 ## Resource 一覧
 
 | Resource | ラップする DX11 オブジェクト | ローダ | 管理する Manager | コピー |
@@ -361,6 +394,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 | `TextureResource` | `ID3D11Resource` / `ID3D11ShaderResourceView` | **DirectXTK の WIC / DDS ローダ** | `TextureManager` | 削除 |
 | `EffectResource` | DX11オブジェクトを直接所有せず、`TextureResource`を`shared_ptr`で共有 | **バージョン付きJSON + `TextureManager`** | `EffectManager` | 削除 |
 | `MaterialResource` | **なし（CPU のみ）** | Assimp から `ModelResource` が構築 | どの Manager も持たない | **可能** |
+| `SoundResource` | **なし（CPU のみ。XAudio2 は再生中に波形を直接読む）** | **自前の RIFF / WAV（PCM）パーサ** | `AudioManager` | 可能（既定） |
 
 ## EffectResource（`Source/Engine/Resource/Effect/` — 109 / 239 行）
 
@@ -564,6 +598,16 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   実際のバインドは `ModelRenderer::Draw` が `GetComponent<TextureRenderer>()` → `Bind(0)` で行う。
 
 ---
+
+## SoundResource（`Source/Engine/Resource/Sound/` — 40 / 110 行）
+
+- **役割**: WAV（RIFF 形式の PCM）を読み、XAudio2 へそのまま渡せるフォーマット（fmt チャンク）と波形（data チャンク）を持つ。
+- **公開 API**: `bool Load(path)` / `Unload()` / `IsLoaded()` / `const WAVEFORMATEX* GetFormat()` / `GetData()` / `GetFilePath()` / `GetLastError()`
+- **読み方**: 先頭の `RIFF` / `WAVE` を確かめ、チャンクを順に読む（2 バイト境界にそろえる）。`fmt ` と `data` が無い、
+  チャンクがファイルの外へはみ出す、PCM 以外（`wFormatTag != WAVE_FORMAT_PCM`）は失敗。
+  PCM の fmt は `cbSize` が無いことがあるので、`WAVEFORMATEX` の大きさまで 0 で埋める。
+- **パス**: 見つからなければ `current_path() / "PortfolioGame" / パス` も探す（他の Resource と同じ救済）。
+- `Load` は最初に `Unload` するので、失敗した時に前回の音を使い続けない。
 
 ## この章の要点
 
