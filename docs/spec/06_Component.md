@@ -86,8 +86,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
   - 状態: `bool IsReady()` / `const std::string& GetLastError()`
 - **依存（cpp）**: `TextureRenderer.h` / `Transform.h` / `GameObject.h` / `ModelManager.h` /
   `ShaderManager.h` / `Renderer.h` / `MaterialResource.h` / `ModelResource.h` / `ShaderResource.h` / `Debug.h`
-- **被参照**: `BoxCollider` / `CapsuleCollider`（境界の自動フィット）、`GameScene`、
-  `GhostVisionTarget`、`GhostVisionReticle`、`PlayerVisualAnimator`
+- **被参照**: `BoxCollider` / `CapsuleCollider`（境界の自動フィット）、`GameScene`
 - **内蔵シェーダー**: キー `"__engine_builtin_model_lit"`、パス `"Shaders/Builtin/ModelLit.hlsl"`
   （`ModelRenderer.cpp:22-23`）。入力レイアウトは `ModelResource::GetInputLayout()`。
 
@@ -104,8 +103,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
    `m_poseOffset` は補正回転で向きをそろえた後の GameObject ローカル空間（+Z = 前）で掛かるため、
    前傾・旋回傾き・伸縮・上下の揺れをモデルの元の向きを気にせず書ける。
    Transform・Collider・カメラには影響せず、`Uninit()` で Identity に戻る。
-   `GhostVisionReticle` は照準位置の計算に補正回転だけを使う（`GhostVisionReticle.cpp:298-301`）ため、
-   追加行列で揺らしても照準は動かない。
+   `GameScene` は仮プレイヤーの立方体を、この追加行列だけで縦長に変形している（Transform の Scale は 1 のまま）。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
 3. **毎 Draw で `m_owner->GetComponent<TextureRenderer>()` を取り直す**（`ModelRenderer.cpp:89-91`）。
    Component の追加順に描画結果が左右されないようにするため（`GetComponent` が
@@ -134,7 +132,6 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
   `AddComponent<Transform>()` で**自動補完する**。`Collider` と `CameraController` も同じパターン。
 - エラーは例外を投げず `m_lastError` に文字列で蓄積し、`Debug::LogError` へ出す。
 - `GetRenderPass()` の自動切替により、`SetOpacity(0.9f)` としただけで半透明パスへ移る。
-  GhostVision の透過はこの仕組みに乗っている。
 
 ---
 
@@ -188,8 +185,8 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 - **注意点**
   - **形状の振り分けが `GetShapeType()` ではなく `dynamic_cast`**（`DebugRenderer.cpp:79-87`）。
   - **現在のコードに `AddComponent<DebugRenderer>()` の呼び出しは 1 つもない。**
-    `EscapeGoal.cpp:18` / `KeyDoor.cpp:57` / `KeyItem.cpp:23` が `GetComponent<DebugRenderer>()` で
-    取得して表示を切り替える作りになっているだけで、**実質オプション扱いの未装着**。
+    `GetComponent<DebugRenderer>()` で取得する Game 側のコードもなく（前作では脱出地点・鍵・扉が使っていた）、
+    **実質オプション扱いの未装着**。
     デバッグ時に手で付けて使う。
 
 ---
@@ -221,7 +218,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
   | `m_useTransformRotation` | `false`（注視点方式） |
 
 - **依存（cpp）**: `Transform.h` / `Application.h` / `GameObject.h` / `Renderer.h`
-- **被参照**: `PlayerCamera`（継承）、`PlayerController` / `GhostVisionController`（`GetForward()`）、`GameScene`
+- **被参照**: `PlayerCamera`（継承）、`PlayerController`（`GetForward()`）、`GameScene`
 - **設計意図 / 注意点**
   - `Update`（`CameraController.cpp:37-48`）で毎フレーム View と Projection を再構築する。
     画面サイズや Transform の移動に追従させるため。`deltaTime` は `(void)deltaTime` で明示的に未使用。

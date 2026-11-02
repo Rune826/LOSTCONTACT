@@ -61,7 +61,6 @@ flowchart LR
         TRen["TextureRenderer"]
         DRen["DebugRenderer"]
         EEmit["EffectEmitter"]
-        GVT["GhostVisionTarget"]
         BC["BoxCollider / CapsuleCollider<br/>（境界の自動フィット）"]
     end
 
@@ -73,10 +72,8 @@ flowchart LR
     MR -.->|vector で内包| MatR
     MR --> MRen
     MR --> BC
-    MR --> GVT
     SR --> MRen
     SR --> DRen
-    SR --> GVT
     TR --> TRen
     ER --> EEmit
     SR --> EEmit
@@ -140,7 +137,7 @@ flowchart LR
   `Vector3::Transform(offset, OwnerTransform->GetMatrix())`でワールドへ移す。
   `SpawnBox`が全0なら従来どおりOwnerの位置1点から発生する。発生後の粒子はワールド座標に固定される。
 - **上書きの反映**: `SetOverrides()`はResourceの既定値へ上書き値を適用し直すだけで、既存粒子は消さない。
-  そのため毎フレーム呼んで発生範囲を動かしてもよい（`GhostVisionTarget`が使用）。
+  そのため毎フレーム呼んで発生範囲を動かしてもよい（前作の GhostVision が使っていた）。
 - **描画**: `EffectEmitter`のTransparentパスから`DrawEmitter()`を呼ぶ。
   共有動的頂点バッファ、両面ビルボード用RasterizerState、ShaderManager経由の内蔵Shaderを使う。
   同一Emitter内ではビュー空間の奥から手前へ粒子を描く。
@@ -201,8 +198,7 @@ flowchart LR
     （`InputManager.cpp:205-238`）。カーソル表示は `ShowCursor` の内部カウンタを目的の状態まで回す実装
     （`InputManager.cpp:66-76`）。
   - `keyCode` は DirectInput の `DIK_*` 定数。
-- **被参照**: `PlayerController` / `PlayerCamera` / `GhostVisionController` / `GhostVisionReticle` /
-  `EscapeRetryController`
+- **被参照**: `PlayerController` / `PlayerCamera`
 
 ---
 
@@ -241,10 +237,9 @@ flowchart LR
   （`ModelManager.cpp:83` のコメント）。
 - **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）
 - **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
-  - `Assets/Models/LittleGhost_Static.fbx`（プレイヤー、`GameScene.cpp:362`）
-  - `Assets/BuildingKit/FBX/` + ファイル名（`CreateKitPiece`、`GameScene.cpp:157`）。
-    実値は `wall.fbx` / `wall-window-square.fbx` / `floor.fbx` / `roof-flat-center.fbx` /
-    `column-thin.fbx` / `wall-doorway-square.fbx` の **6 種のみ**
+  - `Assets/Models/SampleCube.obj`（仮プレイヤー、`GameScene.cpp:124` の `PlayerModelPath`）
+  - `Assets/BuildingKit/FBX/` + ファイル名（`CreateKitPiece`）。
+    実値は `wall.fbx` / `wall-window-square.fbx` / `floor.fbx` / `column-thin.fbx` の **4 種のみ**
 
 ---
 
@@ -279,15 +274,9 @@ flowchart LR
 | `__engine_builtin_model_lit` | `Shaders/Builtin/ModelLit.hlsl` | `ModelRenderer.cpp:22-23` | `ModelResource::GetInputLayout()` |
 | `__engine_builtin_collider_debug` | `Shaders/Builtin/ColliderDebug.hlsl` | `DebugRenderer.cpp:21-22` | `DebugRenderer.cpp:143-160` のローカル定義（POSITION + COLOR） |
 | `__engine_builtin_effect_billboard` | `Shaders/Builtin/EffectBillboard.hlsl` | `EffectManager.cpp` | `EffectVertex`（POSITION / TEXCOORD0-2 / COLOR0） |
-| `__game_ghost_vision_dissolve` | `Shaders/GhostVision/ModelGhostVisionDissolve.hlsl` | `GhostVisionTarget.cpp:21, 24-25` | `ModelResource::GetInputLayout()` |
-| `__game_ghost_vision_melt` | `Shaders/GhostVision/ModelGhostVisionMelt.hlsl` | `GhostVisionTarget.cpp:22, 26-27` | 同 |
-| `__game_ghost_vision_sand` | `Shaders/GhostVision/ModelGhostVisionSand.hlsl` | `GhostVisionTarget.cpp:23, 28-29` | 同 |
-| `__game_player_ghost_sway` | `Shaders/Player/ModelGhostSway.hlsl` | `PlayerVisualAnimator.cpp:19-20` | `ModelResource::GetInputLayout()` |
 
 命名規約は **Engine 予約が `__engine_builtin_*`、Game 側が `__game_*`**（衝突回避、`DebugRenderer.cpp:20`）。
-
-効果名 → HLSL のマッピングは `GhostVisionTarget.cpp` の 2 つの `switch` 関数が唯一の「表」相当:
-`GetShaderKey(GhostVisionEffectType)`（`:56-67`）と `GetShaderPath(GhostVisionEffectType)`（`:69-80`）。
+現在 Game 側のシェーダーはない（前作の GhostVision・裾揺れ用 4 本は `5187f7f` で削除）。
 
 ### 壊れたキャッシュの自己修復パターン
 
@@ -319,11 +308,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   **再チェックはしない**（`TextureManager.cpp:45-58`）。
 - **呼び出し元**: `TextureRenderer::SetTexture`（`TextureRenderer.cpp:46`）
 - **読み込まれる実パス**
-  - `Assets/BuildingKit/FBX/Textures/colormap.png`（`GameScene.cpp:109` の `KitTexture`、
+  - `Assets/BuildingKit/FBX/Textures/colormap.png`（`GameScene.cpp:91` の `KitTexture`、
     全 kit ピースへ付与）
-  - `Assets/Texture/Ghost 1 to 3_Ghost2_AlbedoTransparency.png`（プレイヤー、`GameScene.cpp:366`）
-  - 未使用: `Ghost 1 to 3_Ghost2_MetallicSmoothness.png` / `Ground.png` /
-    `BuildingKit/Textures/variation-a.png`
+  - 未使用: `Ground.png` / `BuildingKit/Textures/variation-a.png` /
+    `Effects/Textures/SoftDot.png`（未使用の `SampleBurst.json` だけが参照）
 
 ---
 
@@ -360,7 +348,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `Ending` | **コメントアウト（未実装）** |
 
   初期シーンは `Init()` で `SceneType::Game` にハードコードされている（`SceneManager.cpp:10`）。
-- **`ChangeScene` の外部呼び出しは `EscapeRetryController.cpp:58` の 1 箇所だけ**（リトライ = Scene 再生成）。
+- **`ChangeScene` の外部呼び出しは現在ない。** 前作はリトライ（Scene 再生成）で使っていた。
+  企画書のリトライ（Rキーで開始時からやり直す）でも同じく Scene 再生成で実装できる。
 
 ---
 
@@ -411,7 +400,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `sizeof(MaterialData) == 96`。`static_assert(sizeof(MaterialData) % 16 == 0)` で 16 バイト境界を保証
   （`MaterialResource.h:26`）。
   **`EffectHeightBounds` と `EffectParameters` は、元は 16 バイト境界用のパディングだった枠を
-  GhostVision の演出用に転用したもの**（`MaterialResource.h:18-20`）。
+  前作の演出用に転用したもの**（`MaterialResource.h:18-20`）。現在それを読むシェーダーはない。
 - **公開 API**: `MaterialResource() noexcept` / `explicit MaterialResource(const MaterialData&) noexcept` /
   `SetData` / `GetData` / `SetAmbient` / `SetDiffuse` / `SetSpecular` / `SetEmission` /
   `SetShininess` / `SetTextureEnabled(bool)` / `void Apply() const`
@@ -499,8 +488,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   （`ShaderResource` / `TextureResource` はクリアする）。
   `GetMaterial()` は範囲外なら関数内 `static const MaterialResource` を返し、必ず有効な参照を返す。
 - **被参照**: `ModelManager`（キャッシュ）、`ModelRenderer`（`shared_ptr` で保持）、
-  `BoxCollider` / `CapsuleCollider`（`ModelBounds` からサイズ自動フィット）、
-  `GhostVisionTarget::CacheEffectBounds`（`GetBounds()` から掃引の基準値を算出）
+  `BoxCollider` / `CapsuleCollider`（`ModelBounds` からサイズ自動フィット）
 
 ---
 
@@ -527,7 +515,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - フラグ: `D3DCOMPILE_ENABLE_STRICTNESS`、`_DEBUG` 時は
     `| D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION`
   - `pInclude = D3D_COMPILE_STANDARD_FILE_INCLUDE`（`ShaderResource.cpp:95`）。
-    これが `#include "ModelGhostVisionCommon.hlsli"` を解決する
+    これが `#include "ModelLighting.hlsli"` を解決する
   - シェーダーモデルは **`vs_5_0` / `ps_5_0` をハードコード**（`ShaderResource.cpp:152, 185`）
 - **`Load` の順序と失敗時の扱い**
   1. 冒頭で `Unload()`。途中失敗時に前回のシェーダーを使い続けないため
@@ -543,7 +531,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **注意**: `ResolveShaderPath` は `weakly_canonical` を掛けない（`ShaderResource.cpp:24-25`）。
   `ModelResource` / `TextureResource` とパス解決の挙動が微妙に異なる。
 - **被参照**: `ShaderManager`、`ModelRenderer`（`m_defaultShader` / `m_shaderOverride`）、
-  `DebugRenderer`、`GhostVisionTarget`（`m_originalShaderOverride` / `m_effectShader`）、`PlayerVisualAnimator`（`m_swayShader`）
+  `DebugRenderer`
 
 ---
 
