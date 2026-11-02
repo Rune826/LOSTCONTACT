@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <vector>
 #include "../../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
 #include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
 #include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
@@ -13,6 +14,9 @@
 #include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 #include "../../../Engine/Renderer/Renderer.h"
 #include "../../../Engine/Utility/DebugUI.h"
+#include "../../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
+#include "../../Component/EnemyController/EnemyController.h"
+#include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
 
@@ -127,6 +131,17 @@ namespace {
 	constexpr float SampleCubeSize = 20.0f;
 	constexpr float PlayerStartHeight = 5.0f;
 
+	// 仮の鬼はプレイヤーと同じ背丈の箱。紺色の体に、正面(+Z)の目の高さへ黄色い帯を付けて向きを示す。
+	const Engine::Color EnemyBodyColor(0.25f, 0.30f, 0.65f, 1.0f);
+	const Engine::Color EnemyVisorColor(1.0f, 0.85f, 0.2f, 1.0f);
+	constexpr float EnemyVisorWidth = 24.0f;
+	constexpr float EnemyVisorHeight = 8.0f;
+	constexpr float EnemyVisorDepth = 6.0f;
+	// 企画書「鬼の視界」の目の高さ。帯の中心もここへそろえる。
+	constexpr float EnemyEyeHeight = 80.0f;
+	// 気づきゲージは頭の少し上に出す。
+	constexpr float EnemyGaugeHeight = PlayerHeight + 20.0f;
+
 	Engine::Vector3 GridPosition(int column, int row)
 	{
 		// 左上の区画の中心が(0, 0, 0)となり、壁の境界は区画幅の半分ずつずれる。
@@ -171,6 +186,52 @@ namespace {
 		auto* collider = floor->AddComponent<BoxCollider>(floor->GetComponent<ModelRenderer>());
 		ConfigureStaticGround(collider);
 		return floor;
+	}
+
+	// 巡回路を歩く仮の鬼。視界で主人公を探し、頭上に気づきゲージを出す。
+	// playerは見る相手の非所有Transform。鬼はプレイヤーより先に破棄する。
+	std::unique_ptr<Engine::GameObject> CreateEnemy(
+		const char* label,
+		std::vector<Engine::Vector3> waypoints,
+		Transform* player)
+	{
+		auto enemy = std::make_unique<Engine::GameObject>();
+		enemy->AddComponent<Transform>(waypoints.empty() ? Engine::Vector3::Zero : waypoints.front());
+
+		// 見た目はプレイヤーと同じ立方体を伸ばして使い、拡散色だけを個体ごとに変える。
+		auto* body = enemy->AddComponent<ModelRenderer>(PlayerModelPath);
+		body->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(
+				PlayerRadius * 2.0f / SampleCubeSize,
+				PlayerHeight / SampleCubeSize,
+				PlayerRadius * 2.0f / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, PlayerHeight * 0.5f, 0.0f));
+		body->SetDiffuseColorOverride(EnemyBodyColor);
+		auto* visor = enemy->AddComponent<ModelRenderer>(PlayerModelPath);
+		visor->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(
+				EnemyVisorWidth / SampleCubeSize,
+				EnemyVisorHeight / SampleCubeSize,
+				EnemyVisorDepth / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, EnemyEyeHeight, PlayerRadius));
+		visor->SetDiffuseColorOverride(EnemyVisorColor);
+
+		// 鬼はTransformで動かす固定物として扱い、プレイヤーだけを押し戻す。壁との判定は持たない。
+		auto* collider = enemy->AddComponent<CapsuleCollider>(
+			PlayerRadius, PlayerHeight, Engine::Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
+		collider->SetTag(ObjectType::Enemy);
+		collider->SetLayer(CollisionLayer::Enemy);
+		collider->SetLayerMask(LayerMask::FromLayer(CollisionLayer::Player));
+		collider->SetStatic(true);
+
+		// EnemyControllerとEnemyAwarenessHudがInitでEnemyVisionを参照するため、視界を先に追加する。
+		auto* vision = enemy->AddComponent<Game::Component::EnemyVision>(player);
+		vision->SetDebugLabel(label);
+		vision->SetEyeHeight(EnemyEyeHeight);
+		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
+		enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
+		enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
+		return enemy;
 	}
 }
 
@@ -263,6 +324,15 @@ namespace Game {
 					m_stageObjects.push_back(std::move(pillar));
 				}
 			}
+
+			// 仮の鬼を2体置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
+			// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。
+			Transform* playerTransform = m_player->GetComponent<Transform>();
+			m_enemies.push_back(CreateEnemy("鬼A", {
+				GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9),
+				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform));
+			m_enemies.push_back(CreateEnemy("鬼B", {
+				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform));
 		}
 		void GameScene::Update(float deltaTime)
 		{
@@ -280,8 +350,9 @@ namespace Game {
 			m_lightDebugFunctionId = 0;
 
 			// Colliderを含む全GameObjectを破棄し、各Managerへの登録も解除する。
-			// Playerへの参照を持つカメラを、Playerより先に破棄する。
+			// Playerへの参照を持つカメラと鬼を、Playerより先に破棄する。
 			m_camera.reset();
+			m_enemies.clear();
 			m_player.reset();
 			m_stageObjects.clear();
 			m_grounds.clear();

@@ -1,0 +1,323 @@
+#include "EnemyVision.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <utility>
+
+#include "../../Utility/ScreenProjection.h"
+#include "../../../Engine/Collision/CollisionTypes.h"
+#include "../../../Engine/Component/Collider/LayerMask.h"
+#include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
+#include "../../../Engine/Utility/DebugUI.h"
+
+namespace Game {
+	namespace Component {
+		namespace {
+			constexpr float DirectionEpsilon = 1.0e-6f;
+
+			// 視線を遮るレイヤー。カメラの壁回避と同じく、壁・柱と床を遮蔽物にする。
+			constexpr Engine::LayerMask SightBlockMask =
+				Engine::LayerMask::FromLayers({
+					Engine::CollisionLayer::Wall,
+					Engine::CollisionLayer::Ground });
+
+			// デバッグ表示の扇形。床から少し浮かせ、床面と重なって見えなくならないようにする。
+			constexpr float FanHeight = 2.0f;
+			constexpr int FanSegments = 16;
+			constexpr ImU32 FanIdleColor = IM_COL32(80, 220, 120, 200);
+			constexpr ImU32 FanNoticeColor = IM_COL32(255, 210, 60, 230);
+			constexpr ImU32 FanFoundColor = IM_COL32(235, 60, 50, 255);
+
+			bool IsFinitePositive(float value) noexcept
+			{
+				return std::isfinite(value) && value > 0.0f;
+			}
+		}
+
+		EnemyVision::EnemyVision(Engine::Component::Transform* target) noexcept
+			: m_target(target)
+		{
+		}
+
+		void EnemyVision::Init()
+		{
+			ResolveTransform();
+			// UI側にthisを残さないよう、登録IDはUninitまで保持する。
+			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
+				[this]() {
+					DrawDebugUI();
+				});
+		}
+
+		void EnemyVision::LateUpdate(float deltaTime)
+		{
+			if (!m_transform) {
+				ResolveTransform();
+			}
+			if (!m_transform || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+				return;
+			}
+
+			float distance = 0.0f;
+			m_canSeeTarget = CheckSight(distance);
+			if (m_canSeeTarget) {
+				m_lastDistance = distance;
+				m_lastSeenPosition = m_target->GetPosition();
+				m_hasLastSeenPosition = true;
+				// 近いほど短い秒数で満タンになる。
+				m_awareness += deltaTime / GetFillSeconds(distance);
+			}
+			else {
+				m_awareness -= deltaTime / m_drainSeconds;
+			}
+			m_awareness = std::clamp(m_awareness, 0.0f, 1.0f);
+		}
+
+		void EnemyVision::Uninit()
+		{
+			// DebugUIが先に終了していても、解除APIは安全に何もしない。
+			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
+			m_debugFunctionId = Engine::InvalidDebugFunctionId;
+			m_transform = nullptr;
+			m_target = nullptr;
+			m_awareness = 0.0f;
+			m_canSeeTarget = false;
+			m_hasLastSeenPosition = false;
+		}
+
+		void EnemyVision::SetTarget(Engine::Component::Transform* target) noexcept
+		{
+			m_target = target;
+			if (!m_target) {
+				m_canSeeTarget = false;
+			}
+		}
+
+		void EnemyVision::SetViewDistance(float distance) noexcept
+		{
+			if (IsFinitePositive(distance)) {
+				m_viewDistance = distance;
+			}
+		}
+
+		void EnemyVision::SetHalfAngle(float radians) noexcept
+		{
+			// 真後ろまで含めると扇形の判定にならないため、180度未満に限る。
+			if (IsFinitePositive(radians) && radians < Engine::PI) {
+				m_halfAngle = radians;
+			}
+		}
+
+		void EnemyVision::SetEyeHeight(float height) noexcept
+		{
+			if (std::isfinite(height)) {
+				m_eyeHeight = height;
+			}
+		}
+
+		void EnemyVision::SetTargetSightHeights(float headHeight, float chestHeight) noexcept
+		{
+			if (std::isfinite(headHeight) && std::isfinite(chestHeight)) {
+				m_targetHeadHeight = headHeight;
+				m_targetChestHeight = chestHeight;
+			}
+		}
+
+		void EnemyVision::SetFillSeconds(
+			float nearDistance, float nearFillSeconds, float farFillSeconds) noexcept
+		{
+			if (std::isfinite(nearDistance) && nearDistance >= 0.0f &&
+				IsFinitePositive(nearFillSeconds) && IsFinitePositive(farFillSeconds)) {
+				m_nearDistance = nearDistance;
+				m_nearFillSeconds = nearFillSeconds;
+				m_farFillSeconds = farFillSeconds;
+			}
+		}
+
+		void EnemyVision::SetDrainSeconds(float seconds) noexcept
+		{
+			if (IsFinitePositive(seconds)) {
+				m_drainSeconds = seconds;
+			}
+		}
+
+		void EnemyVision::SetDebugLabel(std::string label)
+		{
+			m_debugLabel = std::move(label);
+		}
+
+		void EnemyVision::ResolveTransform() noexcept
+		{
+			Engine::GameObject* owner = GetOwner();
+			m_transform = owner
+				? owner->GetComponent<Engine::Component::Transform>()
+				: nullptr;
+		}
+
+		bool EnemyVision::CheckSight(float& outDistance)
+		{
+			if (!m_transform || !m_target) {
+				return false;
+			}
+
+			// 扇形は水平面で判定し、高さの差は視線のレイだけで扱う。
+			const Engine::Vector3 position = m_transform->GetPosition();
+			const Engine::Vector3 targetPosition = m_target->GetPosition();
+			Engine::Vector3 toTarget = targetPosition - position;
+			toTarget.y = 0.0f;
+			const float distance = toTarget.Length();
+			if (!std::isfinite(distance) || distance > m_viewDistance) {
+				return false;
+			}
+			// 重なるほど近ければ向きに関係なく見えているものとし、正規化の失敗も避ける。
+			if (distance > DirectionEpsilon) {
+				const Engine::Vector3 forward = GetForward();
+				const float cosine = forward.Dot(toTarget / distance);
+				if (cosine < std::cos(m_halfAngle)) {
+					return false;
+				}
+			}
+
+			// 頭と胴のどちらかへ視線が通れば見えている。物陰から頭だけ出ていても見つかる。
+			const Engine::Vector3 eye = position + Engine::Vector3(0.0f, m_eyeHeight, 0.0f);
+			const std::array<float, 2> sightHeights = { m_targetHeadHeight, m_targetChestHeight };
+			for (const float height : sightHeights) {
+				if (IsLineClear(eye, targetPosition + Engine::Vector3(0.0f, height, 0.0f))) {
+					outDistance = distance;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool EnemyVision::IsLineClear(const Engine::Vector3& from, const Engine::Vector3& to)
+		{
+			Engine::Vector3 direction = to - from;
+			const float length = direction.Length();
+			if (!std::isfinite(length)) {
+				return false;
+			}
+			if (length <= DirectionEpsilon) {
+				return true;
+			}
+			direction /= length;
+
+			// 主人公と鬼は遮蔽レイヤーに含まれないので、自身や相手のColliderを除外する指定は不要。
+			Engine::Collision::RaycastHit hit;
+			const bool blocked = Engine::Manager::ColliderManager::Instance().Raycast(
+				from,
+				direction,
+				length,
+				SightBlockMask,
+				hit);
+			return !blocked;
+		}
+
+		float EnemyVision::GetFillSeconds(float distance) const noexcept
+		{
+			const float range = m_viewDistance - m_nearDistance;
+			if (range <= DirectionEpsilon) {
+				return m_nearFillSeconds;
+			}
+			const float ratio = std::clamp((distance - m_nearDistance) / range, 0.0f, 1.0f);
+			return m_nearFillSeconds + (m_farFillSeconds - m_nearFillSeconds) * ratio;
+		}
+
+		Engine::Vector3 EnemyVision::GetForward() const noexcept
+		{
+			if (!m_transform) {
+				return Engine::Vector3::UnitZ;
+			}
+			Engine::Vector3 forward = Engine::Vector3::Transform(
+				Engine::Vector3::UnitZ, m_transform->GetRotation());
+			forward.y = 0.0f;
+			if (forward.LengthSquared() <= DirectionEpsilon) {
+				return Engine::Vector3::UnitZ;
+			}
+			forward.Normalize();
+			return forward;
+		}
+
+		void EnemyVision::DrawDebugUI()
+		{
+			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
+			const std::string title = m_debugLabel + " 視界デバッグ";
+			if (ImGui::Begin(title.c_str())) {
+				ImGui::Text("気づき: %.2f", m_awareness);
+				ImGui::Text("見えている: %s", m_canSeeTarget ? "はい" : "いいえ");
+				ImGui::Text("最後に見えた距離: %.1f", m_lastDistance);
+				ImGui::Checkbox("視界の扇形を表示", &m_isFanVisible);
+
+				ImGui::Separator();
+				float viewDistance = m_viewDistance;
+				if (ImGui::SliderFloat("見える距離", &viewDistance, 50.0f, 1500.0f, "%.0f")) {
+					SetViewDistance(viewDistance);
+				}
+				float halfAngleDegrees = DirectX::XMConvertToDegrees(m_halfAngle);
+				if (ImGui::SliderFloat("左右の角度", &halfAngleDegrees, 5.0f, 90.0f, "%.0f°")) {
+					SetHalfAngle(DirectX::XMConvertToRadians(halfAngleDegrees));
+				}
+				float nearFill = m_nearFillSeconds;
+				float farFill = m_farFillSeconds;
+				bool fillChanged = ImGui::SliderFloat("近距離の満タン秒", &nearFill, 0.1f, 5.0f, "%.2f");
+				fillChanged |= ImGui::SliderFloat("最遠の満タン秒", &farFill, 0.1f, 10.0f, "%.2f");
+				if (fillChanged) {
+					SetFillSeconds(m_nearDistance, nearFill, farFill);
+				}
+				float drain = m_drainSeconds;
+				if (ImGui::SliderFloat("空になる秒", &drain, 0.1f, 10.0f, "%.2f")) {
+					SetDrainSeconds(drain);
+				}
+			}
+			ImGui::End();
+
+			if (m_isFanVisible) {
+				DrawViewFan();
+			}
+		}
+
+		void EnemyVision::DrawViewFan()
+		{
+			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+			if (!drawList || !m_transform) {
+				return;
+			}
+
+			const ImU32 color = m_awareness >= 1.0f
+				? FanFoundColor
+				: (m_awareness > 0.0f ? FanNoticeColor : FanIdleColor);
+			const float thickness = 2.0f * Utility::GetUiScale();
+			const Engine::Vector3 center =
+				m_transform->GetPosition() + Engine::Vector3(0.0f, FanHeight, 0.0f);
+			const Engine::Vector3 forward = GetForward();
+			const float forwardYaw = std::atan2(forward.x, forward.z);
+
+			// 扇形の外周を線分でつなぎ、両端から中心へ戻す。カメラの後ろにかかる線分は描かない。
+			const auto pointAt = [&](float yaw) {
+				return center + Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw)) * m_viewDistance;
+			};
+			const auto drawSegment = [&](const Engine::Vector3& from, const Engine::Vector3& to) {
+				ImVec2 screenFrom;
+				ImVec2 screenTo;
+				if (Utility::ProjectToScreen(from, screenFrom) &&
+					Utility::ProjectToScreen(to, screenTo)) {
+					drawList->AddLine(screenFrom, screenTo, color, thickness);
+				}
+			};
+
+			Engine::Vector3 previous = pointAt(forwardYaw - m_halfAngle);
+			drawSegment(center, previous);
+			for (int index = 1; index <= FanSegments; ++index) {
+				const float ratio = static_cast<float>(index) / static_cast<float>(FanSegments);
+				const Engine::Vector3 current =
+					pointAt(forwardYaw - m_halfAngle + m_halfAngle * 2.0f * ratio);
+				drawSegment(previous, current);
+				previous = current;
+			}
+			drawSegment(previous, center);
+		}
+	} // namespace Component
+} // namespace Game

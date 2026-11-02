@@ -57,6 +57,18 @@
     <ClCompile Include="Source\Engine\GameObject\GameObject.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemyAwarenessHud\EnemyAwarenessHud.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemyController\EnemyController.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemyVision\EnemyVision.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Utility\ScreenProjection.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -196,6 +208,18 @@
     </ClInclude>
     <ClInclude Include="Source\Engine\GameObject\GameObject.h">
       <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemyAwarenessHud\EnemyAwarenessHud.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemyController\EnemyController.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemyVision\EnemyVision.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Utility\ScreenProjection.h">
+      <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h">
       <Filter>Game</Filter>
