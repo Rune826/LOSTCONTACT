@@ -79,6 +79,11 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
   - 見た目用の追加行列: `SetPoseOffset(const Matrix4x4&)` / `GetPoseOffset()` / `ClearPoseOffset()`
     （`ModelRenderer.h:56-66`、既定は `Matrix4x4::Identity`）
   - 透明度: `SetOpacity(float)`（0〜1 にクランプ、非有限は無視）/ `GetOpacity()`
+  - 拡散色の置き換え: `SetDiffuseColorOverride(const Color&)` / `ClearDiffuseColorOverride()` /
+    `HasDiffuseColorOverride()` / `GetDiffuseColorOverride()`（`ModelRenderer.h:75`）。
+    設定中は全メッシュの `MaterialData::Diffuse` の RGB だけを指定色に置き換える（`ModelRenderer.cpp:111`）。
+    α は元のマテリアルと透明度に従う。共有 `ModelResource` は書き換えないので、同じモデルを個体ごとに色分けできる。
+    `Uninit()` で解除される
   - 演出: `SetEffectParameters(const Vector4&)` / `GetEffectParameters()` /
     `SetEffectHeightBounds(const Vector2&)` / `GetEffectHeightBounds()` / `ClearEffectParameters()`
   - シェーダー差し替え: `bool SetShaderOverride(std::shared_ptr<ShaderResource>)` /
@@ -103,7 +108,8 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
    `m_poseOffset` は補正回転で向きをそろえた後の GameObject ローカル空間（+Z = 前）で掛かるため、
    前傾・旋回傾き・伸縮・上下の揺れをモデルの元の向きを気にせず書ける。
    Transform・Collider・カメラには影響せず、`Uninit()` で Identity に戻る。
-   `GameScene` は仮プレイヤーの立方体を、この追加行列だけで縦長に変形している（Transform の Scale は 1 のまま）。
+   `GameScene` は仮プレイヤーと仮の鬼の立方体を、この追加行列だけで縦長に変形している（Transform の Scale は 1 のまま）。
+   1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、鬼は体と正面の帯を別の `ModelRenderer` で描いている。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
 3. **毎 Draw で `m_owner->GetComponent<TextureRenderer>()` を取り直す**（`ModelRenderer.cpp:89-91`）。
    Component の追加順に描画結果が左右されないようにするため（`GetComponent` が
