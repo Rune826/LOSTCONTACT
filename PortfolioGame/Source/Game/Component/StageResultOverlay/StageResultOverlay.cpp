@@ -1,0 +1,153 @@
+#include "StageResultOverlay.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../StageFlow/StageFlow.h"
+#include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/DebugUI.h"
+
+namespace Game {
+	namespace Component {
+		namespace {
+			constexpr float DefaultFadeDuration = 0.5f;
+			constexpr float MaximumBackgroundOpacity = 0.6f;
+			constexpr float RetryInstructionSpacing = 24.0f;
+			constexpr const char* CaughtMessage = "つかまった";
+			constexpr const char* RetryInstruction = "Rキーでリトライ";
+			// 捕まった時の見出しは、明るい床の上でも危険と分かる赤みのある白にする。
+			constexpr ImVec4 CaughtTitleColor(1.0f, 0.55f, 0.5f, 1.0f);
+		}
+
+		StageResultOverlay::StageResultOverlay(float fadeDuration) noexcept
+			: m_fadeDuration(
+				std::isfinite(fadeDuration) && fadeDuration > 0.0f
+					? fadeDuration
+					: DefaultFadeDuration)
+		{
+		}
+
+		void StageResultOverlay::Init()
+		{
+			Engine::GameObject* owner = GetOwner();
+			m_stageFlow = owner
+				? owner->GetComponent<StageFlow>()
+				: nullptr;
+			if (!m_stageFlow) {
+				Engine::LogError("StageResultOverlayには、先に追加したStageFlowが必要です。");
+				SetActive(false);
+				return;
+			}
+
+			// 製品表示専用リストへ登録し、Debug Windowとは独立した描画順で呼び出してもらう。
+			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
+				[this]() {
+					DrawOverlay();
+				});
+		}
+
+		void StageResultOverlay::LateUpdate(float deltaTime)
+		{
+			if (!m_stageFlow || !m_stageFlow->IsFinished()) {
+				// Scene生成直後は必ず非表示から始め、古いSceneの進行率を持ち越さない。
+				m_elapsedTime = 0.0f;
+				m_opacity = 0.0f;
+				m_isVisible = false;
+				return;
+			}
+
+			// StageFlowは同じGameObjectで先にLateUpdateするので、捕まったフレームから表示を始められる。
+			m_isVisible = true;
+			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || m_opacity >= 1.0f) {
+				return;
+			}
+			m_elapsedTime = (std::min)(m_elapsedTime + deltaTime, m_fadeDuration);
+			m_opacity = std::clamp(m_elapsedTime / m_fadeDuration, 0.0f, 1.0f);
+		}
+
+		void StageResultOverlay::Uninit()
+		{
+			// DebugUI終了後に呼ばれても解除APIは安全に何もしない。
+			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
+			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			m_stageFlow = nullptr;
+			m_elapsedTime = 0.0f;
+			m_opacity = 0.0f;
+			m_isVisible = false;
+		}
+
+		void StageResultOverlay::DrawOverlay()
+		{
+			if (!m_isVisible || m_opacity <= 0.0f || !m_stageFlow || !ImGui::GetCurrentContext()) {
+				return;
+			}
+			ImGuiViewport* viewport = ImGui::GetMainViewport();
+			if (!viewport || viewport->Size.x <= 0.0f || viewport->Size.y <= 0.0f) {
+				return;
+			}
+
+			// 結果ごとの見出し。勝ち（クリア）を追加するときはここへ分岐を足す。
+			const char* title = CaughtMessage;
+			ImVec4 titleColor = CaughtTitleColor;
+			titleColor.w = m_opacity;
+
+			// 現在のViewport全体へ追従させ、解像度変更後も画面中央を保つ。
+			ImGui::SetNextWindowPos(viewport->Pos);
+			ImGui::SetNextWindowSize(viewport->Size);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+			ImGui::PushStyleColor(
+				ImGuiCol_WindowBg,
+				ImVec4(0.0f, 0.0f, 0.0f, MaximumBackgroundOpacity * m_opacity));
+
+			constexpr ImGuiWindowFlags WindowFlags =
+				ImGuiWindowFlags_NoDecoration |
+				ImGuiWindowFlags_NoMove |
+				ImGuiWindowFlags_NoSavedSettings |
+				ImGuiWindowFlags_NoInputs |
+				ImGuiWindowFlags_NoNav |
+				ImGuiWindowFlags_NoBringToFrontOnFocus |
+				ImGuiWindowFlags_NoFocusOnAppearing;
+
+			if (ImGui::Begin("##StageResultOverlay", nullptr, WindowFlags)) {
+				ImFont* titleFont = Engine::DebugUI::GetOverlayTitleFont();
+				if (titleFont) {
+					ImGui::PushFont(titleFont);
+				}
+				const ImVec2 titleSize = ImGui::CalcTextSize(title);
+				const ImVec2 titlePosition(
+					(std::max)(0.0f, (viewport->Size.x - titleSize.x) * 0.5f),
+					(std::max)(0.0f, (viewport->Size.y - titleSize.y) * 0.5f));
+				ImGui::SetCursorPos(titlePosition);
+				ImGui::PushStyleColor(ImGuiCol_Text, titleColor);
+				ImGui::TextUnformatted(title);
+				ImGui::PopStyleColor();
+				if (titleFont) {
+					ImGui::PopFont();
+				}
+
+				if (IsFadeComplete()) {
+					// 暗転し終わってから案内を出し、途中のR入力を誘わないようにする。
+					ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
+					if (instructionFont) {
+						ImGui::PushFont(instructionFont);
+					}
+					const ImVec2 instructionSize = ImGui::CalcTextSize(RetryInstruction);
+					ImGui::SetCursorPos(ImVec2(
+						(std::max)(0.0f, (viewport->Size.x - instructionSize.x) * 0.5f),
+						titlePosition.y + titleSize.y + RetryInstructionSpacing));
+					ImGui::TextUnformatted(RetryInstruction);
+					if (instructionFont) {
+						ImGui::PopFont();
+					}
+				}
+			}
+			ImGui::End();
+
+			ImGui::PopStyleColor();
+			ImGui::PopStyleVar(3);
+		}
+	} // namespace Component
+} // namespace Game

@@ -24,6 +24,7 @@ namespace Game {
 		private:
 			std::unique_ptr<GameObject> m_camera;	// カメラオブジェクト
 			std::unique_ptr<GameObject> m_player;	// プレイヤーオブジェクト
+			std::unique_ptr<GameObject> m_stageFlow;	// 勝敗・結果表示・リトライ。Playerと鬼を参照するため最初に破棄する
 			std::vector<std::unique_ptr<GameObject>> m_enemies;	// 鬼。Playerを見るため、Playerより先に破棄する
 			std::vector<std::unique_ptr<GameObject>> m_stageObjects;	// 部屋の壁・柱
 			std::vector<std::unique_ptr<GameObject>> m_grounds;	// 地面オブジェクトの配列

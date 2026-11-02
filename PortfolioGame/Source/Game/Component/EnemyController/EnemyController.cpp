@@ -113,7 +113,7 @@ namespace Game {
 			if (!m_transform || !m_vision) {
 				ResolveComponents();
 			}
-			if (!m_transform || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+			if (!m_transform || m_isHalted || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
 				return;
 			}
 
@@ -153,6 +153,7 @@ namespace Game {
 			m_transform = nullptr;
 			m_vision = nullptr;
 			m_state = State::Patrol;
+			m_isHalted = false;
 			m_waitTimer = 0.0f;
 			m_searchPoints.clear();
 		}

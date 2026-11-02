@@ -19,6 +19,9 @@
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
+#include "../../Component/RetryController/RetryController.h"
+#include "../../Component/StageFlow/StageFlow.h"
+#include "../../Component/StageResultOverlay/StageResultOverlay.h"
 
 using namespace Engine::Component;
 using namespace Engine::Manager;
@@ -142,6 +145,13 @@ namespace {
 	constexpr float EnemyEyeHeight = 80.0f;
 	// 気づきゲージは頭の少し上に出す。
 	constexpr float EnemyGaugeHeight = PlayerHeight + 20.0f;
+	// 追跡で止まる距離。主人公と鬼の体（半径15ずつ）が触れる手前。
+	constexpr float EnemyChaseStopDistance = PlayerRadius * 2.0f + 5.0f;
+
+	// 企画書「捕獲とリトライ（初版の値）」。追跡で止まる距離より大きくし、追いつけば必ず捕まるようにする。
+	constexpr float CaptureDistance = 40.0f;
+	static_assert(CaptureDistance >= EnemyChaseStopDistance, "捕獲距離は追跡で止まる距離以上にしてください。");
+	constexpr float ResultFadeSeconds = 0.5f;
 
 	Engine::Vector3 GridPosition(int column, int row)
 	{
@@ -236,8 +246,8 @@ namespace {
 		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
 		auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
 		controller->SetDebugLabel(label);
-		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる（捕獲は未実装）。
-		controller->SetChaseStopDistance(PlayerRadius * 2.0f + 5.0f);
+		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
+		controller->SetChaseStopDistance(EnemyChaseStopDistance);
 		enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
 		return enemy;
 	}
@@ -341,6 +351,19 @@ namespace Game {
 				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform));
 			m_enemies.push_back(CreateEnemy("鬼B", 1, {
 				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform));
+
+			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため最後に作る。
+			m_stageFlow = std::make_unique<GameObject>();
+			auto* stageFlow = m_stageFlow->AddComponent<Game::Component::StageFlow>(
+				playerTransform,
+				m_player->GetComponent<Game::Component::PlayerController>());
+			stageFlow->SetCaptureDistance(CaptureDistance);
+			for (const auto& enemy : m_enemies) {
+				stageFlow->AddEnemy(enemy->GetComponent<Game::Component::EnemyController>());
+			}
+			// 表示とリトライはInitでStageFlowを参照するため、StageFlowの後に追加する。
+			m_stageFlow->AddComponent<Game::Component::StageResultOverlay>(ResultFadeSeconds);
+			m_stageFlow->AddComponent<Game::Component::RetryController>();
 		}
 		void GameScene::Update(float deltaTime)
 		{
@@ -358,7 +381,8 @@ namespace Game {
 			m_lightDebugFunctionId = 0;
 
 			// Colliderを含む全GameObjectを破棄し、各Managerへの登録も解除する。
-			// Playerへの参照を持つカメラと鬼を、Playerより先に破棄する。
+			// 主人公と鬼を参照するステージ進行を最初に、Playerへの参照を持つカメラと鬼をPlayerより先に破棄する。
+			m_stageFlow.reset();
 			m_camera.reset();
 			m_enemies.clear();
 			m_player.reset();

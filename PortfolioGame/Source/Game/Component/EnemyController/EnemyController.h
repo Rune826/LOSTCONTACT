@@ -41,6 +41,10 @@ namespace Game {
 
 			State GetState() const noexcept { return m_state; }
 
+			// trueの間は移動も向き直りも状態の変化もしない。捕獲後に全ての鬼を止めるために使う。
+			void SetHalted(bool halted) noexcept { m_isHalted = halted; }
+			bool IsHalted() const noexcept { return m_isHalted; }
+
 			// 巡回・捜索で歩く速さと、追跡の速さ（units/s）。
 			void SetPatrolSpeed(float speed) noexcept;
 			float GetPatrolSpeed() const noexcept { return m_patrolSpeed; }
@@ -122,6 +126,7 @@ namespace Game {
 			Engine::Vector3 m_moveTarget = Engine::Vector3::Zero;	// デバッグ表示用。
 
 			State m_state = State::Patrol;
+			bool m_isHalted = false;
 			std::string m_debugLabel = "鬼";
 			std::uint64_t m_debugFunctionId = 0;
 		};
