@@ -89,7 +89,8 @@ namespace Game {
 
 			// キーボードの代わりに使う移動入力（前後・左右は-1～1、runは走るキー）。自己検証や演出から動かす時に使う。
 			// 設定中はWASDとShiftを読まない。Ctrlのしゃがみ切り替えは読む。
-			void SetScriptedInput(float forward, float right, bool run) noexcept;
+			// worldSpaceがtrueなら、カメラの向きではなく世界の+Zを前、+Xを右として動く（カメラが回っても結果が変わらない）。
+			void SetScriptedInput(float forward, float right, bool run, bool worldSpace = false) noexcept;
 			void ClearScriptedInput() noexcept { m_hasScriptedInput = false; }
 			// 直前のUpdateで、Shiftを押しながら移動入力があり走っていたか。
 			bool IsRunning() const noexcept { return m_isRunning; }
@@ -132,6 +133,7 @@ namespace Game {
 			float m_scriptedForward = 0.0f;
 			float m_scriptedRight = 0.0f;
 			bool m_scriptedRun = false;
+			bool m_scriptedWorldSpace = false;
 			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component

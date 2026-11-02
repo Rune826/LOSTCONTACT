@@ -153,6 +153,16 @@ namespace {
 	constexpr float LockerUseDistance = 60.0f;
 	constexpr float LockerFrontGap = 5.0f;
 
+	// 目標地点（企画書「クリア条件（初版の値）」）。仮の部屋の北東の隅（区画(4,4)の中心）に、幅60の光る床の印を置き、
+	// 遠くからも見えるよう、印の上に薄く光る柱を立てる。主人公の体が印に触れたらクリア。
+	const Engine::Vector3 GoalCenter(600.0f, 0.0f, 600.0f);
+	constexpr float GoalHalfSize = 30.0f;
+	constexpr float GoalPlateHeight = 1.0f;
+	constexpr float GoalPillarWidth = 24.0f;
+	constexpr float GoalPillarHeight = 160.0f;
+	constexpr float GoalPillarOpacity = 0.35f;
+	const Engine::Color GoalColor(1.0f, 0.9f, 0.35f, 1.0f);
+
 	// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
 	constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
 
@@ -264,6 +274,26 @@ namespace {
 		locker->AddComponent<Game::Component::HidingSpot>(
 			LockerSize.z * 0.5f + PlayerRadius + LockerFrontGap, LockerUseDistance);
 		return locker;
+	}
+
+	// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
+	std::unique_ptr<Engine::GameObject> CreateGoalMarker()
+	{
+		auto goal = std::make_unique<Engine::GameObject>();
+		goal->AddComponent<Transform>(GoalCenter);
+		auto* plate = goal->AddComponent<ModelRenderer>(PlayerModelPath);
+		// 床（上面Y=0）と重なってちらつかないよう、印は床から少しだけ浮かせる。
+		plate->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(GoalHalfSize * 2.0f / SampleCubeSize, GoalPlateHeight / SampleCubeSize, GoalHalfSize * 2.0f / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPlateHeight * 0.5f + 0.5f, 0.0f));
+		plate->SetDiffuseColorOverride(GoalColor);
+		auto* pillar = goal->AddComponent<ModelRenderer>(PlayerModelPath);
+		pillar->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(GoalPillarWidth / SampleCubeSize, GoalPillarHeight / SampleCubeSize, GoalPillarWidth / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPillarHeight * 0.5f, 0.0f));
+		pillar->SetDiffuseColorOverride(GoalColor);
+		pillar->SetOpacity(GoalPillarOpacity);
+		return goal;
 	}
 
 	// 巡回路を歩く仮の鬼。視界で主人公を探し、頭上に気づきゲージを出す。
@@ -420,6 +450,9 @@ namespace Game {
 				}
 			}
 
+			// 目標地点の見た目。
+			m_stageObjects.push_back(CreateGoalMarker());
+
 			// 隠れ場所を2か所置く。西の外壁の前で東を向くものと、北の外壁の前で南を向くもの。
 			// どちらも鬼の巡回路（X=0・Z=600の列）とは重ならない。
 			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
@@ -452,6 +485,7 @@ namespace Game {
 				playerController);
 			stageFlow->SetCaptureDistance(CaptureDistance);
 			stageFlow->SetPlayerHiding(playerHiding);
+			stageFlow->SetGoal(GoalCenter, GoalHalfSize, PlayerRadius);
 			for (const auto& enemy : m_enemies) {
 				stageFlow->AddEnemy(enemy->GetComponent<Game::Component::EnemyController>());
 			}

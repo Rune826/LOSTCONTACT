@@ -8,7 +8,7 @@ namespace Game {
 	namespace Component {
 		class StageFlow;
 
-		// ステージの決着後、画面を暗くして中央に結果（捕まった時は「つかまった」）を出す製品表示。
+		// ステージの決着後、画面を暗くして中央に結果（捕まった時は「つかまった」、クリアした時は「クリア」）を出す製品表示。
 		// 暗転し終わると「Rキーでリトライ」を添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 同じGameObjectへStageFlowを先に追加しておく。
 		class StageResultOverlay final : public Engine::Component::Component {

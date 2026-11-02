@@ -36,12 +36,53 @@ namespace Game {
 				return;
 			}
 
+			// 捕まるのと同じフレームならクリアを優先するため、先に目標地点を調べる。
+			if (IsTouchingGoal()) {
+				Finish(Result::Cleared);
+				return;
+			}
 			for (const EnemyController* enemy : m_enemies) {
 				if (enemy && IsCaughtBy(*enemy)) {
-					FinishAsCaught();
+					Finish(Result::Caught);
 					return;
 				}
 			}
+		}
+
+		void StageFlow::SetGoal(const Engine::Vector3& center, float halfSize, float playerRadius) noexcept
+		{
+			if (std::isfinite(halfSize) && halfSize > 0.0f && std::isfinite(playerRadius) && playerRadius >= 0.0f) {
+				m_goalCenter = center;
+				m_goalHalfSize = halfSize;
+				m_playerRadius = playerRadius;
+				m_hasGoal = true;
+			}
+		}
+
+		void StageFlow::ResetResult() noexcept
+		{
+			m_result = Result::Playing;
+			if (m_playerController) {
+				m_playerController->SetControlEnabled(true);
+			}
+			if (m_playerHiding) {
+				m_playerHiding->SetLocked(false);
+			}
+		}
+
+		bool StageFlow::IsTouchingGoal() const noexcept
+		{
+			if (!m_hasGoal || !m_player) {
+				return false;
+			}
+			// 隠れている間は目標地点に触れられない（隠れ場所の正面に見えない状態で立っているだけ）。
+			if (m_playerHiding && m_playerHiding->IsHidden()) {
+				return false;
+			}
+			// 主人公の体（円）と目標地点（正方形）が重なるかを、各軸の距離で見る。
+			const Engine::Vector3 offset = m_player->GetPosition() - m_goalCenter;
+			const float reach = m_goalHalfSize + m_playerRadius;
+			return std::abs(offset.x) <= reach && std::abs(offset.z) <= reach;
 		}
 
 		void StageFlow::Uninit()
@@ -51,6 +92,7 @@ namespace Game {
 			m_playerHiding = nullptr;
 			m_enemies.clear();
 			m_result = Result::Playing;
+			m_hasGoal = false;
 		}
 
 		void StageFlow::AddEnemy(EnemyController* enemy)
@@ -90,10 +132,10 @@ namespace Game {
 			return std::isfinite(distance) && distance <= m_captureDistance;
 		}
 
-		void StageFlow::FinishAsCaught() noexcept
+		void StageFlow::Finish(Result result) noexcept
 		{
 			// 結果を先に確定し、同じフレームに別の鬼が捕まえても二度処理しない。
-			m_result = Result::Caught;
+			m_result = result;
 			if (m_playerController) {
 				m_playerController->SetControlEnabled(false);
 			}
@@ -105,7 +147,7 @@ namespace Game {
 					enemy->SetHalted(true);
 				}
 			}
-			Engine::LogInfo("鬼に捕まりました。");
+			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" : "鬼に捕まりました。");
 		}
 	} // namespace Component
 } // namespace Game

@@ -89,7 +89,10 @@ namespace Game {
 			Engine::Vector3 nextPosition = m_transform->GetPosition();
 			if (forwardInput != 0.0f || rightInput != 0.0f) {
 				// カメラの上下角を除外し、XZ平面に沿う前方向を作る。
-				Engine::Vector3 forward = m_camera->GetForward();
+				// 世界基準の差し替え入力なら+Zを前とし、それ以外はカメラの向きを前とする。
+				Engine::Vector3 forward = (m_hasScriptedInput && m_scriptedWorldSpace)
+					? Engine::Vector3::UnitZ
+					: m_camera->GetForward();
 				forward.y = 0.0f;
 				if (forward.LengthSquared() > MovementEpsilon) {
 					forward.Normalize();
@@ -297,7 +300,7 @@ namespace Game {
 			}
 		}
 
-		void PlayerController::SetScriptedInput(float forward, float right, bool run) noexcept
+		void PlayerController::SetScriptedInput(float forward, float right, bool run, bool worldSpace) noexcept
 		{
 			if (!std::isfinite(forward) || !std::isfinite(right)) {
 				return;
@@ -305,6 +308,7 @@ namespace Game {
 			m_scriptedForward = std::clamp(forward, -1.0f, 1.0f);
 			m_scriptedRight = std::clamp(right, -1.0f, 1.0f);
 			m_scriptedRun = run;
+			m_scriptedWorldSpace = worldSpace;
 			m_hasScriptedInput = true;
 		}
 

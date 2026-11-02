@@ -15,9 +15,12 @@ namespace Game {
 			constexpr float MaximumBackgroundOpacity = 0.6f;
 			constexpr float RetryInstructionSpacing = 24.0f;
 			constexpr const char* CaughtMessage = "つかまった";
+			constexpr const char* ClearedMessage = "クリア";
 			constexpr const char* RetryInstruction = "Rキーでリトライ";
 			// 捕まった時の見出しは、明るい床の上でも危険と分かる赤みのある白にする。
 			constexpr ImVec4 CaughtTitleColor(1.0f, 0.55f, 0.5f, 1.0f);
+			// クリアの見出しは、成功と分かる明るい黄色にする。
+			constexpr ImVec4 ClearedTitleColor(1.0f, 0.9f, 0.35f, 1.0f);
 		}
 
 		StageResultOverlay::StageResultOverlay(float fadeDuration) noexcept
@@ -87,9 +90,10 @@ namespace Game {
 				return;
 			}
 
-			// 結果ごとの見出し。勝ち（クリア）を追加するときはここへ分岐を足す。
-			const char* title = CaughtMessage;
-			ImVec4 titleColor = CaughtTitleColor;
+			// 結果ごとの見出し。
+			const bool isCleared = m_stageFlow->GetResult() == StageFlow::Result::Cleared;
+			const char* title = isCleared ? ClearedMessage : CaughtMessage;
+			ImVec4 titleColor = isCleared ? ClearedTitleColor : CaughtTitleColor;
 			titleColor.w = m_opacity;
 
 			// 現在のViewport全体へ追従させ、解像度変更後も画面中央を保つ。

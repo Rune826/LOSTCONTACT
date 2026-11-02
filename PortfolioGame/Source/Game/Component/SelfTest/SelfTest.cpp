@@ -14,8 +14,10 @@
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../StageFlow/StageFlow.h"
+#include "../StageResultOverlay/StageResultOverlay.h"
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -68,6 +70,12 @@ namespace Game {
 			constexpr float HideWaitBeforeExit = 0.5f;
 			constexpr float SeenEnteringTimeout = 0.3f;
 			constexpr float NotCaughtWatchSeconds = 6.0f;
+			// 目標地点は中心(600,600)・一辺60。主人公（半径15）を南から北へ歩かせ、Z=555で体が触れるはず。
+			const Engine::Vector3 ClearStartPosition(600.0f, 0.0f, 500.0f);
+			constexpr float SpecGoalTouchZ = 600.0f - 30.0f - 15.0f;
+			constexpr float GoalTouchTolerance = 2.5f;
+			constexpr float ClearTimeout = 3.0f;
+			constexpr float ResultFadeWait = 0.6f;
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -171,7 +179,7 @@ namespace Game {
 			m_cases.push_back({ "気づき・走り・距離約150で約0.34秒（1.5倍）", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 500.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
 			// 鬼(150,300)と主人公(150,150)の間に、Z=225の壁（X=75～225）がある。
 			m_cases.push_back({ "壁の陰では見つからない", CaseKind::NoFill, [this]() {
@@ -197,30 +205,30 @@ namespace Game {
 			m_cases.push_back({ "歩く速さ60", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecWalkSpeed, SpecWalkSpeed * 0.05f });
 			m_cases.push_back({ "走る速さ110", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunSpeed, SpecRunSpeed * 0.05f });
 			m_cases.push_back({ "しゃがみの速さ30", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecCrouchSpeed, SpecCrouchSpeed * 0.05f });
 			// 足音の物音。主人公をX=300の列で北へ動かし、真横（X方向）へずらした点で届くかを見る。
 			m_cases.push_back({ "足音・歩きは半径100に届く", CaseKind::NoiseRange, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecWalkNoiseRadius });
 			m_cases.push_back({ "足音・走りは半径250に届く", CaseKind::NoiseRange, [this]() {
 				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunNoiseRadius });
 			m_cases.push_back({ "足音・しゃがみ歩きは鳴らない", CaseKind::NoiseSilent, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			m_cases.push_back({ "足音・止まっていると鳴らない", CaseKind::NoiseSilent, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
@@ -228,11 +236,11 @@ namespace Game {
 			// 鳴らす回数は、動き出しの1歩目＋間隔ごと。消音中なので実際には鳴らない。
 			m_cases.push_back({ "足音の間隔・歩き0.5秒（消音のまま）", CaseKind::StepCount, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecWalkStepInterval });
 			m_cases.push_back({ "足音の間隔・走り0.3秒（消音のまま）", CaseKind::StepCount, [this]() {
 				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunStepInterval });
 			// 鬼Bの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
 			// 鬼は北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（主人公の後ろから北向き）に頭上の「？」が映る。
@@ -260,7 +268,7 @@ namespace Game {
 			m_cases.push_back({ "隠れている間は、動こうとしても足音が出ない", CaseKind::NoiseSilent, [this]() {
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
 			m_cases.push_back({ "隠れ場所から出ると正面に戻り、また見つかる", CaseKind::HideExitSeen, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
@@ -277,6 +285,11 @@ namespace Game {
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
 				m_targets.Enemies[EnemyB].Vision->ForceFullAwareness(LockerFront);
+			} });
+			// 目標地点。クリアを確かめた後は決着を取り消し、残りの項目（追跡・捕獲）を続ける。
+			m_cases.push_back({ "目標地点に触れるとクリアになる", CaseKind::Clear, [this]() {
+				PlacePlayer(ClearStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			// 鬼Bを動かして主人公を見つけさせ、追跡が始まったら北へ2秒走る。
 			m_cases.push_back({ "追跡されても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
@@ -367,7 +380,7 @@ namespace Game {
 					if (enemy->GetState() == EnemyController::State::Chase) {
 						// 追跡が始まった時点の距離を覚えて、北へ走り出す。
 						m_recordedDistance = GetEnemyDistance(EnemyB);
-						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
@@ -378,7 +391,8 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				if (m_targets.Stage->IsFinished()) {
-					FinishCase(false, Format("走っている途中 %.2f 秒で捕まった", m_phaseTime));
+					FinishCase(false, Format("走っている途中 %.2f 秒で決着した", m_phaseTime) +
+						(m_targets.Stage->GetResult() == StageFlow::Result::Caught ? "（捕まった）" : "（クリアになった）"));
 				}
 				else if (m_phaseTime >= EscapeRunSeconds) {
 					const float distance = GetEnemyDistance(EnemyB);
@@ -535,6 +549,43 @@ namespace Game {
 						Format("鬼は追跡して %.1f まで近づいた（捕獲距離 %.0f）が、", m_minimumDistance, m_targets.Stage->GetCaptureDistance()) +
 						Format("%.0f 秒間捕まらなかった", NotCaughtWatchSeconds) +
 						(m_sawChase ? "" : " ※鬼が追跡しなかった"));
+				}
+				break;
+			}
+			case CaseKind::Clear: {
+				if (m_phase == 0) {
+					if (m_targets.Stage->GetResult() == StageFlow::Result::Cleared) {
+						// 触れた瞬間の位置（Z）を覚え、表示が暗くなり終わるのを待つ。
+						m_recordedDistance = m_targets.Player->GetPosition().z;
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_targets.Stage->IsFinished()) {
+						FinishCase(false, "クリアではない結果で終わった");
+					}
+					else if (m_caseTime >= ClearTimeout) {
+						FinishCase(false, Format("%.1f 秒歩いてもクリアにならない（X=%.1f, Z=%.1f）", m_caseTime,
+							m_targets.Player->GetPosition().x, m_targets.Player->GetPosition().z) +
+							(m_targets.Stage->HasGoal() ? "、目標地点は設定済み" : "、目標地点が設定されていない") +
+							(m_targets.PlayerControl->IsControlEnabled() ? "、操作は有効" : "、操作が止まっている") +
+							(m_targets.PlayerControl->IsCrouching() ? "、しゃがみ中" : ""));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phaseTime >= ResultFadeWait) {
+					Engine::GameObject* owner = m_targets.Stage->GetOwner();
+					const StageResultOverlay* overlay = owner ? owner->GetComponent<StageResultOverlay>() : nullptr;
+					const bool fadeComplete = overlay && overlay->IsFadeComplete();
+					const bool stopped = !m_targets.PlayerControl->IsControlEnabled();
+					const bool touchOk = std::abs(m_recordedDistance - SpecGoalTouchZ) <= GoalTouchTolerance;
+					FinishCase(touchOk && stopped && fadeComplete,
+						Format("Z=%.1f で触れてクリア（期待 Z=%.1f）", m_recordedDistance, SpecGoalTouchZ) +
+						(stopped ? "、操作は止まった" : "、操作が止まっていない") +
+						(fadeComplete ? "、結果とリトライの案内が出た" : "、結果の表示が出ていない"));
+					// 目標地点に立ったまま決着を取り消すと、次のフレームにまたクリアになるので、先に離れた所へ移す。
+					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
+					m_targets.Stage->ResetResult();
 				}
 				break;
 			}
