@@ -348,8 +348,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `Ending` | **コメントアウト（未実装）** |
 
   初期シーンは `Init()` で `SceneType::Game` にハードコードされている（`SceneManager.cpp:10`）。
-- **`ChangeScene` の外部呼び出しは現在ない。** 前作はリトライ（Scene 再生成）で使っていた。
-  企画書のリトライ（Rキーで開始時からやり直す）でも同じく Scene 再生成で実装できる。
+- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate` の 1 箇所だけ**（リトライ = Scene 再生成）。
 
 ---
 
