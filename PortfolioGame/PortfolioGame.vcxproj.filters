@@ -102,6 +102,9 @@
     <ClCompile Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\StageCheck\StageCheck.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -291,6 +294,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\StageCheck\StageCheck.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h">

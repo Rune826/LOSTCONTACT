@@ -50,9 +50,10 @@ namespace Game {
 		// デバッグUIの初期化
 		DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
 
-		// 音の再生。--mute か --selftest を付けて起動したら、初期化より前に消音して一度も鳴らさない。
+		// 音の再生。--mute・--selftest・--stagecheck を付けて起動したら、初期化より前に消音して一度も鳴らさない。
 		AudioManager::Instance().SetMuted(
-			HasCommandLineOption(L"--mute") || HasCommandLineOption(L"--selftest"));
+			HasCommandLineOption(L"--mute") || HasCommandLineOption(L"--selftest") ||
+			HasCommandLineOption(L"--stagecheck"));
 		AudioManager::Instance().Init();
 
 		// シーンマネージャー初期化

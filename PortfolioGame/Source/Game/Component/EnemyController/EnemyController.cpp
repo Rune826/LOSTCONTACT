@@ -450,6 +450,12 @@ namespace Game {
 			const MoveResult result = MoveTowards(
 				target, m_patrolSpeed, WaypointArriveDistance, true, true, deltaTime);
 			if (result != MoveResult::Moving) {
+				if (result == MoveResult::Arrived) {
+					++m_patrolArrivedCount;
+				}
+				else {
+					++m_patrolBlockedCount;
+				}
 				// 着いたか、壁に阻まれて近づけなければ次の地点へ。最後の次は先頭へ戻る。
 				m_targetIndex = (m_targetIndex + 1) % m_waypoints.size();
 				m_waitTimer = m_waitSeconds;

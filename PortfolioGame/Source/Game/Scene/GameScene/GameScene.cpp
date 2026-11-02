@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +29,7 @@
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
+#include "../../Component/StageCheck/StageCheck.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
@@ -104,17 +106,15 @@ namespace {
 	constexpr float CellSize = 200.0f * KitScale;
 	constexpr float WallHeight = 240.0f * KitScale;
 	constexpr float FloorThickness = 10.0f * KitScale;
-	constexpr int RoomCells = 5;
 	constexpr const char* KitTexture = "Assets/BuildingKit/FBX/Textures/colormap.png";
 
-	// 移動とカメラを確かめるための仮の部屋。企画書のステージ（施設）ができたら置き換える。
-	// 奇数行・奇数列が区画の中心で、その間の文字が区画を隔てる壁になる。
-	// #=壁、.=通路、S=開始区画。偶数行・偶数列は柱の交点。
+	// 配置表の書き方。奇数行・奇数列が区画の中心で、その間の文字が区画を隔てる壁になる。偶数行・偶数列は柱の交点。
+	// #=壁、.=通路、S=開始区画、G=目標地点の区画。**1行目（添字0）が南の端**で、下の行ほど北（+Z）になる。
+	// 区画(0, 0)の中心が原点で、区画は東（+X）と北（+Z）へCellSizeずつ並ぶ。
+
+	// 自己検証用の部屋（5×5区画）。企画書の数値を決まった配置で測るためのもので、自己検証の配置はこの部屋に合わせてある。
 	// 部屋の中の壁は、物陰に隠れる・カメラが壁を避ける確認用の遮蔽物。
-	// 開始区画は、カメラが背後の壁へ埋まらないよう部屋の中央に置く。
-	constexpr int StartColumn = 5;
-	constexpr int StartRow = 5;
-	constexpr std::array<std::string_view, RoomCells * 2 + 1> RoomLayout = {
+	constexpr std::array<std::string_view, 11> TestRoomLayout = {
 		"###########",
 		"#.........#",
 		"#.........#",
@@ -124,16 +124,56 @@ namespace {
 		"#......#..#",
 		"#.#.......#",
 		"#.........#",
-		"#.........#",
+		"#........G#",
 		"###########",
 	};
-	static_assert([] {
-		for (const auto row : RoomLayout) {
-			if (row.size() != RoomLayout.size()) { return false; }
+
+	// 企画書「ステージ（初版の値）」。施設の1フロア（9×7区画）。南西の入口から北東の保管庫を目指す。
+	// 区画の割り当て（列i・行j）: 入口 i0-2,j0-1 / 倉庫 i3-8,j0-1 / 廊下 j2 / 事務室 i0-2,j3-6 /
+	// 北の通路 i3,j3-6 / 研究室 i4-5,j3-6 / 前室 i6-8,j3 / 保管庫 i6-8,j4-6。部屋の間の壁に出入口を空けてある。
+	constexpr std::array<std::string_view, 15> StageLayout = {
+		".#.#.#.#.#.#.#.#.#.",
+		"#.................#",
+		"...................",
+		"#S....#...........#",
+		".#...#.#...#.#...#.",
+		"#.................#",
+		".#...#...#...#...#.",
+		"#.....#.#.........#",
+		".............#...#.",
+		"#.......#...#.....#",
+		"...................",
+		"#.....#.....#.....#",
+		"...................",
+		"#.....#.#...#....G#",
+		".#.#.#.#.#.#.#.#.#.",
+	};
+
+	// 配置表の形を確かめる。各行が同じ長さの奇数で、外周がすべて壁、SとGが1つずつあること。
+	template <std::size_t Rows>
+	constexpr bool IsValidLayout(const std::array<std::string_view, Rows>& layout)
+	{
+		if (Rows < 3 || Rows % 2 == 0) { return false; }
+		const std::size_t columns = layout[0].size();
+		if (columns < 3 || columns % 2 == 0) { return false; }
+		int starts = 0;
+		int goals = 0;
+		for (std::size_t row = 0; row < Rows; ++row) {
+			if (layout[row].size() != columns) { return false; }
+			for (std::size_t column = 0; column < columns; ++column) {
+				const char cell = layout[row][column];
+				const bool isEdge = (row % 2) != (column % 2);
+				const bool isBoundary = row == 0 || column == 0 || row == Rows - 1 || column == columns - 1;
+				if (isEdge && isBoundary && cell != '#') { return false; }
+				starts += cell == 'S' ? 1 : 0;
+				goals += cell == 'G' ? 1 : 0;
+				if ((cell == 'S' || cell == 'G') && (row % 2 == 0 || column % 2 == 0)) { return false; }
+			}
 		}
-		return true;
-	}(), "部屋の各行は11文字に揃えてください。");
-	static_assert(RoomLayout[StartRow][StartColumn] == 'S', "開始区画の位置とSを揃えてください。");
+		return starts == 1 && goals == 1;
+	}
+	static_assert(IsValidLayout(TestRoomLayout), "自己検証用の部屋の配置表が正しくありません。");
+	static_assert(IsValidLayout(StageLayout), "ステージの配置表が正しくありません。");
 
 	// 仮プレイヤーはSampleCube（一辺20、原点中心）を見た目だけ縦長に伸ばし、人の背丈に見立てる。
 	// Transformは足元に置いてScaleを1のままにし、当たり判定は背丈と同じ明示サイズのCapsuleにする。
@@ -155,9 +195,8 @@ namespace {
 	constexpr float LockerUseDistance = 60.0f;
 	constexpr float LockerFrontGap = 5.0f;
 
-	// 目標地点（企画書「クリア条件（初版の値）」）。仮の部屋の北東の隅（区画(4,4)の中心）に、幅60の光る床の印を置き、
+	// 目標地点（企画書「クリア条件（初版の値）」）。配置表のGの区画の中心に、幅60の光る床の印を置き、
 	// 遠くからも見えるよう、印の上に薄く光る柱を立てる。主人公の体が印に触れたらクリア。
-	const Engine::Vector3 GoalCenter(600.0f, 0.0f, 600.0f);
 	constexpr float GoalHalfSize = 30.0f;
 	constexpr float GoalPlateHeight = 1.0f;
 	constexpr float GoalPillarWidth = 24.0f;
@@ -293,11 +332,107 @@ namespace {
 		return locker;
 	}
 
+	// 物陰の箱（企画書「ステージ（初版の値）」：腰の高さの箱、高さ60）。しゃがめば鬼の視線が通らない。
+	// 壁と同じく、主人公も鬼も通り抜けず、カメラと鬼の視線と麻酔銃の弾を遮る。
+	const Engine::Vector3 CrateSize(60.0f, 60.0f, 60.0f);
+	const Engine::Color CrateColor(0.55f, 0.42f, 0.28f, 1.0f);
+
+	std::unique_ptr<Engine::GameObject> CreateCrate(const Engine::Vector3& position)
+	{
+		auto crate = std::make_unique<Engine::GameObject>();
+		crate->AddComponent<Transform>(position);
+		auto* model = crate->AddComponent<ModelRenderer>(PlayerModelPath);
+		model->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(CrateSize / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, CrateSize.y * 0.5f, 0.0f));
+		model->SetDiffuseColorOverride(CrateColor);
+		auto* collider = crate->AddComponent<BoxCollider>(CrateSize, Engine::Vector3(0.0f, CrateSize.y * 0.5f, 0.0f));
+		ConfigureStaticWall(collider);
+		return crate;
+	}
+
+	// 区画(column, row)の中心（配置表の添字ではなく区画の番号）。区画(0, 0)が原点。
+	Engine::Vector3 CellCenter(int column, int row)
+	{
+		return Engine::Vector3(column * CellSize, 0.0f, row * CellSize);
+	}
+
+	// 配置表から文字cellのある区画の中心を探す。見つからなければ原点。
+	Engine::Vector3 FindLayoutCell(std::span<const std::string_view> layout, char cell)
+	{
+		for (std::size_t row = 0; row < layout.size(); ++row) {
+			const std::size_t column = layout[row].find(cell);
+			if (column != std::string_view::npos) {
+				return GridPosition(static_cast<int>(column), static_cast<int>(row));
+			}
+		}
+		return Engine::Vector3::Zero;
+	}
+
+	// 1つの遊び場（部屋やステージ）の中身。配置表と、隠れ場所・箱・鬼の巡回路。
+	struct LockerPlacement {
+		Engine::Vector3 Position;
+		float Yaw = 0.0f;	// 正面の向き（+Zを0としたラジアン）。
+	};
+	struct EnemyPlacement {
+		const char* Label = "鬼";
+		std::vector<Engine::Vector3> Waypoints;	// 先頭の地点から2番目の地点へ向かって歩き始め、最後の次は先頭へ戻る。
+	};
+	struct StageDefinition {
+		std::span<const std::string_view> Layout;
+		std::vector<LockerPlacement> Lockers;
+		std::vector<Engine::Vector3> Crates;
+		std::vector<EnemyPlacement> Enemies;
+	};
+
+	// 自己検証用の部屋。隠れ場所2か所、鬼2体（自己検証は[0]を端へ退かし、[1]を検証に使う）。
+	StageDefinition MakeTestRoom()
+	{
+		StageDefinition room;
+		room.Layout = TestRoomLayout;
+		// 西の外壁の前で東を向くものと、北の外壁の前で南を向くもの。どちらも鬼の巡回路（X=0・Z=600の列）とは重ならない。
+		room.Lockers = {
+			{ Engine::Vector3(-45.0f, 0.0f, 300.0f), PI * 0.5f },
+			{ Engine::Vector3(450.0f, 0.0f, 645.0f), PI } };
+		// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。開始直後に主人公が視界へ入らない向きから歩き出す。
+		room.Enemies = {
+			{ "鬼A", { GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9), GridPosition(1, 9), GridPosition(1, 1) } },
+			{ "鬼B", { GridPosition(3, 8), GridPosition(8, 8) } } };
+		return room;
+	}
+
+	// 企画書「ステージ（初版の値）」。ロッカーは壁の線から30だけ内側に、背を壁へ付けて置く。
+	// 箱と隠れ場所は、鬼の巡回路（鬼の体の半径15を含む）に掛からない位置にしてある（--stagecheckで確かめる）。
+	StageDefinition MakeStage()
+	{
+		StageDefinition stage;
+		stage.Layout = StageLayout;
+		stage.Lockers = {
+			{ Engine::Vector3(900.0f, 0.0f, 255.0f), 0.0f },		// 廊下の南の壁の前（北向き）
+			{ Engine::Vector3(-45.0f, 0.0f, 750.0f), PI * 0.5f },	// 事務室の西の外壁の前（東向き）
+			{ Engine::Vector3(600.0f, 0.0f, 945.0f), PI },			// 研究室の北の外壁の前（南向き）
+			{ Engine::Vector3(1245.0f, 0.0f, 450.0f), -PI * 0.5f } };	// 保管庫の前室の東の外壁の前（西向き）
+		stage.Crates = {
+			Engine::Vector3(675.0f, 0.0f, 75.0f),	// 倉庫
+			Engine::Vector3(975.0f, 0.0f, 75.0f),	// 倉庫
+			Engine::Vector3(225.0f, 0.0f, 675.0f),	// 事務室
+			Engine::Vector3(600.0f, 0.0f, 525.0f),	// 研究室
+			Engine::Vector3(900.0f, 0.0f, 600.0f) };	// 保管庫
+		stage.Enemies = {
+			// 廊下を東の端から西の端まで往復する。
+			{ "鬼A", { CellCenter(8, 2), CellCenter(0, 2) } },
+			// 事務室から北の通路を通って研究室まで行き、同じ道を戻る。
+			{ "鬼B", { CellCenter(0, 4), CellCenter(3, 4), CellCenter(3, 5), CellCenter(5, 5), CellCenter(3, 5), CellCenter(3, 4) } },
+			// 保管庫の真ん中を東西に往復して見張る。前室からの出入口（南）は扇形の外になる。
+			{ "鬼C", { CellCenter(6, 5), CellCenter(8, 5) } } };
+		return stage;
+	}
+
 	// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
-	std::unique_ptr<Engine::GameObject> CreateGoalMarker()
+	std::unique_ptr<Engine::GameObject> CreateGoalMarker(const Engine::Vector3& center)
 	{
 		auto goal = std::make_unique<Engine::GameObject>();
-		goal->AddComponent<Transform>(GoalCenter);
+		goal->AddComponent<Transform>(center);
 		auto* plate = goal->AddComponent<ModelRenderer>(PlayerModelPath);
 		// 床（上面Y=0）と重なってちらつかないよう、印は床から少しだけ浮かせる。
 		plate->SetPoseOffset(
@@ -386,6 +521,17 @@ namespace Game {
 			// 前のSceneの物音を持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
 
+			// 自己検証は、配置を決めてある検証用の部屋で行う。それ以外は企画書のステージで遊ぶ。
+#ifdef _DEBUG
+			const bool useTestRoom = Game::Component::SelfTest::IsRequested();
+#else
+			const bool useTestRoom = false;
+#endif
+			const StageDefinition stage = useTestRoom ? MakeTestRoom() : MakeStage();
+			const int layoutRows = static_cast<int>(stage.Layout.size());
+			const int layoutColumns = static_cast<int>(stage.Layout[0].size());
+			const Vector3 goalCenter = FindLayoutCell(stage.Layout, 'G');
+
 			{
 				// カメラオブジェクトを生成。
 				m_camera = std::make_unique<GameObject>();
@@ -395,7 +541,7 @@ namespace Game {
 				m_camera->AddComponent<Transform>();
 				// プレイヤーにトランスフォームコンポーネントを追加
 				auto* pTransform = m_player->AddComponent<Transform>(
-					GridPosition(StartColumn, StartRow) + Vector3(0.0f, PlayerStartHeight, 0.0f));
+					FindLayoutCell(stage.Layout, 'S') + Vector3(0.0f, PlayerStartHeight, 0.0f));
 				// カメラにプレイヤーカメラコンポーネントを追加（追従対象をプレイヤーに設定）
 				auto* playerCamera = m_camera->AddComponent<Game::Component::PlayerCamera>(pTransform);
 				// 背丈90の仮プレイヤーを、頭の少し上の後方から見下ろす。
@@ -442,19 +588,19 @@ namespace Game {
 			}
 
 			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
-			for (int row = 0; row < RoomCells; ++row) {
-				for (int column = 0; column < RoomCells; ++column) {
+			for (int row = 0; row < layoutRows / 2; ++row) {
+				for (int column = 0; column < layoutColumns / 2; ++column) {
 					m_grounds.push_back(CreateFloor(column * CellSize, row * CellSize));
 				}
 			}
 
-			for (int row = 0; row <= RoomCells * 2; ++row) {
-				for (int column = 0; column <= RoomCells * 2; ++column) {
+			for (int row = 0; row < layoutRows; ++row) {
+				for (int column = 0; column < layoutColumns; ++column) {
 					// 区画の中心と柱の交点を除き、壁のある辺だけを生成する。
 					if ((row % 2) == (column % 2)) { continue; }
-					if (RoomLayout[row][column] != '#') { continue; }
+					if (stage.Layout[row][column] != '#') { continue; }
 					const bool isBoundary = row == 0 || column == 0 ||
-						row == RoomCells * 2 || column == RoomCells * 2;
+						row == layoutRows - 1 || column == layoutColumns - 1;
 					// wall.fbxはZ方向に長い。横の辺ではY軸へ90度回して配置する。
 					const float yaw = (row % 2 == 0) ? PI * 0.5f : 0.0f;
 					m_stageObjects.push_back(CreateWall(GridPosition(column, row), yaw,
@@ -463,11 +609,11 @@ namespace Game {
 			}
 
 			// 壁の接合部を細い柱で揃える。壁のない交点には柱を置かない。
-			for (int row = 0; row <= RoomCells * 2; row += 2) {
-				for (int column = 0; column <= RoomCells * 2; column += 2) {
-					const auto hasWall = [](int x, int z) {
-						if (x < 0 || z < 0 || x > RoomCells * 2 || z > RoomCells * 2) { return false; }
-						return RoomLayout[z][x] == '#';
+			for (int row = 0; row < layoutRows; row += 2) {
+				for (int column = 0; column < layoutColumns; column += 2) {
+					const auto hasWall = [&](int x, int z) {
+						if (x < 0 || z < 0 || x >= layoutColumns || z >= layoutRows) { return false; }
+						return stage.Layout[z][x] == '#';
 					};
 					if (!hasWall(column - 1, row) && !hasWall(column + 1, row) &&
 						!hasWall(column, row - 1) && !hasWall(column, row + 1)) { continue; }
@@ -479,29 +625,30 @@ namespace Game {
 				}
 			}
 
-			// 目標地点の見た目。
-			m_stageObjects.push_back(CreateGoalMarker());
+			// 目標地点の見た目と、物陰の箱。
+			m_stageObjects.push_back(CreateGoalMarker(goalCenter));
+			for (const Vector3& position : stage.Crates) {
+				m_stageObjects.push_back(CreateCrate(position));
+			}
 
-			// 隠れ場所を2か所置く。西の外壁の前で東を向くものと、北の外壁の前で南を向くもの。
-			// どちらも鬼の巡回路（X=0・Z=600の列）とは重ならない。
+			// 隠れ場所を置き、主人公が出入りできるよう登録する。
 			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
-			for (const auto& [position, yaw] : {
-				std::pair{ Vector3(-45.0f, 0.0f, 300.0f), PI * 0.5f },
-				std::pair{ Vector3(450.0f, 0.0f, 645.0f), PI } }) {
-				auto locker = CreateHidingSpot(position, yaw);
-				playerHiding->AddHidingSpot(locker->GetComponent<Game::Component::HidingSpot>());
+			std::vector<const Game::Component::HidingSpot*> hidingSpots;
+			for (const LockerPlacement& placement : stage.Lockers) {
+				auto locker = CreateHidingSpot(placement.Position, placement.Yaw);
+				auto* spot = locker->GetComponent<Game::Component::HidingSpot>();
+				playerHiding->AddHidingSpot(spot);
+				hidingSpots.push_back(spot);
 				m_stageObjects.push_back(std::move(locker));
 			}
 
-			// 仮の鬼を2体置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
-			// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。
+			// 鬼を置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
-			m_enemies.push_back(CreateEnemy("鬼A", 0, {
-				GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9),
-				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform, playerController, playerHiding));
-			m_enemies.push_back(CreateEnemy("鬼B", 1, {
-				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform, playerController, playerHiding));
+			for (std::size_t i = 0; i < stage.Enemies.size(); ++i) {
+				m_enemies.push_back(CreateEnemy(stage.Enemies[i].Label, static_cast<int>(i), stage.Enemies[i].Waypoints,
+					playerTransform, playerController, playerHiding));
+			}
 			// 隠れる瞬間を見ているかを、鬼ごとの視界で調べる。
 			for (const auto& enemy : m_enemies) {
 				playerHiding->AddWatcher(enemy->GetComponent<Game::Component::EnemyVision>());
@@ -523,7 +670,7 @@ namespace Game {
 				playerController);
 			stageFlow->SetCaptureDistance(CaptureDistance);
 			stageFlow->SetPlayerHiding(playerHiding);
-			stageFlow->SetGoal(GoalCenter, GoalHalfSize, PlayerRadius);
+			stageFlow->SetGoal(goalCenter, GoalHalfSize, PlayerRadius);
 			for (const auto& enemy : m_enemies) {
 				stageFlow->AddEnemy(enemy->GetComponent<Game::Component::EnemyController>());
 			}
@@ -553,6 +700,23 @@ namespace Game {
 				m_stageObjects.push_back(std::move(cover));
 				m_selfTest = std::make_unique<GameObject>();
 				m_selfTest->AddComponent<Game::Component::SelfTest>(std::move(targets));
+			}
+			// Debugビルドを --stagecheck 付きで起動した時だけ、ステージの検査を置く（自己検証とは別に起動する）。
+			else if (Game::Component::StageCheck::IsRequested()) {
+				Game::Component::StageCheck::Targets targets;
+				targets.Layout.assign(stage.Layout.begin(), stage.Layout.end());
+				targets.Player = playerTransform;
+				targets.PlayerControl = playerController;
+				for (std::size_t i = 0; i < m_enemies.size(); ++i) {
+					targets.Enemies.push_back({
+						stage.Enemies[i].Label,
+						m_enemies[i]->GetComponent<Game::Component::EnemyController>(),
+						m_enemies[i]->GetComponent<Game::Component::EnemyVision>(),
+						stage.Enemies[i].Waypoints });
+				}
+				targets.HidingSpots = std::move(hidingSpots);
+				m_selfTest = std::make_unique<GameObject>();
+				m_selfTest->AddComponent<Game::Component::StageCheck>(std::move(targets));
 			}
 #endif
 		}

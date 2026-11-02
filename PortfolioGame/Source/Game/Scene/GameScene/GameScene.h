@@ -11,7 +11,7 @@ using namespace Engine;
 
 namespace Game {
 	namespace Scene {
-		// Building Kitで組んだ仮の部屋で、移動とカメラを確かめるプレイScene。
+		// Building Kitで組んだステージ（企画書「ステージ（初版の値）」）で遊ぶプレイScene。自己検証の時は検証用の部屋を組む。
 		// 生成したGameObjectを所有し、別Object間の非所有参照が先に切れる破棄順も管理する。
 		class GameScene : public Engine::Scene::SceneBase {
 		public:
@@ -24,7 +24,7 @@ namespace Game {
 		private:
 			std::unique_ptr<GameObject> m_camera;	// カメラオブジェクト
 			std::unique_ptr<GameObject> m_player;	// プレイヤーオブジェクト
-			std::unique_ptr<GameObject> m_selfTest;	// Debugの自己検証（--selftest時だけ）。全てを参照するため最初に破棄する
+			std::unique_ptr<GameObject> m_selfTest;	// Debugの自己検証（--selftest）かステージの検査（--stagecheck）。全てを参照するため最初に破棄する
 			std::unique_ptr<GameObject> m_stageFlow;	// 勝敗・結果表示・リトライ。Playerと鬼を参照するため最初に破棄する
 			std::vector<std::unique_ptr<GameObject>> m_enemies;	// 鬼。Playerを見るため、Playerより先に破棄する
 			std::vector<std::unique_ptr<GameObject>> m_stageObjects;	// 部屋の壁・柱

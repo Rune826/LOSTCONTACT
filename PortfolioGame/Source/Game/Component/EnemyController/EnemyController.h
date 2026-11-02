@@ -80,6 +80,9 @@ namespace Game {
 			void AddAlly(const EnemyController* ally);
 			// 足元の位置。Transformがなければ原点。
 			Engine::Vector3 GetPosition() const noexcept;
+			// 巡回で地点に着いた回数と、壁に阻まれて次の地点へ移った回数。巡回路がステージと合っているかの検査に使う。
+			std::uint32_t GetPatrolArrivedCount() const noexcept { return m_patrolArrivedCount; }
+			std::uint32_t GetPatrolBlockedCount() const noexcept { return m_patrolBlockedCount; }
 
 			// デバッグウィンドウの見出しに使う名前。EnemyVisionと同じ名前にすると同じウィンドウへまとまる。
 			void SetDebugLabel(std::string label);
@@ -130,6 +133,8 @@ namespace Game {
 			std::vector<Engine::Vector3> m_waypoints;
 			std::size_t m_targetIndex = 1;	// 次に向かう巡回地点。
 			float m_waitTimer = 0.0f;		// 0より大きい間は巡回地点で立ち止まっている。
+			std::uint32_t m_patrolArrivedCount = 0;
+			std::uint32_t m_patrolBlockedCount = 0;
 			float m_baseHeight = 0.0f;		// 足元の高さ。押し合いで上下へずれないよう毎フレーム戻す。
 
 			float m_patrolSpeed = 40.0f;
