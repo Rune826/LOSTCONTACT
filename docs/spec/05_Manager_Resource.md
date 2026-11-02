@@ -1,0 +1,592 @@
+# 05. Manager と Resource
+
+対象コミット: `5894dd7`
+
+Manager は 8 本、Resource は 5 種。
+**「どの Manager が何を持っているか」がこの章の主題。**
+
+## Manager 一覧
+
+| Manager | 名前空間 | シングルトン | 責務 | 所有 Resource | コンテナとキー | 更新呼び出し元 | 解放 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ColliderManager` | `Engine::Manager` | `Instance()` / `final : NonCopyable` | 衝突判定・押し戻し・レイキャストの駆動 | **なし** | `std::vector<Collider*>`（非所有） | `Game::Update`（`Game.cpp:60`） | `Game::Uninit`（`Game.cpp:92`）で `Clear()` |
+| `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:95`）で `Clear()` |
+| `GameObjectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 全 `GameObject` の一括 Update / LateUpdate / Draw | **なし** | `std::vector<GameObject*>`（非所有） | `GameScene::Update` / `Draw`、`LateUpdate` は `Game::Update` から直接 | `GameScene::Uninit` で `ClearGameObjects()` |
+| `InputManager` | `Engine::Manager` | `Instance()` / 自前 `= delete` | 生入力を Pressed / Triggered / Released + 保持時間へ変換、端で中央へ戻すカーソル捕捉と ImGui 入力切替 | **なし** | `KeyInfo m_keys[256]` / `m_mouseButtons[8]`（固定長配列） | `Game::Update` 冒頭（`Game.cpp:51`） | 解放処理なし（`SetMouseLocked(false)` のみ） |
+| `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:98`）で `Clear()` |
+| `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:101`）で `Clear()` |
+| `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
+| `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
+
+### 共通する設計
+
+- **8 本すべて Meyers シングルトン**（関数内 static）。メソッド名は一貫して `Instance()`。
+  `GetInstance()` 形式や、`Application` / `Game` がインスタンスを所有する形式は使っていない。
+
+  ```cpp
+  static XxxManager& Instance() {
+      static XxxManager instance;
+      return instance;
+  }
+  ```
+
+- private なデフォルトコンストラクタで外部からの生成を防ぐ。
+- コピー禁止は 2 系統。`NonCopyable` 継承が 7 本、`InputManager` だけ自前の `= delete`
+  （**ムーブも明示削除している唯一の Manager**、`InputManager.h:43-46`）。
+- **`Initialize()` を持つ Manager は 1 つもない。** リソース系 4 本は初回 `Load` の遅延初期化、
+  登録系 3 本は初回 `Add` で動き始める。`SceneManager` だけ `Init()` を持つ。
+- Manager はプロセス終了まで static として生き続ける。そのため
+  **GPU リソースを所有または共有する 4 本は `Renderer::Dispose()` より前に明示的な `Clear()` が必須**
+  （→ [03 終了シーケンス](03_処理の流れ.md#終了シーケンス)）。
+
+### Manager → Resource → 消費 Component の関係
+
+```mermaid
+flowchart LR
+    subgraph Manager["Manager（キャッシュ所有）"]
+        MM["ModelManager<br/>key: 正規化パス小文字"]
+        SM["ShaderManager<br/>key: 論理名"]
+        TM["TextureManager<br/>key: 正規化パス小文字"]
+        EM["EffectManager<br/>key: 正規化パス小文字"]
+    end
+    subgraph Resource["Resource（shared_ptr で共有）"]
+        MR["ModelResource<br/>VB/IB + Material配列 + 境界"]
+        SR["ShaderResource<br/>VS + PS + InputLayout"]
+        TR["TextureResource<br/>Texture + SRV"]
+        ER["EffectResource<br/>JSON設定 + Texture共有参照"]
+        MatR["MaterialResource<br/>CPU のみ・DX11 なし"]
+    end
+    subgraph Component["消費する Component"]
+        MRen["ModelRenderer"]
+        TRen["TextureRenderer"]
+        DRen["DebugRenderer"]
+        EEmit["EffectEmitter"]
+        GVT["GhostVisionTarget"]
+        BC["BoxCollider / CapsuleCollider<br/>（境界の自動フィット）"]
+    end
+
+    MM --> MR
+    SM --> SR
+    TM --> TR
+    EM --> ER
+    ER --> TR
+    MR -.->|vector で内包| MatR
+    MR --> MRen
+    MR --> BC
+    MR --> GVT
+    SR --> MRen
+    SR --> DRen
+    SR --> GVT
+    TR --> TRen
+    ER --> EEmit
+    SR --> EEmit
+    EEmit -->|登録・描画を委譲| EM
+    TRen -->|Bind(0) されるのは| MRen
+```
+
+ポイントは 2 つ。
+
+1. **`ColliderManager` / `GameObjectManager` / `InputManager` / `SceneManager` は Resource 層に一切触らない。**
+   Resource を持つのは `ModelManager` / `ShaderManager` / `TextureManager` / `EffectManager` の 4 本。
+2. `MaterialResource` はどの Manager にも管理されない。**`ModelResource` が `std::vector` で内包する**
+   （`ModelResource.h:71`）。
+
+---
+
+## ColliderManager（`Source/Engine/Manager/ColliderManager/` — 101 / 388 行）
+
+- **役割**: 全 `Collider` を非所有で集約し、1 フレーム内で
+  「境界同期 → Broad Phase → Narrow Phase → 押し戻し → Enter / Stay / Exit 通知」を固定順で実行する。
+  レイキャストと任意 2 者の重なり判定も提供する。
+- **公開 API**
+  - `static ColliderManager& Instance()`
+  - `void Update()`
+  - `void AddCollider(Collider*)` / `void RemoveCollider(Collider*)` / `void Clear() noexcept`
+  - `bool Overlaps(Collider* first, Collider* second)`
+  - `using RaycastFilter = std::function<bool(const Collider&)>`
+  - `bool Raycast(const Vector3& origin, const Vector3& direction, float maxDistance,
+    LayerMask queryMask, Collision::RaycastHit& hit,
+    const Collider* ignoredCollider = nullptr, const RaycastFilter& filter = nullptr)`
+  - `size_t GetColliderCount() const noexcept`
+- **保持するもの**（すべて非所有 / 値メンバ、**Resource なし**）
+  - `std::vector<Component::Collider*> m_colliders`（`ColliderManager.h:95`）
+  - `CollisionPairSet m_previousPairs`（前フレームの接触ペア。Enter / Exit 判定用）
+  - `Collision::CollisionDetector m_collisionDetector` / `Collision::CollisionSolver m_collisionSolver`
+    （**値で所有**。どちらも状態を持たない計算器）
+- **登録 / 解除**: `Collider::Init()` が `AddCollider(this)`（`Collider.cpp:18`）、
+  `Collider::Uninit()` が `RemoveCollider(this)`（`Collider.cpp:27`）。
+  重複登録は `IsRegistered()` の線形検索で防ぐ。
+- **アセット**: 読み込まない。
+- 判定アルゴリズムの詳細は → [07 衝突判定](07_衝突判定.md)
+
+---
+
+## EffectManager（`Source/Engine/Manager/EffectManager/` — 116 / 545 行）
+
+- **役割**: JSON定義から`EffectResource`をロードして共有し、実行中Emitterの状態・CPU粒子・描画用GPU資源も集約する。
+- **公開 API**: `Instance()` / `Load(path)` / `Get(path)` / `Contains(path)` /
+  `Unload(path)` / `Clear()` / `GetCount()` / `GetLastError()`に加え、Emitter向けの
+  `RegisterEmitter` / `ReleaseEmitter` / `Play` / `Stop` / `SetOverrides` / `Update` / `DrawEmitter`。
+- **キャッシュ**: `std::unordered_map<std::wstring, std::shared_ptr<EffectResource>>`。
+  既存ファイルは実パスへ解決し、キーは小文字化する。
+- **依存**: `EffectResource::Load()` が`TextureManager`経由でTextureを共有する。
+  したがって`Game::Uninit()`では`TextureManager::Clear()`より先にEffectManagerを消去する。
+- **実行中状態**: handleは`uint64_t`。各EmitterはComponent・Transformの非所有参照、共有Resource、上書き値、
+  最大4096個の粒子と乱数器を保持する。Componentの`Init` / `Uninit`が登録・解除する。
+- **更新**: `Game::Update`がScene更新後に`Update(deltaTime)`を呼ぶ。
+  Burstは`Play()`時に一度発生、Continuousは指定間隔ごとに発生する。`Stop()`後も既存粒子は寿命まで進む。
+  各粒子は毎フレーム`Velocity += Acceleration * dt`のあと`Position += Velocity * dt`で進む。
+- **発生位置**: `EmitterState::Spawn`が`SpawnBox`（Ownerローカル空間）内の点を軸ごとに一様抽選し、
+  `Vector3::Transform(offset, OwnerTransform->GetMatrix())`でワールドへ移す。
+  `SpawnBox`が全0なら従来どおりOwnerの位置1点から発生する。発生後の粒子はワールド座標に固定される。
+- **上書きの反映**: `SetOverrides()`はResourceの既定値へ上書き値を適用し直すだけで、既存粒子は消さない。
+  そのため毎フレーム呼んで発生範囲を動かしてもよい（`GhostVisionTarget`が使用）。
+- **描画**: `EffectEmitter`のTransparentパスから`DrawEmitter()`を呼ぶ。
+  共有動的頂点バッファ、両面ビルボード用RasterizerState、ShaderManager経由の内蔵Shaderを使う。
+  同一Emitter内ではビュー空間の奥から手前へ粒子を描く。
+- `Clear()`は登録、動的VB、RasterizerState、Shader/Textureへの共有参照を解放し、Rendererより先に呼ぶ。
+
+---
+
+## GameObjectManager（`Source/Engine/Manager/GameObjectManager/` — 52 / 52 行）
+
+- **役割**: Scene が所有する `GameObject` を非所有で一覧化し、一括で Update / LateUpdate / Draw する。
+  **登録順が更新順・描画順になる**ため、Scene の生成順がそのまま反映される。
+- **公開 API**
+  - `static GameObjectManager& Instance()`
+  - `void Update(float deltaTime)` / `void LateUpdate(float deltaTime)` / `void Draw()`
+  - `void AddGameObject(GameObject*)` / `void RemoveGameObject(GameObject*)` / `void ClearGameObjects()`
+    （3 つともヘッダ内 inline 実装）
+- **保持するもの**: `std::vector<GameObject*> m_gameObjects`（`GameObjectManager.h:49`、**非所有**）。
+  所有権は Scene の `unique_ptr`。
+- **登録 / 解除**: `GameObject` のコンストラクタ / デストラクタから自動（`GameObject.cpp:8, 62`）。
+  `AddGameObject` は `std::find` で重複を弾く。
+- **注意**: `Update` / `Draw` は `GameScene` 経由（`GameScene.cpp:633, 638`）だが、
+  **`LateUpdate` は `Game::Update` から直接呼ばれる**（`Game.cpp:63`）。Scene を経由しない。
+- `Draw()` の 2 パス分割は → [03 描画フェーズ](03_処理の流れ.md#描画フェーズgamedrawgamecpp55-69)
+
+---
+
+## InputManager（`Source/Engine/Manager/InputManager/` — 93 / 240 行）
+
+- **役割**: `DirectInput` の生バッファを、1 フレーム単位の Pressed / Triggered / Released と
+  押下継続時間へ変換する。加えてカーソル捕捉（`ClipCursor`）、端での中央再配置、ImGui へのマウス入力切替を管理する。
+- **公開 API**
+  - `enum MouseButton { LEFT, RIGHT, CENTER }`
+  - `static InputManager& Instance()` / `void Update()`
+  - キー: `bool IsKeyPressed(int keyCode)` / `IsKeyTriggered(int)` / `IsKeyReleased(int)` /
+    `DWORD GetKeyHoldTime(int)` / `DWORD GetKeyLastHoldTime(int)`
+  - マウスボタン: `IsMousePressed(MouseButton)` / `IsMouseTriggered` / `IsMouseReleased` /
+    `GetMouseHoldTime` / `GetMouseLastHoldTime`
+  - マウス座標: `int GetMouseX() / GetMouseY()`、`int GetMouseDeltaX() / GetMouseDeltaY() noexcept`
+  - カーソル: `void SetMouseLocked(bool) noexcept` / `bool IsMouseLocked() const noexcept`
+- **保持するもの**（**動的コンテナを使わない唯一の Manager**）
+  - `struct KeyInfo { bool isPressed; bool wasPressed; DWORD pressStartTime;
+    DWORD pressDuration; DWORD lastHoldTime; }`（`InputManager.h:17-24`）
+  - `KeyInfo m_keys[256]{}` / `KeyInfo m_mouseButtons[8]{}`（実使用は 3）/ `bool m_isMouseLocked` /
+    `bool m_ignoreNextMouseDelta`（ロック切替・再配置直後の移動量を捨てる）
+- **`Update()` はフレーム 1 回厳守**（`InputManager.cpp:110` にコメント）。
+  2 回呼ぶと `Triggered` / `Released` が失われる。
+- **設計意図 / 注意点**
+  - `Update()` 冒頭で `Application::GetWindowHandle()` と `GetForegroundWindow()` を比較し、
+    フォーカスを失ったら自動でカーソルロックを解除する（`InputManager.cpp:113-119`）。Alt + Tab 対策。
+  - DirectInput の状態取得後、カーソル捕捉中にクライアント領域端から 32 px 以内へ来たら中央へ戻し、
+    端到達と再配置直後の相対移動量を捨てる（`InputManager.cpp:126-137`）。
+  - 時刻源は `GetTickCount()`（`InputManager.cpp:139`）。
+  - キー系は `keyCode < 0 || >= 256` を範囲外として `false` / `0` を返す。
+    **マウス系は範囲チェックなし**（enum 前提）。
+  - `SetMouseLocked(true)` は前景でないと no-op。`GetClientRect` → `ClientToScreen` で
+    画面座標へ変換してから `ClipCursor` し、カーソルを非表示にして中央へ置く。解除時は `ClipCursor(nullptr)` と
+    表示復帰を行う。切替時には `DebugUI::SetMouseInputEnabled` を呼び、捕捉中だけ ImGui のマウス入力を止める
+    （`InputManager.cpp:205-238`）。カーソル表示は `ShowCursor` の内部カウンタを目的の状態まで回す実装
+    （`InputManager.cpp:66-76`）。
+  - `keyCode` は DirectInput の `DIK_*` 定数。
+- **被参照**: `PlayerController` / `PlayerCamera` / `GhostVisionController` / `GhostVisionReticle` /
+  `EscapeRetryController`
+
+---
+
+## ModelManager（`Source/Engine/Manager/ModelManager/` — 49 / 107 行）
+
+- **役割**: 正規化済みファイルパスをキーに `ModelResource` をキャッシュし、
+  同一モデルの Assimp 再読み込みと GPU バッファ再作成を防ぐ。
+- **公開 API**
+  - `static ModelManager& Instance()`
+  - `std::shared_ptr<Resource::ModelResource> Load(const std::filesystem::path&)`
+  - `std::shared_ptr<Resource::ModelResource> Get(const std::filesystem::path&) const`
+  - `bool Contains(const std::filesystem::path&) const`
+  - `void Unload(const std::filesystem::path&)` / `void Clear() noexcept`
+  - `std::size_t GetCount() const noexcept` / `const std::string& GetLastError() const noexcept`
+- **キャッシュ**
+
+  ```cpp
+  std::unordered_map<std::wstring, std::shared_ptr<Resource::ModelResource>> m_models; // .h:45
+  std::string m_lastError;                                                             // .h:46
+  ```
+
+  キー型は **`std::wstring`**（`std::string` ではない）。
+  `CreateKey()`（`ModelManager.cpp:94-105`）が `ResolvePathForKey()` の結果を `wstring` にし、
+  全文字を `std::towlower` で小文字化する。
+
+- **パス解決の 3 段フォールバック**（`ResolvePathForKey`、`ModelManager.cpp:12-33`）
+  1. `exists(filePath)` なら `weakly_canonical(filePath)`
+  2. 相対パスなら `current_path() / "PortfolioGame" / filePath` を試す
+     （**ソリューション直下から起動した場合の救済**）
+  3. どちらも無ければ `absolute(filePath).lexically_normal()`（`Get` / `Unload` とキーを一致させるため）
+- **重複回避は 2 段**（`ModelManager.cpp:45-62`）
+  1. `Load()` 冒頭、**ロード前パス**のキーで検索。ヒットしたら即 return（Assimp と GPU 生成をスキップ）
+  2. `ModelResource::Load()` 成功後、**Resource が解決した実在パス** `model->GetFilePath()` から
+     `resolvedKey` を作り直して再検索。ヒットすれば新規 Resource を捨てて既存を返す
+- **`Unload` は `erase` のみ。** 利用側が `shared_ptr` を持っていれば GPU リソースは延命される
+  （`ModelManager.cpp:83` のコメント）。
+- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）
+- **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
+  - `Assets/Models/LittleGhost_Static.fbx`（プレイヤー、`GameScene.cpp:362`）
+  - `Assets/BuildingKit/FBX/` + ファイル名（`CreateKitPiece`、`GameScene.cpp:157`）。
+    実値は `wall.fbx` / `wall-window-square.fbx` / `floor.fbx` / `roof-flat-center.fbx` /
+    `column-thin.fbx` / `wall-doorway-square.fbx` の **6 種のみ**
+
+---
+
+## ShaderManager（`Source/Engine/Manager/ShaderManager/` — 52 / 60 行）
+
+- **役割**: `ShaderResource` を**用途別の任意名キー**で管理し、同一 HLSL の重複コンパイルを防ぐ。
+  同じファイルでも入力レイアウトが違い得るため、キーは呼び出し側が決める（`ShaderManager.h:20-21`）。
+- **公開 API**
+  - `static ShaderManager& Instance()`
+  - `std::shared_ptr<Resource::ShaderResource> Load(const std::string& key,
+    const std::filesystem::path& filePath,
+    const std::vector<D3D11_INPUT_ELEMENT_DESC>& inputElements,
+    const std::string& vertexEntryPoint = "VSMain",
+    const std::string& pixelEntryPoint = "PSMain")`
+  - `std::shared_ptr<Resource::ShaderResource> Get(const std::string& key) const`
+  - `void Unload(const std::string& key)` / `void Clear() noexcept`
+  - `const std::string& GetLastError() const noexcept`
+- **`Contains()` と `GetCount()` は存在しない**（Model / TextureManager との API 差分）。
+- **キャッシュ**: `std::unordered_map<std::string, std::shared_ptr<ShaderResource>> m_shaders`。
+  キーは**ファイルパスではなく論理名**で、パス正規化は一切しない。
+- **重複回避**: `Load()` 冒頭で `find(key)` がヒットしたら、
+  **引数の `filePath` / `inputElements` / エントリポイントを無視して既存を返す**（`ShaderManager.cpp:21-24`）。
+  同じキーに別ファイルを渡しても黙って無視されるので、キーの付け方に注意する。
+
+### キーと HLSL の対応（実質的なシェーダープリセット表）
+
+**C++ 側に集中管理されたレジストリテーブルは存在しない。**
+キーとパスは各利用側の無名 namespace に `constexpr const char*` として分散定義されている。
+
+| キー | HLSL | 定義位置 | 入力レイアウト |
+| --- | --- | --- | --- |
+| `__engine_builtin_model_lit` | `Shaders/Builtin/ModelLit.hlsl` | `ModelRenderer.cpp:22-23` | `ModelResource::GetInputLayout()` |
+| `__engine_builtin_collider_debug` | `Shaders/Builtin/ColliderDebug.hlsl` | `DebugRenderer.cpp:21-22` | `DebugRenderer.cpp:143-160` のローカル定義（POSITION + COLOR） |
+| `__engine_builtin_effect_billboard` | `Shaders/Builtin/EffectBillboard.hlsl` | `EffectManager.cpp` | `EffectVertex`（POSITION / TEXCOORD0-2 / COLOR0） |
+| `__game_ghost_vision_dissolve` | `Shaders/GhostVision/ModelGhostVisionDissolve.hlsl` | `GhostVisionTarget.cpp:21, 24-25` | `ModelResource::GetInputLayout()` |
+| `__game_ghost_vision_melt` | `Shaders/GhostVision/ModelGhostVisionMelt.hlsl` | `GhostVisionTarget.cpp:22, 26-27` | 同 |
+| `__game_ghost_vision_sand` | `Shaders/GhostVision/ModelGhostVisionSand.hlsl` | `GhostVisionTarget.cpp:23, 28-29` | 同 |
+| `__game_player_ghost_sway` | `Shaders/Player/ModelGhostSway.hlsl` | `PlayerVisualAnimator.cpp:19-20` | `ModelResource::GetInputLayout()` |
+
+命名規約は **Engine 予約が `__engine_builtin_*`、Game 側が `__game_*`**（衝突回避、`DebugRenderer.cpp:20`）。
+
+効果名 → HLSL のマッピングは `GhostVisionTarget.cpp` の 2 つの `switch` 関数が唯一の「表」相当:
+`GetShaderKey(GhostVisionEffectType)`（`:56-67`）と `GetShaderPath(GhostVisionEffectType)`（`:69-80`）。
+
+### 壊れたキャッシュの自己修復パターン
+
+`ShaderManager` の利用側だけにある定型。コンパイル失敗した Resource がキャッシュに残り続けるのを防ぐ。
+
+```cpp
+auto cached = ShaderManager::Instance().Get(Key);
+if (cached && !cached->IsLoaded()) {
+    ShaderManager::Instance().Unload(Key);
+}
+auto shader = ShaderManager::Instance().Load(Key, Path, layout);
+```
+
+`ModelRenderer::EnsureDefaultShader`（`ModelRenderer.cpp:320-329`）、
+`DebugRenderer::EnsureShader`（`DebugRenderer.cpp:136-141, 164-167`）。
+
+---
+
+## TextureManager（`Source/Engine/Manager/TextureManager/` — 49 / 101 行）
+
+- **役割**: 正規化済みファイルパスをキーに `TextureResource` をキャッシュし、
+  同一画像のデコードと GPU 転送を防ぐ。**`ModelManager` と対称な設計。**
+- **公開 API**: `ModelManager` と同一構成
+  （`Instance` / `Load` / `Get` / `Contains` / `Unload` / `Clear` / `GetCount` / `GetLastError`）
+- **キャッシュ**: `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>> m_textures`。
+  キー生成ロジックは `ModelManager` と同一。
+- **重複回避は 1 段のみ**（`ModelManager` との差分）。
+  ロード前パスのキーで find してヒットなら即 return。成功後は解決済みパスのキーで `emplace` するが、
+  **再チェックはしない**（`TextureManager.cpp:45-58`）。
+- **呼び出し元**: `TextureRenderer::SetTexture`（`TextureRenderer.cpp:46`）
+- **読み込まれる実パス**
+  - `Assets/BuildingKit/FBX/Textures/colormap.png`（`GameScene.cpp:109` の `KitTexture`、
+    全 kit ピースへ付与）
+  - `Assets/Texture/Ghost 1 to 3_Ghost2_AlbedoTransparency.png`（プレイヤー、`GameScene.cpp:366`）
+  - 未使用: `Ghost 1 to 3_Ghost2_MetallicSmoothness.png` / `Ground.png` /
+    `BuildingKit/Textures/variation-a.png`
+
+---
+
+## SceneManager（`Source/Game/Manager/SceneManager/` — 45 / 84 行）
+
+- **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
+  更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
+- **8 本の Manager の中で唯一 `Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
+- **公開 API**
+  - `static SceneManager& Instance()`
+  - `void Init()` / `void Update(float deltaTime)` / `void Draw()` / `void Uninit()`
+  - `void ChangeScene(Scene::SceneType newSceneType)`
+  - `Engine::Scene::SceneBase* GetCurrentScene() const`
+- **保持するもの**
+  - `std::unique_ptr<Engine::Scene::SceneBase> m_currentScene`（`SceneManager.h:34`、
+    **8 本中唯一の排他所有**）
+  - `Scene::SceneType m_nextScene = SceneType::None`（`None` = 切り替え要求なし）
+- **切り替えプロトコル**（`SceneManager.cpp:18-38`）
+  1. `ChangeScene(type)` は `m_nextScene` に書くだけ。**その場では何も破棄しない**
+  2. 次フレームの `Update()` 冒頭で `m_nextScene != None` を見て、
+     現 Scene `Uninit()` → `CreateScene()`（`unique_ptr` 代入で旧 Scene が破棄）→ 新 Scene `Init()` →
+     `m_nextScene = None`
+  3. その後 `m_currentScene->Update(deltaTime)`
+
+  現在 Scene の `Update` 中に自分自身を破棄する事故を防ぐための遅延切り替え（`SceneManager.cpp:20`）。
+  複数回呼ばれた場合は**最後の指定が採用される**。
+- **ファクトリの実装状況**（`CreateScene`、`SceneManager.cpp:64-82`）
+
+  | `SceneType` | 生成 |
+  | --- | --- |
+  | `None` | 切り替え要求なしを表す番兵 |
+  | `Title` | **コメントアウト（未実装）** |
+  | `Game` | `std::make_unique<Scene::GameScene>()` |
+  | `Ending` | **コメントアウト（未実装）** |
+
+  初期シーンは `Init()` で `SceneType::Game` にハードコードされている（`SceneManager.cpp:10`）。
+- **`ChangeScene` の外部呼び出しは `EscapeRetryController.cpp:58` の 1 箇所だけ**（リトライ = Scene 再生成）。
+
+---
+
+## Resource 一覧
+
+| Resource | ラップする DX11 オブジェクト | ローダ | 管理する Manager | コピー |
+| --- | --- | --- | --- | --- |
+| `ModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと | **Assimp 5.2.5** | `ModelManager` | 削除 |
+| `ShaderResource` | `ID3D11VertexShader` / `ID3D11PixelShader` / `ID3D11InputLayout` | **`D3DCompile`（ランタイム）** | `ShaderManager` | 削除 |
+| `TextureResource` | `ID3D11Resource` / `ID3D11ShaderResourceView` | **DirectXTK の WIC / DDS ローダ** | `TextureManager` | 削除 |
+| `EffectResource` | DX11オブジェクトを直接所有せず、`TextureResource`を`shared_ptr`で共有 | **バージョン付きJSON + `TextureManager`** | `EffectManager` | 削除 |
+| `MaterialResource` | **なし（CPU のみ）** | Assimp から `ModelResource` が構築 | どの Manager も持たない | **可能** |
+
+## EffectResource（`Source/Engine/Resource/Effect/` — 109 / 239 行）
+
+- **役割**: 1つのEmitter定義を読み込み、発生方式・粒子数・間隔・粒子属性範囲と共有Textureを保持する。
+- **JSON**: `version: 1`を受け付け、`texture`、`blend`、`emission`、`particle`を検証する。
+  寿命は正、サイズは非負、色はRGBA各成分0〜1、粒子上限は1〜4096。
+  `particle.spawnBox`（`{min:[x,y,z], max:[x,y,z]}`、Ownerローカル）と
+  `particle.acceleration`（`[x,y,z]`、ワールド）は**省略可能**。省略時はどちらも0で、versionは1のまま。
+- **上書き**: `EffectEmitterOverrides`は`BurstCount` / `EmissionInterval` / `Lifetime` / `SpawnBox` /
+  `Velocity` / `StartSize` / `EndSize` / `StartColor` / `EndColor`を任意指定できる。
+- **Texture**: 定義JSONからの相対パスを優先し、`TextureManager::Load()`で共有する。
+- **失敗**: JSON不正、未対応version、定義またはTexture欠落、Textureロード失敗は`false`を返し、
+  `GetLastError()`に日本語の原因を設定する。
+- **所有関係**: Textureの所有権はTextureManagerと共有し、EffectResourceは`shared_ptr`参照を保持する。
+
+---
+
+## MaterialResource（`Source/Engine/Resource/Material/` — 54 / 29 行）
+
+- **役割**: モデル表面の色・光沢・テクスチャ使用状態を保持する CPU 側のみのリソース。
+  **4 Resource 中唯一 DX11 オブジェクトを何もラップしない。**
+- **`struct MaterialData`（`MaterialResource.h:11-25`）** — HLSL の `cbuffer MaterialBuffer : register(b3)`
+  と 1 対 1 のメモリレイアウト
+
+  | オフセット | 型 | フィールド | 意味 |
+  | --- | --- | --- | --- |
+  | 0 | `Color` | `Ambient` | 環境光 |
+  | 16 | `Color` | `Diffuse` | 拡散色。`.w` が不透明度 |
+  | 32 | `Color` | `Specular` | 鏡面 |
+  | 48 | `Color` | `Emission` | 自己発光 |
+  | 64 | `float` | `Shininess` | 光沢 |
+  | 68 | `int32_t` | `TextureEnabled` | テクスチャ有無（1 / 0） |
+  | 72 | `float[2]` | `EffectHeightBounds` | `[0]` = メッシュローカル下端 Y、`[1]` = 高さ |
+  | 80 | `Vector4` | `EffectParameters` | `x` = 進行度、`y` = 個体 seed、`z` = 掃引軸下端、`w` = 掃引軸長の逆数 |
+
+  `sizeof(MaterialData) == 96`。`static_assert(sizeof(MaterialData) % 16 == 0)` で 16 バイト境界を保証
+  （`MaterialResource.h:26`）。
+  **`EffectHeightBounds` と `EffectParameters` は、元は 16 バイト境界用のパディングだった枠を
+  GhostVision の演出用に転用したもの**（`MaterialResource.h:18-20`）。
+- **公開 API**: `MaterialResource() noexcept` / `explicit MaterialResource(const MaterialData&) noexcept` /
+  `SetData` / `GetData` / `SetAmbient` / `SetDiffuse` / `SetSpecular` / `SetEmission` /
+  `SetShininess` / `SetTextureEnabled(bool)` / `void Apply() const`
+- **既定値**（`MaterialResource.cpp:7-16`。モデル側に材質情報がなくても暗くなり過ぎない値）:
+  `Ambient(0.25, 0.25, 0.25, 1)` / `Diffuse(0.85, 0.85, 0.85, 1)` / `Specular(0.1, 0.1, 0.1, 1)` /
+  `Emission(0, 0, 0, 1)` / `Shininess = 16.0f` / `TextureEnabled = 0`
+- **コピー可能**（他 4 Resource はコピー削除）。`std::vector<MaterialResource>` で保持できるようにするため。
+- **注意**: `Apply()`（→ `Renderer::SetMaterial`）は**実質デッドコード**。
+  実運用では `ModelRenderer::Draw` が `GetData()` のコピーを取り、
+  `TextureEnabled` / `Diffuse.w *= m_opacity` / `EffectParameters` / `EffectHeightBounds` を
+  差し込んでから `Renderer::SetMaterial` を直接呼ぶ（`ModelRenderer.cpp:107-119`）。
+  **共有 `MaterialResource` は書き換えず、その描画だけへ個体値を渡す設計。**
+
+---
+
+## ModelResource（`Source/Engine/Resource/Model/` — 76 / 275 行）
+
+- **役割**: Assimp で静的モデルを読み込み、描画用 GPU バッファ（VB / IB）・マテリアル配列・
+  ローカル境界を保持する。GameObject の位置・透明度・テクスチャなど個体の状態は持たない。
+- **データ構造**
+
+  ```cpp
+  struct ModelVertex {                    // .h:18-22   sizeof = 32
+      Vector3 Position;                   // offset  0
+      Vector3 Normal;                     // offset 12
+      Vector2 TexCoord;                   // offset 24
+  };
+  struct ModelMesh {                      // .h:25-30
+      ComPtr<ID3D11Buffer> VertexBuffer;
+      ComPtr<ID3D11Buffer> IndexBuffer;
+      uint32_t IndexCount;
+      uint32_t MaterialIndex;
+  };
+  struct ModelBounds { Vector3 Min, Max, Center, Size; };  // .h:33-38  Transform 適用前のローカル境界
+  ```
+
+  1 つの `aiMesh` が 1 つの `ModelMesh`。両バッファは `D3D11_USAGE_IMMUTABLE`
+  （`ModelResource.cpp:180, 197`）で、作成後 CPU から書き換えない。
+- **公開 API**
+  - `bool Load(const std::filesystem::path&)` / `void Unload() noexcept`
+  - `bool IsLoaded() const noexcept`（= `!m_meshes.empty()`）
+  - `const std::filesystem::path& GetFilePath()` / `const std::string& GetLastError()`
+  - `const std::vector<ModelMesh>& GetMeshes() const noexcept`
+  - `bool HasBounds() const noexcept` / `const ModelBounds& GetBounds() const noexcept`
+  - **`static const std::vector<D3D11_INPUT_ELEMENT_DESC>& GetInputLayout() noexcept`**
+  - `const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept`
+- **`GetInputLayout()`**（`ModelResource.cpp:242-254`、関数内 static。モデル系 3 種のシェーダーで共用）
+
+  | セマンティクス | フォーマット | オフセット |
+  | --- | --- | --- |
+  | `POSITION` | `DXGI_FORMAT_R32G32B32_FLOAT` | 0 |
+  | `NORMAL` | `DXGI_FORMAT_R32G32B32_FLOAT` | 12 |
+  | `TEXCOORD` | `DXGI_FORMAT_R32G32_FLOAT` | 24 |
+
+- **Assimp のインポートフラグ**（`ModelResource.cpp:63-69`）
+
+  ```cpp
+  aiProcess_Triangulate | aiProcess_GenSmoothNormals |
+  aiProcess_JoinIdenticalVertices | aiProcess_ImproveCacheLocality |
+  aiProcess_PreTransformVertices | aiProcess_ConvertToLeftHanded
+  ```
+
+  - `aiProcess_PreTransformVertices` でノード階層の変換を頂点へ焼き込む
+    （アニメーションなしの静的モデル前提、`ModelResource.cpp:71-72`）
+  - `aiProcess_ConvertToLeftHanded` で D3D の左手系へ変換
+- **マテリアル抽出**（`ModelResource.cpp:81-115`）: `aiGetMaterialColor` で
+  `AI_MATKEY_COLOR_AMBIENT` / `_DIFFUSE` / `_SPECULAR` / `_EMISSIVE`、
+  `aiGetMaterialFloatArray` で `AI_MATKEY_SHININESS`。
+  マテリアルが 0 件なら既定 `MaterialResource` を 1 つ挿入する。
+  **テクスチャパスは Assimp から読み取らない**（テクスチャは `TextureRenderer` が別途指定する方針）。
+- **Load の検証とエラー文**
+  1. `Unload()` で状態をリセット
+  2. `Renderer::GetDevice()` が null → `"Rendererの初期化前にモデルを読み込もうとしました。"`
+  3. パスフォールバック（存在せず相対なら `current_path()/"PortfolioGame"/path`）
+  4. 不在 → `"モデルファイルが見つかりません: " + path`
+  5. Assimp 失敗 → `"Assimpでモデルを読み込めませんでした: " + importer.GetErrorString()`
+  6. 三角形以外の面（`face.mNumIndices != 3`）はスキップ
+  7. GPU バッファに収まらないサイズ → `"モデルデータが空、またはGPUバッファへ収まらない大きさです。"`
+  8. `m_meshes.empty()` → `"描画できるメッシュがモデル内にありません。"`
+  9. 頂点が 1 つも無い → `"モデル境界を作成できる頂点がありません。"`
+- **境界の確定**（`ModelResource.cpp:232-236`）: 全メッシュ全頂点の min / max から
+  `Min` / `Max` を求め、`Center = (Min + Max) * 0.5`、`Size = Max - Min`。
+  **Collider の自動フィットで使うため**（`ModelResource.cpp:231`）。
+- **注意**: `Unload()` は `m_filePath` と `m_lastError` を**クリアしない**
+  （`ShaderResource` / `TextureResource` はクリアする）。
+  `GetMaterial()` は範囲外なら関数内 `static const MaterialResource` を返し、必ず有効な参照を返す。
+- **被参照**: `ModelManager`（キャッシュ）、`ModelRenderer`（`shared_ptr` で保持）、
+  `BoxCollider` / `CapsuleCollider`（`ModelBounds` からサイズ自動フィット）、
+  `GhostVisionTarget::CacheEffectBounds`（`GetBounds()` から掃引の基準値を算出）
+
+---
+
+## ShaderResource（`Source/Engine/Resource/Shader/` — 48 / 240 行）
+
+- **役割**: 1 つの HLSL ファイルから VS / PS をコンパイルし、入力レイアウトと合わせて
+  3 点セットで保持する。個体の状態は持たず、複数の `ModelRenderer` から共有される。
+- **保持するもの**: `ComPtr<ID3D11VertexShader> m_vertexShader` /
+  `ComPtr<ID3D11PixelShader> m_pixelShader` / `ComPtr<ID3D11InputLayout> m_inputLayout` +
+  パス・エントリポイント名・`m_lastError`。
+  **`ID3DBlob` は保持しない**（生成後に破棄。コンパイル済みバイナリのキャッシュはない）。
+- **公開 API**
+  - `bool Load(const std::filesystem::path& filePath,
+    const std::vector<D3D11_INPUT_ELEMENT_DESC>& inputElements,
+    const std::string& vertexEntryPoint = "VSMain",
+    const std::string& pixelEntryPoint = "PSMain")`
+  - `void Unload() noexcept` / `bool Bind() const noexcept` / `bool IsLoaded() const noexcept`
+  - `const std::filesystem::path& GetFilePath()` / `const std::string& GetLastError()`
+- **コンパイル方式**（詳細は → [08 描画とシェーダー](08_描画とシェーダー.md)）
+  - `#pragma comment(lib, "d3dcompiler.lib")`（`ShaderResource.cpp:11`）
+  - **`D3DCompileFromFile` ではなく `D3DCompile`** を使い、ファイルは `std::ifstream` で自前読み込み。
+    理由は「Debug 用フラグとコンパイルエラーを一元管理する」（`ShaderResource.cpp:54`）
+  - **UTF-8 BOM（EF BB BF）を明示的にスキップ**（`ShaderResource.cpp:75-81`）
+  - フラグ: `D3DCOMPILE_ENABLE_STRICTNESS`、`_DEBUG` 時は
+    `| D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION`
+  - `pInclude = D3D_COMPILE_STANDARD_FILE_INCLUDE`（`ShaderResource.cpp:95`）。
+    これが `#include "ModelGhostVisionCommon.hlsli"` を解決する
+  - シェーダーモデルは **`vs_5_0` / `ps_5_0` をハードコード**（`ShaderResource.cpp:152, 185`）
+- **`Load` の順序と失敗時の扱い**
+  1. 冒頭で `Unload()`。途中失敗時に前回のシェーダーを使い続けないため
+  2. `inputElements.empty()` → `"シェーダーの入力レイアウトが空です。"`
+  3. VS コンパイル → `CreateVertexShader`
+  4. **`CreateInputLayout` は VS の blob を使って検証する**（`ShaderResource.cpp:170-175`）。
+     頂点レイアウトと HLSL の `VSInput` の不一致はここで失敗する
+  5. PS コンパイル → `CreatePixelShader`
+  6. **全段成功後にのみ** `std::move` でメンバへ移す（`ShaderResource.cpp:203-205`）。
+     半端に読み込めた状態を作らない
+- **`Bind()`**: `IASetInputLayout` / `VSSetShader` / `PSSetShader` の 3 段を同じ Resource へそろえる。
+- **`IsLoaded()`**: VS・PS・InputLayout の **3 点すべて**が揃っているかどうか。
+- **注意**: `ResolveShaderPath` は `weakly_canonical` を掛けない（`ShaderResource.cpp:24-25`）。
+  `ModelResource` / `TextureResource` とパス解決の挙動が微妙に異なる。
+- **被参照**: `ShaderManager`、`ModelRenderer`（`m_defaultShader` / `m_shaderOverride`）、
+  `DebugRenderer`、`GhostVisionTarget`（`m_originalShaderOverride` / `m_effectShader`）、`PlayerVisualAnimator`（`m_swayShader`）
+
+---
+
+## TextureResource（`Source/Engine/Resource/Texture/` — 49 / 160 行）
+
+- **役割**: 画像ファイルから D3D11 テクスチャと SRV を作って保持する。
+  個体の状態は持たず、`TextureManager` 経由で共有される。
+- **保持するもの**: `ComPtr<ID3D11Resource> m_texture` /
+  `ComPtr<ID3D11ShaderResourceView> m_shaderResourceView` / `m_width` / `m_height`
+- **公開 API**
+  - `bool Load(const std::filesystem::path&)` / `void Unload() noexcept`
+  - `bool Bind(uint32_t slot = 0) const noexcept` / **`static void Unbind(uint32_t slot = 0) noexcept`**
+  - `bool IsLoaded() const noexcept`（= SRV が非 null）
+  - `GetFilePath()` / `GetLastError()` / `GetWidth()` / `GetHeight()` / `GetShaderResourceView()`
+- **ローダは拡張子で 2 分岐**（`TextureResource.cpp:82-98`）
+
+  | 拡張子 | 使う関数 |
+  | --- | --- |
+  | `.dds` | `DirectX::CreateDDSTextureFromFile` |
+  | それ以外（PNG / JPG / BMP / TIFF） | `DirectX::CreateWICTextureFromFile` |
+
+  どちらも `ID3D11DeviceContext*` を渡しているため**自動ミップマップ生成が有効**。
+  **DirectXTex は使っていない。** WIC を使うため `main.cpp:19` の `CoInitializeEx` が前提になる。
+- **Load の検証**: device / context が null → `"Rendererの初期化前にテクスチャを読み込もうとしました。"`、
+  パス不在 → `"テクスチャファイルが見つかりません: " + path`、
+  `texture.As(&texture2D)` 失敗 → `"読み込んだ画像は2Dテクスチャではありません。"`。
+  成功後 `GetDesc` から `m_width` / `m_height` を取る。
+- **`Bind(slot)`**: `context->PSSetShaderResources(slot, 1, &srv)`。**PS 専用**（VS へはバインドしない）。
+  **`Unbind(slot)`** は `static` で、null SRV を書いて前のテクスチャが次の物体へ残るのを防ぐ。
+- **被参照**: `TextureManager`、`TextureRenderer`（`shared_ptr` で保持）。
+  実際のバインドは `ModelRenderer::Draw` が `GetComponent<TextureRenderer>()` → `Bind(0)` で行う。
+
+---
+
+## この章の要点
+
+- 新しいアセット種別を足すなら、`ModelManager` / `TextureManager` の対称な形
+  （`Load` / `Get` / `Contains` / `Unload` / `Clear` / `GetCount` / `GetLastError` +
+  `wstring` キー + 3 段パスフォールバック）を踏襲するのが一番安全。
+- **`Game::Uninit()` の `Renderer::Dispose()` より前に `Clear()` を追加するのを忘れない。**
+- シェーダーを足すときは、キーを `__engine_builtin_*` か `__game_*` で名付け、
+  `Get` → `IsLoaded()` 確認 → 必要なら `Unload` → `Load` の自己修復パターンで書く。
+- 個体ごとに変えたい描画パラメータは、共有 `MaterialResource` を書き換えず
+  `MaterialData` のコピーへ差し込む（`ModelRenderer::Draw` の方式に合わせる）。
+- Resource 層のエラーは例外を投げず `bool` + `GetLastError()` を返す。
+  `Renderer` だけ `throw std::runtime_error` なので混ぜない。

@@ -1,0 +1,362 @@
+#include "ModelRenderer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "../TextureRenderer/TextureRenderer.h"
+#include "../Transform/Transform.h"
+#include "../../GameObject/GameObject.h"
+#include "../../Manager/ModelManager/ModelManager.h"
+#include "../../Manager/ShaderManager/ShaderManager.h"
+#include "../../Renderer/Renderer.h"
+#include "../../Resource/Material/MaterialResource.h"
+#include "../../Resource/Model/ModelResource.h"
+#include "../../Resource/Shader/ShaderResource.h"
+#include "../../Utility/Debug.h"
+
+namespace Engine {
+	namespace Component {
+		namespace {
+			// ゲーム側から見えない、標準モデル描画専用の予約キーとHLSL。
+			constexpr const char* DefaultShaderKey = "__engine_builtin_model_lit";
+			constexpr const char* DefaultShaderPath = "Shaders/Builtin/ModelLit.hlsl";
+			// 長さがほぼ0のクォータニオンを正規化すると不正な値になるため、判定に使う。
+			constexpr float RotationEpsilon = 1.0e-8f;
+		}
+
+		ModelRenderer::ModelRenderer(std::filesystem::path filePath)
+			: m_requestedFilePath(std::move(filePath))
+		{
+		}
+
+		ModelRenderer::ModelRenderer(
+			std::shared_ptr<Resource::ModelResource> model) noexcept
+			: m_model(std::move(model))
+		{
+		}
+
+		void ModelRenderer::Init()
+		{
+			// 描画に必要なTransform、Model、Shaderを順番に解決する。
+			ResolveTransform();
+
+			if (!m_model && !m_requestedFilePath.empty()) {
+				if (!SetModel(m_requestedFilePath)) {
+					Debug::LogError(m_lastError);
+					return;
+				}
+			}
+
+			// ゲーム側の指定がなくても、Engine内蔵の標準シェーダーを利用できるようにする。
+			if (!EnsureDefaultShader()) {
+				Debug::LogError(m_lastError);
+				return;
+			}
+
+			RefreshStateError();
+			if (!m_lastError.empty()) {
+				Debug::LogError(m_lastError);
+			}
+		}
+
+		void ModelRenderer::Draw()
+		{
+			if (!IsReady()) {
+				return;
+			}
+
+			// 個体が選んだShaderをBindし、以降のBuffer・Texture・Materialを組み合わせて描く。
+			ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+			const std::shared_ptr<Resource::ShaderResource> activeShader =
+				GetActiveShader();
+			if (!context || !activeShader || !activeShader->Bind()) {
+				return;
+			}
+
+			// Transformで作られた位置・回転・Scaleの行列をGPUへ送る。
+			// モデルだけの補正回転、見た目用の追加行列、GameObjectのTransformの順に適用する。
+			const Matrix4x4 rotationOffsetMatrix =
+				Matrix4x4::CreateFromQuaternion(m_rotationOffset);
+			Matrix4x4 worldMatrix =
+				rotationOffsetMatrix * m_poseOffset * m_transform->GetMatrix();
+			Renderer::SetWorldMatrix(&worldMatrix);
+
+			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+			// 同じGameObjectにTextureRendererがあれば、その画像をモデル表面へ貼り付ける。
+			// 毎回取得することで、Componentを追加する順番に描画結果が左右されないようにする。
+			TextureRenderer* textureRenderer = m_owner
+				? m_owner->GetComponent<TextureRenderer>()
+				: nullptr;
+			const bool textureEnabled =
+				textureRenderer && textureRenderer->IsActive() && textureRenderer->Bind(0);
+			if (!textureEnabled) {
+				TextureRenderer::Unbind(0);
+			}
+
+			constexpr UINT stride = sizeof(Resource::ModelVertex);
+			constexpr UINT offset = 0;
+			// 共有Model内の各メッシュへ、対応Materialとこの個体のOpacityを適用する。
+			for (const Resource::ModelMesh& mesh : m_model->GetMeshes()) {
+				ID3D11Buffer* vertexBuffer = mesh.VertexBuffer.Get();
+				context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
+				context->IASetIndexBuffer(mesh.IndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
+
+				// メッシュの材質へテクスチャ使用状態を反映してから描画する。
+				Resource::MaterialData material =
+					m_model->GetMaterial(mesh.MaterialIndex).GetData();
+				material.TextureEnabled = textureEnabled ? 1 : 0;
+				// 共有MaterialResourceは書き換えず、この描画だけ透明度を反映する。
+				material.Diffuse.w = std::clamp(
+					material.Diffuse.w * m_opacity,
+					0.0f,
+					1.0f);
+				// 個体ごとの演出値は共有MaterialResourceを書き換えず、この描画だけへ渡す。
+				material.EffectParameters = m_effectParameters;
+				material.EffectHeightBounds[0] = m_effectHeightBounds.x;
+				material.EffectHeightBounds[1] = m_effectHeightBounds.y;
+				Renderer::SetMaterial(material);
+				context->DrawIndexed(mesh.IndexCount, 0, 0);
+			}
+		}
+
+		void ModelRenderer::Uninit()
+		{
+			// shared_ptrを手放すだけで、他Componentが共有中のGPU Resourceは維持される。
+			m_transform = nullptr;
+			m_requestedFilePath.clear();
+			m_model.reset();
+			m_defaultShader.reset();
+			m_shaderOverride.reset();
+			m_rotationOffset = Quaternion::Identity;
+			m_poseOffset = Matrix4x4::Identity;
+			m_opacity = 1.0f;
+			m_effectParameters = Vector4::Zero;
+			m_effectHeightBounds = Vector2::Zero;
+			m_lastError.clear();
+		}
+
+		bool ModelRenderer::SetModel(const std::filesystem::path& filePath)
+		{
+			if (filePath.empty()) {
+				m_lastError = "モデルのファイルパスが空です。";
+				return false;
+			}
+
+			auto model = Manager::ModelManager::Instance().Load(filePath);
+			if (!model) {
+				m_lastError = Manager::ModelManager::Instance().GetLastError();
+				return false;
+			}
+
+			m_model = std::move(model);
+			m_requestedFilePath = m_model->GetFilePath();
+			// 初期読み込み失敗後にモデルを差し替えた場合も、標準描画へ復帰できるようにする。
+			const std::shared_ptr<Resource::ShaderResource> activeShader =
+				GetActiveShader();
+			if (!activeShader || !activeShader->IsLoaded()) {
+				EnsureDefaultShader();
+			}
+			RefreshStateError();
+			return true;
+		}
+
+		bool ModelRenderer::SetModel(
+			std::shared_ptr<Resource::ModelResource> model)
+		{
+			// 不正なリソースでは、現在の有効なモデルを置き換えない。
+			if (!model || !model->IsLoaded()) {
+				m_lastError = "未読み込みのModelResourceは設定できません。";
+				return false;
+			}
+
+			m_model = std::move(model);
+			m_requestedFilePath = m_model->GetFilePath();
+			const std::shared_ptr<Resource::ShaderResource> activeShader =
+				GetActiveShader();
+			if (!activeShader || !activeShader->IsLoaded()) {
+				EnsureDefaultShader();
+			}
+			RefreshStateError();
+			return true;
+		}
+
+		const std::filesystem::path& ModelRenderer::GetModelFilePath() const noexcept
+		{
+			return m_model ? m_model->GetFilePath() : m_requestedFilePath;
+		}
+
+		void ModelRenderer::SetRotationOffset(
+			const Quaternion& rotation) noexcept
+		{
+			// 0除算を避けるため、長さがほぼ0なら回転なしとして扱う。
+			if (rotation.LengthSquared() > RotationEpsilon) {
+				m_rotationOffset = rotation;
+				m_rotationOffset.Normalize();
+			}
+			else {
+				m_rotationOffset = Quaternion::Identity;
+			}
+		}
+
+		void ModelRenderer::SetRotationOffsetEuler(
+			const Vector3& eulerAngles) noexcept
+		{
+			// DirectXではY軸回転、X軸回転、Z軸回転の順で引数を渡す。
+			m_rotationOffset = Quaternion::CreateFromYawPitchRoll(
+				eulerAngles.y,
+				eulerAngles.x,
+				eulerAngles.z);
+		}
+
+		Vector3 ModelRenderer::GetRotationOffsetEuler() const noexcept
+		{
+			// クォータニオンからX・Y・Z軸の角度へ戻す。
+			const float sinPitch = std::clamp(
+				2.0f * (
+					m_rotationOffset.w * m_rotationOffset.x -
+					m_rotationOffset.y * m_rotationOffset.z),
+				-1.0f,
+				1.0f);
+
+			const float pitch = std::asin(sinPitch);
+			const float yaw = std::atan2(
+				2.0f * (
+					m_rotationOffset.x * m_rotationOffset.z +
+					m_rotationOffset.w * m_rotationOffset.y),
+				1.0f - 2.0f * (
+					m_rotationOffset.x * m_rotationOffset.x +
+					m_rotationOffset.y * m_rotationOffset.y));
+			const float roll = std::atan2(
+				2.0f * (
+					m_rotationOffset.x * m_rotationOffset.y +
+					m_rotationOffset.w * m_rotationOffset.z),
+				1.0f - 2.0f * (
+					m_rotationOffset.x * m_rotationOffset.x +
+					m_rotationOffset.z * m_rotationOffset.z));
+
+			return Vector3(pitch, yaw, roll);
+		}
+
+		void ModelRenderer::SetOpacity(float opacity) noexcept
+		{
+			if (!std::isfinite(opacity)) {
+				return;
+			}
+
+			m_opacity = std::clamp(opacity, 0.0f, 1.0f);
+		}
+
+		bool ModelRenderer::SetShaderOverride(
+			std::shared_ptr<Resource::ShaderResource> shader)
+		{
+			// 不正なOverrideでは、現在の有効な描画状態を壊さない。
+			if (!shader || !shader->IsLoaded()) {
+				m_lastError = "未読み込みのShaderResourceはOverrideに設定できません。";
+				return false;
+			}
+
+			m_shaderOverride = std::move(shader);
+			RefreshStateError();
+			return true;
+		}
+
+		bool ModelRenderer::ClearShaderOverride()
+		{
+			m_shaderOverride.reset();
+			if (!EnsureDefaultShader()) {
+				return false;
+			}
+
+			RefreshStateError();
+			return m_lastError.empty();
+		}
+
+		std::shared_ptr<Resource::ShaderResource>
+			ModelRenderer::GetActiveShader() const noexcept
+		{
+			if (m_shaderOverride && m_shaderOverride->IsLoaded()) {
+				return m_shaderOverride;
+			}
+			return m_defaultShader;
+		}
+
+		bool ModelRenderer::IsUsingDefaultShader() const noexcept
+		{
+			return !m_shaderOverride || !m_shaderOverride->IsLoaded();
+		}
+
+		bool ModelRenderer::IsReady() const noexcept
+		{
+			const std::shared_ptr<Resource::ShaderResource> activeShader =
+				GetActiveShader();
+			return m_transform &&
+				m_model && m_model->IsLoaded() &&
+				activeShader && activeShader->IsLoaded();
+		}
+
+		void ModelRenderer::ResolveTransform()
+		{
+			if (!m_owner) {
+				m_transform = nullptr;
+				return;
+			}
+
+			m_transform = m_owner->GetComponent<Transform>();
+			if (!m_transform) {
+				// ModelRendererだけ追加された場合も描画位置を持てるようTransformを補う。
+				m_transform = m_owner->AddComponent<Transform>();
+			}
+		}
+
+		bool ModelRenderer::EnsureDefaultShader()
+		{
+			if (m_defaultShader && m_defaultShader->IsLoaded()) {
+				return true;
+			}
+
+			// キャッシュ内のリソースが明示的にUnloadされていた場合だけ作り直す。
+			const std::shared_ptr<Resource::ShaderResource> cachedShader =
+				Manager::ShaderManager::Instance().Get(DefaultShaderKey);
+			if (cachedShader && !cachedShader->IsLoaded()) {
+				Manager::ShaderManager::Instance().Unload(DefaultShaderKey);
+			}
+			// ModelVertexとHLSLのVSInputを結び付ける入力レイアウトでコンパイルする。
+			m_defaultShader = Manager::ShaderManager::Instance().Load(
+				DefaultShaderKey,
+				DefaultShaderPath,
+				Resource::ModelResource::GetInputLayout());
+			if (!m_defaultShader || !m_defaultShader->IsLoaded()) {
+				m_lastError =
+					"標準シェーダーの読み込みに失敗しました: " +
+					Manager::ShaderManager::Instance().GetLastError();
+				return false;
+			}
+			return true;
+		}
+
+		void ModelRenderer::RefreshStateError()
+		{
+			if (!m_transform) {
+				m_lastError = "ModelRendererを所有するGameObjectがありません。";
+			}
+			else if (!m_model) {
+				m_lastError = "ModelRendererにモデルが設定されていません。";
+			}
+			else if (!m_model->IsLoaded()) {
+				m_lastError = "ModelRendererに未読み込みのModelResourceが設定されています。";
+			}
+			else {
+				const std::shared_ptr<Resource::ShaderResource> activeShader =
+					GetActiveShader();
+				if (!activeShader || !activeShader->IsLoaded()) {
+					m_lastError = "ModelRendererで利用できるシェーダーがありません。";
+				}
+				else {
+					m_lastError.clear();
+				}
+			}
+		}
+	} // namespace Component
+} // namespace Engine

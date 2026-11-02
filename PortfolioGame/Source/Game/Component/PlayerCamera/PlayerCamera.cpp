@@ -1,0 +1,479 @@
+﻿#include "PlayerCamera.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../../../Engine/Component/Collider/Collider.h"
+#include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
+#include "../../../Engine/Manager/InputManager/InputManager.h"
+#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/DebugUI.h"
+
+namespace Game {
+	namespace Component {
+		// 現在のシーンで有効なPlayerCamera。複数同時に有効化できない。
+		PlayerCamera* PlayerCamera::s_activeCamera = nullptr;
+
+		namespace {
+			constexpr float OrbitDistanceEpsilon = 1.0e-6f;
+			constexpr float PitchLimitMargin = 1.0e-4f;
+
+			// 壁面から残す余白。壁パネルの厚み（FBX20×KitScale0.75＝15）と同じ値にし、
+			// 角をかすめる場合でも板1枚ぶんの猶予を確保する。
+			constexpr float OcclusionMargin = 15.0f;
+			// 通常はこれより寄らない。通路幅150の中で主人公モデル全体が映る距離。
+			constexpr float PreferredMinDistance = 20.0f;
+			// 余白を取れないほど壁が近いとき、ヒット距離のうちカメラを置ける割合。
+			constexpr float OccludedDistanceRatio = 0.8f;
+			// 距離0ではGetForwardが既定方向へ退避して視線が壊れるため、その下限。
+			constexpr float MinFollowDistance = 2.0f;
+			// 離れる方向へ戻す速さ。Playerの移動速度より速くし、壁際を離れたら素早く復帰する。
+			constexpr float DistanceExtendSpeed = 200.0f;
+
+			// 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
+			constexpr Engine::LayerMask OcclusionQueryMask =
+				Engine::LayerMask::FromLayers({
+					Engine::CollisionLayer::Wall,
+					Engine::CollisionLayer::Ground });
+
+			bool IsFiniteVector(const Engine::Vector3& value) noexcept
+			{
+				return std::isfinite(value.x) &&
+					std::isfinite(value.y) &&
+					std::isfinite(value.z);
+			}
+
+			const char* GetLayerName(Engine::CollisionLayer layer) noexcept
+			{
+				switch (layer) {
+				case Engine::CollisionLayer::Default: return "Default";
+				case Engine::CollisionLayer::Player: return "Player";
+				case Engine::CollisionLayer::Enemy: return "Enemy";
+				case Engine::CollisionLayer::Wall: return "Wall";
+				case Engine::CollisionLayer::Ground: return "Ground";
+				case Engine::CollisionLayer::Item: return "Item";
+				case Engine::CollisionLayer::Goal: return "Goal";
+				}
+				return "Unknown";
+			}
+
+			// Transformの論理的な正面（+Z）から、水平面上のYawを求める。
+			float GetTargetYaw(
+				const Engine::Component::Transform* target) noexcept
+			{
+				if (!target) {
+					return 0.0f;
+				}
+
+				Engine::Vector3 forward = Engine::Vector3::Transform(
+					Engine::Vector3::UnitZ,
+					target->GetRotation());
+				forward.y = 0.0f;
+				if (forward.LengthSquared() <= OrbitDistanceEpsilon) {
+					return 0.0f;
+				}
+
+				forward.Normalize();
+				return std::atan2(forward.x, forward.z);
+			}
+		}
+
+		PlayerCamera::PlayerCamera(
+			Engine::Component::Transform* target) noexcept
+			: m_target(target)
+		{
+			RecalculateOrbitFromOffsets();
+		}
+
+		void PlayerCamera::Init()
+		{
+			// グローバルな入力・描画先が競合しないよう、同時有効化を拒否する。
+			if (s_activeCamera && s_activeCamera != this) {
+				Engine::LogError(
+					"PlayerCameraは複数同時に有効化できません。");
+
+				// GameObjectには残るが、更新・描画されないようにする。
+				SetActive(false);
+				return;
+			}
+
+			s_activeCamera = this;
+			m_isRegistered = true;
+
+			// IDを保持し、Component破棄時にラムダのthis参照を必ず解除する。
+			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
+				[this]() {
+					DrawDebugUI();
+				});
+
+			// 初期オフセットを、現在のPlayerの向きに合わせた世界軌道角へ変換する。
+			RecalculateOrbitFromOffsets();
+
+			// 汎用CameraControllerにTransform解決と行列初期化を任せる。
+			Engine::Component::CameraController::Init();
+			ResolveCameraTransform();
+
+			// Scene再生成時も、開始位置で壁へ埋まらない距離から始める。
+			if (!ApplyFollowTransform(0.0f, true)) {
+				ReportMissingTarget();
+			}
+
+			// 初期フレームから追従後のカメラ行列を利用できるようにする。
+			Engine::Component::CameraController::Update(0.0f);
+		}
+
+		void PlayerCamera::Update(float deltaTime)
+		{
+			// 現在のシーンで有効なPlayerCameraでなければ、マウス入力を受け付けない。
+			if (s_activeCamera != this) {
+				return;
+			}
+
+			auto& input = Engine::Manager::InputManager::Instance();
+
+			// EscはデバッグUIの状態に関係なく、いつでもマウスロックを解除する。
+			if (input.IsKeyTriggered(DIK_ESCAPE)) {
+				input.SetMouseLocked(false);
+			}
+			else if (!input.IsMouseLocked()) {
+				// デバッグUIを操作するクリックでは、ゲーム側へマウスを取り込まない。
+				if (input.IsMouseTriggered(
+					Engine::Manager::InputManager::MouseButton::LEFT) &&
+					!Engine::DebugUI::WantsMouseInput()) {
+					input.SetMouseLocked(true);
+				}
+			}
+			else {
+				const float deltaX = static_cast<float>(input.GetMouseDeltaX());
+				const float deltaY = static_cast<float>(input.GetMouseDeltaY());
+
+				// カメラは注視点の反対側へ動くため、右入力では軌道角を減らす。
+				m_orbitYaw = DirectX::XMScalarModAngle(
+					m_orbitYaw - deltaX * m_mouseSensitivity);
+
+				// マウスを上へ動かすとカメラが注視点より下へ回り、視線は上を向く。
+				m_orbitPitch = std::clamp(
+					m_orbitPitch + deltaY * m_mouseSensitivity,
+					m_minPitch,
+					m_maxPitch);
+			}
+
+			if (!m_cameraTransform) {
+				ResolveCameraTransform();
+			}
+
+			// プレイヤー更新より先に最新の旋回角を反映し、移動方向の1フレーム遅れを防ぐ。
+			// 壁の判定は押し戻し後のLateUpdateで一度だけ行い、同じフレームで二重に詰めない。
+			if (!ApplyFollowTransform(deltaTime, false)) {
+				ReportMissingTarget();
+			}
+
+			Engine::Component::CameraController::Update(deltaTime);
+		}
+
+		void PlayerCamera::LateUpdate(float deltaTime)
+		{
+			// 現在のシーンで有効なPlayerCameraでなければ、追従処理を行わない。
+			if (s_activeCamera != this) {
+				return;
+			}
+
+			if (!m_cameraTransform) {
+				ResolveCameraTransform();
+			}
+
+			// ColliderManagerがPlayerを押し戻した最終位置へ追従し、壁の遮蔽も解消する。
+			if (!ApplyFollowTransform(deltaTime, true)) {
+				ReportMissingTarget();
+			}
+
+			// 追従後のTransformと注視点から、同じフレームの行列を作り直す。
+			Engine::Component::CameraController::Update(deltaTime);
+		}
+
+		void PlayerCamera::Draw()
+		{
+			// 現在のシーンで有効なPlayerCameraでなければ、描画処理を行わない。
+			if (s_activeCamera != this) {
+				return;
+			}
+			Engine::Component::CameraController::Draw();
+		}
+
+		void PlayerCamera::Uninit()
+		{
+			// 破棄後にthisを参照されないよう、早期returnより先に解除する。
+			// 未登録IDの解除は何も起きないため、重複カメラでも安全に呼べる。
+			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
+			m_debugFunctionId = 0;
+
+			// 重複して無効化されたカメラは、
+			// 有効なカメラやマウスロックへ触らない。
+			if (!m_isRegistered || s_activeCamera != this) {
+				return;
+			}
+
+			// シーン遷移やアプリ終了後にカーソルが閉じ込められないよう解除する。
+			Engine::Manager::InputManager::Instance().SetMouseLocked(false);
+			s_activeCamera = nullptr;
+			m_isRegistered = false;
+			m_target = nullptr;
+			m_cameraTransform = nullptr;
+			m_hasReportedMissingTarget = false;
+			m_currentDistance = m_orbitDistance;
+			m_allowedDistance = m_orbitDistance;
+			m_lastOcclusionHit = {};
+			m_hasOcclusionHit = false;
+			Engine::Component::CameraController::Uninit();
+		}
+
+		void PlayerCamera::SetTarget(
+			Engine::Component::Transform* target) noexcept
+		{
+			m_target = target;
+			RecalculateOrbitFromOffsets();
+			m_hasReportedMissingTarget = false;
+		}
+
+		void PlayerCamera::SetFollowOffset(
+			const Engine::Vector3& offset) noexcept
+		{
+			m_followOffset = offset;
+			RecalculateOrbitFromOffsets();
+		}
+
+		void PlayerCamera::SetLookAtOffset(
+			const Engine::Vector3& offset) noexcept
+		{
+			m_lookAtOffset = offset;
+			RecalculateOrbitFromOffsets();
+		}
+
+		void PlayerCamera::SetMouseSensitivity(float radiansPerCount) noexcept
+		{
+			if (std::isfinite(radiansPerCount) && radiansPerCount >= 0.0f) {
+				m_mouseSensitivity = radiansPerCount;
+			}
+		}
+
+		bool PlayerCamera::SetPitchLimits(
+			float minPitchRadians,
+			float maxPitchRadians) noexcept
+		{
+			const float verticalLimit = Engine::PI * 0.5f - PitchLimitMargin;
+			if (!std::isfinite(minPitchRadians) ||
+				!std::isfinite(maxPitchRadians) ||
+				minPitchRadians <= -verticalLimit ||
+				maxPitchRadians >= verticalLimit ||
+				minPitchRadians >= maxPitchRadians) {
+				return false;
+			}
+
+			m_minPitch = minPitchRadians;
+			m_maxPitch = maxPitchRadians;
+			m_orbitPitch = std::clamp(
+				m_orbitPitch,
+				m_minPitch,
+				m_maxPitch);
+			return true;
+		}
+
+		void PlayerCamera::SetOcclusionAvoidanceEnabled(bool enabled) noexcept
+		{
+			m_isOcclusionAvoidanceEnabled = enabled;
+			if (!enabled) {
+				// 無効化した時点で希望距離へ戻し、寄ったままにしない。
+				m_currentDistance = m_orbitDistance;
+				m_allowedDistance = m_orbitDistance;
+				m_lastOcclusionHit = {};
+				m_hasOcclusionHit = false;
+			}
+		}
+
+		void PlayerCamera::ResolveCameraTransform()
+		{
+			Engine::GameObject* owner = GetOwner();
+			m_cameraTransform = owner
+				? owner->GetComponent<Engine::Component::Transform>()
+				: nullptr;
+		}
+
+		void PlayerCamera::RecalculateOrbitFromOffsets() noexcept
+		{
+			// Playerローカルの初期オフセットを、世界空間の球面座標へ変換する。
+			const Engine::Vector3 orbitOffset =
+				m_followOffset - m_lookAtOffset;
+			const float distanceSquared = orbitOffset.LengthSquared();
+			if (distanceSquared <= OrbitDistanceEpsilon * OrbitDistanceEpsilon) {
+				m_orbitYaw = 0.0f;
+				m_orbitPitch = 0.0f;
+				m_orbitDistance = 0.0f;
+				m_currentDistance = 0.0f;
+				m_allowedDistance = 0.0f;
+				return;
+			}
+
+			m_orbitDistance = std::sqrt(distanceSquared);
+			// 希望距離が変わった時点では遮蔽が不明なため、まず希望距離から始める。
+			m_currentDistance = m_orbitDistance;
+			m_allowedDistance = m_orbitDistance;
+			const float horizontalDistance = std::sqrt(
+				orbitOffset.x * orbitOffset.x +
+				orbitOffset.z * orbitOffset.z);
+
+			// yaw=0ではカメラを-Z側へ配置する。
+			// カメラ位置の軌道角は視線Yawと符号が逆になる。
+			const float localOrbitYaw =
+				std::atan2(orbitOffset.x, -orbitOffset.z);
+			m_orbitYaw = DirectX::XMScalarModAngle(
+				localOrbitYaw - GetTargetYaw(m_target));
+			m_orbitPitch = std::clamp(
+				std::atan2(orbitOffset.y, horizontalDistance),
+				m_minPitch,
+				m_maxPitch);
+		}
+
+		bool PlayerCamera::ApplyFollowTransform(
+			float deltaTime,
+			bool resolveOcclusion)
+		{
+			if (!m_target || !m_cameraTransform ||
+				m_target == m_cameraTransform) {
+				return false;
+			}
+
+			// 距離を掛ける前の単位方向にしておき、壁で距離を詰めても向きを変えない。
+			const float cosPitch = std::cos(m_orbitPitch);
+			const Engine::Vector3 orbitDirection(
+				cosPitch * std::sin(m_orbitYaw),
+				std::sin(m_orbitPitch),
+				-cosPitch * std::cos(m_orbitYaw));
+			const Engine::Quaternion targetRotation = m_target->GetRotation();
+			const Engine::Vector3 rotatedLookAtOffset =
+				Engine::Vector3::Transform(m_lookAtOffset, targetRotation);
+			const Engine::Vector3 worldLookAt =
+				m_target->GetPosition() + rotatedLookAtOffset;
+
+			if (resolveOcclusion) {
+				m_allowedDistance = CalculateUnoccludedDistance(
+					worldLookAt,
+					orbitDirection);
+				AdvanceCurrentDistance(m_allowedDistance, deltaTime);
+			}
+
+			// Playerが旋回しても、世界基準の軌道ベクトルには回転を重ねない。
+			m_cameraTransform->SetPosition(
+				worldLookAt + orbitDirection * m_currentDistance);
+			SetLookAt(worldLookAt);
+			m_hasReportedMissingTarget = false;
+			return true;
+		}
+
+		float PlayerCamera::CalculateUnoccludedDistance(
+			const Engine::Vector3& worldLookAt,
+			const Engine::Vector3& orbitDirection)
+		{
+			m_lastOcclusionHit = {};
+			m_hasOcclusionHit = false;
+
+			// 距離がほぼ0の設定では詰める余地がなく、clampの下限が上限を超えてしまう。
+			if (!m_isOcclusionAvoidanceEnabled ||
+				m_orbitDistance <= MinFollowDistance ||
+				!IsFiniteVector(worldLookAt) ||
+				!IsFiniteVector(orbitDirection)) {
+				return m_orbitDistance;
+			}
+
+			// 希望距離より余白ぶん先まで調べ、すぐ後ろに壁がある場合も余白を確保する。
+			// Playerは対象レイヤーに含めないため、自身のColliderを除外する指定は不要。
+			m_hasOcclusionHit =
+				Engine::Manager::ColliderManager::Instance().Raycast(
+					worldLookAt,
+					orbitDirection,
+					m_orbitDistance + OcclusionMargin,
+					OcclusionQueryMask,
+					m_lastOcclusionHit);
+			if (!m_hasOcclusionHit) {
+				return m_orbitDistance;
+			}
+
+			// 余白を引いた距離を基本にしつつ、壁が近すぎて余白を取れない場合は
+			// ヒット距離自体を上限にして、カメラが壁の向こう側へ出ないようにする。
+			const float marginDistance =
+				m_lastOcclusionHit.Distance - OcclusionMargin;
+			const float closeDistance = (std::min)(
+				PreferredMinDistance,
+				m_lastOcclusionHit.Distance * OccludedDistanceRatio);
+			return std::clamp(
+				(std::max)(marginDistance, closeDistance),
+				MinFollowDistance,
+				m_orbitDistance);
+		}
+
+		void PlayerCamera::AdvanceCurrentDistance(
+			float allowedDistance,
+			float deltaTime) noexcept
+		{
+			if (!std::isfinite(allowedDistance)) {
+				return;
+			}
+
+			// 寄る方向を補間すると、その数フレームだけ壁の向こう側が見えてしまう。
+			if (allowedDistance <= m_currentDistance ||
+				!std::isfinite(deltaTime) ||
+				deltaTime <= 0.0f) {
+				m_currentDistance = allowedDistance;
+				return;
+			}
+
+			// 離れる方向だけ速度を制限し、壁際を離れた瞬間のカメラの飛び出しを抑える。
+			m_currentDistance = (std::min)(
+				allowedDistance,
+				m_currentDistance + DistanceExtendSpeed * deltaTime);
+		}
+
+		void PlayerCamera::ReportMissingTarget()
+		{
+			if (m_hasReportedMissingTarget) {
+				return;
+			}
+
+			Engine::LogError("PlayerCameraに有効な追従対象Transformが設定されていません。");
+			m_hasReportedMissingTarget = true;
+		}
+
+		void PlayerCamera::DrawDebugUI()
+		{
+			// LateUpdateで確定した結果だけを表示し、UI描画がカメラ位置を変えないようにする。
+			if (ImGui::Begin("Player Camera Debug")) {
+				ImGui::Text(
+					"軌道角: Yaw %.1f度 / Pitch %.1f度",
+					DirectX::XMConvertToDegrees(m_orbitYaw),
+					DirectX::XMConvertToDegrees(m_orbitPitch));
+				ImGui::Text("希望距離: %.2f", m_orbitDistance);
+				ImGui::Text("許容距離: %.2f", m_allowedDistance);
+				ImGui::Text("実距離: %.2f", m_currentDistance);
+
+				if (m_hasOcclusionHit && m_lastOcclusionHit.HitCollider) {
+					ImGui::TextColored(
+						ImVec4(1.0f, 0.55f, 0.2f, 1.0f),
+						"遮蔽: %s / %.2f",
+						GetLayerName(
+							m_lastOcclusionHit.HitCollider->GetLayer()),
+						m_lastOcclusionHit.Distance);
+				}
+				else {
+					ImGui::Text("遮蔽: なし");
+				}
+
+				bool isAvoidanceEnabled = m_isOcclusionAvoidanceEnabled;
+				if (ImGui::Checkbox("壁回避を有効", &isAvoidanceEnabled)) {
+					SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
+				}
+			}
+			ImGui::End();
+		}
+	} // namespace Component
+} // namespace Game

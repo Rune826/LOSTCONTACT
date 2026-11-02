@@ -1,0 +1,160 @@
+#include "TextureResource.h"
+
+#include <algorithm>
+#include <cwctype>
+#include <sstream>
+
+#include <DDSTextureLoader.h>
+#include <WICTextureLoader.h>
+
+#include "../../Renderer/Renderer.h"
+
+namespace Engine {
+	namespace Resource {
+		namespace {
+			// 実行フォルダとプロジェクトフォルダの両方から画像を探す。
+			std::filesystem::path ResolveTexturePath(const std::filesystem::path& filePath)
+			{
+				if (filePath.empty()) {
+					return {};
+				}
+
+				std::error_code error;
+				if (std::filesystem::exists(filePath, error)) {
+					return std::filesystem::weakly_canonical(filePath, error);
+				}
+
+				if (filePath.is_relative()) {
+					const std::filesystem::path projectRelativePath =
+						std::filesystem::current_path() / "PortfolioGame" / filePath;
+					if (std::filesystem::exists(projectRelativePath, error)) {
+						return std::filesystem::weakly_canonical(projectRelativePath, error);
+					}
+				}
+
+				return {};
+			}
+
+			std::string CreateHResultMessage(const char* operation, HRESULT result)
+			{
+				std::ostringstream stream;
+				stream << operation << "に失敗しました。HRESULT=0x"
+					<< std::hex << std::uppercase << static_cast<unsigned long>(result);
+				return stream.str();
+			}
+
+			std::wstring ToLower(std::wstring value)
+			{
+				std::transform(
+					value.begin(),
+					value.end(),
+					value.begin(),
+					[](wchar_t character) {
+						return static_cast<wchar_t>(std::towlower(character));
+					});
+				return value;
+			}
+
+		}
+
+		bool TextureResource::Load(const std::filesystem::path& filePath)
+		{
+			// 再読み込み時に前回のGPU Viewやサイズを残さないよう、最初に状態を空にする。
+			Unload();
+
+			ID3D11Device* device = Renderer::GetDevice();
+			ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+			if (!device || !context) {
+				m_lastError = "Rendererの初期化前にテクスチャを読み込もうとしました。";
+				return false;
+			}
+
+			m_filePath = ResolveTexturePath(filePath);
+			if (m_filePath.empty()) {
+				m_lastError = "テクスチャファイルが見つかりません: " + filePath.string();
+				return false;
+			}
+
+			Microsoft::WRL::ComPtr<ID3D11Resource> texture;
+			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderResourceView;
+
+			// DDSは専用Loader、それ以外の一般画像はWindows Imaging Componentで読み込む。
+			const std::wstring extension = ToLower(m_filePath.extension().wstring());
+			HRESULT result = E_FAIL;
+			if (extension == L".dds") {
+				result = DirectX::CreateDDSTextureFromFile(
+					device,
+					context,
+					m_filePath.c_str(),
+					texture.GetAddressOf(),
+					shaderResourceView.GetAddressOf());
+			}
+			else {
+				result = DirectX::CreateWICTextureFromFile(
+					device,
+					context,
+					m_filePath.c_str(),
+					texture.GetAddressOf(),
+					shaderResourceView.GetAddressOf());
+			}
+
+			if (FAILED(result) || !texture || !shaderResourceView) {
+				m_lastError = CreateHResultMessage("テクスチャの読み込み", result);
+				return false;
+			}
+
+			// 今回の描画機構は2Dテクスチャを対象とするため、幅と高さもここで取得する。
+			Microsoft::WRL::ComPtr<ID3D11Texture2D> texture2D;
+			result = texture.As(&texture2D);
+			if (FAILED(result) || !texture2D) {
+				m_lastError = "読み込んだ画像は2Dテクスチャではありません。";
+				return false;
+			}
+
+			D3D11_TEXTURE2D_DESC description{};
+			texture2D->GetDesc(&description);
+
+			m_texture = std::move(texture);
+			m_shaderResourceView = std::move(shaderResourceView);
+			m_width = description.Width;
+			m_height = description.Height;
+			m_lastError.clear();
+			return true;
+		}
+
+		void TextureResource::Unload() noexcept
+		{
+			m_shaderResourceView.Reset();
+			m_texture.Reset();
+			m_filePath.clear();
+			m_lastError.clear();
+			m_width = 0;
+			m_height = 0;
+		}
+
+		bool TextureResource::Bind(uint32_t slot) const noexcept
+		{
+			ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+			if (!context || !IsLoaded()) {
+				return false;
+			}
+
+			// Texture本体ではなく、Shaderから参照できるViewを指定したtスロットへ設定する。
+			ID3D11ShaderResourceView* shaderResourceView = m_shaderResourceView.Get();
+			context->PSSetShaderResources(slot, 1, &shaderResourceView);
+			return true;
+		}
+
+		void TextureResource::Unbind(uint32_t slot) noexcept
+		{
+			ID3D11DeviceContext* context = Renderer::GetDeviceContext();
+			if (!context) {
+				return;
+			}
+
+			// nullptrで上書きし、次の描画が前のTextureを意図せず参照するのを防ぐ。
+			ID3D11ShaderResourceView* emptyResource = nullptr;
+			context->PSSetShaderResources(slot, 1, &emptyResource);
+		}
+	} // namespace Resource
+} // namespace Engine

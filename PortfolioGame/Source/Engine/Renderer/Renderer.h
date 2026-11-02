@@ -1,0 +1,188 @@
+﻿#pragma once
+#include <d3d11.h>
+#include <io.h>
+#include <string>
+#include <vector>
+#include <wrl/client.h>
+#include "../Utility/CommonTypes.h"
+#include "../Utility/NonCopyable.h"
+
+// DirectXTKのライブラリをリンク
+#pragma comment(lib,"directxtk.lib")
+#pragma comment(lib,"d3d11.lib")
+
+namespace Engine {
+	namespace Resource {
+		// 前方宣言
+		struct MaterialData;
+	}
+
+    /**
+     * @struct WEIGHT
+     * @brief ボーンの影響情報を保持する構造体
+     * @date 20231225 追加
+     */
+    struct WEIGHT {
+        std::string bonename;   ///< ボーン名
+        std::string meshname;   ///< メッシュ名
+        float weight;           ///< ウェイト値
+        int vertexindex;        ///< 頂点インデックス
+    };
+
+    /**
+     * @struct BONE
+     * @brief ボーン構造体（DX対応版）
+     * @date 20231231 修正（DX化）
+     */
+    struct BONE
+    {
+        std::string bonename;          ///< ボーン名
+        std::string meshname;          ///< メッシュ名
+        std::string armaturename;      ///< アーマチュア名
+        Matrix4x4 Matrix{};            ///< 親子関係を考慮した行列
+        Matrix4x4 AnimationMatrix{};   ///< 自分の変形のみを考慮した行列
+        Matrix4x4 OffsetMatrix{};      ///< ボーンオフセット行列
+        int idx = 0;                     ///< 配列中のインデックス
+        std::vector<WEIGHT> weights;   ///< このボーンが影響を与える頂点とウェイト値のリスト
+    };
+
+    /**
+     * @struct VERTEX_3D
+     * @brief ３次元頂点データを格納する構造体
+     */
+    struct VERTEX_3D
+    {
+        Vector3 Position;            ///< 頂点の座標
+        Vector3 Normal;              ///< 法線ベクトル
+        Color Diffuse;               ///< 拡散反射色
+        Vector2 TexCoord;            ///< テクスチャ座標
+        int BoneIndex[4];            ///< ボーンインデックス（最大4つ） 20231225
+        float BoneWeight[4];         ///< 各ボーンのウェイト値 20231225
+        std::string BoneName[4];     ///< 各ボーンの名前 20231226
+        int bonecnt = 0;             ///< 影響を与えるボーン数 20231226
+    };
+
+    /**
+     * @struct LIGHT
+     * @brief 平行光源の情報を保持する構造体
+     */
+    struct LIGHT
+    {
+        BOOL Enable;           ///< ライトの有効/無効フラグ
+        BOOL Dummy[3];         ///< パディング用（ダミー）
+        Vector4 Direction;     ///< 光の方向
+        Color Diffuse;         ///< 拡散光の色
+        Color Ambient;         ///< 環境光の色
+    };
+
+    /**
+     * @struct SUBSET
+     * @brief メッシュのサブセット（マテリアル毎）情報を保持する構造体
+     */
+    struct SUBSET {
+        std::string MtrlName;      ///< マテリアル名
+        unsigned int IndexNum = 0; ///< インデックス数
+        unsigned int VertexNum = 0;///< 頂点数
+        unsigned int IndexBase = 0;///< 開始インデックス
+        unsigned int VertexBase = 0;///< 頂点ベース
+        unsigned int MaterialIdx = 0;///< マテリアルインデックス
+    };
+
+    /**
+     * @enum EBlendState
+     * @brief ブレンドステートの種類
+     */
+    enum EBlendState {
+        BS_NONE = 0,      ///< 半透明合成無し
+        BS_ALPHABLEND,    ///< 半透明合成
+        BS_ADDITIVE,      ///< 加算合成
+        BS_SUBTRACTION,   ///< 減算合成
+        MAX_BLENDSTATE    ///< ブレンドステートの最大値
+    };
+
+	// 深度判定と深度バッファへの書き込み方法。
+	// 不透明物はReadWrite、半透明物は後続描画を隠さないReadOnlyを使う。
+	enum class DepthMode {
+		ReadWrite, // 手前・奥を判定し、描いた深度も保存する。
+		ReadOnly,  // 手前・奥は判定するが、深度は保存しない。
+		Disabled,  // 深度を判定せず常に描画する。
+	};
+
+    /**
+     * @struct CBBoneCombMatrix
+     * @brief ボーンコンビネーション行列を保持する構造体
+     * @date 20240713
+     */
+    constexpr int MAX_BONE = 400;
+    struct CBBoneCombMatrix {
+        DirectX::XMFLOAT4X4 BoneCombMtx[MAX_BONE];  ///< ボーンコンビネーション行列の配列
+    };
+
+    /**
+     * @class Renderer
+     * @brief DirectXレンダリング処理を管理するレンダラクラス
+     *
+     * このクラスは、Direct3Dデバイス、コンテキスト、スワップチェーンなどの管理と、
+     * レンダリング処理の初期化、開始、終了などの機能を提供します。
+     */
+    class Renderer : Engine::NonCopyable
+    {
+    private:
+        static D3D_FEATURE_LEVEL m_FeatureLevel;
+
+        static ComPtr<ID3D11Device> m_Device;
+        static ComPtr<ID3D11DeviceContext> m_DeviceContext;
+        static ComPtr<IDXGISwapChain> m_SwapChain;
+        static ComPtr<ID3D11RenderTargetView> m_RenderTargetView;
+        static ComPtr<ID3D11DepthStencilView> m_DepthStencilView;
+
+        // HLSLのb0～b4へ対応する、CPUからGPUへ毎描画更新する定数バッファ。
+        static ComPtr<ID3D11Buffer> m_WorldBuffer;
+        static ComPtr<ID3D11Buffer> m_ViewBuffer;
+        static ComPtr<ID3D11Buffer> m_ProjectionBuffer;
+        static ComPtr<ID3D11Buffer> m_MaterialBuffer;
+        static ComPtr<ID3D11Buffer> m_LightBuffer;
+
+        static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
+        static ComPtr<ID3D11DepthStencilState> m_DepthStateReadOnly;
+        static ComPtr<ID3D11DepthStencilState> m_DepthStateDisable;
+
+        static ComPtr<ID3D11BlendState> m_BlendState[MAX_BLENDSTATE];
+        static ComPtr<ID3D11BlendState> m_BlendStateATC;
+
+        static LIGHT m_Light;
+    public:
+        // Init／DisposeはGPU基盤全体、Begin／Endは1フレームの開始と画面表示を担当する。
+        static void Init();
+        static void Dispose();
+        static void Begin();
+        static void End();
+        static void SetDepthMode(DepthMode mode);
+        static void SetDepthEnable(bool Enable);
+        static void SetDepthAllwaysWrite();
+        static void SetATCEnable(bool Enable);
+        static void SetWorldViewProjection2D();
+        // 各Set関数は対応するHLSL定数バッファへ値を転送する。
+        static void SetWorldMatrix(Matrix4x4* WorldMatrix);
+        static void SetViewMatrix(Matrix4x4* ViewMatrix);
+        static void SetProjectionMatrix(Matrix4x4* ProjectionMatrix);
+        static void SetMaterial(const Resource::MaterialData& Material);
+        static void SetLight(LIGHT Light);
+        static ID3D11Device* GetDevice(void) { return m_Device.Get(); }
+        static ID3D11DeviceContext* GetDeviceContext(void) { return m_DeviceContext.Get(); }
+        static void SetBlendState(int nBlendState);
+        static IDXGISwapChain* GetSwapChain() { return m_SwapChain.Get(); }
+        static void ClearDepthBuffer() {
+            m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+        }
+        static void DisableCulling(bool cullflag = false);
+        static void SetFillMode(D3D11_FILL_MODE FillMode);
+
+        static LIGHT GetLight();
+        // 半透明粒子の描画順を決めるため、現在のビュー行列を返す。
+        static const Matrix4x4& GetCurrentViewMatrix() noexcept { return m_CurrentViewMatrix; }
+
+    private:
+        static Matrix4x4 m_CurrentViewMatrix;
+    };
+} // namespace Engine

@@ -1,0 +1,8 @@
+# ModelResourceのマテリアル読み込み確認用
+newmtl SampleOrange
+Ka 0.20 0.08 0.02
+Kd 0.95 0.35 0.08
+Ks 0.20 0.20 0.20
+Ke 0.00 0.00 0.00
+Ns 24.0
+d 1.0

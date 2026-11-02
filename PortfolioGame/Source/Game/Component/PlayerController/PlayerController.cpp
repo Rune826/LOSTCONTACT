@@ -1,0 +1,367 @@
+#include "PlayerController.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../../../Engine/Component/CameraController/CameraController.h"
+#include "../../../Engine/Component/Collider/Collider.h"
+#include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Manager/InputManager/InputManager.h"
+#include "../../../Engine/Utility/DebugUI.h"
+
+namespace Game {
+		namespace Component {
+			namespace {
+				// 方向ベクトルを安全に正規化できるか判断するためのしきい値。
+				constexpr float MovementEpsilon = 1.0e-8f;
+		}
+
+		PlayerController::PlayerController(
+			Engine::Component::CameraController* camera,
+			Engine::Component::Collider* playerCollider) noexcept
+			: m_camera(camera),
+			m_playerCollider(playerCollider)
+		{
+		}
+
+		void PlayerController::Init()
+		{
+			ResolveTransform();
+			// UI側にthisを残さないよう、登録IDはUninitまで保持する。
+			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
+				[this]() {
+					DrawDebugUI();
+				});
+		}
+
+		void PlayerController::Update(float deltaTime)
+		{
+			// 操作停止中は接触確認だけをLateUpdateへ残し、Transformを一切動かさない。
+			if (!m_isControlEnabled) {
+				m_verticalVelocity = 0.0f;
+				return;
+			}
+
+			if (!m_transform) {
+				ResolveTransform();
+			}
+
+			// 不正な経過時間で位置や速度へNaNが伝播するのを防ぐ。
+			if (!m_transform ||
+				!m_camera ||
+				!std::isfinite(deltaTime) ||
+				deltaTime <= 0.0f) {
+				return;
+			}
+
+			auto& input = Engine::Manager::InputManager::Instance();
+			const float forwardInput =
+				(input.IsKeyPressed(DIK_W) ? 1.0f : 0.0f) -
+				(input.IsKeyPressed(DIK_S) ? 1.0f : 0.0f);
+			const float rightInput =
+				(input.IsKeyPressed(DIK_D) ? 1.0f : 0.0f) -
+				(input.IsKeyPressed(DIK_A) ? 1.0f : 0.0f);
+
+			// 水平移動と上下移動を一つの位置へまとめ、Transformへの書き込みを最後に一度だけ行う。
+			Engine::Vector3 nextPosition = m_transform->GetPosition();
+			if (forwardInput != 0.0f || rightInput != 0.0f) {
+				// カメラの上下角を除外し、XZ平面に沿う前方向を作る。
+				Engine::Vector3 forward = m_camera->GetForward();
+				forward.y = 0.0f;
+				if (forward.LengthSquared() > MovementEpsilon) {
+					forward.Normalize();
+
+					// 左手座標系では上方向×前方向が右方向になる。
+					Engine::Vector3 right =
+						Engine::Vector3::UnitY.Cross(forward);
+					if (right.LengthSquared() > MovementEpsilon) {
+						right.Normalize();
+						Engine::Vector3 moveDirection =
+							forward * forwardInput +
+							right * rightInput;
+
+						if (moveDirection.LengthSquared() > MovementEpsilon) {
+							// 斜め入力でも単独キーと同じ速さになるよう、長さを1にそろえる。
+							moveDirection.Normalize();
+
+							// 現在の正面から目標方向まで、1フレームの上限内で旋回する。
+							Engine::Vector3 currentForward =
+								Engine::Vector3::Transform(
+									Engine::Vector3::UnitZ,
+									m_transform->GetRotation());
+							currentForward.y = 0.0f;
+
+							const float targetYaw = std::atan2(
+								moveDirection.x,
+								moveDirection.z);
+							float currentYaw = targetYaw;
+							if (currentForward.LengthSquared() > MovementEpsilon) {
+								currentForward.Normalize();
+								currentYaw = std::atan2(
+									currentForward.x,
+									currentForward.z);
+							}
+
+							const float yawDelta = DirectX::XMScalarModAngle(
+								targetYaw - currentYaw);
+							const float maxTurnStep = m_turnSpeed * deltaTime;
+							const float turnStep = std::clamp(
+								yawDelta,
+								-maxTurnStep,
+								maxTurnStep);
+							const float newYaw = DirectX::XMScalarModAngle(
+								currentYaw + turnStep);
+							m_transform->SetRotation(
+								Engine::Quaternion::CreateFromYawPitchRoll(
+									newYaw,
+									0.0f,
+									0.0f));
+
+							nextPosition +=
+								moveDirection * m_moveSpeed * deltaTime;
+						}
+					}
+				}
+			}
+
+			// 上下だけdeltaTimeを制限し、低FPS時の大きな落下移動を防ぐ。
+			const float verticalDeltaTime =
+				(std::min)(deltaTime, m_maxVerticalDeltaTime);
+			if (m_isGrounded && m_verticalVelocity <= 0.0f) {
+				m_verticalVelocity = 0.0f;
+			}
+			else {
+				// 空中では重力だけで落下させ、落下速度の上限で止める。
+				m_verticalVelocity -=
+					m_gravityAcceleration * verticalDeltaTime;
+				m_verticalVelocity = (std::max)(
+					m_verticalVelocity,
+					-m_maxFallSpeed);
+			}
+
+			nextPosition.y += m_verticalVelocity * verticalDeltaTime;
+			m_transform->SetPosition(nextPosition);
+		}
+
+		void PlayerController::Uninit()
+		{
+			// DebugUIが先に終了していても、解除APIは安全に何もしない。
+			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
+			m_debugFunctionId = Engine::InvalidDebugFunctionId;
+
+			m_transform = nullptr;
+			m_camera = nullptr;
+			m_playerCollider = nullptr;
+			m_verticalVelocity = 0.0f;
+			m_groundNormal = Engine::Vector3::Zero;
+			m_ceilingNormal = Engine::Vector3::Zero;
+			m_contactCount = 0;
+			m_isGrounded = false;
+			m_isCeilingBlocked = false;
+			m_isControlEnabled = true;
+		}
+
+		void PlayerController::SetControlEnabled(bool enabled) noexcept
+		{
+			m_isControlEnabled = enabled;
+			if (!m_isControlEnabled) {
+				// 空中で停止しても慣性や重力が次フレームへ持ち越されないようにする。
+				m_verticalVelocity = 0.0f;
+			}
+		}
+
+		void PlayerController::LateUpdate(float /*deltaTime*/)
+		{
+			// 接触が消えたフレームに古い状態を残さないよう、毎回作り直す。
+			m_isGrounded = false;
+			m_isCeilingBlocked = false;
+			m_groundNormal = Engine::Vector3::Zero;
+			m_ceilingNormal = Engine::Vector3::Zero;
+			m_contactCount = 0;
+
+			if (!m_playerCollider || m_playerCollider->IsTrigger()) {
+				return;
+			}
+
+			// 法線はプレイヤーから相手へ向くため、床は下向き、天井は上向きになる。
+			for (const Engine::Component::ContactManifold& contact :
+				m_playerCollider->GetContacts()) {
+				if (!contact.Other || contact.Other->IsTrigger() ||
+					!std::isfinite(contact.Normal.y)) {
+					continue;
+				}
+				++m_contactCount;
+
+				if (contact.Normal.y <= -m_surfaceNormalThreshold) {
+					m_isGrounded = true;
+					if (contact.Normal.y < m_groundNormal.y) {
+						m_groundNormal = contact.Normal;
+					}
+				}
+				else if (contact.Normal.y >= m_surfaceNormalThreshold) {
+					m_isCeilingBlocked = true;
+					if (contact.Normal.y > m_ceilingNormal.y) {
+						m_ceilingNormal = contact.Normal;
+					}
+				}
+			}
+
+			// 衝突解決後に支持面を確定し、面へ押し込み続ける速度だけを止める。
+			if (m_isGrounded && m_verticalVelocity < 0.0f) {
+				m_verticalVelocity = 0.0f;
+			}
+			if (m_isCeilingBlocked && m_verticalVelocity > 0.0f) {
+				m_verticalVelocity = 0.0f;
+			}
+		}
+
+		void PlayerController::SetPlayerCollider(
+			Engine::Component::Collider* collider) noexcept
+		{
+			m_playerCollider = collider;
+			if (!m_playerCollider) {
+				m_isGrounded = false;
+				m_isCeilingBlocked = false;
+				m_groundNormal = Engine::Vector3::Zero;
+				m_ceilingNormal = Engine::Vector3::Zero;
+				m_contactCount = 0;
+			}
+		}
+
+		void PlayerController::SetSurfaceNormalThreshold(
+			float value) noexcept
+		{
+			if (std::isfinite(value) && value > 0.0f && value <= 1.0f) {
+				m_surfaceNormalThreshold = value;
+			}
+		}
+
+		void PlayerController::SetGravityAcceleration(float value) noexcept
+		{
+			if (std::isfinite(value) && value >= 0.0f) {
+				m_gravityAcceleration = value;
+			}
+		}
+
+		void PlayerController::SetMaxFallSpeed(float value) noexcept
+		{
+			if (std::isfinite(value) && value >= 0.0f) {
+				m_maxFallSpeed = value;
+				m_verticalVelocity = (std::max)(
+					m_verticalVelocity,
+					-m_maxFallSpeed);
+			}
+		}
+
+		void PlayerController::SetMaxVerticalDeltaTime(float value) noexcept
+		{
+			if (std::isfinite(value) && value > 0.0f) {
+				m_maxVerticalDeltaTime = value;
+			}
+		}
+
+		void PlayerController::SetMoveSpeed(float moveSpeed) noexcept
+		{
+			if (std::isfinite(moveSpeed) && moveSpeed >= 0.0f) {
+				m_moveSpeed = moveSpeed;
+			}
+		}
+
+		void PlayerController::SetTurnSpeed(
+			float radiansPerSecond) noexcept
+		{
+			if (std::isfinite(radiansPerSecond) &&
+				radiansPerSecond >= 0.0f) {
+				m_turnSpeed = radiansPerSecond;
+			}
+		}
+
+		void PlayerController::DrawDebugUI()
+		{
+			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
+			if (ImGui::Begin("Player Move Debug")) {
+				ImGui::Text("状態: %s", m_isGrounded ? "Grounded" : "Falling");
+				ImGui::Text(
+					"Y座標: %.2f",
+					m_transform ? m_transform->GetPosition().y : 0.0f);
+				ImGui::Text("上下速度: %.2f", m_verticalVelocity);
+				ImGui::Text(
+					"接地: %s / 天井: %s / 接触数: %zu",
+					m_isGrounded ? "あり" : "なし",
+					m_isCeilingBlocked ? "あり" : "なし",
+					m_contactCount);
+				ImGui::Text(
+					"床法線: (%.2f, %.2f, %.2f)",
+					m_groundNormal.x,
+					m_groundNormal.y,
+					m_groundNormal.z);
+				ImGui::Text(
+					"天井法線: (%.2f, %.2f, %.2f)",
+					m_ceilingNormal.x,
+					m_ceilingNormal.y,
+					m_ceilingNormal.z);
+
+				ImGui::Separator();
+				float moveSpeed = m_moveSpeed;
+				if (ImGui::SliderFloat(
+					"移動速度",
+					&moveSpeed,
+					0.0f,
+					300.0f,
+					"%.1f")) {
+					SetMoveSpeed(moveSpeed);
+				}
+
+				float gravity = m_gravityAcceleration;
+				if (ImGui::SliderFloat(
+					"重力",
+					&gravity,
+					0.0f,
+					500.0f,
+					"%.1f")) {
+					SetGravityAcceleration(gravity);
+				}
+
+				float maxFallSpeed = m_maxFallSpeed;
+				if (ImGui::SliderFloat(
+					"最大落下速度",
+					&maxFallSpeed,
+					0.0f,
+					200.0f,
+					"%.1f")) {
+					SetMaxFallSpeed(maxFallSpeed);
+				}
+
+				float normalThreshold = m_surfaceNormalThreshold;
+				if (ImGui::SliderFloat(
+					"面法線Yしきい値",
+					&normalThreshold,
+					0.01f,
+					1.0f,
+					"%.2f")) {
+					SetSurfaceNormalThreshold(normalThreshold);
+				}
+
+				float maxDeltaTime = m_maxVerticalDeltaTime;
+				if (ImGui::SliderFloat(
+					"上下最大deltaTime",
+					&maxDeltaTime,
+					0.001f,
+					0.1f,
+					"%.4f")) {
+					SetMaxVerticalDeltaTime(maxDeltaTime);
+				}
+			}
+			ImGui::End();
+		}
+
+		void PlayerController::ResolveTransform() noexcept
+		{
+			Engine::GameObject* owner = GetOwner();
+			m_transform = owner
+				? owner->GetComponent<Engine::Component::Transform>()
+				: nullptr;
+		}
+	} // namespace Component
+} // namespace Game

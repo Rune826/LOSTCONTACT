@@ -1,0 +1,76 @@
+﻿#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include "../Material/MaterialResource.h"
+#include "../../Utility/CommonTypes.h"
+
+namespace Engine {
+	namespace Resource {
+		// GPUへ送る静的モデル用の頂点データ。
+		// std::stringなどはGPUで扱えないため、数値データだけを持たせる。
+		struct ModelVertex {
+			Vector3 Position = Vector3::Zero;
+			Vector3 Normal = Vector3::UnitY;
+			Vector2 TexCoord = Vector2::Zero;
+		};
+
+		// 1つのaiMeshから作成したGPU描画データ。MaterialIndexで材質一覧と対応付ける。
+		struct ModelMesh {
+			Microsoft::WRL::ComPtr<ID3D11Buffer> VertexBuffer;
+			Microsoft::WRL::ComPtr<ID3D11Buffer> IndexBuffer;
+			uint32_t IndexCount = 0;
+			uint32_t MaterialIndex = 0;
+		};
+
+		// Transform適用前のモデル全体を包む、ローカル座標の境界箱。
+		struct ModelBounds {
+			Vector3 Min = Vector3::Zero;
+			Vector3 Max = Vector3::Zero;
+			Vector3 Center = Vector3::Zero;
+			Vector3 Size = Vector3::Zero;
+		};
+
+		// Assimpで静的モデルを読み込み、描画用GPUバッファを保持する。
+		// GameObjectの位置・透明度・Textureなど、描画個体ごとの状態は保持しない。
+		class ModelResource {
+		public:
+			ModelResource() = default;
+			~ModelResource() = default;
+
+			ModelResource(const ModelResource&) = delete;
+			ModelResource& operator=(const ModelResource&) = delete;
+
+			// FBX・OBJなどを読み込み、頂点・インデックスバッファと全体境界を作成する。
+			bool Load(const std::filesystem::path& filePath);
+			void Unload() noexcept;
+
+			bool IsLoaded() const noexcept { return !m_meshes.empty(); }
+			const std::filesystem::path& GetFilePath() const noexcept { return m_filePath; }
+			const std::string& GetLastError() const noexcept { return m_lastError; }
+			const std::vector<ModelMesh>& GetMeshes() const noexcept { return m_meshes; }
+			bool HasBounds() const noexcept { return m_hasBounds; }
+			const ModelBounds& GetBounds() const noexcept { return m_bounds; }
+
+			// ModelVertexのメモリ配置をGPUへ伝える入力レイアウトを返す。
+			static const std::vector<D3D11_INPUT_ELEMENT_DESC>& GetInputLayout() noexcept;
+
+			// 範囲外の場合は、必ず存在する既定マテリアルを返す。
+			const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept;
+
+		private:
+			std::filesystem::path m_filePath;	// 読み込んだモデルのファイルパス
+			std::string m_lastError;			// 最後に発生したエラーの内容
+			std::vector<ModelMesh> m_meshes;	// モデルのメッシュ情報
+			std::vector<MaterialResource> m_materials;	// モデルのマテリアル情報
+			ModelBounds m_bounds;				// 全メッシュを包むローカル境界
+			bool m_hasBounds = false;
+		};
+	} // namespace Resource
+} // namespace Engine

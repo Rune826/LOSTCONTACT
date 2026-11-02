@@ -1,0 +1,52 @@
+﻿#include "GameObjectManager.h"
+#include "../../GameObject/GameObject.h"
+#include "../../Renderer/Renderer.h"
+
+namespace Engine {
+	namespace Manager {
+		void GameObjectManager::Update(float deltaTime)
+		{
+			// Sceneの生成順を保ち、各GameObject内ではComponentの追加順で更新する。
+			for (const auto& obj : m_gameObjects) {
+				if (obj) {
+					obj->Update(deltaTime);
+				}
+			}
+		}
+
+		void GameObjectManager::LateUpdate(float deltaTime)
+		{
+			// 通常更新と衝突解決後のGameObjectを順番に更新する。
+			for (const auto& obj : m_gameObjects) {
+				if (obj) {
+					obj->LateUpdate(deltaTime);
+				}
+			}
+		}
+
+		void GameObjectManager::Draw()
+		{
+			// Object単位ではなくScene全体をPass分けし、半透明物が不透明物より先に描かれないようにする。
+			// 既存のテクスチャ透過を保ちながら、まず深度を書き込む不透明物を描画する。
+			Renderer::SetBlendState(BS_ALPHABLEND);
+			Renderer::SetDepthMode(DepthMode::ReadWrite);
+			for (const auto& obj : m_gameObjects) {
+				if (obj) {
+					obj->Draw(Component::RenderPass::Opaque);
+				}
+			}
+
+			// 半透明物は不透明物のあとに描き、奥の深度を読みつつ深度自体は上書きしない。
+			Renderer::SetDepthMode(DepthMode::ReadOnly);
+			for (const auto& obj : m_gameObjects) {
+				if (obj) {
+					obj->Draw(Component::RenderPass::Transparent);
+				}
+			}
+
+			// 次の描画処理へ状態を漏らさないよう、既定状態へ戻す。
+			Renderer::SetDepthMode(DepthMode::ReadWrite);
+			Renderer::SetBlendState(BS_ALPHABLEND);
+		}
+	} // namespace Manager
+} // namespace Engine

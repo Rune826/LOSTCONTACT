@@ -1,0 +1,56 @@
+﻿#pragma once
+
+namespace Engine {
+	// 前方宣言
+	class GameObject;
+	namespace Component {
+		// 前方宣言
+		class Collider;
+
+		// 描画順を不透明物と半透明物に分けるための描画パス。
+		// GameObjectManagerは全Opaqueを先に描き、その後でTransparentを描く。
+		enum class RenderPass {
+			Opaque,
+			Transparent,
+		};
+
+		// GameObjectへ機能を追加する基底クラス。所有権はGameObjectが持つ。
+		// Ownerは非所有参照で、GameObjectより先にComponentが破棄される。
+		class Component {
+		public:
+			Component() = default;
+			virtual ~Component() = default;
+
+			// Init→Update→衝突解決→LateUpdate→Draw→Uninitの順で必要な処理だけを上書きする。
+			virtual void Init() {};
+			virtual void Update(float deltaTime) {};
+			virtual void LateUpdate(float deltaTime) {};	// 通常更新と衝突解決が終わったあとに行う更新。
+			virtual void Draw() {};
+			virtual void Uninit() {};
+
+			// 通常のComponentは不透明描画で一度だけDrawされる。
+			virtual RenderPass GetRenderPass() const noexcept {
+				return RenderPass::Opaque;
+			}
+
+			// オーナーの取得・設定
+			GameObject* GetOwner() const { return m_owner; }
+			GameObject*& GetOwnerRef() { return m_owner; }
+			void SetOwner(GameObject* _owner) { m_owner = _owner; }
+
+			// GameObjectが受けた衝突イベントを、アクティブな各Componentへ転送する。
+			virtual void OnCollisionEnter(Collider* _other) {}
+			virtual void OnCollisionStay(Collider* _other) {}
+			virtual void OnCollisionExit(Collider* _other) {}
+
+			virtual void OnCollision(Collider* _other) {}
+
+			// 非アクティブ中はUpdate・LateUpdate・Draw・衝突通知の対象から外れる。
+			void SetActive(bool _isActive) { m_isActive = _isActive; }
+			bool IsActive() const { return m_isActive; }
+		protected:
+			GameObject* m_owner = nullptr; // 所有元GameObjectへの非所有ポインター。
+			bool		m_isActive = true; // コンポーネントのアクティブ状態
+		};
+	} // namespace Component
+} // namespace Engine

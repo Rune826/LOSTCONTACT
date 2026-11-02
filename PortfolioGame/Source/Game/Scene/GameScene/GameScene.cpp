@@ -1,0 +1,293 @@
+﻿#include "GameScene.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include "../../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
+#include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
+#include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
+#include "../../../Engine/Component/TextureRenderer/TextureRenderer.h"
+#include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
+#include "../../../Engine/Renderer/Renderer.h"
+#include "../../../Engine/Utility/DebugUI.h"
+#include "../../Component/PlayerCamera/PlayerCamera.h"
+#include "../../Component/PlayerController/PlayerController.h"
+
+using namespace Engine::Component;
+using namespace Engine::Manager;
+
+namespace {
+	// 部屋の固定物で当たり判定の設定がずれないよう、共通処理にまとめる。
+	void ConfigureStaticWall(BoxCollider* collider)
+	{
+		collider->SetTag(ObjectType::Wall);
+		collider->SetLayer(CollisionLayer::Wall);
+		collider->SetLayerMask(
+			LayerMask::FromLayer(CollisionLayer::Player));
+		collider->SetStatic(true);
+	}
+
+	void ConfigureStaticGround(BoxCollider* collider)
+	{
+		collider->SetTag(ObjectType::Ground);
+		collider->SetLayer(CollisionLayer::Ground);
+		collider->SetLayerMask(LayerMask::FromLayers(
+			{ CollisionLayer::Player, CollisionLayer::Enemy }));
+		collider->SetStatic(true);
+	}
+
+	// 平行光源をゲーム中に試すための調整ウィンドウ。値は試行用で、正式値はRenderer.cppの初期値。
+	// Rendererは光の進む向きを持つため、光源のある方位と高さへ変換して操作させる。
+	void DrawDirectionalLightDebugUI()
+	{
+		if (ImGui::Begin("平行光源")) {
+			Engine::LIGHT light = Engine::Renderer::GetLight();
+			Vector3 toLight(-light.Direction.x, -light.Direction.y, -light.Direction.z);
+			toLight.Normalize();
+			bool enabled = light.Enable != FALSE;
+			float azimuth = std::atan2(toLight.x, toLight.z) * 180.0f / PI;
+			if (azimuth < 0.0f) {
+				azimuth += 360.0f;
+			}
+			float elevation = std::asin(std::clamp(toLight.y, -1.0f, 1.0f)) * 180.0f / PI;
+			float ambient = light.Ambient.x;
+			float diffuse = light.Diffuse.x;
+
+			bool changed = ImGui::Checkbox("有効", &enabled);
+			changed |= ImGui::SliderFloat("方位", &azimuth, 0.0f, 360.0f, "%.0f°");
+			changed |= ImGui::SliderFloat("高さ", &elevation, 5.0f, 90.0f, "%.0f°");
+			changed |= ImGui::SliderFloat("環境光", &ambient, 0.0f, 1.0f, "%.2f");
+			changed |= ImGui::SliderFloat("拡散光", &diffuse, 0.0f, 2.0f, "%.2f");
+			if (changed) {
+				const float azimuthRadian = azimuth * PI / 180.0f;
+				const float elevationRadian = elevation * PI / 180.0f;
+				const float horizontal = std::cos(elevationRadian);
+				light.Enable = enabled ? TRUE : FALSE;
+				light.Direction = Vector4(
+					-horizontal * std::sin(azimuthRadian),
+					-std::sin(elevationRadian),
+					-horizontal * std::cos(azimuthRadian),
+					0.0f);
+				light.Ambient = Color(ambient, ambient, ambient, 1.0f);
+				light.Diffuse = Color(diffuse, diffuse, diffuse, 1.0f);
+				Engine::Renderer::SetLight(light);
+			}
+			ImGui::Text("光の進む向き: (%.2f, %.2f, %.2f)",
+				light.Direction.x, light.Direction.y, light.Direction.z);
+			ImGui::Text("光に正対する面: %.2f / 裏側の面: %.2f", ambient + diffuse, ambient);
+		}
+		ImGui::End();
+	}
+
+	// Building KitのFBXは幅200、高さ240。0.75倍で区画幅150、高さ180に揃える。
+	constexpr float KitScale = 0.75f;
+	constexpr float CellSize = 200.0f * KitScale;
+	constexpr float WallHeight = 240.0f * KitScale;
+	constexpr float FloorThickness = 10.0f * KitScale;
+	constexpr int RoomCells = 5;
+	constexpr const char* KitTexture = "Assets/BuildingKit/FBX/Textures/colormap.png";
+
+	// 移動とカメラを確かめるための仮の部屋。企画書のステージ（施設）ができたら置き換える。
+	// 奇数行・奇数列が区画の中心で、その間の文字が区画を隔てる壁になる。
+	// #=壁、.=通路、S=開始区画。偶数行・偶数列は柱の交点。
+	// 部屋の中の壁は、物陰に隠れる・カメラが壁を避ける確認用の遮蔽物。
+	// 開始区画は、カメラが背後の壁へ埋まらないよう部屋の中央に置く。
+	constexpr int StartColumn = 5;
+	constexpr int StartRow = 5;
+	constexpr std::array<std::string_view, RoomCells * 2 + 1> RoomLayout = {
+		"###########",
+		"#.........#",
+		"#.........#",
+		"#.....#...#",
+		"#..#......#",
+		"#....S....#",
+		"#......#..#",
+		"#.#.......#",
+		"#.........#",
+		"#.........#",
+		"###########",
+	};
+	static_assert([] {
+		for (const auto row : RoomLayout) {
+			if (row.size() != RoomLayout.size()) { return false; }
+		}
+		return true;
+	}(), "部屋の各行は11文字に揃えてください。");
+	static_assert(RoomLayout[StartRow][StartColumn] == 'S', "開始区画の位置とSを揃えてください。");
+
+	// 仮プレイヤーはSampleCube（一辺20、原点中心）を見た目だけ縦長に伸ばし、人の背丈に見立てる。
+	// Transformは足元に置いてScaleを1のままにし、当たり判定は背丈と同じ明示サイズのCapsuleにする。
+	// （モデル自動フィットのCapsuleは縦Scaleを円柱部分にしか掛けないため、立方体を伸ばしても球になる）
+	constexpr const char* PlayerModelPath = "Assets/Models/SampleCube.obj";
+	constexpr float PlayerHeight = 90.0f;
+	constexpr float PlayerRadius = 15.0f;
+	constexpr float SampleCubeSize = 20.0f;
+	constexpr float PlayerStartHeight = 5.0f;
+
+	Engine::Vector3 GridPosition(int column, int row)
+	{
+		// 左上の区画の中心が(0, 0, 0)となり、壁の境界は区画幅の半分ずつずれる。
+		return Engine::Vector3(
+			(column - 1) * CellSize * 0.5f,
+			0.0f,
+			(row - 1) * CellSize * 0.5f);
+	}
+
+	std::unique_ptr<Engine::GameObject> CreateKitPiece(
+		const char* fileName,
+		const Engine::Vector3& position,
+		float yaw = 0.0f,
+		const Engine::Vector3& scale = Engine::Vector3(KitScale, KitScale, KitScale))
+	{
+		auto object = std::make_unique<Engine::GameObject>();
+		auto* transform = object->AddComponent<Transform>(position);
+		transform->SetScale(scale);
+		// 表示だけでなく当たり判定も同じ向きへ回すため、Transform側へ回転を設定する。
+		transform->SetEulerAngles(0.0f, yaw, 0.0f);
+		object->AddComponent<ModelRenderer>(
+			std::string("Assets/BuildingKit/FBX/") + fileName);
+		object->AddComponent<TextureRenderer>(KitTexture);
+		return object;
+	}
+
+	std::unique_ptr<Engine::GameObject> CreateWall(
+		const Engine::Vector3& position, float yaw, bool hasWindow = false)
+	{
+		auto wall = CreateKitPiece(
+			hasWindow ? "wall-window-square.fbx" : "wall.fbx", position, yaw);
+		// 窓のある外壁も部屋の外へは通り抜けられない境界として扱う。
+		auto* collider = wall->AddComponent<BoxCollider>(wall->GetComponent<ModelRenderer>());
+		ConfigureStaticWall(collider);
+		return wall;
+	}
+
+	std::unique_ptr<Engine::GameObject> CreateFloor(float x, float z)
+	{
+		// 床モデルは原点から上へ10あるため、その厚みだけ下げて上面をY=0に揃える。
+		auto floor = CreateKitPiece("floor.fbx", Engine::Vector3(x, -FloorThickness, z));
+		auto* collider = floor->AddComponent<BoxCollider>(floor->GetComponent<ModelRenderer>());
+		ConfigureStaticGround(collider);
+		return floor;
+	}
+}
+
+namespace Game {
+	namespace Scene {
+		void GameScene::Init()
+		{
+			m_lightDebugFunctionId = Engine::DebugUI::RegisterDebugFunction(
+				DrawDirectionalLightDebugUI);
+
+			{
+				// カメラオブジェクトを生成。
+				m_camera = std::make_unique<GameObject>();
+				// プレイヤーオブジェクトを生成。
+				m_player = std::make_unique<GameObject>();
+				// カメラにトランスフォームコンポーネントを追加
+				m_camera->AddComponent<Transform>();
+				// プレイヤーにトランスフォームコンポーネントを追加
+				auto* pTransform = m_player->AddComponent<Transform>(
+					GridPosition(StartColumn, StartRow) + Vector3(0.0f, PlayerStartHeight, 0.0f));
+				// カメラにプレイヤーカメラコンポーネントを追加（追従対象をプレイヤーに設定）
+				auto* playerCamera = m_camera->AddComponent<Game::Component::PlayerCamera>(pTransform);
+				// 背丈90の仮プレイヤーを、頭の少し上の後方から見下ろす。
+				playerCamera->SetFollowOffset(Vector3(0.0f, 110.0f, -120.0f));
+				playerCamera->SetLookAtOffset(Vector3(0.0f, 70.0f, 0.0f));
+				playerCamera->SetPerspective(
+					DirectX::XMConvertToRadians(60.0f),
+					0.1f,
+					2000.0f);
+				// 仮モデル。マテリアル色だけで描くため、TextureRendererは付けない。
+				auto* pModel = m_player->AddComponent<ModelRenderer>(PlayerModelPath);
+				// 原点中心の立方体を、底面が足元(Transform位置)に来る縦長の箱へ見た目だけ変形する。
+				pModel->SetPoseOffset(
+					Engine::Matrix4x4::CreateScale(
+						PlayerRadius * 2.0f / SampleCubeSize,
+						PlayerHeight / SampleCubeSize,
+						PlayerRadius * 2.0f / SampleCubeSize) *
+					Engine::Matrix4x4::CreateTranslation(0.0f, PlayerHeight * 0.5f, 0.0f));
+				auto* playerCollider = m_player->AddComponent<CapsuleCollider>(
+					PlayerRadius, PlayerHeight, Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
+				playerCollider->SetTag(ObjectType::Player);
+				playerCollider->SetLayer(CollisionLayer::Player);
+				playerCollider->SetLayerMask(LayerMask::FromLayers(
+					{ CollisionLayer::Wall, CollisionLayer::Enemy,
+						CollisionLayer::Ground, CollisionLayer::Item,
+						CollisionLayer::Goal }));
+				playerCollider->SetStatic(false);
+				// Colliderを先に生成し、移動側が接触情報を安全に参照できるようにする。
+				auto* pController =
+					m_player->AddComponent<Game::Component::PlayerController>(
+						playerCamera,
+						playerCollider);
+				pController->SetTurnSpeed(DirectX::XMConvertToRadians(540.0f));	// 1秒あたり540度回転する。
+			}
+
+			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
+			for (int row = 0; row < RoomCells; ++row) {
+				for (int column = 0; column < RoomCells; ++column) {
+					m_grounds.push_back(CreateFloor(column * CellSize, row * CellSize));
+				}
+			}
+
+			for (int row = 0; row <= RoomCells * 2; ++row) {
+				for (int column = 0; column <= RoomCells * 2; ++column) {
+					// 区画の中心と柱の交点を除き、壁のある辺だけを生成する。
+					if ((row % 2) == (column % 2)) { continue; }
+					if (RoomLayout[row][column] != '#') { continue; }
+					const bool isBoundary = row == 0 || column == 0 ||
+						row == RoomCells * 2 || column == RoomCells * 2;
+					// wall.fbxはZ方向に長い。横の辺ではY軸へ90度回して配置する。
+					const float yaw = (row % 2 == 0) ? PI * 0.5f : 0.0f;
+					m_stageObjects.push_back(CreateWall(GridPosition(column, row), yaw,
+						isBoundary && (row + column) % 4 == 1));
+				}
+			}
+
+			// 壁の接合部を細い柱で揃える。壁のない交点には柱を置かない。
+			for (int row = 0; row <= RoomCells * 2; row += 2) {
+				for (int column = 0; column <= RoomCells * 2; column += 2) {
+					const auto hasWall = [](int x, int z) {
+						if (x < 0 || z < 0 || x > RoomCells * 2 || z > RoomCells * 2) { return false; }
+						return RoomLayout[z][x] == '#';
+					};
+					if (!hasWall(column - 1, row) && !hasWall(column + 1, row) &&
+						!hasWall(column, row - 1) && !hasWall(column, row + 1)) { continue; }
+					auto pillar = CreateKitPiece("column-thin.fbx", GridPosition(column, row),
+						0.0f, Vector3(0.2f, KitScale, 0.2f));
+					auto* collider = pillar->AddComponent<BoxCollider>(pillar->GetComponent<ModelRenderer>());
+					ConfigureStaticWall(collider);
+					m_stageObjects.push_back(std::move(pillar));
+				}
+			}
+		}
+		void GameScene::Update(float deltaTime)
+		{
+			// ComponentのUpdateまでを実行する。衝突とLateUpdateはGame全体側で後から行う。
+			GameObjectManager::Instance().Update(deltaTime);
+		}
+		void GameScene::Draw()
+		{
+			// カメラを含む全GameObjectのコンポーネントを描画する。
+			GameObjectManager::Instance().Draw();
+		}
+		void GameScene::Uninit()
+		{
+			Engine::DebugUI::UnregisterDebugFunction(m_lightDebugFunctionId);
+			m_lightDebugFunctionId = 0;
+
+			// Colliderを含む全GameObjectを破棄し、各Managerへの登録も解除する。
+			// Playerへの参照を持つカメラを、Playerより先に破棄する。
+			m_camera.reset();
+			m_player.reset();
+			m_stageObjects.clear();
+			m_grounds.clear();
+
+			// 所有Object破棄後、Manager側に残る非所有一覧も空にする。
+			GameObjectManager::Instance().ClearGameObjects();
+		}
+	} // namespace Scene
+} // namespace Game

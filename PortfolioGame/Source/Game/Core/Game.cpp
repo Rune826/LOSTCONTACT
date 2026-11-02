@@ -1,0 +1,127 @@
+﻿#include <algorithm>
+#include <cstdint>
+#include "Game.h"
+#include "../../Engine/Application/Application.h"
+#include "../../Engine/Renderer/Renderer.h"
+#include "../../Engine/Utility/DirectInput.h"
+#include "../../Engine/Utility/DebugUI.h"
+#include "../../Engine/Utility/FpsController.h"
+#include "../Manager/SceneManager/SceneManager.h"
+#include "../../Engine/Manager/ModelManager/ModelManager.h"
+#include "../../Engine/Manager/ShaderManager/ShaderManager.h"
+#include "../../Engine/Manager/TextureManager/TextureManager.h"
+#include "../../Engine/Manager/EffectManager/EffectManager.h"
+#include "../../Engine/Manager/ColliderManager/ColliderManager.h"
+#include "../../Engine/Manager/GameObjectManager/GameObjectManager.h"
+#include "../../Engine/Manager/InputManager/InputManager.h"
+
+using namespace Engine;
+using namespace Engine::Manager;
+using namespace Game::Manager;
+
+namespace Game {
+	namespace {
+		// 1フレームで進めるゲーム時間の上限。タイトルバー操作やブレークポイントで止まった後も、
+		// プレイヤーが1歩で壁(厚み15)をすり抜けない長さに抑える。60×0.1=6は抜ける境目の約13より十分短い。
+		constexpr float MaxDeltaTime = 0.1f;
+	}
+
+	void Game::Init()
+	{
+		// GPU、入力、UI、Sceneの順に、後段が必要とする基盤から初期化する。
+		// レンダラーの初期化
+		Renderer::Init();
+
+		// DirectInputの初期化
+		DirectInput::Instance().Init(Application::GetInstanceHandle(),
+			Application::GetWindowHandle(),
+			Application::GetScreenWidth(),
+			Application::GetScreenHeight());
+
+		// デバッグUIの初期化
+		DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
+
+		// シーンマネージャー初期化
+		SceneManager::Instance().Init();
+	}
+
+	void Game::Update(float deltaTime)
+	{
+		// 入力状態は全シーン・コンポーネントが参照する前に、1フレームで一度だけ更新する。
+		InputManager::Instance().Update();
+
+		// シーンマネージャー更新
+		SceneManager::Instance().Update(deltaTime);
+
+		// Scene内のTransform更新が終わってからEmitter全体の粒子を一括更新する。
+		EffectManager::Instance().Update(deltaTime);
+
+		// 全GameObjectのTransform更新が終わってから衝突判定とめり込み解消を行う。
+		ColliderManager::Instance().Update();
+
+		// 衝突解決後の最終Transformを、追従カメラなどへ反映する。
+		GameObjectManager::Instance().LateUpdate(deltaTime);
+	}
+
+	void Game::Draw()
+	{
+		// 3Dシーンの後へDebugUIを重ね、最後にバックバッファを画面へ表示する。
+		// レンダリング前処理
+		Renderer::Begin();
+
+		// シーンマネージャー描画
+		SceneManager::Instance().Draw();
+
+		// デバッグUIの描画
+		DebugUI::Render();
+
+		// レンダリング後処理
+		Renderer::End();
+	}
+
+	void Game::Uninit()
+	{
+		// 登録元とGPUリソースをRendererより先に破棄し、残存参照を防ぐ。
+		// デバッグUIの終了処理
+		DebugUI::UninitUI();
+
+		// シーンマネージャーの終了処理
+		SceneManager::Instance().Uninit();
+
+		// シーン破棄後に残ったCollider参照と接触履歴を確実に消す。
+		ColliderManager::Instance().Clear();
+
+		// EffectResourceが共有するGPU Textureを、TextureManagerより先に解放する。
+		EffectManager::Instance().Clear();
+
+		// Rendererを破棄する前に、共有しているモデルのGPUリソースを解放する
+		ModelManager::Instance().Clear();
+
+		// Rendererを破棄する前に、共有しているシェーダーのGPUリソースを解放する
+		ShaderManager::Instance().Clear();
+
+		// Rendererを破棄する前に、共有しているテクスチャのGPUリソースを解放する
+		TextureManager::Instance().Clear();
+
+		// レンダラーの終了処理
+		Renderer::Dispose();
+	}
+
+	void Game::RunFrame()
+	{
+		// 前フレームの実測時間を使い、60FPSを目標に1フレームを進める。
+		static FpsController fpsrate(60);
+
+		// FpsControllerのマイクロ秒を、ゲーム内で扱いやすい秒へ一度だけ変換する。
+		// 長く止まった分はゲーム内では遅れとして捨て、全システムへ上限内の時間だけを渡す。
+		const float deltaTime = (std::min)(
+			static_cast<float>(fpsrate.StartFrame()) / 1'000'000.0f,
+			MaxDeltaTime);
+
+		Update(deltaTime);	// ゲームの更新処理
+		Draw();				// ゲームの描画処理
+
+		// 規定時間までWAIT
+		fpsrate.EndFrame();
+	}
+} // namespace Game

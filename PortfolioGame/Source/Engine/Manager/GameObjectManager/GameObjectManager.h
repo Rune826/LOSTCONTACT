@@ -1,0 +1,52 @@
+﻿#pragma once
+#include <algorithm>
+#include <vector>
+#include "../../Utility/NonCopyable.h"
+
+namespace Engine {
+	// 前方宣言
+	class GameObject;
+	namespace Manager {
+		// Sceneが所有するGameObjectを非所有で一覧化し、一括更新・描画する。
+		// 登録順はComponent間の更新順にも影響するため、Sceneの生成順を維持する。
+		class GameObjectManager : public Engine::NonCopyable {
+		public:
+			// GameObjectのインスタンスを取得するための静的メソッド
+			static GameObjectManager& Instance()
+			{
+				static GameObjectManager instance;
+				return instance;
+			}
+
+			void Update(float deltaTime);
+			void LateUpdate(float deltaTime);
+			void Draw();
+
+			// GameObjectのコンストラクターから登録する。同じPointerは重複登録しない。
+			void AddGameObject(GameObject* _obj) {
+				if (_obj && std::find(m_gameObjects.begin(), m_gameObjects.end(), _obj) == m_gameObjects.end()) {
+					m_gameObjects.emplace_back(_obj);
+				}
+			}
+
+			// GameObjectのデストラクターから呼び、破棄済みPointerを残さない。
+			void RemoveGameObject(GameObject* _obj) {
+				m_gameObjects.erase(
+					std::remove(m_gameObjects.begin(), m_gameObjects.end(), _obj),
+					m_gameObjects.end()
+				);
+			}
+
+			// GameObject一覧を全て削除
+			void ClearGameObjects() {
+				m_gameObjects.clear();
+			}
+		private:
+			// デフォルトコンストラクタ
+			GameObjectManager() = default;
+
+			// 所有権はScene側にあり、Managerは呼び出し用Pointerだけを保持する。
+			std::vector<GameObject*> m_gameObjects;
+		};
+	} // namespace Manager
+} // namespace Engine

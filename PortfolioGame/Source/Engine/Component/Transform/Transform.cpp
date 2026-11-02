@@ -1,0 +1,155 @@
+﻿#include "Transform.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Engine {
+	namespace Component {
+		namespace {
+			// 長さがほぼ0のクォータニオンを正規化すると不正な値になるため、判定に使う。
+			constexpr float RotationEpsilon = 1.0e-8f;
+		}
+
+		Transform::Transform(const Vector3& position) noexcept
+			: m_position(position)
+		{
+			RebuildMatrix();
+		}
+
+		Transform::Transform(
+			const Vector3& position,
+			const Quaternion& rotation,
+			const Vector3& scale) noexcept
+			: m_position(position),
+			m_rotation(rotation),
+			m_scale(scale)
+		{
+			// 回転計算が安定するよう、受け取ったクォータニオンの長さを1にそろえる。
+			if (m_rotation.LengthSquared() > RotationEpsilon) {
+				m_rotation.Normalize();
+			}
+			else {
+				m_rotation = Quaternion::Identity;
+			}
+
+			RebuildMatrix();
+		}
+
+		void Transform::SetPosition(const Vector3& position) noexcept
+		{
+			// 個別値とキャッシュ行列が食い違わないよう、Setterごとに即時更新する。
+			m_position = position;
+			RebuildMatrix();
+		}
+
+		void Transform::SetPosition(float x, float y, float z) noexcept
+		{
+			SetPosition(Vector3(x, y, z));
+		}
+
+		void Transform::SetRotation(const Quaternion& rotation) noexcept
+		{
+			// 0除算を避けるため、長さがほぼ0なら回転なしとして扱う。
+			if (rotation.LengthSquared() > RotationEpsilon) {
+				m_rotation = rotation;
+				m_rotation.Normalize();
+			}
+			else {
+				m_rotation = Quaternion::Identity;
+			}
+
+			RebuildMatrix();
+		}
+
+		void Transform::SetEulerAngles(const Vector3& eulerAngles) noexcept
+		{
+			// DirectXではY軸回転、X軸回転、Z軸回転の順で引数を渡す。
+			m_rotation = Quaternion::CreateFromYawPitchRoll(
+				eulerAngles.y,
+				eulerAngles.x,
+				eulerAngles.z);
+			RebuildMatrix();
+		}
+
+		void Transform::SetEulerAngles(float x, float y, float z) noexcept
+		{
+			SetEulerAngles(Vector3(x, y, z));
+		}
+
+		Vector3 Transform::GetEulerAngles() const noexcept
+		{
+			// クォータニオンからX・Y・Z軸の角度へ戻す。
+			// asinへ渡す値は、計算誤差で範囲外にならないよう-1～1に収める。
+			const float sinPitch = std::clamp(
+				2.0f * (m_rotation.w * m_rotation.x - m_rotation.y * m_rotation.z),
+				-1.0f,
+				1.0f);
+
+			const float pitch = std::asin(sinPitch);
+			const float yaw = std::atan2(
+				2.0f * (m_rotation.x * m_rotation.z + m_rotation.w * m_rotation.y),
+				1.0f - 2.0f * (m_rotation.x * m_rotation.x + m_rotation.y * m_rotation.y));
+			const float roll = std::atan2(
+				2.0f * (m_rotation.x * m_rotation.y + m_rotation.w * m_rotation.z),
+				1.0f - 2.0f * (m_rotation.x * m_rotation.x + m_rotation.z * m_rotation.z));
+
+			return Vector3(pitch, yaw, roll);
+		}
+
+		void Transform::SetScale(const Vector3& scale) noexcept
+		{
+			m_scale = scale;
+			RebuildMatrix();
+		}
+
+		void Transform::SetScale(float x, float y, float z) noexcept
+		{
+			SetScale(Vector3(x, y, z));
+		}
+
+		void Transform::SetScale(float uniformScale) noexcept
+		{
+			SetScale(Vector3(uniformScale, uniformScale, uniformScale));
+		}
+
+		bool Transform::SetMatrix(const Matrix4x4& matrix) noexcept
+		{
+			// 外部行列を受けた場合も、以後の個別Setterが使えるよう3要素へ分解して保持する。
+			Vector3 scale;
+			Quaternion rotation;
+			Vector3 position;
+			// 使用中のDirectXTKではDecomposeがconst関数ではないため、受け取った行列を複製して使う。
+			Matrix4x4 decomposableMatrix = matrix;
+
+			// 分解に成功してからメンバーへ反映し、失敗時に一部だけ変わるのを防ぐ。
+			if (!decomposableMatrix.Decompose(scale, rotation, position)) {
+				return false;
+			}
+
+			m_position = position;
+			m_rotation = rotation;
+			m_rotation.Normalize();
+			m_scale = scale;
+			m_matrix = matrix;
+			return true;
+		}
+
+		void Transform::Reset() noexcept
+		{
+			// 初期状態は原点・無回転・等倍で、対応する行列はIdentityになる。
+			m_position = Vector3::Zero;
+			m_rotation = Quaternion::Identity;
+			m_scale = Vector3::One;
+			m_matrix = Matrix4x4::Identity;
+		}
+
+		void Transform::RebuildMatrix() noexcept
+		{
+			// 頂点へ「拡大・縮小 → 回転 → 移動」の順で適用される行列を作る。
+			m_matrix =
+				Matrix4x4::CreateScale(m_scale) *
+				Matrix4x4::CreateFromQuaternion(m_rotation) *
+				Matrix4x4::CreateTranslation(m_position);
+		}
+	} // namespace Component
+} // namespace Engine

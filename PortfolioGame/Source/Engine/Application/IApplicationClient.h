@@ -1,0 +1,21 @@
+#pragma once
+
+namespace Engine
+{
+	// Applicationから呼び出されるアプリケーション側のライフサイクルを定義する。
+	// Engineは実装がGameかどうかを知らず、このインターフェースだけを呼び出す。
+	class IApplicationClient
+	{
+	public:
+		virtual ~IApplicationClient() = default;
+
+		// Window生成後に一度だけ呼ばれる初期化処理。
+		virtual void Init() = 0;
+
+		// Windowsメッセージ処理後、1フレームごとに呼ばれる処理。
+		virtual void RunFrame() = 0;
+
+		// アプリケーション終了時に一度だけ呼ばれる終了処理。
+		virtual void Uninit() = 0;
+	};
+} // namespace Engine
