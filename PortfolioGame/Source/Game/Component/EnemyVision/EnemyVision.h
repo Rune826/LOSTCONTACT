@@ -15,11 +15,13 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		class PlayerController;
+		class PlayerHiding;
 
 		// 鬼の前方の扇形に主人公が見えているかを調べ、見えている間だけ気づきゲージを溜める。
 		// 押し戻し後の位置で判定するためLateUpdateで動き、結果は次フレームのEnemyController::Updateが使う。
 		// 見えているかは、目の高さから主人公の頭と胴への視線が壁・床に遮られないかをレイで確かめる。
 		// 主人公の姿勢（しゃがみ・走り）が分かれば、視線を通す高さとゲージの溜まる速さを変える。
+		// 主人公が隠れ場所に隠れている間は見えない。
 		class EnemyVision final : public Engine::Component::Component {
 		public:
 			// targetは主人公のTransform（足元）。Sceneが所有し、このComponentより長く生存させる。
@@ -48,6 +50,8 @@ namespace Game {
 			// 主人公の姿勢を読むPlayerController。Sceneが所有し、このComponentより長く生存させる。
 			// nullptrなら常に立って歩いているものとして扱う。
 			void SetTargetPosture(const PlayerController* posture) noexcept { m_targetPosture = posture; }
+			// 主人公が隠れているかを読むPlayerHiding。nullptrなら常に隠れていないものとして扱う。
+			void SetTargetHiding(const PlayerHiding* hiding) noexcept { m_targetHiding = hiding; }
 			// 立って歩く時を1倍としたゲージの溜まる速さの倍率（しゃがみ・走り）。
 			void SetPostureFillMultipliers(float crouching, float running) noexcept;
 
@@ -61,6 +65,8 @@ namespace Game {
 			float GetAwareness() const noexcept { return m_awareness; }
 			// ゲージを空にし、見えていた記録も消す。自己検証で条件をそろえる時などに使う。
 			void ResetAwareness() noexcept;
+			// ゲージを満タンにし、lastSeenPositionで見つけたことにする。隠れる瞬間を見られた時に使う。
+			void ForceFullAwareness(const Engine::Vector3& lastSeenPosition) noexcept;
 			// 直前のLateUpdateで主人公が見えていたか。
 			bool CanSeeTarget() const noexcept { return m_canSeeTarget; }
 			// 最後に見えた主人公の足元の位置。一度も見ていなければfalse。
@@ -90,6 +96,7 @@ namespace Game {
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_target = nullptr;		// 主人公のTransform。所有権は持たない。
 			const PlayerController* m_targetPosture = nullptr;		// 主人公の姿勢。所有権は持たない。
+			const PlayerHiding* m_targetHiding = nullptr;			// 主人公が隠れているか。所有権は持たない。
 			float m_viewDistance = 600.0f;
 			float m_halfAngle = DirectX::XMConvertToRadians(45.0f);
 			float m_eyeHeight = 80.0f;

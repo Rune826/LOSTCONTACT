@@ -21,6 +21,7 @@ namespace Game {
 		class EnemyVision;
 		class PlayerController;
 		class PlayerFootsteps;
+		class PlayerHiding;
 		class StageFlow;
 
 		// 実際のゲームの中で、鬼の気づき・主人公の速さ・追跡からの逃走・捕獲を決まった配置で測り、
@@ -40,6 +41,7 @@ namespace Game {
 				Engine::Component::Transform* Player = nullptr;
 				PlayerController* PlayerControl = nullptr;
 				PlayerFootsteps* Footsteps = nullptr;
+				PlayerHiding* Hiding = nullptr;
 				std::vector<EnemyRefs> Enemies;	// [0]=鬼A（検証中は端へ退かす）、[1]=鬼B（検証に使う）
 				StageFlow* Stage = nullptr;
 				Engine::Component::Transform* LowCover = nullptr;	// 低い物陰。使わない間は床の下へ退かす
@@ -67,6 +69,11 @@ namespace Game {
 				Investigate,	// 物音を聞いた鬼が、調べに行き、捜索して、巡回へ戻ることを確かめる。
 				MuteCheck,		// 自己検証の間、音を一度も鳴らしていないことを確かめる。
 				SoundAsset,		// 足音のWAVを読み込め、音声の出力先も作れていることを確かめる（鳴らさない）。
+				HideEnter,		// 隠れ場所の正面で隠れられることを確かめる。
+				HideTooFar,		// 隠れ場所から遠いと隠れられないことを確かめる。
+				HideExitSeen,	// 隠れ場所から出ると正面に姿が戻り、また鬼に見つかることを確かめる。
+				HideSeenEntering,	// 隠れる瞬間を見ていた鬼には、すぐ見つかることを確かめる。
+				HideNotCaught,	// 見られずに隠れていれば、追ってきた鬼がそばまで来ても捕まらないことを確かめる。
 			};
 
 			struct Case {
@@ -110,6 +117,8 @@ namespace Game {
 			std::uint64_t m_startPlayed = 0;
 			float m_minimumDistance = 0.0f;
 			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
+			bool m_toggleResult = false;
+			bool m_sawChase = false;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

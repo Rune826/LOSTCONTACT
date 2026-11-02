@@ -4,6 +4,7 @@
 
 #include "../EnemyController/EnemyController.h"
 #include "../PlayerController/PlayerController.h"
+#include "../PlayerHiding/PlayerHiding.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -47,6 +48,7 @@ namespace Game {
 		{
 			m_player = nullptr;
 			m_playerController = nullptr;
+			m_playerHiding = nullptr;
 			m_enemies.clear();
 			m_result = Result::Playing;
 		}
@@ -71,6 +73,10 @@ namespace Game {
 			if (enemy.GetState() != EnemyController::State::Chase) {
 				return false;
 			}
+			// 見られずに隠れている主人公は、鬼がそばまで来ても捕まえない。隠れる瞬間を見られていれば捕まる。
+			if (m_playerHiding && m_playerHiding->IsHidden() && !m_playerHiding->IsExposed()) {
+				return false;
+			}
 			Engine::GameObject* owner = enemy.GetOwner();
 			const Engine::Component::Transform* enemyTransform = owner
 				? owner->GetComponent<Engine::Component::Transform>()
@@ -90,6 +96,9 @@ namespace Game {
 			m_result = Result::Caught;
 			if (m_playerController) {
 				m_playerController->SetControlEnabled(false);
+			}
+			if (m_playerHiding) {
+				m_playerHiding->SetLocked(true);
 			}
 			for (EnemyController* enemy : m_enemies) {
 				if (enemy) {

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../PlayerController/PlayerController.h"
+#include "../PlayerHiding/PlayerHiding.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -90,6 +91,7 @@ namespace Game {
 			m_transform = nullptr;
 			m_target = nullptr;
 			m_targetPosture = nullptr;
+			m_targetHiding = nullptr;
 			m_awareness = 0.0f;
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
@@ -101,6 +103,13 @@ namespace Game {
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
 			m_lastDistance = 0.0f;
+		}
+
+		void EnemyVision::ForceFullAwareness(const Engine::Vector3& lastSeenPosition) noexcept
+		{
+			m_awareness = 1.0f;
+			m_lastSeenPosition = lastSeenPosition;
+			m_hasLastSeenPosition = true;
 		}
 
 		void EnemyVision::SetTarget(Engine::Component::Transform* target) noexcept
@@ -192,6 +201,10 @@ namespace Game {
 		bool EnemyVision::CheckSight(float& outDistance)
 		{
 			if (!m_transform || !m_target) {
+				return false;
+			}
+			// 隠れ場所に隠れている主人公は見えない。
+			if (m_targetHiding && m_targetHiding->IsHidden()) {
 				return false;
 			}
 

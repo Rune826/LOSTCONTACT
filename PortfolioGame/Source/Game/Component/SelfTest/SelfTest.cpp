@@ -11,6 +11,7 @@
 #include "../EnemyVision/EnemyVision.h"
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerFootsteps/PlayerFootsteps.h"
+#include "../PlayerHiding/PlayerHiding.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../StageFlow/StageFlow.h"
 #include "../../../Engine/Application/Application.h"
@@ -58,6 +59,15 @@ namespace Game {
 			constexpr float StepMeasureSeconds = 1.6f;
 			constexpr float InvestigateTimeout = 30.0f;
 			constexpr float InvestigateArriveTolerance = 25.0f;
+			// 隠れ場所の検証は、西の外壁の前で東を向く隠れ場所（中心(-45,300)）を使う。正面の立ち位置は(-5,300)。
+			const Engine::Vector3 LockerFront(-5.0f, 0.0f, 300.0f);
+			// 鬼Bは正面から東へ150離れた所で、西（隠れ場所の方）を向いて立つ。
+			const Engine::Vector3 LockerWatcherPosition(145.0f, 0.0f, 300.0f);
+			constexpr float SpecUseDistance = 60.0f;
+			constexpr float HideCheckDelay = 0.05f;
+			constexpr float HideWaitBeforeExit = 0.5f;
+			constexpr float SeenEnteringTimeout = 0.3f;
+			constexpr float NotCaughtWatchSeconds = 6.0f;
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -93,7 +103,8 @@ namespace Game {
 
 		void SelfTest::Init()
 		{
-			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || m_targets.Enemies.size() < 2 ||
+			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
+				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover) {
 				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
 				SetActive(false);
@@ -232,6 +243,41 @@ namespace Game {
 				m_noisePosition = Engine::Vector3(300.0f, 0.0f, 300.0f);
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, 400.0f);
 			} });
+			// 隠れ場所。正面の立ち位置で入り、正面から使える距離（60）より遠いと入れない。
+			m_cases.push_back({ "隠れ場所の正面でEを押すと隠れる", CaseKind::HideEnter, [this]() {
+				PlacePlayer(LockerFront, false);
+				m_toggleResult = m_targets.Hiding->RequestToggle();
+			} });
+			m_cases.push_back({ "隠れ場所から100離れていると隠れられない", CaseKind::HideTooFar, [this]() {
+				PlacePlayer(LockerFront + Engine::Vector3(100.0f, 0.0f, 0.0f), false);
+				m_toggleResult = m_targets.Hiding->RequestToggle();
+			}, SpecUseDistance });
+			m_cases.push_back({ "隠れている間は、正面の鬼にも見つからない", CaseKind::NoFill, [this]() {
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+				PlacePlayer(LockerFront, false);
+				m_targets.Hiding->RequestToggle();
+			} });
+			m_cases.push_back({ "隠れている間は、動こうとしても足音が出ない", CaseKind::NoiseSilent, [this]() {
+				PlacePlayer(LockerFront, false);
+				m_targets.Hiding->RequestToggle();
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+			} });
+			m_cases.push_back({ "隠れ場所から出ると正面に戻り、また見つかる", CaseKind::HideExitSeen, [this]() {
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+				PlacePlayer(LockerFront, false);
+				m_targets.Hiding->RequestToggle();
+			} });
+			m_cases.push_back({ "隠れる瞬間を見ていた鬼には、すぐ見つかる", CaseKind::HideSeenEntering, [this]() {
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+				PlacePlayer(LockerFront, false);
+			} });
+			// 鬼Bは背を向けて立たせ、見られずに隠れた後で、隠れた位置を最後に見たとして追わせる。
+			m_cases.push_back({ "見られずに隠れれば、鬼がそばまで来ても捕まらない", CaseKind::HideNotCaught, [this]() {
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, false);
+				PlacePlayer(LockerFront, false);
+				m_targets.Hiding->RequestToggle();
+				m_targets.Enemies[EnemyB].Vision->ForceFullAwareness(LockerFront);
+			} });
 			// 鬼Bを動かして主人公を見つけさせ、追跡が始まったら北へ2秒走る。
 			m_cases.push_back({ "追跡されても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
@@ -247,6 +293,10 @@ namespace Game {
 		void SelfTest::StartCase()
 		{
 			Case& current = m_cases[m_caseIndex];
+			// 前の項目で隠れたままなら、先に出しておく。
+			if (m_targets.Hiding->IsHidden()) {
+				m_targets.Hiding->RequestToggle();
+			}
 			m_targets.PlayerControl->ClearScriptedInput();
 			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
 				current.Kind != CaseKind::SoundAsset) {
@@ -259,6 +309,8 @@ namespace Game {
 					enemy.Vision->SetTarget(m_targets.Player);
 				}
 			}
+			// 配置の中で出入りの結果を記録する項目があるので、配置より前に消しておく。
+			m_toggleResult = false;
 			if (current.Setup) {
 				current.Setup();
 			}
@@ -267,6 +319,7 @@ namespace Game {
 			m_startPlayRequests = Engine::Manager::AudioManager::Instance().GetPlayRequestCount();
 			m_startPlayed = Engine::Manager::AudioManager::Instance().GetPlayedCount();
 			m_minimumDistance = 1.0e9f;
+			m_sawChase = false;
 			m_caseTime = 0.0f;
 			m_phase = 0;
 			m_phaseTime = 0.0f;
@@ -405,6 +458,83 @@ namespace Game {
 				else if (m_caseTime >= InvestigateTimeout) {
 					FinishCase(false, Format("%.1f 秒で終わらない（段階 %.0f、最も近づいた距離 %.1f）",
 						m_caseTime, static_cast<double>(m_phase), m_minimumDistance));
+				}
+				break;
+			}
+			case CaseKind::HideEnter:
+				if (m_caseTime >= HideCheckDelay) {
+					const bool hidden = m_targets.Hiding->IsHidden();
+					const bool stopped = !m_targets.PlayerControl->IsControlEnabled();
+					FinishCase(m_toggleResult && hidden && stopped,
+						std::string(hidden ? "隠れた" : "隠れていない") +
+						(stopped ? "、操作は止まっている" : "、操作が止まっていない") +
+						(m_targets.Hiding->IsExposed() ? "、見られていた" : "、見られていない"));
+				}
+				break;
+			case CaseKind::HideTooFar:
+				FinishCase(!m_toggleResult && !m_targets.Hiding->IsHidden(),
+					Format("正面から %.0f の位置（使える距離 %.0f）で", 100.0, current.Expected) +
+					(m_targets.Hiding->IsHidden() ? "隠れてしまった" : "隠れられなかった"));
+				break;
+			case CaseKind::HideExitSeen: {
+				EnemyVision* watcher = m_targets.Enemies[EnemyB].Vision;
+				if (m_phase == 0) {
+					if (m_caseTime >= HideWaitBeforeExit) {
+						if (watcher->GetAwareness() > 0.0f) {
+							FinishCase(false, Format("隠れている間に気づき %.2f が溜まった", watcher->GetAwareness()));
+							break;
+						}
+						m_targets.Hiding->RequestToggle();
+						const float frontError = HorizontalDistance(m_targets.Player->GetPosition(), LockerFront);
+						if (m_targets.Hiding->IsHidden() || frontError > 1.0f) {
+							FinishCase(false, Format("出られない、または正面に戻らない（正面からのずれ %.1f）", frontError));
+							break;
+						}
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				const float expected = ExpectedFillSeconds(GetEnemyDistance(EnemyB));
+				if (watcher->GetAwareness() >= 1.0f) {
+					FinishCase(std::abs(m_phaseTime - expected) <= FillTolerance + 0.02f,
+						Format("隠れている %.1f 秒間は気づき 0、出てから %.3f 秒で満タン（期待 %.3f 秒）",
+							HideWaitBeforeExit, m_phaseTime, expected));
+				}
+				else if (m_phaseTime > expected + 1.0f) {
+					FinishCase(false, Format("出てから %.1f 秒たっても見つからない", m_phaseTime));
+				}
+				break;
+			}
+			case CaseKind::HideSeenEntering: {
+				EnemyVision* watcher = m_targets.Enemies[EnemyB].Vision;
+				if (watcher->CanSeeTarget()) {
+					// 見えている状態で隠れる。
+					m_targets.Hiding->RequestToggle();
+					const bool hidden = m_targets.Hiding->IsHidden();
+					FinishCase(hidden && watcher->GetAwareness() >= 1.0f && m_targets.Hiding->IsExposed(),
+						Format("鬼に見えている状態で隠れた直後の気づき %.2f", watcher->GetAwareness()) +
+						(m_targets.Hiding->IsExposed() ? "、見られていた扱い" : "、見られていない扱い"));
+				}
+				else if (m_caseTime >= SeenEnteringTimeout) {
+					FinishCase(false, Format("%.2f 秒たっても鬼に見えない", m_caseTime));
+				}
+				break;
+			}
+			case CaseKind::HideNotCaught: {
+				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
+				m_sawChase = m_sawChase || enemy->GetState() == EnemyController::State::Chase;
+				m_minimumDistance = (std::min)(m_minimumDistance, GetEnemyDistance(EnemyB));
+				if (m_targets.Stage->IsFinished()) {
+					FinishCase(false, Format("%.2f 秒で捕まった（距離 %.1f）", m_caseTime, GetEnemyDistance(EnemyB)));
+				}
+				else if (m_caseTime >= NotCaughtWatchSeconds) {
+					const bool reachedCaptureRange = m_minimumDistance <= m_targets.Stage->GetCaptureDistance();
+					FinishCase(m_sawChase && reachedCaptureRange && m_targets.Hiding->IsHidden(),
+						Format("鬼は追跡して %.1f まで近づいた（捕獲距離 %.0f）が、", m_minimumDistance, m_targets.Stage->GetCaptureDistance()) +
+						Format("%.0f 秒間捕まらなかった", NotCaughtWatchSeconds) +
+						(m_sawChase ? "" : " ※鬼が追跡しなかった"));
 				}
 				break;
 			}

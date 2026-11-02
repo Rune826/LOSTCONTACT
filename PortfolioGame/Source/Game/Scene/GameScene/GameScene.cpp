@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include "../../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
 #include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
@@ -17,9 +18,11 @@
 #include "../../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../../Component/EnemyController/EnemyController.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
+#include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
+#include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/PlayerPostureVisual/PlayerPostureVisual.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
@@ -140,6 +143,16 @@ namespace {
 	constexpr float PlayerRadius = 15.0f;
 	constexpr float SampleCubeSize = 20.0f;
 	constexpr float PlayerStartHeight = 5.0f;
+	// 隠れ場所（ロッカー）。幅50・高さ110・奥行き40の暗い箱に、正面(+Z)へ明るい扉を付けて向きを示す。
+	// 企画書「隠れる（初版の値）」：正面から60以内でEを押すと入れる。主人公は正面の、体が触れない位置に立つ。
+	const Engine::Vector3 LockerSize(50.0f, 110.0f, 40.0f);
+	const Engine::Color LockerBodyColor(0.20f, 0.28f, 0.22f, 1.0f);
+	const Engine::Color LockerDoorColor(0.45f, 0.55f, 0.47f, 1.0f);
+	constexpr float LockerDoorInset = 5.0f;
+	constexpr float LockerDoorThickness = 2.0f;
+	constexpr float LockerUseDistance = 60.0f;
+	constexpr float LockerFrontGap = 5.0f;
+
 	// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
 	constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
 
@@ -226,6 +239,33 @@ namespace {
 	}
 #endif
 
+	// 隠れ場所（ロッカー）を置く。yawは正面の向き（+Zを0としたラジアン）。壁・柱と同じく、主人公も鬼も通り抜けない。
+	std::unique_ptr<Engine::GameObject> CreateHidingSpot(const Engine::Vector3& position, float yaw)
+	{
+		auto locker = std::make_unique<Engine::GameObject>();
+		auto* transform = locker->AddComponent<Transform>(position);
+		transform->SetEulerAngles(0.0f, yaw, 0.0f);
+
+		auto* body = locker->AddComponent<ModelRenderer>(PlayerModelPath);
+		body->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(LockerSize / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, LockerSize.y * 0.5f, 0.0f));
+		body->SetDiffuseColorOverride(LockerBodyColor);
+		const Engine::Vector3 doorSize(
+			LockerSize.x - LockerDoorInset * 2.0f, LockerSize.y - LockerDoorInset * 2.0f, LockerDoorThickness);
+		auto* door = locker->AddComponent<ModelRenderer>(PlayerModelPath);
+		door->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(doorSize / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, LockerSize.y * 0.5f, LockerSize.z * 0.5f + LockerDoorThickness * 0.5f));
+		door->SetDiffuseColorOverride(LockerDoorColor);
+
+		auto* collider = locker->AddComponent<BoxCollider>(LockerSize, Engine::Vector3(0.0f, LockerSize.y * 0.5f, 0.0f));
+		ConfigureStaticWall(collider);
+		locker->AddComponent<Game::Component::HidingSpot>(
+			LockerSize.z * 0.5f + PlayerRadius + LockerFrontGap, LockerUseDistance);
+		return locker;
+	}
+
 	// 巡回路を歩く仮の鬼。視界で主人公を探し、頭上に気づきゲージを出す。
 	// playerとplayerPostureは見る相手の非所有参照。鬼はプレイヤーより先に破棄する。
 	std::unique_ptr<Engine::GameObject> CreateEnemy(
@@ -233,7 +273,8 @@ namespace {
 		int debugWindowSlot,
 		std::vector<Engine::Vector3> waypoints,
 		Transform* player,
-		const Game::Component::PlayerController* playerPosture)
+		const Game::Component::PlayerController* playerPosture,
+		const Game::Component::PlayerHiding* playerHiding)
 	{
 		auto enemy = std::make_unique<Engine::GameObject>();
 		enemy->AddComponent<Transform>(waypoints.empty() ? Engine::Vector3::Zero : waypoints.front());
@@ -275,6 +316,7 @@ namespace {
 		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
 		vision->SetTargetCrouchSightHeights(PlayerCrouchHeight - 5.0f, PlayerCrouchHeight * 0.5f);
 		vision->SetTargetPosture(playerPosture);
+		vision->SetTargetHiding(playerHiding);
 		auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
 		controller->SetDebugLabel(label);
 		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
@@ -336,6 +378,8 @@ namespace Game {
 					PlayerHeight, PlayerCrouchHeight);
 				// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 				m_player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
+				// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
+				m_player->AddComponent<Game::Component::PlayerHiding>(pController, pModel, playerCollider);
 			}
 
 			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
@@ -376,15 +420,30 @@ namespace Game {
 				}
 			}
 
+			// 隠れ場所を2か所置く。西の外壁の前で東を向くものと、北の外壁の前で南を向くもの。
+			// どちらも鬼の巡回路（X=0・Z=600の列）とは重ならない。
+			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
+			for (const auto& [position, yaw] : {
+				std::pair{ Vector3(-45.0f, 0.0f, 300.0f), PI * 0.5f },
+				std::pair{ Vector3(450.0f, 0.0f, 645.0f), PI } }) {
+				auto locker = CreateHidingSpot(position, yaw);
+				playerHiding->AddHidingSpot(locker->GetComponent<Game::Component::HidingSpot>());
+				m_stageObjects.push_back(std::move(locker));
+			}
+
 			// 仮の鬼を2体置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
 			// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			m_enemies.push_back(CreateEnemy("鬼A", 0, {
 				GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9),
-				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform, playerController));
+				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform, playerController, playerHiding));
 			m_enemies.push_back(CreateEnemy("鬼B", 1, {
-				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform, playerController));
+				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform, playerController, playerHiding));
+			// 隠れる瞬間を見ているかを、鬼ごとの視界で調べる。
+			for (const auto& enemy : m_enemies) {
+				playerHiding->AddWatcher(enemy->GetComponent<Game::Component::EnemyVision>());
+			}
 
 			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため最後に作る。
 			m_stageFlow = std::make_unique<GameObject>();
@@ -392,6 +451,7 @@ namespace Game {
 				playerTransform,
 				playerController);
 			stageFlow->SetCaptureDistance(CaptureDistance);
+			stageFlow->SetPlayerHiding(playerHiding);
 			for (const auto& enemy : m_enemies) {
 				stageFlow->AddEnemy(enemy->GetComponent<Game::Component::EnemyController>());
 			}
@@ -413,6 +473,7 @@ namespace Game {
 						enemy->GetComponent<Transform>() });
 				}
 				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
+				targets.Hiding = playerHiding;
 				targets.Stage = stageFlow;
 				targets.LowCover = cover->GetComponent<Transform>();
 				m_stageObjects.push_back(std::move(cover));
