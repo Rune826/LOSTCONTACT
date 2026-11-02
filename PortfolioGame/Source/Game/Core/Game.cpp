@@ -1,5 +1,6 @@
 ﻿#include <algorithm>
 #include <cstdint>
+#include <cwchar>
 #include "Game.h"
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Renderer/Renderer.h"
@@ -14,6 +15,7 @@
 #include "../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 #include "../../Engine/Manager/InputManager/InputManager.h"
+#include "../../Engine/Manager/AudioManager/AudioManager.h"
 
 using namespace Engine;
 using namespace Engine::Manager;
@@ -24,6 +26,13 @@ namespace Game {
 		// 1フレームで進めるゲーム時間の上限。タイトルバー操作やブレークポイントで止まった後も、
 		// プレイヤーが1歩で壁(厚み15)をすり抜けない長さに抑える。60×0.1=6は抜ける境目の約13より十分短い。
 		constexpr float MaxDeltaTime = 0.1f;
+
+		// 起動引数に指定の文字列が含まれているか。
+		bool HasCommandLineOption(const wchar_t* option) noexcept
+		{
+			const wchar_t* commandLine = GetCommandLineW();
+			return commandLine && std::wcsstr(commandLine, option) != nullptr;
+		}
 	}
 
 	void Game::Init()
@@ -40,6 +49,11 @@ namespace Game {
 
 		// デバッグUIの初期化
 		DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
+
+		// 音の再生。--mute か --selftest を付けて起動したら、初期化より前に消音して一度も鳴らさない。
+		AudioManager::Instance().SetMuted(
+			HasCommandLineOption(L"--mute") || HasCommandLineOption(L"--selftest"));
+		AudioManager::Instance().Init();
 
 		// シーンマネージャー初期化
 		SceneManager::Instance().Init();
@@ -61,6 +75,9 @@ namespace Game {
 
 		// 衝突解決後の最終Transformを、追従カメラなどへ反映する。
 		GameObjectManager::Instance().LateUpdate(deltaTime);
+
+		// 鳴り終わった音のボイスを片付ける。
+		AudioManager::Instance().Update();
 	}
 
 	void Game::Draw()
@@ -87,6 +104,9 @@ namespace Game {
 
 		// シーンマネージャーの終了処理
 		SceneManager::Instance().Uninit();
+
+		// Sceneが持っていた音を参照するボイスを止め、XAudio2と読み込んだ音を解放する。
+		AudioManager::Instance().Uninit();
 
 		// シーン破棄後に残ったCollider参照と接触履歴を確実に消す。
 		ColliderManager::Instance().Clear();

@@ -20,6 +20,7 @@ namespace Game {
 
 		// 鬼の巡回・追跡・捜索を受け持つ。同じGameObjectのEnemyVisionが溜めた気づきゲージから状態を決める。
 		// 通常は巡回路を歩き、気づきかけたら立ち止まって確かめ、満タンで追跡する。
+		// 巡回・捜索中に物音（NoiseManager）が届くと、立ち止まって音の方を向いてから音の地点を調べに行く。
 		// 見失ったら最後に見た位置まで追い、それでも見えなければ周りを捜索してから巡回へ戻る。
 		// 移動はTransformへ直接書き、壁との押し戻しはColliderManagerに任せる（経路探索はしない）。
 		class EnemyController final : public Engine::Component::Component {
@@ -29,6 +30,7 @@ namespace Game {
 				Suspicious,	// 気づきかけ。立ち止まって確かめている。
 				Chase,		// 発見して追っている。見失っても最後に見た位置までは追う。
 				Search,		// 見失った位置の周りを探している。
+				Investigate,	// 物音を聞いて、音の地点を調べに行っている。
 			};
 
 			// waypointsは巡回する地点（足元の高さ）。先頭の地点から2番目の地点へ向かって歩き始める。
@@ -57,6 +59,8 @@ namespace Game {
 			void SetChaseStopDistance(float distance) noexcept;
 			// 捜索で見て回る範囲、各地点で見回す秒数、捜索をあきらめるまでの秒数。
 			void SetSearchParameters(float radius, float lookSeconds, float durationSeconds) noexcept;
+			// 物音を聞いてから、立ち止まって音の方を向いている秒数。
+			void SetHearingReactSeconds(float seconds) noexcept;
 
 			// デバッグウィンドウの見出しに使う名前。EnemyVisionと同じ名前にすると同じウィンドウへまとまる。
 			void SetDebugLabel(std::string label);
@@ -73,10 +77,14 @@ namespace Game {
 			void UpdatePatrol(float deltaTime) noexcept;
 			void UpdateChase(float deltaTime) noexcept;
 			void UpdateSearch(float deltaTime) noexcept;
+			void UpdateInvestigate(float deltaTime) noexcept;
+			// 届いている物音があれば、その発生位置を返す。
+			bool HearNoise(Engine::Vector3& outPosition) const;
 
 			void EnterPatrol(bool fromNearestWaypoint) noexcept;
 			void EnterChase() noexcept;
 			void EnterSearch() noexcept;
+			void EnterInvestigate(const Engine::Vector3& noisePosition) noexcept;
 			void StartLook() noexcept;
 
 			// targetへ水平に進む。requireFacingなら向き直ってから歩き出す。
@@ -110,6 +118,11 @@ namespace Game {
 			float m_searchRadius = 150.0f;
 			float m_searchLookSeconds = 1.0f;
 			float m_searchDuration = 10.0f;
+			float m_hearingReactSeconds = 0.5f;
+
+			// 物音を調べる状態。音の地点と、聞いてから立ち止まっている時間。
+			Engine::Vector3 m_investigateTarget = Engine::Vector3::Zero;
+			float m_reactTimer = 0.0f;
 
 			// 捜索の状態。見て回る地点は捜索を始めた時に、壁の手前までの範囲で決める。
 			std::vector<Engine::Vector3> m_searchPoints;

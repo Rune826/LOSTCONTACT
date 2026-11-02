@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../EnemyVision/EnemyVision.h"
+#include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -73,6 +74,7 @@ namespace Game {
 				case EnemyController::State::Suspicious: return "不審";
 				case EnemyController::State::Chase: return "追跡";
 				case EnemyController::State::Search: return "捜索";
+				case EnemyController::State::Investigate: return "物音を調べる";
 				}
 				return "不明";
 			}
@@ -142,6 +144,9 @@ namespace Game {
 			case State::Search:
 				UpdateSearch(deltaTime);
 				break;
+			case State::Investigate:
+				UpdateInvestigate(deltaTime);
+				break;
 			}
 		}
 
@@ -204,6 +209,13 @@ namespace Game {
 			}
 		}
 
+		void EnemyController::SetHearingReactSeconds(float seconds) noexcept
+		{
+			if (std::isfinite(seconds) && seconds >= 0.0f) {
+				m_hearingReactSeconds = seconds;
+			}
+		}
+
 		void EnemyController::SetDebugLabel(std::string label)
 		{
 			m_debugLabel = std::move(label);
@@ -223,6 +235,8 @@ namespace Game {
 		void EnemyController::UpdateState() noexcept
 		{
 			const float awareness = m_vision ? m_vision->GetAwareness() : 0.0f;
+			// 物音は巡回・捜索・調べる状態でだけ聞く。不審・追跡中は目の前の主人公を優先する。
+			Engine::Vector3 noisePosition;
 			switch (m_state) {
 			case State::Patrol:
 				if (awareness >= 1.0f) {
@@ -230,6 +244,9 @@ namespace Game {
 				}
 				else if (awareness > 0.0f) {
 					m_state = State::Suspicious;
+				}
+				else if (HearNoise(noisePosition)) {
+					EnterInvestigate(noisePosition);
 				}
 				break;
 			case State::Suspicious:
@@ -248,11 +265,58 @@ namespace Game {
 				if (awareness >= 1.0f) {
 					EnterChase();
 				}
+				else if (HearNoise(noisePosition)) {
+					EnterInvestigate(noisePosition);
+				}
 				else if (m_searchTimer >= m_searchDuration) {
 					EnterPatrol(true);
 				}
 				break;
+			case State::Investigate:
+				if (awareness >= 1.0f) {
+					EnterChase();
+				}
+				else if (awareness > 0.0f) {
+					m_state = State::Suspicious;
+				}
+				else if (HearNoise(noisePosition)) {
+					// 調べている間に聞こえた新しい物音の地点へ行き先を変える。立ち止まり直しはしない。
+					m_investigateTarget = noisePosition;
+				}
+				break;
 			}
+		}
+
+		void EnemyController::UpdateInvestigate(float deltaTime) noexcept
+		{
+			m_moveTarget = m_investigateTarget;
+			// 聞いてからしばらくは、立ち止まって音の方を向く。
+			if (m_reactTimer < m_hearingReactSeconds) {
+				m_reactTimer += deltaTime;
+				TurnTowards(m_investigateTarget - m_transform->GetPosition(), deltaTime);
+				return;
+			}
+			// 音の地点まで歩き、着くか壁に阻まれたら、そこで捜索する。
+			const MoveResult result = MoveTowards(
+				m_investigateTarget, m_patrolSpeed, LostPositionArriveDistance, true, true, deltaTime);
+			if (result != MoveResult::Moving) {
+				EnterSearch();
+			}
+		}
+
+		bool EnemyController::HearNoise(Engine::Vector3& outPosition) const
+		{
+			return m_transform &&
+				Game::Manager::NoiseManager::Instance().FindNearestAudible(m_transform->GetPosition(), outPosition);
+		}
+
+		void EnemyController::EnterInvestigate(const Engine::Vector3& noisePosition) noexcept
+		{
+			m_state = State::Investigate;
+			m_investigateTarget = noisePosition;
+			m_reactTimer = 0.0f;
+			m_searchPoints.clear();
+			ResetProgress();
 		}
 
 		void EnemyController::UpdatePatrol(float deltaTime) noexcept

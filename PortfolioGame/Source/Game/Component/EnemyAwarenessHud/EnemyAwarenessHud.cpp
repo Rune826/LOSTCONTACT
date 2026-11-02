@@ -22,6 +22,10 @@ namespace Game {
 			constexpr ImU32 BackgroundColor = IM_COL32(40, 40, 40, 180);
 			constexpr ImU32 SuspiciousColor = IM_COL32(255, 210, 60, 255);
 			constexpr ImU32 AlertedColor = IM_COL32(235, 60, 50, 255);
+			// 物音を調べに行く鬼の「？」。ゲージより少し上に出す。
+			constexpr const char* InvestigateMark = "\xEF\xBC\x9F";	// 全角の「？」（UTF-8）
+			constexpr ImU32 InvestigateMarkColor = IM_COL32(255, 210, 60, 255);
+			constexpr float InvestigateMarkOffsetY = 12.0f;
 		}
 
 		EnemyAwarenessHud::EnemyAwarenessHud(float gaugeHeight) noexcept
@@ -67,7 +71,8 @@ namespace Game {
 				return;
 			}
 			const float awareness = std::clamp(m_vision->GetAwareness(), 0.0f, 1.0f);
-			if (awareness <= 0.0f) {
+			const bool isInvestigating = m_controller->GetState() == EnemyController::State::Investigate;
+			if (awareness <= 0.0f && !isInvestigating) {
 				return;
 			}
 
@@ -83,6 +88,33 @@ namespace Game {
 			}
 
 			const float scale = Utility::GetUiScale();
+			if (isInvestigating) {
+				// 黒い縁取りを付けた「？」を、ゲージの上へ中央そろえで描く。
+				ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
+				if (!font) {
+					font = ImGui::GetFont();
+				}
+				const float fontSize = font->FontSize * scale;
+				const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, InvestigateMark);
+				// ゲージが出ている時はその上、出ていない時はゲージの位置に置く。
+				const float markBottom = awareness > 0.0f
+					? center.y - InvestigateMarkOffsetY * scale
+					: center.y + textSize.y * 0.5f;
+				const ImVec2 textPosition(
+					center.x - textSize.x * 0.5f,
+					markBottom - textSize.y);
+				const ImVec2 outlineOffsets[] = {
+					ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f) };
+				for (const ImVec2& offset : outlineOffsets) {
+					drawList->AddText(font, fontSize,
+						ImVec2(textPosition.x + offset.x * scale, textPosition.y + offset.y * scale),
+						OutlineColor, InvestigateMark);
+				}
+				drawList->AddText(font, fontSize, textPosition, InvestigateMarkColor, InvestigateMark);
+			}
+			if (awareness <= 0.0f) {
+				return;
+			}
 			const float halfWidth = GaugeWidth * scale * 0.5f;
 			const float halfHeight = GaugeHeight * scale * 0.5f;
 			const ImVec2 minCorner(center.x - halfWidth, center.y - halfHeight);

@@ -19,11 +19,13 @@
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
+#include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerPostureVisual/PlayerPostureVisual.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
+#include "../../Manager/NoiseManager/NoiseManager.h"
 
 using namespace Engine::Component;
 using namespace Engine::Manager;
@@ -138,6 +140,8 @@ namespace {
 	constexpr float PlayerRadius = 15.0f;
 	constexpr float SampleCubeSize = 20.0f;
 	constexpr float PlayerStartHeight = 5.0f;
+	// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
+	constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
 
 	// 仮の鬼はプレイヤーと同じ背丈の箱。紺色の体に、正面(+Z)の目の高さへ黄色い帯を付けて向きを示す。
 	const Engine::Color EnemyBodyColor(0.25f, 0.30f, 0.65f, 1.0f);
@@ -286,6 +290,8 @@ namespace Game {
 		{
 			m_lightDebugFunctionId = Engine::DebugUI::RegisterDebugFunction(
 				DrawDirectionalLightDebugUI);
+			// 前のSceneの物音を持ち越さない。
+			Game::Manager::NoiseManager::Instance().Clear();
 
 			{
 				// カメラオブジェクトを生成。
@@ -328,6 +334,8 @@ namespace Game {
 				m_player->AddComponent<Game::Component::PlayerPostureVisual>(
 					pController, pModel, SampleCubeSize, PlayerRadius * 2.0f,
 					PlayerHeight, PlayerCrouchHeight);
+				// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
+				m_player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
 			}
 
 			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
@@ -404,6 +412,7 @@ namespace Game {
 						enemy->GetComponent<Game::Component::EnemyVision>(),
 						enemy->GetComponent<Transform>() });
 				}
+				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
 				targets.Stage = stageFlow;
 				targets.LowCover = cover->GetComponent<Transform>();
 				m_stageObjects.push_back(std::move(cover));
@@ -414,6 +423,8 @@ namespace Game {
 		}
 		void GameScene::Update(float deltaTime)
 		{
+			// 物音は出たフレームと次のフレームだけ聞こえる。Componentが出す前に、古い物音を片付ける。
+			Game::Manager::NoiseManager::Instance().BeginFrame();
 			// ComponentのUpdateまでを実行する。衝突とLateUpdateはGame全体側で後から行う。
 			GameObjectManager::Instance().Update(deltaTime);
 		}
@@ -439,6 +450,7 @@ namespace Game {
 
 			// 所有Object破棄後、Manager側に残る非所有一覧も空にする。
 			GameObjectManager::Instance().ClearGameObjects();
+			Game::Manager::NoiseManager::Instance().Clear();
 		}
 	} // namespace Scene
 } // namespace Game

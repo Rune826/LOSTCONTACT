@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -19,10 +20,12 @@ namespace Game {
 		class EnemyController;
 		class EnemyVision;
 		class PlayerController;
+		class PlayerFootsteps;
 		class StageFlow;
 
 		// 実際のゲームの中で、鬼の気づき・主人公の速さ・追跡からの逃走・捕獲を決まった配置で測り、
 		// 企画書の初版値どおりかを確かめる自己検証。起動引数に --selftest を付けたDebugビルドだけで動く。
+		// 自己検証の間は消音（AudioManager）なので、足音は数えるだけで一度も鳴らさない。
 		// 結果は実行フォルダの selftest_result.txt とコンソールへ出し、全項目が終わるとゲームを閉じる。
 		// 主人公・鬼・ステージ進行・低い物陰は別GameObjectの非所有参照。Sceneはこれを最初に破棄する。
 		class SelfTest final : public Engine::Component::Component {
@@ -36,6 +39,7 @@ namespace Game {
 			struct Targets {
 				Engine::Component::Transform* Player = nullptr;
 				PlayerController* PlayerControl = nullptr;
+				PlayerFootsteps* Footsteps = nullptr;
 				std::vector<EnemyRefs> Enemies;	// [0]=鬼A（検証中は端へ退かす）、[1]=鬼B（検証に使う）
 				StageFlow* Stage = nullptr;
 				Engine::Component::Transform* LowCover = nullptr;	// 低い物陰。使わない間は床の下へ退かす
@@ -57,13 +61,19 @@ namespace Game {
 				Speed,			// 主人公の移動の速さを測る。
 				ChaseEscape,	// 追跡されてから走ると、鬼との距離が開くことを確かめる。
 				Capture,		// 追跡中に立ち止まると捕まることを確かめる。
+				NoiseRange,		// 足音の物音が、決めた半径の内側には届き、外側には届かないことを確かめる。
+				NoiseSilent,	// 物音が出ていないことを確かめる。
+				StepCount,		// 足音を鳴らす回数（間隔）と、消音中は実際には鳴らないことを確かめる。
+				Investigate,	// 物音を聞いた鬼が、調べに行き、捜索して、巡回へ戻ることを確かめる。
+				MuteCheck,		// 自己検証の間、音を一度も鳴らしていないことを確かめる。
+				SoundAsset,		// 足音のWAVを読み込め、音声の出力先も作れていることを確かめる（鳴らさない）。
 			};
 
 			struct Case {
 				std::string Name;
 				CaseKind Kind = CaseKind::Fill;
 				std::function<void()> Setup;
-				float Expected = 0.0f;	// Speedの期待値（units/s）。Fillは配置から計算する。
+				float Expected = 0.0f;	// Speedは速さ、NoiseRangeは半径、StepCountは間隔。Fillは配置から計算する。
 				float Tolerance = 0.0f;
 			};
 
@@ -95,6 +105,11 @@ namespace Game {
 			float m_phaseTime = 0.0f;
 			float m_recordedDistance = 0.0f;
 			Engine::Vector3 m_startPosition = Engine::Vector3::Zero;
+			std::uint64_t m_startStepCount = 0;
+			std::uint64_t m_startPlayRequests = 0;
+			std::uint64_t m_startPlayed = 0;
+			float m_minimumDistance = 0.0f;
+			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

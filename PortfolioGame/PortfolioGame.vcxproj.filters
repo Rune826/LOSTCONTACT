@@ -84,6 +84,12 @@
     <ClCompile Include="Source\Game\Component\SelfTest\SelfTest.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Manager\NoiseManager\NoiseManager.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -163,6 +169,12 @@
       <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\Manager\ShaderManager\ShaderManager.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Manager\AudioManager\AudioManager.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Resource\Sound\SoundResource.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
     <ClCompile Include="Source\Engine\Manager\TextureManager\TextureManager.cpp">
@@ -251,6 +263,12 @@
     <ClInclude Include="Source\Game\Component\SelfTest\SelfTest.h">
       <Filter>Game</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\Manager\NoiseManager\NoiseManager.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.h">
+      <Filter>Game</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h">
       <Filter>Game</Filter>
     </ClInclude>
@@ -320,6 +338,12 @@
     <ClInclude Include="Source\Engine\Manager\ShaderManager\ShaderManager.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Manager\AudioManager\AudioManager.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Resource\Sound\SoundResource.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Manager\TextureManager\TextureManager.h">
       <Filter>Engine</Filter>
     </ClInclude>
@@ -367,6 +391,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Assets\Sounds\Footstep.wav">
+      <Filter>Assets</Filter>
+    </None>
     <None Include="Assets\Effects\SampleBurst.json">
       <Filter>Assets</Filter>
     </None>

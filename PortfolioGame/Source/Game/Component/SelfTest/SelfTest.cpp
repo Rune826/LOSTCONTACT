@@ -10,9 +10,13 @@
 #include "../EnemyController/EnemyController.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../PlayerController/PlayerController.h"
+#include "../PlayerFootsteps/PlayerFootsteps.h"
+#include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../StageFlow/StageFlow.h"
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Manager/AudioManager/AudioManager.h"
+#include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
 
 namespace Game {
@@ -20,6 +24,7 @@ namespace Game {
 		namespace {
 			constexpr const wchar_t* SelfTestArgument = L"--selftest";
 			constexpr const char* ResultFileName = "selftest_result.txt";
+			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
 			constexpr std::size_t EnemyA = 0;
 			constexpr std::size_t EnemyB = 1;
 
@@ -33,6 +38,11 @@ namespace Game {
 			constexpr float SpecWalkSpeed = 60.0f;
 			constexpr float SpecRunSpeed = 110.0f;
 			constexpr float SpecCrouchSpeed = 30.0f;
+			constexpr float SpecWalkNoiseRadius = 100.0f;
+			constexpr float SpecRunNoiseRadius = 250.0f;
+			constexpr float SpecWalkStepInterval = 0.5f;
+			constexpr float SpecRunStepInterval = 0.3f;
+			constexpr float SpecHearingReactSeconds = 0.5f;
 
 			// 実時間のフレームで測るため、2フレームぶんの誤差を許す。
 			constexpr float FillTolerance = 0.04f;
@@ -42,6 +52,12 @@ namespace Game {
 			constexpr float EscapeRunSeconds = 2.0f;
 			constexpr float EscapeMinimumGain = 60.0f;
 			constexpr float CaptureTimeout = 8.0f;
+			// 物音の半径は、内側・外側へこの距離だけずらした点で確かめる。
+			constexpr float NoiseRangeMargin = 5.0f;
+			constexpr float NoiseCheckDelay = 0.2f;
+			constexpr float StepMeasureSeconds = 1.6f;
+			constexpr float InvestigateTimeout = 30.0f;
+			constexpr float InvestigateArriveTolerance = 25.0f;
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -77,7 +93,7 @@ namespace Game {
 
 		void SelfTest::Init()
 		{
-			if (!m_targets.Player || !m_targets.PlayerControl || m_targets.Enemies.size() < 2 ||
+			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover) {
 				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
 				SetActive(false);
@@ -125,6 +141,8 @@ namespace Game {
 
 		void SelfTest::BuildCases()
 		{
+			// 音は鳴らさず、読み込みと出力先の準備だけを確かめる。
+			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある（鳴らさない）", CaseKind::SoundAsset, nullptr });
 			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
 			m_cases.push_back({ "気づき・立ち・距離150で0.5秒", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
@@ -180,6 +198,40 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
 			}, SpecCrouchSpeed, SpecCrouchSpeed * 0.05f });
+			// 足音の物音。主人公をX=300の列で北へ動かし、真横（X方向）へずらした点で届くかを見る。
+			m_cases.push_back({ "足音・歩きは半径100に届く", CaseKind::NoiseRange, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+			}, SpecWalkNoiseRadius });
+			m_cases.push_back({ "足音・走りは半径250に届く", CaseKind::NoiseRange, [this]() {
+				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+			}, SpecRunNoiseRadius });
+			m_cases.push_back({ "足音・しゃがみ歩きは鳴らない", CaseKind::NoiseSilent, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+			} });
+			m_cases.push_back({ "足音・止まっていると鳴らない", CaseKind::NoiseSilent, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+			} });
+			// 鳴らす回数は、動き出しの1歩目＋間隔ごと。消音中なので実際には鳴らない。
+			m_cases.push_back({ "足音の間隔・歩き0.5秒（消音のまま）", CaseKind::StepCount, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false);
+			}, SpecWalkStepInterval });
+			m_cases.push_back({ "足音の間隔・走り0.3秒（消音のまま）", CaseKind::StepCount, [this]() {
+				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true);
+			}, SpecRunStepInterval });
+			// 鬼Bの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
+			// 鬼は北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（主人公の後ろから北向き）に頭上の「？」が映る。
+			m_cases.push_back({ "物音を聞いた鬼は調べに行き、捜索して巡回へ戻る", CaseKind::Investigate, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 600.0f), FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_noisePosition = Engine::Vector3(300.0f, 0.0f, 300.0f);
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, 400.0f);
+			} });
 			// 鬼Bを動かして主人公を見つけさせ、追跡が始まったら北へ2秒走る。
 			m_cases.push_back({ "追跡されても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
@@ -189,22 +241,32 @@ namespace Game {
 			m_cases.push_back({ "追跡中に立ち止まると捕まる", CaseKind::Capture, [this]() {
 				m_targets.PlayerControl->ClearScriptedInput();
 			} });
+			m_cases.push_back({ "自己検証の間、音を一度も鳴らしていない", CaseKind::MuteCheck, nullptr });
 		}
 
 		void SelfTest::StartCase()
 		{
 			Case& current = m_cases[m_caseIndex];
 			m_targets.PlayerControl->ClearScriptedInput();
-			if (current.Kind != CaseKind::Capture) {
+			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
+				current.Kind != CaseKind::SoundAsset) {
 				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
 				ParkEnemies();
 				HideLowCover();
 				ResetAllAwareness();
+				// 視界を切った項目の後でも、鬼は主人公を見る状態へ戻す。
+				for (const EnemyRefs& enemy : m_targets.Enemies) {
+					enemy.Vision->SetTarget(m_targets.Player);
+				}
 			}
 			if (current.Setup) {
 				current.Setup();
 			}
 			m_startPosition = m_targets.Player->GetPosition();
+			m_startStepCount = m_targets.Footsteps->GetStepCount();
+			m_startPlayRequests = Engine::Manager::AudioManager::Instance().GetPlayRequestCount();
+			m_startPlayed = Engine::Manager::AudioManager::Instance().GetPlayedCount();
+			m_minimumDistance = 1.0e9f;
 			m_caseTime = 0.0f;
 			m_phase = 0;
 			m_phaseTime = 0.0f;
@@ -272,6 +334,99 @@ namespace Game {
 						Format("距離 %.1f → %.1f（%.1f 秒走った）", m_recordedDistance, distance, m_phaseTime) +
 						(stillChasing ? "、鬼は追跡を続けている" : "、鬼が追跡をやめた"));
 				}
+				break;
+			}
+			case CaseKind::NoiseRange:
+				if (m_caseTime >= NoiseCheckDelay) {
+					const Engine::Vector3 position = m_targets.Player->GetPosition();
+					Engine::Vector3 heard;
+					const bool insideHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+						position + Engine::Vector3(current.Expected - NoiseRangeMargin, 0.0f, 0.0f), heard);
+					const bool outsideHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+						position + Engine::Vector3(current.Expected + NoiseRangeMargin, 0.0f, 0.0f), heard);
+					FinishCase(insideHeard && !outsideHeard,
+						Format("距離 %.0f と %.0f で確認（足音の半径 %.1f）",
+							current.Expected - NoiseRangeMargin, current.Expected + NoiseRangeMargin,
+							m_targets.Footsteps->GetCurrentNoiseRadius()) +
+						(insideHeard ? "、内側は聞こえる" : "、内側で聞こえない") +
+						(outsideHeard ? "、外側でも聞こえる" : "、外側は聞こえない"));
+				}
+				break;
+			case CaseKind::NoiseSilent:
+				if (m_caseTime >= NoiseCheckDelay) {
+					Engine::Vector3 heard;
+					const bool isHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+						m_targets.Player->GetPosition() + Engine::Vector3(NoiseRangeMargin, 0.0f, 0.0f), heard);
+					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
+					FinishCase(!isHeard && steps == 0,
+						Format("足音を鳴らそうとした回数 %.0f", static_cast<double>(steps)) +
+						(isHeard ? "、すぐ横で物音が聞こえる" : "、すぐ横でも物音は聞こえない"));
+				}
+				break;
+			case CaseKind::StepCount:
+				if (m_caseTime >= StepMeasureSeconds) {
+					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
+					const std::uint64_t requests =
+						Engine::Manager::AudioManager::Instance().GetPlayRequestCount() - m_startPlayRequests;
+					const std::uint64_t played =
+						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
+					// 動き出しの1歩目と、その後の間隔ごと。フレームの区切りで1回ずれることは許す。
+					const double expected = std::floor(m_caseTime / current.Expected) + 1.0;
+					const bool countOk = std::abs(static_cast<double>(steps) - expected) <= 1.0;
+					const bool muted = Engine::Manager::AudioManager::Instance().IsMuted();
+					FinishCase(countOk && requests == steps && played == 0 && muted,
+						Format("%.2f 秒で %.0f 歩（期待 %.0f 歩）", m_caseTime, static_cast<double>(steps), expected) +
+						Format("、再生の要求 %.0f 回・実際に鳴らした回数 %.0f 回", static_cast<double>(requests), static_cast<double>(played)) +
+						(muted ? "（消音中）" : "（消音になっていない）"));
+				}
+				break;
+			case CaseKind::Investigate: {
+				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
+				m_minimumDistance = (std::min)(m_minimumDistance,
+					HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition));
+				const EnemyController::State state = enemy->GetState();
+				// 段階0: 調べ始める → 段階1: 捜索へ移る → 段階2: 巡回へ戻る。
+				if (m_phase == 0 && state == EnemyController::State::Investigate) {
+					m_phase = 1;
+					m_recordedDistance = m_caseTime;	// 調べ始めるまでの秒数
+				}
+				else if (m_phase == 1 && state == EnemyController::State::Search) {
+					m_phase = 2;
+					m_phaseTime = m_caseTime;			// 捜索へ移った時刻
+				}
+				else if (m_phase == 2 && state == EnemyController::State::Patrol) {
+					FinishCase(m_minimumDistance <= InvestigateArriveTolerance,
+						Format("%.2f 秒で調べ始め、%.1f 秒で捜索へ、", m_recordedDistance, m_phaseTime) +
+						Format("%.1f 秒で巡回へ戻った。音の地点まで最も近づいた距離 %.1f", m_caseTime, m_minimumDistance));
+				}
+				else if (m_phase == 0 && m_caseTime >= SpecHearingReactSeconds) {
+					FinishCase(false, Format("%.2f 秒たっても物音に反応しない", m_caseTime));
+				}
+				else if (m_caseTime >= InvestigateTimeout) {
+					FinishCase(false, Format("%.1f 秒で終わらない（段階 %.0f、最も近づいた距離 %.1f）",
+						m_caseTime, static_cast<double>(m_phase), m_minimumDistance));
+				}
+				break;
+			}
+			case CaseKind::SoundAsset: {
+				auto& audio = Engine::Manager::AudioManager::Instance();
+				const auto sound = audio.Load(FootstepSoundPath);
+				const WAVEFORMATEX* format = sound ? sound->GetFormat() : nullptr;
+				const bool loaded = sound && sound->IsLoaded() && format;
+				FinishCase(loaded && audio.IsAvailable(),
+					loaded
+						? Format("%.0f Hz・%.0f ch・%.0f bit", format->nSamplesPerSec, format->nChannels, format->wBitsPerSample) +
+							Format("・%.0f バイト", static_cast<double>(sound->GetData().size())) +
+							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない")
+						: std::string("読み込めない: ") + audio.GetLastError());
+				break;
+			}
+			case CaseKind::MuteCheck: {
+				const auto& audio = Engine::Manager::AudioManager::Instance();
+				FinishCase(audio.IsMuted() && audio.GetPlayedCount() == 0,
+					Format("再生の要求 %.0f 回・実際に鳴らした回数 %.0f 回",
+						static_cast<double>(audio.GetPlayRequestCount()), static_cast<double>(audio.GetPlayedCount())) +
+					(audio.IsMuted() ? "（消音中）" : "（消音になっていない）"));
 				break;
 			}
 			case CaseKind::Capture:

@@ -1,0 +1,81 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "../../Utility/NonCopyable.h"
+
+struct IXAudio2;
+struct IXAudio2MasteringVoice;
+struct IXAudio2SourceVoice;
+
+namespace Engine {
+	namespace Resource {
+		class SoundResource;
+	}
+
+	namespace Manager {
+		// XAudio2で効果音を鳴らす。音は鳴らしたら放っておけばよく、鳴り終わった音はUpdateで片付ける。
+		// 消音中は再生の要求を数えるだけで、音声を一切出さない（自己検証や、音を出せない場所での確認用）。
+		// 音声デバイスが無いなどで初期化できなくても、ゲームは音なしで続けられる。
+		class AudioManager : public NonCopyable {
+		public:
+			static AudioManager& Instance()
+			{
+				static AudioManager instance;
+				return instance;
+			}
+
+			// COMの初期化後に呼ぶ。失敗したらfalseを返し、以後の再生は何もしない。
+			bool Init();
+			// 鳴っている音を止めて、XAudio2と読み込んだ音をすべて解放する。
+			void Uninit() noexcept;
+			// 1フレームに1回呼び、鳴り終わった音のボイスを破棄する。
+			void Update();
+
+			// WAVを読み込む。同じファイルは一度だけ読み、以後は同じResourceを返す。失敗したらnullptr。
+			std::shared_ptr<Resource::SoundResource> Load(const std::filesystem::path& filePath);
+
+			// 音を1回鳴らす。volumeは0～1（1が元の大きさ）。実際に鳴らし始めたらtrue。
+			// 消音中・初期化失敗・未読み込みの時はfalseを返すが、要求の回数は数える。
+			bool Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume = 1.0f);
+
+			// trueにすると鳴っている音を止め、以後は鳴らさない。Initより前に呼んでもよい。
+			void SetMuted(bool muted);
+			bool IsMuted() const noexcept { return m_isMuted; }
+			bool IsAvailable() const noexcept { return m_masteringVoice != nullptr; }
+
+			// 再生の要求回数と、実際に鳴らし始めた回数。消音の確認に使う。
+			std::uint64_t GetPlayRequestCount() const noexcept { return m_playRequestCount; }
+			std::uint64_t GetPlayedCount() const noexcept { return m_playedCount; }
+			std::size_t GetActiveVoiceCount() const noexcept { return m_activeVoices.size(); }
+			const std::string& GetLastError() const noexcept { return m_lastError; }
+
+		private:
+			AudioManager() = default;
+
+			struct ActiveVoice {
+				IXAudio2SourceVoice* Voice = nullptr;
+				// XAudio2は再生中に波形を直接読むため、鳴り終わるまでResourceを持っておく。
+				std::shared_ptr<Resource::SoundResource> Sound;
+			};
+
+			void StopAllVoices() noexcept;
+			static std::wstring CreateKey(const std::filesystem::path& filePath);
+
+			IXAudio2* m_xaudio = nullptr;
+			IXAudio2MasteringVoice* m_masteringVoice = nullptr;
+			std::vector<ActiveVoice> m_activeVoices;
+			std::unordered_map<std::wstring, std::shared_ptr<Resource::SoundResource>> m_sounds;
+			bool m_isMuted = false;
+			std::uint64_t m_playRequestCount = 0;
+			std::uint64_t m_playedCount = 0;
+			std::string m_lastError;
+		};
+	} // namespace Manager
+} // namespace Engine

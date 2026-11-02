@@ -1,0 +1,156 @@
+#include "AudioManager.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cwctype>
+#include <system_error>
+
+#include <xaudio2.h>
+
+#include "../../Resource/Sound/SoundResource.h"
+#include "../../Utility/Debug.h"
+
+#pragma comment(lib, "xaudio2.lib")
+
+namespace Engine {
+	namespace Manager {
+		bool AudioManager::Init()
+		{
+			Uninit();
+			HRESULT result = XAudio2Create(&m_xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
+			if (FAILED(result) || !m_xaudio) {
+				m_lastError = "XAudio2を初期化できません。音なしで続けます。";
+				LogError(m_lastError);
+				m_xaudio = nullptr;
+				return false;
+			}
+			result = m_xaudio->CreateMasteringVoice(&m_masteringVoice);
+			if (FAILED(result) || !m_masteringVoice) {
+				// 音声デバイスが無い環境では、ここで失敗する。
+				m_lastError = "音声の出力先を作れません。音なしで続けます。";
+				LogError(m_lastError);
+				m_masteringVoice = nullptr;
+				m_xaudio->Release();
+				m_xaudio = nullptr;
+				return false;
+			}
+			// 消音中に初期化した場合も、出力の音量を0にして二重に守る。
+			m_masteringVoice->SetVolume(m_isMuted ? 0.0f : 1.0f);
+			return true;
+		}
+
+		void AudioManager::Uninit() noexcept
+		{
+			StopAllVoices();
+			if (m_masteringVoice) {
+				m_masteringVoice->DestroyVoice();
+				m_masteringVoice = nullptr;
+			}
+			if (m_xaudio) {
+				m_xaudio->Release();
+				m_xaudio = nullptr;
+			}
+			// ボイスを全て破棄した後なら、波形を解放してよい。
+			m_sounds.clear();
+		}
+
+		void AudioManager::Update()
+		{
+			// 予約した波形を全て鳴らし終えたボイスだけを破棄する。
+			for (auto voice = m_activeVoices.begin(); voice != m_activeVoices.end();) {
+				XAUDIO2_VOICE_STATE state{};
+				voice->Voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+				if (state.BuffersQueued == 0) {
+					voice->Voice->DestroyVoice();
+					voice = m_activeVoices.erase(voice);
+				}
+				else {
+					++voice;
+				}
+			}
+		}
+
+		std::shared_ptr<Resource::SoundResource> AudioManager::Load(const std::filesystem::path& filePath)
+		{
+			const std::wstring key = CreateKey(filePath);
+			const auto found = m_sounds.find(key);
+			if (found != m_sounds.end()) {
+				return found->second;
+			}
+			auto sound = std::make_shared<Resource::SoundResource>();
+			if (!sound->Load(filePath)) {
+				m_lastError = sound->GetLastError();
+				LogError(m_lastError);
+				return nullptr;
+			}
+			m_sounds.emplace(key, sound);
+			return sound;
+		}
+
+		bool AudioManager::Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume)
+		{
+			++m_playRequestCount;
+			if (m_isMuted || !m_xaudio || !m_masteringVoice || !sound || !sound->IsLoaded()) {
+				return false;
+			}
+
+			IXAudio2SourceVoice* voice = nullptr;
+			if (FAILED(m_xaudio->CreateSourceVoice(&voice, sound->GetFormat())) || !voice) {
+				m_lastError = "音を鳴らすボイスを作れません: " + sound->GetFilePath().string();
+				LogError(m_lastError);
+				return false;
+			}
+			XAUDIO2_BUFFER buffer{};
+			buffer.AudioBytes = static_cast<UINT32>(sound->GetData().size());
+			buffer.pAudioData = sound->GetData().data();
+			buffer.Flags = XAUDIO2_END_OF_STREAM;
+			if (FAILED(voice->SubmitSourceBuffer(&buffer))) {
+				voice->DestroyVoice();
+				m_lastError = "音の波形を渡せません: " + sound->GetFilePath().string();
+				LogError(m_lastError);
+				return false;
+			}
+			const float clampedVolume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
+			voice->SetVolume(clampedVolume);
+			voice->Start(0);
+			m_activeVoices.push_back({ voice, sound });
+			++m_playedCount;
+			return true;
+		}
+
+		void AudioManager::SetMuted(bool muted)
+		{
+			m_isMuted = muted;
+			if (m_isMuted) {
+				StopAllVoices();
+			}
+			if (m_masteringVoice) {
+				m_masteringVoice->SetVolume(m_isMuted ? 0.0f : 1.0f);
+			}
+		}
+
+		void AudioManager::StopAllVoices() noexcept
+		{
+			for (ActiveVoice& voice : m_activeVoices) {
+				if (voice.Voice) {
+					voice.Voice->Stop(0);
+					voice.Voice->DestroyVoice();
+				}
+			}
+			m_activeVoices.clear();
+		}
+
+		std::wstring AudioManager::CreateKey(const std::filesystem::path& filePath)
+		{
+			// TextureManagerと同じく、絶対パス化と小文字化で表記の違う同一パスをそろえる。
+			std::error_code error;
+			std::wstring key = std::filesystem::absolute(filePath, error).lexically_normal().wstring();
+			if (error) {
+				key = filePath.lexically_normal().wstring();
+			}
+			std::transform(key.begin(), key.end(), key.begin(),
+				[](wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
+			return key;
+		}
+	} // namespace Manager
+} // namespace Engine
