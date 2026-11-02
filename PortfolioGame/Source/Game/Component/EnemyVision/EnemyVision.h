@@ -14,9 +14,12 @@ namespace Engine {
 
 namespace Game {
 	namespace Component {
+		class PlayerController;
+
 		// 鬼の前方の扇形に主人公が見えているかを調べ、見えている間だけ気づきゲージを溜める。
 		// 押し戻し後の位置で判定するためLateUpdateで動き、結果は次フレームのEnemyController::Updateが使う。
 		// 見えているかは、目の高さから主人公の頭と胴への視線が壁・床に遮られないかをレイで確かめる。
+		// 主人公の姿勢（しゃがみ・走り）が分かれば、視線を通す高さとゲージの溜まる速さを変える。
 		class EnemyVision final : public Engine::Component::Component {
 		public:
 			// targetは主人公のTransform（足元）。Sceneが所有し、このComponentより長く生存させる。
@@ -38,8 +41,15 @@ namespace Game {
 			// 鬼の足元から目までの高さ。
 			void SetEyeHeight(float height) noexcept;
 			float GetEyeHeight() const noexcept { return m_eyeHeight; }
-			// 主人公の足元から、視線を通す頭と胴までの高さ。
+			// 主人公の足元から、視線を通す頭と胴までの高さ。立っている時としゃがんでいる時で別に持つ。
 			void SetTargetSightHeights(float headHeight, float chestHeight) noexcept;
+			void SetTargetCrouchSightHeights(float headHeight, float chestHeight) noexcept;
+
+			// 主人公の姿勢を読むPlayerController。Sceneが所有し、このComponentより長く生存させる。
+			// nullptrなら常に立って歩いているものとして扱う。
+			void SetTargetPosture(const PlayerController* posture) noexcept { m_targetPosture = posture; }
+			// 立って歩く時を1倍としたゲージの溜まる速さの倍率（しゃがみ・走り）。
+			void SetPostureFillMultipliers(float crouching, float running) noexcept;
 
 			// nearDistance以内ならnearFillSeconds、見える距離いっぱいならfarFillSecondsで満タンになる。
 			// 間の距離は秒数を直線補間する。
@@ -69,17 +79,24 @@ namespace Game {
 			// fromからtoまでの間に、壁・床がなければtrue。
 			bool IsLineClear(const Engine::Vector3& from, const Engine::Vector3& to);
 			float GetFillSeconds(float distance) const noexcept;
+			float GetPostureFillMultiplier() const noexcept;
+			bool IsTargetCrouching() const noexcept;
 			Engine::Vector3 GetForward() const noexcept;
 			void DrawDebugUI();
 			void DrawViewFan();
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_target = nullptr;		// 主人公のTransform。所有権は持たない。
+			const PlayerController* m_targetPosture = nullptr;		// 主人公の姿勢。所有権は持たない。
 			float m_viewDistance = 600.0f;
 			float m_halfAngle = DirectX::XMConvertToRadians(45.0f);
 			float m_eyeHeight = 80.0f;
 			float m_targetHeadHeight = 80.0f;
 			float m_targetChestHeight = 45.0f;
+			float m_targetCrouchHeadHeight = 50.0f;
+			float m_targetCrouchChestHeight = 28.0f;
+			float m_crouchingFillMultiplier = 0.5f;
+			float m_runningFillMultiplier = 1.5f;
 			float m_nearDistance = 150.0f;
 			float m_nearFillSeconds = 0.5f;
 			float m_farFillSeconds = 2.0f;

@@ -17,6 +17,7 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		// WASDをカメラ基準の水平移動へ変換し、空中では重力で落下させる操作コンポーネント。
+		// Shiftを押している間は走り、Ctrlでしゃがみを切り替える。しゃがみ中に走り出すと立ち上がる。
 		// Updateで位置と上下速度を更新し、衝突解決後のLateUpdateで接地・天井状態を確定する。
 		class PlayerController final : public Engine::Component::Component {
 		public:
@@ -30,7 +31,7 @@ namespace Game {
 			void LateUpdate(float deltaTime) override;
 			void Uninit() override;
 
-			// falseにすると移動・旋回・落下を止め、保持中の上下速度も破棄する。
+			// falseにすると移動・旋回・落下と姿勢の切り替えを止め、保持中の上下速度も破棄する。
 			void SetControlEnabled(bool enabled) noexcept;
 			bool IsControlEnabled() const noexcept {
 				return m_isControlEnabled;
@@ -73,9 +74,20 @@ namespace Game {
 			float GetVerticalVelocity() const noexcept {
 				return m_verticalVelocity;
 			}
-			// 1秒あたりの移動距離を設定・取得する。
+			// 1秒あたりの移動距離を設定・取得する。歩き・走り・しゃがみ歩きで別々に持つ。
 			void SetMoveSpeed(float moveSpeed) noexcept;
 			float GetMoveSpeed() const noexcept { return m_moveSpeed; }
+			void SetRunSpeed(float runSpeed) noexcept;
+			float GetRunSpeed() const noexcept { return m_runSpeed; }
+			void SetCrouchSpeed(float crouchSpeed) noexcept;
+			float GetCrouchSpeed() const noexcept { return m_crouchSpeed; }
+
+			// しゃがんでいるか。Ctrlで切り替わり、走り出すと解除される。
+			bool IsCrouching() const noexcept { return m_isCrouching; }
+			// 直前のUpdateで、Shiftを押しながら移動入力があり走っていたか。
+			bool IsRunning() const noexcept { return m_isRunning; }
+			// 直前のUpdateで移動入力があったか。
+			bool IsMoving() const noexcept { return m_isMoving; }
 
 			// 1秒あたりの最大旋回角をラジアンで設定・取得する。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
@@ -90,6 +102,8 @@ namespace Game {
 			Engine::Component::CameraController* m_camera = nullptr;
 			Engine::Component::Collider* m_playerCollider = nullptr;
 			float m_moveSpeed = 60.0f;
+			float m_runSpeed = 110.0f;
+			float m_crouchSpeed = 30.0f;
 			float m_turnSpeed = Engine::PI * 3.0f; // 1秒あたり540度。
 			float m_surfaceNormalThreshold = 0.7f;
 			float m_gravityAcceleration = 70.0f;
@@ -103,6 +117,9 @@ namespace Game {
 			bool m_isGrounded = false;
 			bool m_isCeilingBlocked = false;
 			bool m_isControlEnabled = true;
+			bool m_isCrouching = false;
+			bool m_isRunning = false;
+			bool m_isMoving = false;
 			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "../PlayerController/PlayerController.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -72,8 +73,8 @@ namespace Game {
 				m_lastDistance = distance;
 				m_lastSeenPosition = m_target->GetPosition();
 				m_hasLastSeenPosition = true;
-				// 近いほど短い秒数で満タンになる。
-				m_awareness += deltaTime / GetFillSeconds(distance);
+				// 近いほど短い秒数で満タンになり、しゃがむと遅く、走ると速く溜まる。
+				m_awareness += deltaTime / GetFillSeconds(distance) * GetPostureFillMultiplier();
 			}
 			else {
 				m_awareness -= deltaTime / m_drainSeconds;
@@ -88,6 +89,7 @@ namespace Game {
 			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			m_transform = nullptr;
 			m_target = nullptr;
+			m_targetPosture = nullptr;
 			m_awareness = 0.0f;
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
@@ -128,6 +130,23 @@ namespace Game {
 			if (std::isfinite(headHeight) && std::isfinite(chestHeight)) {
 				m_targetHeadHeight = headHeight;
 				m_targetChestHeight = chestHeight;
+			}
+		}
+
+		void EnemyVision::SetTargetCrouchSightHeights(float headHeight, float chestHeight) noexcept
+		{
+			if (std::isfinite(headHeight) && std::isfinite(chestHeight)) {
+				m_targetCrouchHeadHeight = headHeight;
+				m_targetCrouchChestHeight = chestHeight;
+			}
+		}
+
+		void EnemyVision::SetPostureFillMultipliers(float crouching, float running) noexcept
+		{
+			if (std::isfinite(crouching) && crouching >= 0.0f &&
+				std::isfinite(running) && running >= 0.0f) {
+				m_crouchingFillMultiplier = crouching;
+				m_runningFillMultiplier = running;
 			}
 		}
 
@@ -188,7 +207,11 @@ namespace Game {
 
 			// 頭と胴のどちらかへ視線が通れば見えている。物陰から頭だけ出ていても見つかる。
 			const Engine::Vector3 eye = position + Engine::Vector3(0.0f, m_eyeHeight, 0.0f);
-			const std::array<float, 2> sightHeights = { m_targetHeadHeight, m_targetChestHeight };
+			// しゃがんでいれば低い位置へ視線を通すので、低い物陰に隠れられる。
+			const bool isCrouching = IsTargetCrouching();
+			const std::array<float, 2> sightHeights = {
+				isCrouching ? m_targetCrouchHeadHeight : m_targetHeadHeight,
+				isCrouching ? m_targetCrouchChestHeight : m_targetChestHeight };
 			for (const float height : sightHeights) {
 				if (IsLineClear(eye, targetPosition + Engine::Vector3(0.0f, height, 0.0f))) {
 					outDistance = distance;
@@ -231,6 +254,22 @@ namespace Game {
 			return m_nearFillSeconds + (m_farFillSeconds - m_nearFillSeconds) * ratio;
 		}
 
+		float EnemyVision::GetPostureFillMultiplier() const noexcept
+		{
+			if (!m_targetPosture) {
+				return 1.0f;
+			}
+			if (m_targetPosture->IsRunning()) {
+				return m_runningFillMultiplier;
+			}
+			return m_targetPosture->IsCrouching() ? m_crouchingFillMultiplier : 1.0f;
+		}
+
+		bool EnemyVision::IsTargetCrouching() const noexcept
+		{
+			return m_targetPosture && m_targetPosture->IsCrouching();
+		}
+
 		Engine::Vector3 EnemyVision::GetForward() const noexcept
 		{
 			if (!m_transform) {
@@ -263,6 +302,7 @@ namespace Game {
 				ImGui::Text("気づき: %.2f", m_awareness);
 				ImGui::Text("見えている: %s", m_canSeeTarget ? "はい" : "いいえ");
 				ImGui::Text("最後に見えた距離: %.1f", m_lastDistance);
+				ImGui::Text("主人公の姿勢の倍率: %.2f", GetPostureFillMultiplier());
 				ImGui::Checkbox("視界の扇形を表示", &m_isFanVisible);
 
 				ImGui::Separator();

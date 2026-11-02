@@ -19,6 +19,7 @@
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
+#include "../../Component/PlayerPostureVisual/PlayerPostureVisual.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
@@ -131,6 +132,8 @@ namespace {
 	// （モデル自動フィットのCapsuleは縦Scaleを円柱部分にしか掛けないため、立方体を伸ばしても球になる）
 	constexpr const char* PlayerModelPath = "Assets/Models/SampleCube.obj";
 	constexpr float PlayerHeight = 90.0f;
+	// 企画書「走る・しゃがむ（初版の値）」のしゃがんだ時の背丈。見た目と鬼の視線の高さに使い、当たり判定は変えない。
+	constexpr float PlayerCrouchHeight = 55.0f;
 	constexpr float PlayerRadius = 15.0f;
 	constexpr float SampleCubeSize = 20.0f;
 	constexpr float PlayerStartHeight = 5.0f;
@@ -200,12 +203,13 @@ namespace {
 	}
 
 	// 巡回路を歩く仮の鬼。視界で主人公を探し、頭上に気づきゲージを出す。
-	// playerは見る相手の非所有Transform。鬼はプレイヤーより先に破棄する。
+	// playerとplayerPostureは見る相手の非所有参照。鬼はプレイヤーより先に破棄する。
 	std::unique_ptr<Engine::GameObject> CreateEnemy(
 		const char* label,
 		int debugWindowSlot,
 		std::vector<Engine::Vector3> waypoints,
-		Transform* player)
+		Transform* player,
+		const Game::Component::PlayerController* playerPosture)
 	{
 		auto enemy = std::make_unique<Engine::GameObject>();
 		enemy->AddComponent<Transform>(waypoints.empty() ? Engine::Vector3::Zero : waypoints.front());
@@ -243,7 +247,10 @@ namespace {
 		vision->SetDebugLabel(label);
 		vision->SetDebugWindowSlot(debugWindowSlot);
 		vision->SetEyeHeight(EnemyEyeHeight);
+		// 頭は背丈の少し下、胴は背丈の半分へ視線を通す。しゃがむと両方が低くなる。
 		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
+		vision->SetTargetCrouchSightHeights(PlayerCrouchHeight - 5.0f, PlayerCrouchHeight * 0.5f);
+		vision->SetTargetPosture(playerPosture);
 		auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
 		controller->SetDebugLabel(label);
 		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
@@ -281,13 +288,6 @@ namespace Game {
 					2000.0f);
 				// 仮モデル。マテリアル色だけで描くため、TextureRendererは付けない。
 				auto* pModel = m_player->AddComponent<ModelRenderer>(PlayerModelPath);
-				// 原点中心の立方体を、底面が足元(Transform位置)に来る縦長の箱へ見た目だけ変形する。
-				pModel->SetPoseOffset(
-					Engine::Matrix4x4::CreateScale(
-						PlayerRadius * 2.0f / SampleCubeSize,
-						PlayerHeight / SampleCubeSize,
-						PlayerRadius * 2.0f / SampleCubeSize) *
-					Engine::Matrix4x4::CreateTranslation(0.0f, PlayerHeight * 0.5f, 0.0f));
 				auto* playerCollider = m_player->AddComponent<CapsuleCollider>(
 					PlayerRadius, PlayerHeight, Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
 				playerCollider->SetTag(ObjectType::Player);
@@ -303,6 +303,11 @@ namespace Game {
 						playerCamera,
 						playerCollider);
 				pController->SetTurnSpeed(DirectX::XMConvertToRadians(540.0f));	// 1秒あたり540度回転する。
+				// 原点中心の立方体を、底面が足元(Transform位置)に来る縦長の箱へ見た目だけ変形し、
+				// しゃがむと低くする。PlayerControllerの姿勢を読むため、その後に追加する。
+				m_player->AddComponent<Game::Component::PlayerPostureVisual>(
+					pController, pModel, SampleCubeSize, PlayerRadius * 2.0f,
+					PlayerHeight, PlayerCrouchHeight);
 			}
 
 			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
@@ -346,17 +351,18 @@ namespace Game {
 			// 仮の鬼を2体置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
 			// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
+			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			m_enemies.push_back(CreateEnemy("鬼A", 0, {
 				GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9),
-				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform));
+				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform, playerController));
 			m_enemies.push_back(CreateEnemy("鬼B", 1, {
-				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform));
+				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform, playerController));
 
 			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため最後に作る。
 			m_stageFlow = std::make_unique<GameObject>();
 			auto* stageFlow = m_stageFlow->AddComponent<Game::Component::StageFlow>(
 				playerTransform,
-				m_player->GetComponent<Game::Component::PlayerController>());
+				playerController);
 			stageFlow->SetCaptureDistance(CaptureDistance);
 			for (const auto& enemy : m_enemies) {
 				stageFlow->AddEnemy(enemy->GetComponent<Game::Component::EnemyController>());

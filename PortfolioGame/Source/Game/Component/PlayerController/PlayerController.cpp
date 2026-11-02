@@ -37,6 +37,10 @@ namespace Game {
 
 		void PlayerController::Update(float deltaTime)
 		{
+			// 走り・移動は毎フレームの入力から作り直し、早期リターン時に前フレームの値を残さない。
+			m_isRunning = false;
+			m_isMoving = false;
+
 			// 操作停止中は接触確認だけをLateUpdateへ残し、Transformを一切動かさない。
 			if (!m_isControlEnabled) {
 				m_verticalVelocity = 0.0f;
@@ -62,6 +66,20 @@ namespace Game {
 			const float rightInput =
 				(input.IsKeyPressed(DIK_D) ? 1.0f : 0.0f) -
 				(input.IsKeyPressed(DIK_A) ? 1.0f : 0.0f);
+			m_isMoving = forwardInput != 0.0f || rightInput != 0.0f;
+
+			// Ctrlを押した瞬間にしゃがみを切り替える。Shiftを押しながら動くと、しゃがみを解いて走る。
+			if (input.IsKeyTriggered(DIK_LCONTROL) || input.IsKeyTriggered(DIK_RCONTROL)) {
+				m_isCrouching = !m_isCrouching;
+			}
+			const bool isRunHeld = input.IsKeyPressed(DIK_LSHIFT) || input.IsKeyPressed(DIK_RSHIFT);
+			if (isRunHeld && m_isMoving) {
+				m_isCrouching = false;
+				m_isRunning = true;
+			}
+			const float moveSpeed = m_isRunning
+				? m_runSpeed
+				: (m_isCrouching ? m_crouchSpeed : m_moveSpeed);
 
 			// 水平移動と上下移動を一つの位置へまとめ、Transformへの書き込みを最後に一度だけ行う。
 			Engine::Vector3 nextPosition = m_transform->GetPosition();
@@ -119,7 +137,7 @@ namespace Game {
 									0.0f));
 
 							nextPosition +=
-								moveDirection * m_moveSpeed * deltaTime;
+								moveDirection * moveSpeed * deltaTime;
 						}
 					}
 				}
@@ -160,6 +178,9 @@ namespace Game {
 			m_isGrounded = false;
 			m_isCeilingBlocked = false;
 			m_isControlEnabled = true;
+			m_isCrouching = false;
+			m_isRunning = false;
+			m_isMoving = false;
 		}
 
 		void PlayerController::SetControlEnabled(bool enabled) noexcept
@@ -167,7 +188,10 @@ namespace Game {
 			m_isControlEnabled = enabled;
 			if (!m_isControlEnabled) {
 				// 空中で停止しても慣性や重力が次フレームへ持ち越されないようにする。
+				// しゃがみはそのまま残し、走り・移動中の扱いだけを解く。
 				m_verticalVelocity = 0.0f;
+				m_isRunning = false;
+				m_isMoving = false;
 			}
 		}
 
@@ -268,6 +292,20 @@ namespace Game {
 			}
 		}
 
+		void PlayerController::SetRunSpeed(float runSpeed) noexcept
+		{
+			if (std::isfinite(runSpeed) && runSpeed >= 0.0f) {
+				m_runSpeed = runSpeed;
+			}
+		}
+
+		void PlayerController::SetCrouchSpeed(float crouchSpeed) noexcept
+		{
+			if (std::isfinite(crouchSpeed) && crouchSpeed >= 0.0f) {
+				m_crouchSpeed = crouchSpeed;
+			}
+		}
+
 		void PlayerController::SetTurnSpeed(
 			float radiansPerSecond) noexcept
 		{
@@ -282,6 +320,9 @@ namespace Game {
 			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
 			if (ImGui::Begin("Player Move Debug")) {
 				ImGui::Text("状態: %s", m_isGrounded ? "Grounded" : "Falling");
+				ImGui::Text("姿勢: %s%s",
+					m_isCrouching ? "しゃがみ" : "立ち",
+					m_isRunning ? "（走り）" : (m_isMoving ? "（歩き）" : ""));
 				ImGui::Text(
 					"Y座標: %.2f",
 					m_transform ? m_transform->GetPosition().y : 0.0f);
@@ -311,6 +352,14 @@ namespace Game {
 					300.0f,
 					"%.1f")) {
 					SetMoveSpeed(moveSpeed);
+				}
+				float runSpeed = m_runSpeed;
+				if (ImGui::SliderFloat("走る速さ", &runSpeed, 0.0f, 300.0f, "%.1f")) {
+					SetRunSpeed(runSpeed);
+				}
+				float crouchSpeed = m_crouchSpeed;
+				if (ImGui::SliderFloat("しゃがみの速さ", &crouchSpeed, 0.0f, 300.0f, "%.1f")) {
+					SetCrouchSpeed(crouchSpeed);
 				}
 
 				float gravity = m_gravityAcceleration;
