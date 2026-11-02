@@ -107,6 +107,12 @@ namespace Engine {
 				Resource::MaterialData material =
 					m_model->GetMaterial(mesh.MaterialIndex).GetData();
 				material.TextureEnabled = textureEnabled ? 1 : 0;
+				// 個体の拡散色が指定されていれば、RGBだけを置き換える。
+				if (m_hasDiffuseColorOverride) {
+					material.Diffuse.x = m_diffuseColorOverride.x;
+					material.Diffuse.y = m_diffuseColorOverride.y;
+					material.Diffuse.z = m_diffuseColorOverride.z;
+				}
 				// 共有MaterialResourceは書き換えず、この描画だけ透明度を反映する。
 				material.Diffuse.w = std::clamp(
 					material.Diffuse.w * m_opacity,
@@ -132,6 +138,8 @@ namespace Engine {
 			m_rotationOffset = Quaternion::Identity;
 			m_poseOffset = Matrix4x4::Identity;
 			m_opacity = 1.0f;
+			m_diffuseColorOverride = Color(1.0f, 1.0f, 1.0f, 1.0f);
+			m_hasDiffuseColorOverride = false;
 			m_effectParameters = Vector4::Zero;
 			m_effectHeightBounds = Vector2::Zero;
 			m_lastError.clear();

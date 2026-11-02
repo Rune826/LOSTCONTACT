@@ -70,6 +70,22 @@ namespace Engine {
 			void SetOpacity(float opacity) noexcept;
 			float GetOpacity() const noexcept { return m_opacity; }
 
+			// このModelRendererだけ、全メッシュの拡散色(RGB)を指定色へ置き換える。
+			// 同じモデルを共有する別個体と色を分けるためのもので、αは元のマテリアルと透明度に従う。
+			void SetDiffuseColorOverride(const Color& color) noexcept {
+				m_diffuseColorOverride = color;
+				m_hasDiffuseColorOverride = true;
+			}
+			void ClearDiffuseColorOverride() noexcept {
+				m_hasDiffuseColorOverride = false;
+			}
+			bool HasDiffuseColorOverride() const noexcept {
+				return m_hasDiffuseColorOverride;
+			}
+			const Color& GetDiffuseColorOverride() const noexcept {
+				return m_diffuseColorOverride;
+			}
+
 			// 任意のシェーダーへ渡す個体ごとの演出パラメータ。
 			// 標準ModelLitは値を使わず、専用シェーダーだけが解釈する。
 			void SetEffectParameters(const Vector4& parameters) noexcept {
@@ -119,6 +135,8 @@ namespace Engine {
 			Quaternion m_rotationOffset = Quaternion::Identity;
 			Matrix4x4 m_poseOffset = Matrix4x4::Identity;
 			float m_opacity = 1.0f;
+			Color m_diffuseColorOverride = Color(1.0f, 1.0f, 1.0f, 1.0f);
+			bool m_hasDiffuseColorOverride = false;
 			Vector4 m_effectParameters = Vector4::Zero;
 			Vector2 m_effectHeightBounds = Vector2::Zero;
 			std::string m_lastError;
