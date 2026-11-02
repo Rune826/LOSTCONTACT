@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 #include "../../../Engine/Component/Component.h"
@@ -16,15 +18,17 @@ namespace Game {
 	namespace Component {
 		class EnemyVision;
 
-		// 鬼の巡回と状態を受け持つ。同じGameObjectのEnemyVisionが溜めた気づきゲージから状態を決め、
-		// 通常は巡回路を歩き、不審・発見中は立ち止まって主人公を最後に見た位置へ向く。
-		// 追跡と捜索は未実装で、発見中もゲージが空になるまでその場で向き続ける。
+		// 鬼の巡回・追跡・捜索を受け持つ。同じGameObjectのEnemyVisionが溜めた気づきゲージから状態を決める。
+		// 通常は巡回路を歩き、気づきかけたら立ち止まって確かめ、満タンで追跡する。
+		// 見失ったら最後に見た位置まで追い、それでも見えなければ周りを捜索してから巡回へ戻る。
+		// 移動はTransformへ直接書き、壁との押し戻しはColliderManagerに任せる（経路探索はしない）。
 		class EnemyController final : public Engine::Component::Component {
 		public:
 			enum class State {
 				Patrol,		// 巡回路を歩いている。
 				Suspicious,	// 気づきかけ。立ち止まって確かめている。
-				Alerted,	// 発見した。ゲージが空になるまで続く。
+				Chase,		// 発見して追っている。見失っても最後に見た位置までは追う。
+				Search,		// 見失った位置の周りを探している。
 			};
 
 			// waypointsは巡回する地点（足元の高さ）。先頭の地点から2番目の地点へ向かって歩き始める。
@@ -37,29 +41,89 @@ namespace Game {
 
 			State GetState() const noexcept { return m_state; }
 
-			// 歩く速さ（units/s）、向きを変える速さ（ラジアン/秒）、各地点で立ち止まる秒数。
-			void SetMoveSpeed(float speed) noexcept;
-			float GetMoveSpeed() const noexcept { return m_moveSpeed; }
+			// 巡回・捜索で歩く速さと、追跡の速さ（units/s）。
+			void SetPatrolSpeed(float speed) noexcept;
+			float GetPatrolSpeed() const noexcept { return m_patrolSpeed; }
+			void SetChaseSpeed(float speed) noexcept;
+			float GetChaseSpeed() const noexcept { return m_chaseSpeed; }
+			// 向きを変える速さ（ラジアン/秒）と、巡回の各地点で立ち止まる秒数。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
 			void SetWaitSeconds(float seconds) noexcept;
+			// 主人公が見えている追跡中に、これ以上は近づかない水平距離。
+			void SetChaseStopDistance(float distance) noexcept;
+			// 捜索で見て回る範囲、各地点で見回す秒数、捜索をあきらめるまでの秒数。
+			void SetSearchParameters(float radius, float lookSeconds, float durationSeconds) noexcept;
+
+			// デバッグウィンドウの見出しに使う名前。EnemyVisionと同じ名前にすると同じウィンドウへまとまる。
+			void SetDebugLabel(std::string label);
 
 		private:
+			enum class MoveResult {
+				Moving,		// 目標へ進んでいる途中、または向き直っている。
+				Arrived,	// 目標に着いた。
+				Blocked,	// しばらく近づけていない。壁に阻まれたとみなす。
+			};
+
 			void ResolveComponents() noexcept;
 			void UpdateState() noexcept;
 			void UpdatePatrol(float deltaTime) noexcept;
+			void UpdateChase(float deltaTime) noexcept;
+			void UpdateSearch(float deltaTime) noexcept;
+
+			void EnterPatrol(bool fromNearestWaypoint) noexcept;
+			void EnterChase() noexcept;
+			void EnterSearch() noexcept;
+			void StartLook() noexcept;
+
+			// targetへ水平に進む。requireFacingなら向き直ってから歩き出す。
+			// checkProgressなら、しばらく近づけないときBlockedを返す。
+			MoveResult MoveTowards(
+				const Engine::Vector3& target,
+				float speed,
+				float arriveDistance,
+				bool requireFacing,
+				bool checkProgress,
+				float deltaTime) noexcept;
+			void ResetProgress() noexcept;
 			// 水平方向directionへ、1フレームの上限内で向きを変える。向き終わっていればtrue。
 			bool TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept;
 			void FaceDirectionImmediately(const Engine::Vector3& direction) noexcept;
+			float GetYaw() const noexcept;
+			void DrawDebugUI();
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			EnemyVision* m_vision = nullptr;						// 同じGameObjectが所有する。
 			std::vector<Engine::Vector3> m_waypoints;
-			std::size_t m_targetIndex = 1;	// 次に向かう地点。
-			float m_waitTimer = 0.0f;		// 0より大きい間は地点で立ち止まっている。
-			float m_moveSpeed = 40.0f;
+			std::size_t m_targetIndex = 1;	// 次に向かう巡回地点。
+			float m_waitTimer = 0.0f;		// 0より大きい間は巡回地点で立ち止まっている。
+			float m_baseHeight = 0.0f;		// 足元の高さ。押し合いで上下へずれないよう毎フレーム戻す。
+
+			float m_patrolSpeed = 40.0f;
+			float m_chaseSpeed = 70.0f;
 			float m_turnSpeed = DirectX::XMConvertToRadians(270.0f);
 			float m_waitSeconds = 1.0f;
+			float m_chaseStopDistance = 35.0f;
+			float m_searchRadius = 150.0f;
+			float m_searchLookSeconds = 1.0f;
+			float m_searchDuration = 10.0f;
+
+			// 捜索の状態。見て回る地点は捜索を始めた時に、壁の手前までの範囲で決める。
+			std::vector<Engine::Vector3> m_searchPoints;
+			std::size_t m_searchIndex = 0;
+			float m_searchTimer = 0.0f;
+			float m_lookTimer = 0.0f;
+			float m_lookBaseYaw = 0.0f;
+			bool m_isLooking = false;
+
+			// 壁に阻まれたかの判定。目標までの最短距離が縮まらない時間を数える。
+			float m_bestDistance = 0.0f;
+			float m_stuckTimer = 0.0f;
+			bool m_hasBestDistance = false;
+			Engine::Vector3 m_moveTarget = Engine::Vector3::Zero;	// デバッグ表示用。
+
 			State m_state = State::Patrol;
+			std::string m_debugLabel = "鬼";
+			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

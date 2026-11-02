@@ -31,6 +31,11 @@ namespace Game {
 			constexpr ImU32 FanNoticeColor = IM_COL32(255, 210, 60, 230);
 			constexpr ImU32 FanFoundColor = IM_COL32(235, 60, 50, 255);
 
+			// デバッグウィンドウを初めて開く位置（画面右端から・上端から・1段の高さ）。
+			constexpr float DebugWindowRightMargin = 360.0f;
+			constexpr float DebugWindowTop = 20.0f;
+			constexpr float DebugWindowSlotHeight = 340.0f;
+
 			bool IsFinitePositive(float value) noexcept
 			{
 				return std::isfinite(value) && value > 0.0f;
@@ -244,7 +249,16 @@ namespace Game {
 		void EnemyVision::DrawDebugUI()
 		{
 			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
-			const std::string title = m_debugLabel + " 視界デバッグ";
+			// EnemyControllerと同じ見出しにして、1体ぶんの情報を1つのウィンドウへまとめる。
+			const std::string title = m_debugLabel + " デバッグ";
+			// 画面右端に段ごとにずらして置く。動かした後の位置はImGuiが覚える。
+			const ImGuiViewport* viewport = ImGui::GetMainViewport();
+			if (viewport) {
+				ImGui::SetNextWindowPos(
+					ImVec2(viewport->Pos.x + viewport->Size.x - DebugWindowRightMargin,
+						viewport->Pos.y + DebugWindowTop + DebugWindowSlotHeight * static_cast<float>(m_debugWindowSlot)),
+					ImGuiCond_FirstUseEver);
+			}
 			if (ImGui::Begin(title.c_str())) {
 				ImGui::Text("気づき: %.2f", m_awareness);
 				ImGui::Text("見えている: %s", m_canSeeTarget ? "はい" : "いいえ");

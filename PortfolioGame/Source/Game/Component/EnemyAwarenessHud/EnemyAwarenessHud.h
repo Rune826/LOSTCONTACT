@@ -15,7 +15,7 @@ namespace Game {
 		class EnemyController;
 		class EnemyVision;
 
-		// 鬼の頭上へ気づきゲージを描く製品表示。不審中は黄色、発見中は赤で示し、空の間は描かない。
+		// 鬼の頭上へ気づきゲージを描く製品表示。追跡中は赤、それ以外（不審・捜索）は黄色で示し、空の間は描かない。
 		// 同じGameObjectのEnemyVisionとEnemyControllerを読むだけで、判定や状態は変えない。
 		// 同じGameObjectへEnemyVisionとEnemyControllerを先に追加しておく。
 		class EnemyAwarenessHud final : public Engine::Component::Component {

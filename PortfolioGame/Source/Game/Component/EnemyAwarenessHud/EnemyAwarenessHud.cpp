@@ -87,7 +87,7 @@ namespace Game {
 			const float halfHeight = GaugeHeight * scale * 0.5f;
 			const ImVec2 minCorner(center.x - halfWidth, center.y - halfHeight);
 			const ImVec2 maxCorner(center.x + halfWidth, center.y + halfHeight);
-			const ImU32 fillColor = m_controller->GetState() == EnemyController::State::Alerted
+			const ImU32 fillColor = m_controller->GetState() == EnemyController::State::Chase
 				? AlertedColor
 				: SuspiciousColor;
 

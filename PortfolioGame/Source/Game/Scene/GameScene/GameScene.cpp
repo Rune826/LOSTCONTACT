@@ -25,12 +25,13 @@ using namespace Engine::Manager;
 
 namespace {
 	// 部屋の固定物で当たり判定の設定がずれないよう、共通処理にまとめる。
+	// 壁・柱はプレイヤーと鬼の両方を押し戻す（鬼は壁を通り抜けない）。
 	void ConfigureStaticWall(BoxCollider* collider)
 	{
 		collider->SetTag(ObjectType::Wall);
 		collider->SetLayer(CollisionLayer::Wall);
-		collider->SetLayerMask(
-			LayerMask::FromLayer(CollisionLayer::Player));
+		collider->SetLayerMask(LayerMask::FromLayers(
+			{ CollisionLayer::Player, CollisionLayer::Enemy }));
 		collider->SetStatic(true);
 	}
 
@@ -192,6 +193,7 @@ namespace {
 	// playerは見る相手の非所有Transform。鬼はプレイヤーより先に破棄する。
 	std::unique_ptr<Engine::GameObject> CreateEnemy(
 		const char* label,
+		int debugWindowSlot,
 		std::vector<Engine::Vector3> waypoints,
 		Transform* player)
 	{
@@ -216,20 +218,26 @@ namespace {
 			Engine::Matrix4x4::CreateTranslation(0.0f, EnemyEyeHeight, PlayerRadius));
 		visor->SetDiffuseColorOverride(EnemyVisorColor);
 
-		// 鬼はTransformで動かす固定物として扱い、プレイヤーだけを押し戻す。壁との判定は持たない。
+		// 鬼は壁・柱に押し戻されて通り抜けず、プレイヤーとは押し合う。
+		// 床とは判定せず、高さはEnemyControllerが巡回路の高さに保つ（重力を持たない）。
 		auto* collider = enemy->AddComponent<CapsuleCollider>(
 			PlayerRadius, PlayerHeight, Engine::Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
 		collider->SetTag(ObjectType::Enemy);
 		collider->SetLayer(CollisionLayer::Enemy);
-		collider->SetLayerMask(LayerMask::FromLayer(CollisionLayer::Player));
-		collider->SetStatic(true);
+		collider->SetLayerMask(LayerMask::FromLayers(
+			{ CollisionLayer::Player, CollisionLayer::Wall }));
+		collider->SetStatic(false);
 
 		// EnemyControllerとEnemyAwarenessHudがInitでEnemyVisionを参照するため、視界を先に追加する。
 		auto* vision = enemy->AddComponent<Game::Component::EnemyVision>(player);
 		vision->SetDebugLabel(label);
+		vision->SetDebugWindowSlot(debugWindowSlot);
 		vision->SetEyeHeight(EnemyEyeHeight);
 		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
-		enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
+		auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
+		controller->SetDebugLabel(label);
+		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる（捕獲は未実装）。
+		controller->SetChaseStopDistance(PlayerRadius * 2.0f + 5.0f);
 		enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
 		return enemy;
 	}
@@ -328,10 +336,10 @@ namespace Game {
 			// 仮の鬼を2体置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
 			// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
-			m_enemies.push_back(CreateEnemy("鬼A", {
+			m_enemies.push_back(CreateEnemy("鬼A", 0, {
 				GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9),
 				GridPosition(1, 9), GridPosition(1, 1) }, playerTransform));
-			m_enemies.push_back(CreateEnemy("鬼B", {
+			m_enemies.push_back(CreateEnemy("鬼B", 1, {
 				GridPosition(3, 8), GridPosition(8, 8) }, playerTransform));
 		}
 		void GameScene::Update(float deltaTime)

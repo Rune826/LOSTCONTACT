@@ -57,8 +57,10 @@ namespace Game {
 				return m_lastSeenPosition;
 			}
 
-			// デバッグウィンドウの見出しに使う名前。
+			// デバッグウィンドウの見出しに使う名前。EnemyControllerと同じ名前にすると同じウィンドウへまとまる。
 			void SetDebugLabel(std::string label);
+			// デバッグウィンドウを初めて開く位置の段（0から）。複数の鬼のウィンドウが重ならないよう縦にずらす。
+			void SetDebugWindowSlot(int slot) noexcept { m_debugWindowSlot = slot; }
 
 		private:
 			void ResolveTransform() noexcept;
@@ -91,6 +93,7 @@ namespace Game {
 
 			std::string m_debugLabel = "鬼";
 			bool m_isFanVisible = true;
+			int m_debugWindowSlot = 0;
 			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
