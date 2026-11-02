@@ -1,6 +1,6 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` / `NoiseManager` の節は `ad1e51c`）
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`）
 
 Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -382,7 +382,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `bool FindNearestAudible(listener, outPosition)`（届く物音のうち、いちばん近い発生位置）/ `GetCurrentNoises()`
 - **2 フレームだけ聞こえる**: `GameScene::Update` の冒頭の `BeginFrame()` で、今のフレームの物音を「1 つ前」へ移し、それより古いものを捨てる。
   `FindNearestAudible` は今と 1 つ前の両方を調べる。足音（`Update` で出す）は同じフレームの鬼の `Update` で聞こえ、
-  `LateUpdate` で出した物音（自己検証など）も次のフレームの鬼の `Update` で聞こえる。
+  `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
 - `GameScene::Init` / `Uninit` で `Clear()` し、前の Scene の物音を持ち越さない。
 
 ## Resource 一覧
