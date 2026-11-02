@@ -84,6 +84,13 @@ namespace Game {
 
 			// しゃがんでいるか。Ctrlで切り替わり、走り出すと解除される。
 			bool IsCrouching() const noexcept { return m_isCrouching; }
+			// しゃがみを直接切り替える。隠れ場所など、操作以外から姿勢を決める時や自己検証に使う。
+			void SetCrouching(bool crouching) noexcept { m_isCrouching = crouching; }
+
+			// キーボードの代わりに使う移動入力（前後・左右は-1～1、runは走るキー）。自己検証や演出から動かす時に使う。
+			// 設定中はWASDとShiftを読まない。Ctrlのしゃがみ切り替えは読む。
+			void SetScriptedInput(float forward, float right, bool run) noexcept;
+			void ClearScriptedInput() noexcept { m_hasScriptedInput = false; }
 			// 直前のUpdateで、Shiftを押しながら移動入力があり走っていたか。
 			bool IsRunning() const noexcept { return m_isRunning; }
 			// 直前のUpdateで移動入力があったか。
@@ -120,6 +127,11 @@ namespace Game {
 			bool m_isCrouching = false;
 			bool m_isRunning = false;
 			bool m_isMoving = false;
+			// キーボードの代わりに使う移動入力。
+			bool m_hasScriptedInput = false;
+			float m_scriptedForward = 0.0f;
+			float m_scriptedRight = 0.0f;
+			bool m_scriptedRun = false;
 			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component

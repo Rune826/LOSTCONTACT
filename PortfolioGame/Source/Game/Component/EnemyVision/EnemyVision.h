@@ -59,6 +59,8 @@ namespace Game {
 
 			// 気づきゲージ（0～1）。1で発見。
 			float GetAwareness() const noexcept { return m_awareness; }
+			// ゲージを空にし、見えていた記録も消す。自己検証で条件をそろえる時などに使う。
+			void ResetAwareness() noexcept;
 			// 直前のLateUpdateで主人公が見えていたか。
 			bool CanSeeTarget() const noexcept { return m_canSeeTarget; }
 			// 最後に見えた主人公の足元の位置。一度も見ていなければfalse。

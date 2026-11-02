@@ -21,6 +21,7 @@
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerPostureVisual/PlayerPostureVisual.h"
 #include "../../Component/RetryController/RetryController.h"
+#include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
 
@@ -202,6 +203,25 @@ namespace {
 		return floor;
 	}
 
+#ifdef _DEBUG
+	// 自己検証で使う低い物陰（幅80・高さ60・厚さ10の灰色の箱）。しゃがめば視線が通らない高さ。
+	// 自己検証が使う時だけ所定の位置へ動かし、それ以外は床の下へ退かしておく。
+	std::unique_ptr<Engine::GameObject> CreateSelfTestLowCover()
+	{
+		const Engine::Vector3 size(80.0f, 60.0f, 10.0f);
+		auto cover = std::make_unique<Engine::GameObject>();
+		cover->AddComponent<Transform>(Engine::Vector3(0.0f, -1000.0f, 0.0f));
+		auto* model = cover->AddComponent<ModelRenderer>(PlayerModelPath);
+		model->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(size / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, size.y * 0.5f, 0.0f));
+		model->SetDiffuseColorOverride(Engine::Color(0.55f, 0.55f, 0.55f, 1.0f));
+		auto* collider = cover->AddComponent<BoxCollider>(size, Engine::Vector3(0.0f, size.y * 0.5f, 0.0f));
+		ConfigureStaticWall(collider);
+		return cover;
+	}
+#endif
+
 	// 巡回路を歩く仮の鬼。視界で主人公を探し、頭上に気づきゲージを出す。
 	// playerとplayerPostureは見る相手の非所有参照。鬼はプレイヤーより先に破棄する。
 	std::unique_ptr<Engine::GameObject> CreateEnemy(
@@ -370,6 +390,27 @@ namespace Game {
 			// 表示とリトライはInitでStageFlowを参照するため、StageFlowの後に追加する。
 			m_stageFlow->AddComponent<Game::Component::StageResultOverlay>(ResultFadeSeconds);
 			m_stageFlow->AddComponent<Game::Component::RetryController>();
+
+#ifdef _DEBUG
+			// Debugビルドを --selftest 付きで起動した時だけ、自己検証を置く。全てを参照するので最後に作る。
+			if (Game::Component::SelfTest::IsRequested()) {
+				auto cover = CreateSelfTestLowCover();
+				Game::Component::SelfTest::Targets targets;
+				targets.Player = playerTransform;
+				targets.PlayerControl = playerController;
+				for (const auto& enemy : m_enemies) {
+					targets.Enemies.push_back({
+						enemy->GetComponent<Game::Component::EnemyController>(),
+						enemy->GetComponent<Game::Component::EnemyVision>(),
+						enemy->GetComponent<Transform>() });
+				}
+				targets.Stage = stageFlow;
+				targets.LowCover = cover->GetComponent<Transform>();
+				m_stageObjects.push_back(std::move(cover));
+				m_selfTest = std::make_unique<GameObject>();
+				m_selfTest->AddComponent<Game::Component::SelfTest>(std::move(targets));
+			}
+#endif
 		}
 		void GameScene::Update(float deltaTime)
 		{
@@ -388,6 +429,7 @@ namespace Game {
 
 			// Colliderを含む全GameObjectを破棄し、各Managerへの登録も解除する。
 			// 主人公と鬼を参照するステージ進行を最初に、Playerへの参照を持つカメラと鬼をPlayerより先に破棄する。
+			m_selfTest.reset();
 			m_stageFlow.reset();
 			m_camera.reset();
 			m_enemies.clear();

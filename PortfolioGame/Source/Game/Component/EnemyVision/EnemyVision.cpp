@@ -95,6 +95,14 @@ namespace Game {
 			m_hasLastSeenPosition = false;
 		}
 
+		void EnemyVision::ResetAwareness() noexcept
+		{
+			m_awareness = 0.0f;
+			m_canSeeTarget = false;
+			m_hasLastSeenPosition = false;
+			m_lastDistance = 0.0f;
+		}
+
 		void EnemyVision::SetTarget(Engine::Component::Transform* target) noexcept
 		{
 			m_target = target;

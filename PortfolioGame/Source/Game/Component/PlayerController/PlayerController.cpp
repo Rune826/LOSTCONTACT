@@ -60,19 +60,23 @@ namespace Game {
 			}
 
 			auto& input = Engine::Manager::InputManager::Instance();
-			const float forwardInput =
-				(input.IsKeyPressed(DIK_W) ? 1.0f : 0.0f) -
-				(input.IsKeyPressed(DIK_S) ? 1.0f : 0.0f);
-			const float rightInput =
-				(input.IsKeyPressed(DIK_D) ? 1.0f : 0.0f) -
-				(input.IsKeyPressed(DIK_A) ? 1.0f : 0.0f);
+			const float forwardInput = m_hasScriptedInput
+				? m_scriptedForward
+				: (input.IsKeyPressed(DIK_W) ? 1.0f : 0.0f) -
+					(input.IsKeyPressed(DIK_S) ? 1.0f : 0.0f);
+			const float rightInput = m_hasScriptedInput
+				? m_scriptedRight
+				: (input.IsKeyPressed(DIK_D) ? 1.0f : 0.0f) -
+					(input.IsKeyPressed(DIK_A) ? 1.0f : 0.0f);
 			m_isMoving = forwardInput != 0.0f || rightInput != 0.0f;
 
 			// Ctrlを押した瞬間にしゃがみを切り替える。Shiftを押しながら動くと、しゃがみを解いて走る。
 			if (input.IsKeyTriggered(DIK_LCONTROL) || input.IsKeyTriggered(DIK_RCONTROL)) {
 				m_isCrouching = !m_isCrouching;
 			}
-			const bool isRunHeld = input.IsKeyPressed(DIK_LSHIFT) || input.IsKeyPressed(DIK_RSHIFT);
+			const bool isRunHeld = m_hasScriptedInput
+				? m_scriptedRun
+				: input.IsKeyPressed(DIK_LSHIFT) || input.IsKeyPressed(DIK_RSHIFT);
 			if (isRunHeld && m_isMoving) {
 				m_isCrouching = false;
 				m_isRunning = true;
@@ -181,6 +185,7 @@ namespace Game {
 			m_isCrouching = false;
 			m_isRunning = false;
 			m_isMoving = false;
+			m_hasScriptedInput = false;
 		}
 
 		void PlayerController::SetControlEnabled(bool enabled) noexcept
@@ -290,6 +295,17 @@ namespace Game {
 			if (std::isfinite(moveSpeed) && moveSpeed >= 0.0f) {
 				m_moveSpeed = moveSpeed;
 			}
+		}
+
+		void PlayerController::SetScriptedInput(float forward, float right, bool run) noexcept
+		{
+			if (!std::isfinite(forward) || !std::isfinite(right)) {
+				return;
+			}
+			m_scriptedForward = std::clamp(forward, -1.0f, 1.0f);
+			m_scriptedRight = std::clamp(right, -1.0f, 1.0f);
+			m_scriptedRun = run;
+			m_hasScriptedInput = true;
 		}
 
 		void PlayerController::SetRunSpeed(float runSpeed) noexcept
