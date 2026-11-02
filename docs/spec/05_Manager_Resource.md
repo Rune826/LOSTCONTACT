@@ -368,7 +368,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   **再生中は `SoundResource` の `shared_ptr` をボイスと一緒に保持**し、波形が先に解放されないようにする。
 - **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。
 - **消音**（`SetMuted`）: true にすると鳴っているボイスを全て止めて破棄し、マスターボイスの音量も 0 にする。
-  **`Init` より前に呼んでもよく**、`Game::Init` は `--mute` か `--selftest` が起動引数にあれば `Init` の前に消音する
+  **`Init` より前に呼んでもよく**、`Game::Init` は `--mute`・`--selftest`・`--stagecheck` のどれかが起動引数にあれば `Init` の前に消音する
   （一度も鳴らさないことを保証するため）。消音中も `Play` の要求回数は数えるので、自己検証で「鳴らそうとしたが鳴らしていない」を確かめられる。
 - **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
 - **COM**: `main.cpp` の `CoInitializeEx(COINIT_MULTITHREADED)` の後で `Init` される。
