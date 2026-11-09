@@ -18,18 +18,10 @@ namespace Game {
 			using Utility::HumanFigure::Joint;
 			using Utility::HumanFigure::Role;
 
-			// 企画書「見た目（初版の値）」：姿勢は約0.1秒で滑らかに混ぜる。
-			constexpr float BlendSeconds = 0.1f;
 			// これより速く動いていれば歩いているとみなす（units/s）。押し合いでわずかに動いた時は歩かない。
 			constexpr float MovingSpeedThreshold = 8.0f;
 			// 1フレームでこれより速く動いたら、置き直し（リトライや自己検証）とみなして歩く周期を進めない。
 			constexpr float TeleportSpeed = 400.0f;
-			// 歩く周期（左右1歩ずつ）で進む距離（ワールド単位）。脚の振り幅と合わせ、足が床を滑らないようにしてある。
-			constexpr float WalkCycleLength = 70.0f;
-			constexpr float RunCycleLength = 120.0f;
-			constexpr float CrouchCycleLength = 46.0f;
-			// カバー中に腰を落とす深さ（しゃがみを1とした割合）。
-			constexpr float CoverCrouchDepth = 0.6f;
 			// 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
 			// 影は床（Y=0）と重ならないよう、少しだけ浮かせる。
@@ -55,6 +47,12 @@ namespace Game {
 			Engine::Vector3& At(Utility::HumanFigure::Pose& pose, Joint joint) noexcept
 			{
 				return pose.Rotations[static_cast<std::size_t>(joint)];
+			}
+
+			// 右腕の回転を左腕用に左右反転する（Y・Zの回転の向きが逆になる）。
+			Engine::Vector3 MirrorArm(const Engine::Vector3& rotation) noexcept
+			{
+				return Engine::Vector3(rotation.x, -rotation.y, -rotation.z);
 			}
 		}
 
@@ -89,8 +87,9 @@ namespace Game {
 			// 生成直後の1フレーム目から、立った姿勢で描く。
 			ApplyColors();
 			Utility::HumanFigure::Pose pose;
-			BuildPose(pose);
+			BuildPose(MakeLivePoseInputs(), pose);
 			ApplyPose(pose);
+			UpdateCoverExtents();
 			// 見出しはInitの後で付くので、登録は常に行い、見出しが無ければ描かない。
 			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
 				[this]() {
@@ -117,7 +116,7 @@ namespace Game {
 			const float speed = distance / deltaTime;
 
 			const MotionTargets targets = ReadTargets(speed);
-			const float step = deltaTime / BlendSeconds;
+			const float step = deltaTime / (std::max)(m_tuning.BlendSeconds, 0.001f);
 			m_move = Approach(m_move, targets.Move, step);
 			m_run = Approach(m_run, targets.Run, step);
 			m_crouch = Approach(m_crouch, targets.Crouch, step);
@@ -125,14 +124,18 @@ namespace Game {
 			m_sleep = Approach(m_sleep, targets.Sleep, step);
 			m_cover = Approach(m_cover, targets.Cover, step);
 
-			const float cycleLength = Lerp(Lerp(WalkCycleLength, RunCycleLength, m_run), CrouchCycleLength, m_crouch);
+			const float cycleLength = (std::max)(1.0f,
+				Lerp(Lerp(m_tuning.WalkCycleLength, m_tuning.RunCycleLength, m_run), m_tuning.CrouchCycleLength, m_crouch));
 			m_gaitPhase = std::fmod(m_gaitPhase + distance / cycleLength * 2.0f * Engine::PI, 2.0f * Engine::PI);
 			m_time += deltaTime;
 
 			Utility::HumanFigure::Pose pose;
-			BuildPose(pose);
+			BuildPose(MakeLivePoseInputs(), pose);
 			ApplyPose(pose);
 			ApplyColors();
+			if (m_isCoverExtentDirty) {
+				UpdateCoverExtents();
+			}
 		}
 
 		void CharacterFigure::Uninit()
@@ -172,75 +175,95 @@ namespace Game {
 			return targets;
 		}
 
-		void CharacterFigure::BuildPose(Utility::HumanFigure::Pose& pose) const noexcept
+		CharacterFigure::PoseInputs CharacterFigure::MakeLivePoseInputs() const noexcept
 		{
-			const float s = std::sin(m_gaitPhase);
-			const float c = std::cos(m_gaitPhase);
-			const float run = m_run;
+			PoseInputs inputs;
+			inputs.Move = m_move;
+			inputs.Run = m_run;
+			inputs.Crouch = m_crouch;
+			inputs.Aim = m_aim;
+			inputs.Sleep = m_sleep;
+			inputs.Cover = m_player ? m_cover : 0.0f;
+			inputs.GaitPhase = m_gaitPhase;
+			// 止まっている間はゆっくり呼吸する。
+			inputs.Breathing = 0.025f * std::sin(m_time * 1.7f) * (1.0f - m_move);
+			if (inputs.Cover > 0.0f && m_transform) {
+				// 壁が体の右（+1）か左（-1）か。向きを変える途中（壁の外を向いている時）は0になり、左右が滑らかに入れ替わる。
+				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+				const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
+				inputs.WallSide = std::clamp((-m_player->GetCoverNormal()).Dot(right), -1.0f, 1.0f);
+			}
+			return inputs;
+		}
+
+		void CharacterFigure::BuildPose(const PoseInputs& inputs, Utility::HumanFigure::Pose& pose) const noexcept
+		{
+			const MotionTuning& t = m_tuning;
+			const float s = std::sin(inputs.GaitPhase);
+			const float c = std::cos(inputs.GaitPhase);
+			const float run = inputs.Run;
 			// カバー中（構えていない時）は、壁が高くても腰を落とした姿勢にする（低い物陰ではもともとしゃがんでいる）。
-			const float coverLean = m_cover * (1.0f - m_aim);
-			const float crouch = (std::max)(m_crouch, CoverCrouchDepth * coverLean);
-			const float move = m_move;
+			const float coverLean = inputs.Cover * (1.0f - inputs.Aim);
+			const float crouch = (std::max)(inputs.Crouch, t.CoverCrouchDepth * coverLean);
+			const float move = inputs.Move;
 
 			// 脚：ももを前後に振り、前へ運ぶ間だけひざを曲げる。しゃがむと、もも・ひざを大きく曲げた姿勢を基準にする。
 			// カバー中も進む向きを向いて歩くので、脚の運びは同じ。
-			const float thighAmplitude = move * Lerp(Lerp(0.42f, 0.75f, run), 0.32f, crouch);
-			const float kneeAmplitude = move * Lerp(Lerp(0.6f, 1.3f, run), 0.45f, crouch);
-			const float baseThigh = -1.35f * crouch;
-			const float baseKnee = 2.4f * crouch;
+			const float thighAmplitude = move * Lerp(Lerp(t.WalkThighSwing, t.RunThighSwing, run), t.CrouchThighSwing, crouch);
+			const float kneeAmplitude = move * Lerp(Lerp(t.WalkKneeSwing, t.RunKneeSwing, run), t.CrouchKneeSwing, crouch);
+			const float baseThigh = t.CrouchThigh * crouch;
+			const float baseKnee = t.CrouchKnee * crouch;
 			At(pose, Joint::ThighL).x = baseThigh - thighAmplitude * s;
 			At(pose, Joint::ThighR).x = baseThigh + thighAmplitude * s;
 			At(pose, Joint::KneeL).x = baseKnee + kneeAmplitude * (std::max)(0.0f, c);
 			At(pose, Joint::KneeR).x = baseKnee + kneeAmplitude * (std::max)(0.0f, -c);
 
 			// 体：走ると前へ傾き、しゃがむと大きく前かがみになって顔だけ前を見る。止まっている間はゆっくり呼吸する。
-			const float breathing = 0.025f * std::sin(m_time * 1.7f) * (1.0f - move);
-			At(pose, Joint::Spine) = Engine::Vector3(0.03f + 0.17f * run * move + 0.82f * crouch + breathing, 0.08f * move * s, 0.0f);
-			At(pose, Joint::Head).x = -0.35f * crouch - 0.1f * run * move;
+			At(pose, Joint::Spine) = Engine::Vector3(t.StandSpine + t.RunLean * run * move + t.CrouchSpine * crouch + inputs.Breathing, 0.08f * move * s, 0.0f);
+			At(pose, Joint::Head).x = t.CrouchHead * crouch - 0.1f * run * move;
 
 			// 腕：脚と逆に振る。Aポーズの開きを少し閉じ、走ると肘を大きく曲げる。
-			const float armAmplitude = move * Lerp(Lerp(0.35f, 0.75f, run), 0.2f, crouch);
-			At(pose, Joint::ShoulderL) = Engine::Vector3(armAmplitude * s - 0.35f * crouch, 0.0f, 0.15f);
-			At(pose, Joint::ShoulderR) = Engine::Vector3(-armAmplitude * s - 0.35f * crouch, 0.0f, -0.15f);
-			const float elbow = -(0.15f + 0.3f * move + 1.1f * run * move) - 0.5f * crouch;
+			const float armAmplitude = move * Lerp(Lerp(t.WalkArmSwing, t.RunArmSwing, run), t.CrouchArmSwing, crouch);
+			At(pose, Joint::ShoulderL) = Engine::Vector3(armAmplitude * s + t.CrouchShoulder * crouch, 0.0f, 0.15f);
+			At(pose, Joint::ShoulderR) = Engine::Vector3(-armAmplitude * s + t.CrouchShoulder * crouch, 0.0f, -0.15f);
+			const float elbow = -(0.15f + 0.3f * move + 1.1f * run * move) + t.CrouchElbow * crouch;
 			At(pose, Joint::ElbowL).x = elbow;
 			At(pose, Joint::ElbowR).x = elbow;
 
 			// カバー：腰を落としたまま前かがみになり、壁の側へ体を寄りかからせて、壁側の手を顔の前で壁に付ける。
 			// もう片方の腕は体の前へ下ろす。構え中はやめる。
-			if (coverLean > 0.0f && m_player && m_transform) {
-				// 壁が体の右（+1）か左（-1）か。向きを変える途中（壁の外を向いている時）は0になり、左右が滑らかに入れ替わる。
-				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
-				const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
-				const float wallSide = std::clamp((-m_player->GetCoverNormal()).Dot(right), -1.0f, 1.0f);
+			if (coverLean > 0.0f) {
+				const float wallSide = inputs.WallSide;
 				// Zを正に回すと上を向いた骨は左（-X）へ倒れるので、右へ寄りかかる時は負にする。
-				At(pose, Joint::Spine).x += 0.15f * coverLean;
-				At(pose, Joint::Spine).z -= 0.18f * wallSide * coverLean;
-				At(pose, Joint::Head).x -= 0.12f * coverLean;
-				At(pose, Joint::Head).z += 0.1f * wallSide * coverLean;
+				At(pose, Joint::Spine).x += t.CoverSpineForward * coverLean;
+				At(pose, Joint::Spine).z -= t.CoverSpineSide * wallSide * coverLean;
+				At(pose, Joint::Head).x -= t.CoverHeadDown * coverLean;
+				At(pose, Joint::Head).z += t.CoverHeadSide * wallSide * coverLean;
 				// 右腕・左腕それぞれ、壁側なら壁に手を付ける形、反対側なら前へ下ろす形へ、壁の側の度合いで寄せる。
 				const float rightWall = (std::max)(0.0f, wallSide) * coverLean;
 				const float leftWall = (std::max)(0.0f, -wallSide) * coverLean;
-				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), Engine::Vector3(-0.95f, 0.0f, 0.3f), rightWall);
-				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), Engine::Vector3(-1.3f, 0.0f, 0.0f), rightWall);
-				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), Engine::Vector3(-0.35f, 0.0f, 0.05f), rightWall);
-				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), Engine::Vector3(-0.7f, 0.0f, 0.0f), rightWall);
-				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), Engine::Vector3(-0.95f, 0.0f, -0.3f), leftWall);
-				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), Engine::Vector3(-1.3f, 0.0f, 0.0f), leftWall);
-				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), Engine::Vector3(-0.35f, 0.0f, -0.05f), leftWall);
-				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), Engine::Vector3(-0.7f, 0.0f, 0.0f), leftWall);
+				const Engine::Vector3 wallElbow(t.CoverWallElbow, 0.0f, 0.0f);
+				const Engine::Vector3 freeElbow(t.CoverFreeElbow, 0.0f, 0.0f);
+				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), t.CoverWallShoulder, rightWall);
+				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), wallElbow, rightWall);
+				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), MirrorArm(t.CoverFreeShoulder), rightWall);
+				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), freeElbow, rightWall);
+				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), MirrorArm(t.CoverWallShoulder), leftWall);
+				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), wallElbow, leftWall);
+				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), t.CoverFreeShoulder, leftWall);
+				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), freeElbow, leftWall);
 			}
 
 			// 構え：右腕をまっすぐ前へ伸ばして銃を向け、左手を添える。脚の動きはそのまま。
-			if (m_aim > 0.0f) {
-				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), Engine::Vector3(-1.5f, -0.2f, -0.31f), m_aim);
-				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), Engine::Vector3::Zero, m_aim);
-				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), Engine::Vector3(-1.4f, 0.55f, 0.31f), m_aim);
-				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), Engine::Vector3(-0.4f, 0.0f, 0.0f), m_aim);
+			if (inputs.Aim > 0.0f) {
+				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), Engine::Vector3(-1.5f, -0.2f, -0.31f), inputs.Aim);
+				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), Engine::Vector3::Zero, inputs.Aim);
+				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), Engine::Vector3(-1.4f, 0.55f, 0.31f), inputs.Aim);
+				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), Engine::Vector3(-0.4f, 0.0f, 0.0f), inputs.Aim);
 			}
 
 			// 眠り：脚を前へ投げ出して座り込み、前へうなだれる。
-			if (m_sleep > 0.0f) {
+			if (inputs.Sleep > 0.0f) {
 				const std::pair<Joint, Engine::Vector3> sleeping[] = {
 					{ Joint::ThighL, Engine::Vector3(-1.45f, 0.0f, 0.0f) },
 					{ Joint::ThighR, Engine::Vector3(-1.45f, 0.0f, 0.0f) },
@@ -254,7 +277,7 @@ namespace Game {
 					{ Joint::ElbowR, Engine::Vector3(-0.4f, 0.0f, 0.0f) },
 				};
 				for (const auto& [joint, rotation] : sleeping) {
-					At(pose, joint) = Lerp(At(pose, joint), rotation, m_sleep);
+					At(pose, joint) = Lerp(At(pose, joint), rotation, inputs.Sleep);
 				}
 			}
 
@@ -266,7 +289,7 @@ namespace Game {
 			pose.HipHeight = Lerp(
 				Utility::HumanFigure::ComputeGroundedHipHeight(pose),
 				Utility::HumanFigure::SittingHipHeight,
-				m_sleep);
+				inputs.Sleep);
 		}
 
 		void CharacterFigure::ApplyPose(const Utility::HumanFigure::Pose& pose)
@@ -286,6 +309,38 @@ namespace Game {
 			m_lowestSoleHeight = (std::min)(
 				Engine::Vector3::Transform(Utility::HumanFigure::GetSolePoint(true), skin[static_cast<std::size_t>(Joint::ShoeL)]).y,
 				Engine::Vector3::Transform(Utility::HumanFigure::GetSolePoint(false), skin[static_cast<std::size_t>(Joint::ShoeR)]).y) * m_scale;
+		}
+
+		void CharacterFigure::UpdateCoverExtents()
+		{
+			m_isCoverExtentDirty = false;
+			for (int index = 0; index < static_cast<int>(m_coverExtents.size()); ++index) {
+				// 止まっていて構えていない、カバーで落ち着いた姿勢。
+				PoseInputs inputs;
+				inputs.Cover = 1.0f;
+				inputs.WallSide = (index & 1) ? 1.0f : -1.0f;
+				inputs.Crouch = (index & 2) ? 1.0f : 0.0f;
+				Utility::HumanFigure::Pose pose;
+				BuildPose(inputs, pose);
+				std::array<Engine::Matrix4x4, Utility::HumanFigure::JointCount> skin{};
+				Utility::HumanFigure::ComputeSkinMatrices(pose, skin);
+				// 体の前は+Z。腰の真下（Transformの位置）からの前後の一番遠い所。
+				float front = 0.0f;
+				float back = 0.0f;
+				for (const PartRenderer& part : m_parts) {
+					// 麻酔銃は構えた時だけ出るので数えない。
+					if (part.ColorRole == Role::Weapon) {
+						continue;
+					}
+					const Engine::Matrix4x4& matrix = skin[static_cast<std::size_t>(part.Bone)];
+					for (const Engine::Vector3& point : part.Points) {
+						const float z = Engine::Vector3::Transform(point, matrix).z;
+						front = (std::max)(front, z);
+						back = (std::max)(back, -z);
+					}
+				}
+				m_coverExtents[static_cast<std::size_t>(index)] = { front * m_scale, back * m_scale };
+			}
 		}
 
 		void CharacterFigure::ApplyColors()
@@ -325,8 +380,68 @@ namespace Game {
 				ImGui::Text("歩き %.2f / 走り %.2f / しゃがみ %.2f", m_move, m_run, m_crouch);
 				ImGui::Text("構え %.2f / 眠り %.2f / カバー %.2f / 周期 %.0f度", m_aim, m_sleep, m_cover, DirectX::XMConvertToDegrees(m_gaitPhase));
 				ImGui::Text("頭の上 %.1f / 足の裏 %.1f", m_headTopHeight, m_lowestSoleHeight);
+				if (m_player) {
+					const CoverExtent high = GetCoverExtent(true, false);
+					const CoverExtent low = GetCoverExtent(true, true);
+					ImGui::Text("カバーの体の広がり 前 %.1f・後ろ %.1f（しゃがみ 前 %.1f・後ろ %.1f）", high.Front, high.Back, low.Front, low.Back);
+				}
+				DrawTuningUI();
 				Engine::DebugUI::EndDebugPanel();
 			}
+		}
+
+		void CharacterFigure::DrawTuningUI()
+		{
+			// 実行中の仮調整だけを行う（終了すると初期値に戻る）。採用する値は企画書・コードへ反映する。
+			if (!ImGui::TreeNode("動きの調整")) {
+				return;
+			}
+			MotionTuning& t = m_tuning;
+			// 開いている間は、値を変えたかもしれないので、カバーの体の広がりを毎フレーム測り直す。
+			m_isCoverExtentDirty = true;
+			if (ImGui::Button("初期値に戻す")) {
+				t = MotionTuning{};
+			}
+			ImGui::SliderFloat("姿勢を混ぜる秒数", &t.BlendSeconds, 0.01f, 0.5f, "%.2f");
+			if (ImGui::TreeNode("カバー")) {
+				ImGui::SliderFloat("腰の深さ", &t.CoverCrouchDepth, 0.0f, 1.0f, "%.2f");
+				ImGui::SliderFloat("体の前かがみ", &t.CoverSpineForward, -0.5f, 1.0f, "%.2f");
+				ImGui::SliderFloat("壁への寄りかかり", &t.CoverSpineSide, -0.5f, 0.6f, "%.2f");
+				ImGui::SliderFloat("頭を起こす", &t.CoverHeadDown, -0.5f, 0.8f, "%.2f");
+				ImGui::SliderFloat("頭の傾き", &t.CoverHeadSide, -0.5f, 0.5f, "%.2f");
+				ImGui::SliderFloat3("壁側の肩", &t.CoverWallShoulder.x, -2.5f, 2.5f, "%.2f");
+				ImGui::SliderFloat("壁側のひじ", &t.CoverWallElbow, -2.5f, 0.0f, "%.2f");
+				ImGui::SliderFloat3("反対側の肩", &t.CoverFreeShoulder.x, -2.5f, 2.5f, "%.2f");
+				ImGui::SliderFloat("反対側のひじ", &t.CoverFreeElbow, -2.5f, 0.0f, "%.2f");
+				ImGui::TreePop();
+			}
+			if (ImGui::TreeNode("しゃがみ")) {
+				ImGui::SliderFloat("もも", &t.CrouchThigh, -2.0f, 0.0f, "%.2f");
+				ImGui::SliderFloat("ひざ", &t.CrouchKnee, 0.0f, 2.8f, "%.2f");
+				ImGui::SliderFloat("体の前かがみ##crouch", &t.CrouchSpine, -0.5f, 1.5f, "%.2f");
+				ImGui::SliderFloat("頭", &t.CrouchHead, -1.0f, 0.5f, "%.2f");
+				ImGui::SliderFloat("肩", &t.CrouchShoulder, -1.5f, 0.5f, "%.2f");
+				ImGui::SliderFloat("ひじ", &t.CrouchElbow, -1.5f, 0.5f, "%.2f");
+				ImGui::TreePop();
+			}
+			if (ImGui::TreeNode("歩き・走り")) {
+				ImGui::SliderFloat("立ちの前傾", &t.StandSpine, -0.3f, 0.5f, "%.2f");
+				ImGui::SliderFloat("走りの前傾", &t.RunLean, 0.0f, 0.8f, "%.2f");
+				ImGui::SliderFloat("歩きの周期の距離", &t.WalkCycleLength, 10.0f, 200.0f, "%.0f");
+				ImGui::SliderFloat("走りの周期の距離", &t.RunCycleLength, 10.0f, 300.0f, "%.0f");
+				ImGui::SliderFloat("しゃがみの周期の距離", &t.CrouchCycleLength, 10.0f, 200.0f, "%.0f");
+				ImGui::SliderFloat("ももの振り（歩き）", &t.WalkThighSwing, 0.0f, 1.5f, "%.2f");
+				ImGui::SliderFloat("ももの振り（走り）", &t.RunThighSwing, 0.0f, 1.5f, "%.2f");
+				ImGui::SliderFloat("ももの振り（しゃがみ）", &t.CrouchThighSwing, 0.0f, 1.5f, "%.2f");
+				ImGui::SliderFloat("ひざの振り（歩き）", &t.WalkKneeSwing, 0.0f, 2.5f, "%.2f");
+				ImGui::SliderFloat("ひざの振り（走り）", &t.RunKneeSwing, 0.0f, 2.5f, "%.2f");
+				ImGui::SliderFloat("ひざの振り（しゃがみ）", &t.CrouchKneeSwing, 0.0f, 2.5f, "%.2f");
+				ImGui::SliderFloat("腕の振り（歩き）", &t.WalkArmSwing, 0.0f, 1.5f, "%.2f");
+				ImGui::SliderFloat("腕の振り（走り）", &t.RunArmSwing, 0.0f, 1.5f, "%.2f");
+				ImGui::SliderFloat("腕の振り（しゃがみ）", &t.CrouchArmSwing, 0.0f, 1.5f, "%.2f");
+				ImGui::TreePop();
+			}
+			ImGui::TreePop();
 		}
 	} // namespace Component
 } // namespace Game

@@ -32,6 +32,48 @@ namespace Game {
 				Engine::Component::ModelRenderer* Renderer = nullptr;
 				Utility::HumanFigure::Joint Bone = Utility::HumanFigure::Joint::Root;
 				Utility::HumanFigure::Role ColorRole = Utility::HumanFigure::Role::Torso;
+				std::vector<Engine::Vector3> Points;	// 部位の形の頂点（モデル単位）。体の広がりを測る時に使う
+			};
+
+			// 姿勢を決める値（角度はラジアン）。初期値が正式な値で、デバッグ窓から実行中だけ変えて試せる。
+			struct MotionTuning {
+				// 企画書「見た目（初版の値）」：姿勢は約0.1秒で滑らかに混ぜる。
+				float BlendSeconds = 0.1f;
+				// 歩く周期（左右1歩ずつ）で進む距離（ワールド単位）。脚の振り幅と合わせ、足が床を滑らないようにしてある。
+				float WalkCycleLength = 70.0f;
+				float RunCycleLength = 120.0f;
+				float CrouchCycleLength = 46.0f;
+				// 歩き・走り・しゃがみ歩きの、もも・ひざ・腕の振り幅。
+				float WalkThighSwing = 0.42f;
+				float RunThighSwing = 0.75f;
+				float CrouchThighSwing = 0.32f;
+				float WalkKneeSwing = 0.6f;
+				float RunKneeSwing = 1.3f;
+				float CrouchKneeSwing = 0.45f;
+				float WalkArmSwing = 0.35f;
+				float RunArmSwing = 0.75f;
+				float CrouchArmSwing = 0.2f;
+				// 立った時・走った時の体の前傾。
+				float StandSpine = 0.03f;
+				float RunLean = 0.17f;
+				// しゃがみ（深さ1）での、もも・ひざ・体・頭・肩・ひじの曲げ。
+				float CrouchThigh = -1.35f;
+				float CrouchKnee = 2.4f;
+				float CrouchSpine = 0.82f;
+				float CrouchHead = -0.35f;
+				float CrouchShoulder = -0.35f;
+				float CrouchElbow = -0.5f;
+				// カバー中に腰を落とす深さ（しゃがみを1とした割合）と、体・頭の前かがみ、壁の側への寄りかかり。
+				float CoverCrouchDepth = 0.6f;
+				float CoverSpineForward = 0.15f;
+				float CoverSpineSide = 0.18f;
+				float CoverHeadDown = 0.12f;
+				float CoverHeadSide = 0.1f;
+				// 壁に手を付ける腕と、前へ下ろす腕の肩・ひじ（右腕の値。左腕は左右を反転して使う）。
+				Engine::Vector3 CoverWallShoulder = Engine::Vector3(-0.95f, 0.0f, 0.3f);
+				float CoverWallElbow = -1.3f;
+				Engine::Vector3 CoverFreeShoulder = Engine::Vector3(-0.35f, 0.0f, -0.05f);
+				float CoverFreeElbow = -0.7f;
 			};
 
 			// 色分けごとの色。
@@ -70,6 +112,16 @@ namespace Game {
 			// 直前のLateUpdateで決めた、頭の上と、低い方の足の裏の高さ（Transformの位置から、ワールド単位）。
 			float GetHeadTopHeight() const noexcept { return m_headTopHeight; }
 			float GetLowestSoleHeight() const noexcept { return m_lowestSoleHeight; }
+			// カバーで落ち着いた姿勢（止まっていて構えていない）の見た目の体（麻酔銃を除く）が、Transformの位置から
+			// 体の向きの前・後ろへどこまで出ているか（ワールド単位）。壁が体の右か左か、しゃがんでいるかで変わる。
+			// カバーで体が全部壁の陰に入る所を決める時に使う。姿勢が移り変わる途中の広がりは使わない（止まる位置が揺れないように）。
+			struct CoverExtent {
+				float Front = 0.0f;
+				float Back = 0.0f;
+			};
+			CoverExtent GetCoverExtent(bool wallOnRight, bool crouching) const noexcept {
+				return m_coverExtents[(wallOnRight ? 1 : 0) + (crouching ? 2 : 0)];
+			}
 
 			void SetDebugLabel(std::string label) { m_debugLabel = std::move(label); }
 
@@ -86,8 +138,24 @@ namespace Game {
 			};
 
 			MotionTargets ReadTargets(float horizontalSpeed) const noexcept;
-			void BuildPose(Utility::HumanFigure::Pose& pose) const noexcept;
+			// 姿勢を決める元（動きの混ざり具合・壁の側・呼吸・歩く周期）。
+			struct PoseInputs {
+				float Move = 0.0f;
+				float Run = 0.0f;
+				float Crouch = 0.0f;
+				float Aim = 0.0f;
+				float Sleep = 0.0f;
+				float Cover = 0.0f;
+				float WallSide = 0.0f;	// 壁が体の右（+1）か左（-1）か。向きを変える途中は間の値
+				float Breathing = 0.0f;
+				float GaitPhase = 0.0f;
+			};
+
+			PoseInputs MakeLivePoseInputs() const noexcept;
+			void BuildPose(const PoseInputs& inputs, Utility::HumanFigure::Pose& pose) const noexcept;
 			void ApplyPose(const Utility::HumanFigure::Pose& pose);
+			void UpdateCoverExtents();
+			void DrawTuningUI();
 			void ApplyColors();
 			void DrawDebugUI();
 
@@ -98,6 +166,7 @@ namespace Game {
 			const EnemyController* m_enemy = nullptr;				// 所有権は持たない。
 			Palette m_palette;
 			float m_scale = 1.0f;
+			MotionTuning m_tuning;
 
 			// 動きの混ざり具合（0〜1）。目標へ一定の速さで近づけて、姿勢の切り替えを滑らかにする。
 			float m_move = 0.0f;
@@ -115,6 +184,9 @@ namespace Game {
 			bool m_isWeaponShown = true;
 			float m_headTopHeight = 0.0f;
 			float m_lowestSoleHeight = 0.0f;
+			// カバーで落ち着いた姿勢の広がり（[壁が右か + しゃがみか*2]）。姿勢の値を変えた時だけ測り直す。
+			std::array<CoverExtent, 4> m_coverExtents{};
+			bool m_isCoverExtentDirty = true;
 			std::string m_debugLabel;
 			std::uint64_t m_debugFunctionId = 0;
 		};

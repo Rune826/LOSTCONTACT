@@ -13,11 +13,13 @@ namespace Engine {
 
 namespace Game {
 	namespace Component {
+		class CharacterFigure;
 		class PlayerController;
 
 		// 主人公のカバー（企画書「カバー（初版の値）」。操作感はメタルギアソリッドVが手本）。
 		// 壁・柱・箱・ロッカー（Wallレイヤー）へ向かって移動入力を押し続けると（走っている間は除く）、肩を壁に付けてカバーに入る。
 		// カバー中はPlayerControllerが壁に沿って動かして進む向きを向かせ、このComponentが体が全部壁の陰に入る所で止める。
+		// 「体」は当たり判定の円だけでなく、見た目の人型（腰を落として前かがみになった頭・肩・腕）の広がりも含む。
 		// 壁の端で構えると端の外へ体を出し、腰の高さの箱で構えると立ち上がって狙える。構えを離すと元のカバーへ戻る。
 		// 壁の途中で構えた時、離れる方へ入力した時、操作が止まった時（隠れる・決着）は抜ける。カバー中という状態の表示は出さない（見た目の姿勢で分かる）。
 		// 入る判定は同じフレームのPlayerController::Updateが決めた入力の向きを読むので、PlayerControllerの直後に追加する。
@@ -44,6 +46,8 @@ namespace Game {
 			void SetSideSpeed(float speed) noexcept;
 			// 端から体を出す距離と、出す・戻すのにかける秒数。
 			void SetLeanParameters(float distance, float seconds) noexcept;
+			// 見た目の人型。体が壁の陰に入るかを、その広がりでも確かめる。同じGameObjectが所有する（nullptrなら当たり判定の円だけ）。
+			void SetFigure(const CharacterFigure* figure) noexcept { m_figure = figure; }
 
 			bool IsInCover() const noexcept;
 			// 低い物陰でしゃがんでカバーしているか。
@@ -51,20 +55,30 @@ namespace Game {
 			AimState GetAimState() const noexcept { return m_aimState; }
 			// 今の位置で、進む向きの先に壁が無い（壁の端にいる）か。
 			bool IsAtEdge() const;
+			// 端から体を出して構えている時の、出す距離（端で止まった位置から）。体の前の広がりが円より大きい分だけ足す。
+			float GetLeanOutDistance() const noexcept { return m_leanOutDistance; }
+			// 壁coverNormalにカバーして向きfacingを向いた時、体が位置から前・後ろへどこまで出ているか
+			// （当たり判定の半径と、見た目のカバーで落ち着いた姿勢の広がりの大きい方）。
+			void GetBodyExtents(const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float& outFront, float& outBack) const noexcept;
 
 		private:
 			// 位置positionから向きdirectionへ、高さheightで壁を探す。見つかれば壁の外向きの水平な法線と距離を返す。
 			bool FindWall(
 				const Engine::Vector3& position, const Engine::Vector3& direction, float height, float length,
 				Engine::Vector3& outNormal, float& outDistance) const;
-			// 体の中心と両脇の3か所すべてで、背中側（-coverNormal）に同じ向きの壁があるか（体が全部壁の陰か）。
-			bool IsBodyCovered(const Engine::Vector3& position, const Engine::Vector3& coverNormal) const;
+			// 体の中心と、壁に沿った前後の端（見た目の広がりを含む）の3か所すべてで、背中側（-coverNormal）に同じ向きの壁があるか（体が全部壁の陰か）。
+			bool IsBodyCovered(const Engine::Vector3& position, const Engine::Vector3& coverNormal, const Engine::Vector3& facing) const;
+			// positionから壁に沿って1ずつ左右交互に、maxOffsetまでずらして、体が全部壁の陰に入る一番近い位置を探す。
+			bool FindCoveredPosition(
+				Engine::Vector3& position, const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float maxOffset) const;
 			float GetFollowHeight() const noexcept;
 			void Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input);
 			void Exit();
 			void UpdateAim(float deltaTime);
+			void DrawDebugUI();
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
+			const CharacterFigure* m_figure = nullptr;				// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			float m_playerRadius = 15.0f;
 			float m_reach = 12.0f;
@@ -82,6 +96,8 @@ namespace Game {
 			AimState m_aimState = AimState::None;
 			Engine::Vector3 m_coverPosition = Engine::Vector3::Zero;
 			float m_leanBlend = 0.0f;
+			float m_leanOutDistance = 0.0f;
+			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

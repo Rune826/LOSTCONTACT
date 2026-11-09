@@ -508,7 +508,12 @@ namespace {
 					continue;
 				}
 				auto* renderer = object.AddComponent<ModelRenderer>(model);
-				renderers.push_back({ renderer, part.Bone, part.ColorRole });
+				std::vector<Vector3> points;
+				points.reserve(part.Vertices.size());
+				for (const Engine::Resource::ModelVertex& vertex : part.Vertices) {
+					points.push_back(vertex.Position);
+				}
+				renderers.push_back({ renderer, part.Bone, part.ColorRole, std::move(points) });
 			}
 		};
 		addParts(Game::Utility::HumanFigure::CreateBodyParts(), "body_");
@@ -638,6 +643,8 @@ namespace Game {
 				auto* playerFigure = AddCharacterFigure(*m_player, "player", std::move(playerExtras), MakePlayerPalette());
 				playerFigure->SetPlayerSource(pController);
 				playerFigure->SetDebugLabel("主人公");
+				// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める。
+				cover->SetFigure(playerFigure);
 				// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 				m_player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
 				// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
