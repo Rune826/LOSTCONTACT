@@ -105,6 +105,9 @@
     <ClCompile Include="Source\Game\Utility\HumanFigure.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\PlayerCover\PlayerCover.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -297,6 +300,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Utility\HumanFigure.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\PlayerCover\PlayerCover.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h">

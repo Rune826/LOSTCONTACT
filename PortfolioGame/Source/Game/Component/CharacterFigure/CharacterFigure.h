@@ -80,6 +80,7 @@ namespace Game {
 				float Crouch = 0.0f;
 				float Aim = 0.0f;
 				float Sleep = 0.0f;
+				float Cover = 0.0f;
 				bool IsRunning = false;
 				bool IsCrouching = false;
 			};
@@ -104,6 +105,7 @@ namespace Game {
 			float m_crouch = 0.0f;
 			float m_aim = 0.0f;
 			float m_sleep = 0.0f;
+			float m_cover = 0.0f;
 			float m_gaitPhase = 0.0f;	// 歩く周期（ラジアン）。動いた距離で進める
 			float m_time = 0.0f;		// 待機の呼吸などに使う経過時間
 			Engine::Vector3 m_previousPosition = Engine::Vector3::Zero;

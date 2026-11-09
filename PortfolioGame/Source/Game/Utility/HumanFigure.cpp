@@ -261,10 +261,12 @@ namespace Game {
 			float ComputeGroundedHipHeight(const Pose& pose) noexcept
 			{
 				// ももを角度a、ひざをkだけ回すと、すねは鉛直から(a+k)傾く。低い方の足の裏が床に着く高さにする。
+				// ももを横（Z）へ開いた分だけ、脚全体の高さが縮む。
 				const auto legHeight = [&](Joint thigh, Joint knee) {
 					const float a = pose.Rotations[static_cast<std::size_t>(thigh)].x;
+					const float side = pose.Rotations[static_cast<std::size_t>(thigh)].z;
 					const float k = pose.Rotations[static_cast<std::size_t>(knee)].x;
-					return ThighLength * std::cos(a) + ShinLength * std::cos(a + k) + AnkleToSole;
+					return (ThighLength * std::cos(a) + ShinLength * std::cos(a + k)) * std::cos(side) + AnkleToSole;
 				};
 				return (std::max)(legHeight(Joint::ThighL, Joint::KneeL), legHeight(Joint::ThighR, Joint::KneeR));
 			}

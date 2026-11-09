@@ -99,6 +99,15 @@ namespace Game {
 			// 麻酔銃を構えているか。構え中は走れず、止まっていてもカメラの向きへ向き直る（横歩きになる）。
 			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
 			bool IsAiming() const noexcept { return m_isAiming; }
+			// カバー（壁に背を付けている）。wallNormalは壁の外向きの水平な向き。カバー中は走れず、
+			// 移動入力のうち壁に沿った成分だけでsideSpeedの速さで横に動き、壁と反対（wallNormal）を向く。
+			// 入る・出るの判定と壁の端で止める処理はPlayerCoverが行う。
+			void EnterCover(const Engine::Vector3& wallNormal, float sideSpeed) noexcept;
+			void ExitCover() noexcept { m_isInCover = false; }
+			bool IsInCover() const noexcept { return m_isInCover; }
+			const Engine::Vector3& GetCoverNormal() const noexcept { return m_coverNormal; }
+			// 直前のUpdateで入力された移動の向き（世界の水平で長さ1）。入力が無ければ0。カバーの出入りの判定に使う。
+			const Engine::Vector3& GetMoveInputDirection() const noexcept { return m_moveInputDirection; }
 
 			// 1秒あたりの最大旋回角をラジアンで設定・取得する。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
@@ -132,6 +141,10 @@ namespace Game {
 			bool m_isRunning = false;
 			bool m_isMoving = false;
 			bool m_isAiming = false;
+			bool m_isInCover = false;
+			Engine::Vector3 m_coverNormal = Engine::Vector3::Zero;
+			float m_coverSideSpeed = 40.0f;
+			Engine::Vector3 m_moveInputDirection = Engine::Vector3::Zero;
 			// キーボードの代わりに使う移動入力。
 			bool m_hasScriptedInput = false;
 			float m_scriptedForward = 0.0f;

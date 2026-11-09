@@ -12,6 +12,7 @@
 #include "../CharacterFigure/CharacterFigure.h"
 #include "../PlayerCamera/PlayerCamera.h"
 #include "../PlayerController/PlayerController.h"
+#include "../PlayerCover/PlayerCover.h"
 #include "../PlayerFootsteps/PlayerFootsteps.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../PlayerTranquilizer/PlayerTranquilizer.h"
@@ -19,6 +20,9 @@
 #include "../StageFlow/StageFlow.h"
 #include "../StageResultOverlay/StageResultOverlay.h"
 #include "../../../Engine/Application/Application.h"
+#include "../../../Engine/Collision/CollisionTypes.h"
+#include "../../../Engine/Component/Collider/LayerMask.h"
+#include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
@@ -62,6 +66,21 @@ namespace Game {
 			constexpr float FigureSettleSeconds = 0.4f;
 			constexpr float FigureWalkSeconds = 1.0f;
 			constexpr float SoleTolerance = 1.5f;
+			// 企画書「カバー（初版の値）」。検証用の部屋の、区画の間の壁（Z=225、X=75〜225）の南の面を使う。
+			// 背中と壁の隙間は、胴の高さから北へ飛ばしたレイで壁の面を測って確かめる。
+			const Engine::Vector3 CoverStartPosition(150.0f, 0.0f, 195.0f);
+			constexpr float SpecCoverPushSeconds = 0.2f;
+			constexpr float SpecCoverSideSpeed = 40.0f;
+			constexpr float CoverEarlyCheckSeconds = 0.1f;
+			constexpr float CoverEnteredCheckSeconds = 0.7f;
+			constexpr float CoverGapTolerance = 2.0f;
+			constexpr float CoverSlideSettleSeconds = 0.15f;
+			constexpr float CoverSlideMeasureSeconds = 0.5f;
+			constexpr float CoverSlideTotalSeconds = 4.0f;
+			// 壁の東の端（X=225、柱あり）。中心がこの範囲で止まれば、端で止まったとみなす。
+			constexpr float CoverEdgeMinX = 200.0f;
+			constexpr float CoverEdgeMaxX = 245.0f;
+			// 低い物陰は主人公の30先（北）に置く。
 			constexpr float ChaseStartTimeout = 3.0f;
 			constexpr float EscapeRunSeconds = 2.0f;
 			constexpr float EscapeMinimumGain = 60.0f;
@@ -151,7 +170,7 @@ namespace Game {
 		void SelfTest::Init()
 		{
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
-				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure ||
+				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure || !m_targets.Cover ||
 				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover) {
 				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
@@ -256,6 +275,20 @@ namespace Game {
 			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩いても走っても足が床から浮かない", CaseKind::FigureHeight, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+			} });
+			// カバー。区画の間の壁の南（壁の面まで22.5）から北へ押し続ける。
+			m_cases.push_back({ "壁へ0.2秒押すとカバーに入り、背中を付けて壁と反対を向く", CaseKind::CoverEnter, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "カバー中は壁に沿って横に毎秒40で動き、足音を出さず、壁の端で止まる", CaseKind::CoverSlide, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			}, SpecCoverSideSpeed, SpecCoverSideSpeed * 0.05f });
+			m_cases.push_back({ "低い物陰ではしゃがんでカバーし、離れる方へ入力すると抜けて立ち姿勢に戻る", CaseKind::CoverLowExit, [this]() {
+				PlaceLowCover(Engine::Vector3(300.0f, 0.0f, 330.0f));
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			m_cases.push_back({ "しゃがみの速さ30", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -405,6 +438,8 @@ namespace Game {
 				m_targets.Hiding->RequestToggle();
 			}
 			m_targets.PlayerControl->ClearScriptedInput();
+			// 前の項目でカバーしたままなら抜けておく（姿勢は配置で決め直す）。
+			m_targets.PlayerControl->ExitCover();
 			// 麻酔銃は構えを解き、弾数と間隔を戻す。
 			m_targets.Tranquilizer->ClearScriptedAim();
 			m_targets.Tranquilizer->SetAmmo(m_targets.Tranquilizer->GetMaxAmmo());
@@ -730,6 +765,96 @@ namespace Game {
 							Format("立ち %.1f（期待 %.0f）、しゃがみ %.1f", m_recordedDistance, SpecFigureHeight, m_shotTime) +
 							Format("（期待 %.0f）、歩き・走りで低い方の足の裏の高さは最大 %.2f", SpecCrouchFigureHeight, m_maximumAwareness));
 					}
+				}
+				break;
+			}
+			case CaseKind::CoverEnter: {
+				PlayerController* player = m_targets.PlayerControl;
+				if (m_phase == 0 && m_caseTime >= CoverEarlyCheckSeconds) {
+					m_toggleResult = player->IsInCover();	// 押し始めて0.1秒ではまだ入っていないはず
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= CoverEnteredCheckSeconds) {
+					const Engine::Vector3 position = m_targets.Player->GetPosition();
+					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+					float gap = 1.0e9f;
+					Engine::Collision::RaycastHit hit;
+					if (Engine::Manager::ColliderManager::Instance().Raycast(
+						position + Engine::Vector3(0.0f, 45.0f, 0.0f), Engine::Vector3::UnitZ, 60.0f,
+						Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit)) {
+						gap = hit.Distance - 15.0f;	// 体の半径15を引いた、背中の表面から壁の面まで
+					}
+					const bool inCover = player->IsInCover();
+					const bool gapOk = std::abs(gap) <= CoverGapTolerance;
+					const bool facingOk = forward.z <= -0.98f;
+					FinishCase(!m_toggleResult && inCover && gapOk && facingOk,
+						std::string(m_toggleResult ? "0.1 秒で入ってしまった" : "0.1 秒ではまだ入らない") +
+						(inCover ? Format("、%.1f 秒でカバー中", m_caseTime) : "、カバーに入らない") +
+						Format("、背中と壁の隙間 %.1f、向き (%.2f, ", gap, forward.x) + Format("%.2f)", forward.z));
+				}
+				break;
+			}
+			case CaseKind::CoverSlide: {
+				PlayerController* player = m_targets.PlayerControl;
+				if (m_phase == 0) {
+					// カバーに入るまで北へ押し、入ったら東へ横移動を始める。
+					if (player->IsInCover()) {
+						player->SetScriptedInput(0.0f, 1.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+						m_startStepCount = m_targets.Footsteps->GetStepCount();
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "カバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				const Engine::Vector3 position = m_targets.Player->GetPosition();
+				if (m_phase == 1 && m_phaseTime >= CoverSlideSettleSeconds) {
+					m_startPosition = position;
+					m_phase = 2;
+				}
+				else if (m_phase == 2 && m_phaseTime >= CoverSlideSettleSeconds + CoverSlideMeasureSeconds) {
+					m_recordedDistance = (position.x - m_startPosition.x) / CoverSlideMeasureSeconds;	// 横の速さ
+					m_shotTime = std::abs(position.z - m_startPosition.z);	// 壁から離れた量
+					m_phase = 3;
+				}
+				else if (m_phase == 3 && m_phaseTime >= CoverSlideTotalSeconds) {
+					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
+					const bool speedOk = std::abs(m_recordedDistance - current.Expected) <= current.Tolerance;
+					const bool stayOk = m_shotTime <= 1.0f;
+					const bool edgeOk = position.x >= CoverEdgeMinX && position.x <= CoverEdgeMaxX && player->IsInCover();
+					FinishCase(speedOk && stayOk && edgeOk && steps == 0,
+						Format("横に毎秒 %.1f（期待 %.0f）、壁からのずれ %.2f", m_recordedDistance, current.Expected, m_shotTime) +
+						Format("、%.0f 秒押して X=%.1f で止まった", CoverSlideTotalSeconds, position.x) +
+						(player->IsInCover() ? "（カバーのまま）" : "（カバーが外れた）") +
+						Format("、足音を鳴らそうとした回数 %.0f", static_cast<double>(steps)));
+				}
+				break;
+			}
+			case CaseKind::CoverLowExit: {
+				PlayerController* player = m_targets.PlayerControl;
+				if (m_phase == 0) {
+					if (player->IsInCover()) {
+						m_toggleResult = m_targets.Cover->IsLowCover() && player->IsCrouching();
+						player->SetScriptedInput(-1.0f, 0.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "低い物陰でカバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phaseTime >= CoverEarlyCheckSeconds) {
+					const bool exited = !player->IsInCover();
+					const bool standing = !player->IsCrouching();
+					FinishCase(m_toggleResult && exited && standing,
+						std::string(m_toggleResult ? "低い物陰としゃがんでカバーした" : "低い物陰としゃがまなかった") +
+						(exited ? Format("、離れる方へ入力して %.2f 秒で抜けた", m_phaseTime) : "、抜けない") +
+						(standing ? "、立ち姿勢に戻った" : "、しゃがんだまま"));
 				}
 				break;
 			}

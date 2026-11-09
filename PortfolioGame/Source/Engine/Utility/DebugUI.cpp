@@ -17,6 +17,19 @@ namespace Engine {
 	ImFont* DebugUI::m_overlayTitleFont = nullptr;
 	ImFont* DebugUI::m_overlayInstructionFont = nullptr;
 	bool DebugUI::m_mouseInputEnabled = true;
+	bool DebugUI::m_isDebugWindowVisible = true;
+	bool DebugUI::m_isDebugHostOpen = false;
+	std::vector<std::string> DebugUI::m_debugGroups;
+	std::vector<std::string> DebugUI::m_frameDebugGroups;
+	std::string DebugUI::m_selectedDebugGroup;
+
+	namespace {
+		// デバッグ窓を初めて開く時の幅・高さの割合・画面端からの余白（ImGuiが動かした後の位置と大きさを覚える）。
+		constexpr float DebugWindowWidth = 380.0f;
+		constexpr float DebugWindowHeightRatio = 0.7f;
+		constexpr float DebugWindowMargin = 10.0f;
+		constexpr float DebugWindowBackgroundAlpha = 0.85f;
+	}
 
     void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
     {
@@ -139,21 +152,76 @@ namespace Engine {
 		RenderFunctions(m_overlayFunctions);
 
 #ifdef _DEBUG
-		// 開発用のDebug WindowはDebugビルドだけで表示し、Releaseでは製品表示のみにする。
-        // ウィンドウとデバッグ情報の描画
-        ImGui::Begin("Debug Information");
-        ImGuiIO& io = ImGui::GetIO();
-        ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
-
-        ImGui::End();
+		// 開発用のDebug表示はDebugビルドだけで出し、Releaseでは製品表示のみにする。
+		// 窓が何枚も重ならないよう、画面右の1枚の窓へまとめ、グループごとのタブに分ける。F1で出し入れする。
+		if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+			m_isDebugWindowVisible = !m_isDebugWindowVisible;
+		}
+		m_frameDebugGroups.clear();
+		m_isDebugHostOpen = false;
+		bool isHostBegun = false;
+		if (m_isDebugWindowVisible) {
+			const ImGuiViewport* viewport = ImGui::GetMainViewport();
+			ImGui::SetNextWindowPos(
+				ImVec2(viewport->Pos.x + viewport->Size.x - DebugWindowWidth - DebugWindowMargin, viewport->Pos.y + DebugWindowMargin),
+				ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowSize(
+				ImVec2(DebugWindowWidth, viewport->Size.y * DebugWindowHeightRatio), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowBgAlpha(DebugWindowBackgroundAlpha);
+			isHostBegun = true;
+			if (ImGui::Begin("デバッグ（F1で表示切替）###DebugHost")) {
+				const ImGuiIO& io = ImGui::GetIO();
+				ImGui::Text("%.2f ms/frame（%.1f FPS）", 1000.0f / io.Framerate, io.Framerate);
+				if (!m_debugGroups.empty() && ImGui::BeginTabBar("##DebugGroups")) {
+					for (const std::string& group : m_debugGroups) {
+						if (ImGui::BeginTabItem(group.c_str())) {
+							m_selectedDebugGroup = group;
+							ImGui::EndTabItem();
+						}
+					}
+					ImGui::EndTabBar();
+				}
+				m_isDebugHostOpen = true;
+			}
+		}
 
 		RenderFunctions(m_debugFunctions);
+
+		if (isHostBegun) {
+			ImGui::End();
+		}
+		m_isDebugHostOpen = false;
+		// 次のフレームのタブは、このフレームに見出しを描こうとしたグループ（登録の順）から作る。
+		m_debugGroups = m_frameDebugGroups;
 #endif
 
         // フレームのレンダリングを完了
         ImGui::Render();
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     }
+
+	bool DebugUI::BeginDebugPanel(const char* group, const char* section)
+	{
+		if (!group || !section || !ImGui::GetCurrentContext()) {
+			return false;
+		}
+		if (std::find(m_frameDebugGroups.begin(), m_frameDebugGroups.end(), group) == m_frameDebugGroups.end()) {
+			m_frameDebugGroups.emplace_back(group);
+		}
+		if (!m_isDebugHostOpen || m_selectedDebugGroup != group) {
+			return false;
+		}
+		// 見出しごとにIDを分け、別の部品が同じ名前のスライダーを持っていても混ざらないようにする。
+		ImGui::PushID(section);
+		ImGui::SeparatorText(section);
+		return true;
+	}
+
+	void DebugUI::EndDebugPanel()
+	{
+		ImGui::PopID();
+		ImGui::Spacing();
+	}
 
 	bool DebugUI::WantsMouseInput() noexcept
 	{

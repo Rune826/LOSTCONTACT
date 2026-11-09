@@ -25,6 +25,7 @@
 #include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
+#include "../../Component/PlayerCover/PlayerCover.h"
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
@@ -64,7 +65,7 @@ namespace {
 	// Rendererは光の進む向きを持つため、光源のある方位と高さへ変換して操作させる。
 	void DrawDirectionalLightDebugUI()
 	{
-		if (ImGui::Begin("平行光源")) {
+		if (Engine::DebugUI::BeginDebugPanel("全体", "平行光源")) {
 			Engine::LIGHT light = Engine::Renderer::GetLight();
 			Vector3 toLight(-light.Direction.x, -light.Direction.y, -light.Direction.z);
 			toLight.Normalize();
@@ -99,8 +100,8 @@ namespace {
 			ImGui::Text("光の進む向き: (%.2f, %.2f, %.2f)",
 				light.Direction.x, light.Direction.y, light.Direction.z);
 			ImGui::Text("光に正対する面: %.2f / 裏側の面: %.2f", ambient + diffuse, ambient);
+			Engine::DebugUI::EndDebugPanel();
 		}
-		ImGui::End();
 	}
 
 	// Building KitのFBXは幅200、高さ240。0.75倍で区画幅150、高さ180に揃える。
@@ -257,6 +258,12 @@ namespace {
 	constexpr float CaptureDistance = 40.0f;
 	static_assert(CaptureDistance >= EnemyChaseStopDistance, "捕獲距離は追跡で止まる距離以上にしてください。");
 	constexpr float ResultFadeSeconds = 0.5f;
+
+	// 企画書「カバー（初版の値）」。体の表面から12以内の壁へ、壁へ向かう向きから35°以内で0.2秒押し続けると入る。横移動は毎秒40。
+	constexpr float CoverReach = 12.0f;
+	constexpr float CoverPushSeconds = 0.2f;
+	constexpr float CoverMaxAngleDegrees = 35.0f;
+	constexpr float CoverSideSpeed = 40.0f;
 
 	// 企画書「麻酔銃（初版の値）」。
 	constexpr int TranquilizerAmmo = 3;
@@ -520,7 +527,6 @@ namespace {
 	// playerとplayerPostureは見る相手の非所有参照。鬼はプレイヤーより先に破棄する。
 	std::unique_ptr<Engine::GameObject> CreateEnemy(
 		const char* label,
-		int debugWindowSlot,
 		std::vector<Engine::Vector3> waypoints,
 		Transform* player,
 		const Game::Component::PlayerController* playerPosture,
@@ -542,7 +548,6 @@ namespace {
 		// EnemyControllerとEnemyAwarenessHudがInitでEnemyVisionを参照するため、視界を先に追加する。
 		auto* vision = enemy->AddComponent<Game::Component::EnemyVision>(player);
 		vision->SetDebugLabel(label);
-		vision->SetDebugWindowSlot(debugWindowSlot);
 		vision->SetEyeHeight(EnemyEyeHeight);
 		// 頭は背丈の少し下、胴は背丈の半分へ視線を通す。しゃがむと両方が低くなる。
 		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
@@ -618,6 +623,10 @@ namespace Game {
 						playerCamera,
 						playerCollider);
 				pController->SetTurnSpeed(DirectX::XMConvertToRadians(540.0f));	// 1秒あたり540度回転する。
+				// カバー。同じフレームのPlayerController::Updateが決めた入力の向きを読み、LateUpdateで壁の端に止めるため直後に追加する。
+				auto* cover = m_player->AddComponent<Game::Component::PlayerCover>(pController, PlayerRadius);
+				cover->SetEnterParameters(CoverReach, CoverPushSeconds, DirectX::XMConvertToRadians(CoverMaxAngleDegrees));
+				cover->SetSideSpeed(CoverSideSpeed);
 				// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
 				std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
 					Game::Utility::HumanFigure::CreateGoggleParts();
@@ -697,7 +706,7 @@ namespace Game {
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			for (std::size_t i = 0; i < stage.Enemies.size(); ++i) {
-				m_enemies.push_back(CreateEnemy(stage.Enemies[i].Label, static_cast<int>(i), stage.Enemies[i].Waypoints,
+				m_enemies.push_back(CreateEnemy(stage.Enemies[i].Label, stage.Enemies[i].Waypoints,
 					playerTransform, playerController, playerHiding));
 			}
 			// 隠れる瞬間を見ているかを、鬼ごとの視界で調べる。
@@ -745,6 +754,7 @@ namespace Game {
 				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
 				targets.Hiding = playerHiding;
 				targets.PlayerFigure = m_player->GetComponent<Game::Component::CharacterFigure>();
+				targets.Cover = m_player->GetComponent<Game::Component::PlayerCover>();
 				targets.Tranquilizer = m_player->GetComponent<Game::Component::PlayerTranquilizer>();
 				targets.Camera = m_camera->GetComponent<Game::Component::PlayerCamera>();
 				targets.Stage = stageFlow;

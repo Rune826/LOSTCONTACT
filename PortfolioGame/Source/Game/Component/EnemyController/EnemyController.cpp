@@ -682,9 +682,8 @@ namespace Game {
 
 		void EnemyController::DrawDebugUI()
 		{
-			// EnemyVisionと同じ見出しにして、1体ぶんの情報を1つのウィンドウへまとめる。
-			const std::string title = m_debugLabel + " デバッグ";
-			if (ImGui::Begin(title.c_str())) {
+			// EnemyVisionと同じグループ（鬼の名前）のタブへ、1体ぶんの情報をまとめる。
+			if (Engine::DebugUI::BeginDebugPanel(m_debugLabel.c_str(), "行動")) {
 				ImGui::Separator();
 				ImGui::Text("状態: %s", GetStateName(m_state));
 				if (m_state == State::Sleep) {
@@ -702,8 +701,8 @@ namespace Game {
 				if (ImGui::SliderFloat("捜索の秒数", &searchDuration, 1.0f, 30.0f, "%.1f")) {
 					SetSearchParameters(m_searchRadius, m_searchLookSeconds, searchDuration);
 				}
+				Engine::DebugUI::EndDebugPanel();
 			}
-			ImGui::End();
 
 			// 向かっている目標（白）と、捜索で見て回る地点（水色）を床の上に丸で示す。
 			ImDrawList* drawList = ImGui::GetBackgroundDrawList();

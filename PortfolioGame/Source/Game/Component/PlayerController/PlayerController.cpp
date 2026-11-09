@@ -15,6 +15,8 @@ namespace Game {
 			namespace {
 				// 方向ベクトルを安全に正規化できるか判断するためのしきい値。
 				constexpr float MovementEpsilon = 1.0e-8f;
+				// カバー中、移動入力のうち壁に沿った成分がこれ以上あれば横へ動く（壁へ押すだけの入力では動かない）。
+				constexpr float CoverSideInputThreshold = 0.3f;
 		}
 
 		PlayerController::PlayerController(
@@ -40,6 +42,7 @@ namespace Game {
 			// 走り・移動は毎フレームの入力から作り直し、早期リターン時に前フレームの値を残さない。
 			m_isRunning = false;
 			m_isMoving = false;
+			m_moveInputDirection = Engine::Vector3::Zero;
 
 			// 操作停止中は接触確認だけをLateUpdateへ残し、Transformを一切動かさない。
 			if (!m_isControlEnabled) {
@@ -77,7 +80,7 @@ namespace Game {
 			const bool isRunHeld = m_hasScriptedInput
 				? m_scriptedRun
 				: input.IsKeyPressed(DIK_LSHIFT) || input.IsKeyPressed(DIK_RSHIFT);
-			if (isRunHeld && m_isMoving && !m_isAiming) {
+			if (isRunHeld && m_isMoving && !m_isAiming && !m_isInCover) {
 				m_isCrouching = false;
 				m_isRunning = true;
 			}
@@ -90,7 +93,12 @@ namespace Game {
 			// 向き直る先のYaw。構え中はカメラの向き、それ以外は移動する向き。
 			bool hasTargetYaw = false;
 			float targetYaw = 0.0f;
-			if (m_isAiming) {
+			// カバー中は壁と反対（壁の外向き）を向き、背中を壁に付ける。
+			if (m_isInCover) {
+				targetYaw = std::atan2(m_coverNormal.x, m_coverNormal.z);
+				hasTargetYaw = true;
+			}
+			else if (m_isAiming) {
 				Engine::Vector3 cameraForward = m_camera->GetForward();
 				cameraForward.y = 0.0f;
 				if (cameraForward.LengthSquared() > MovementEpsilon) {
@@ -120,6 +128,7 @@ namespace Game {
 						if (moveDirection.LengthSquared() > MovementEpsilon) {
 							// 斜め入力でも単独キーと同じ速さになるよう、長さを1にそろえる。
 							moveDirection.Normalize();
+							m_moveInputDirection = moveDirection;
 							if (!hasTargetYaw) {
 								targetYaw = std::atan2(
 									moveDirection.x,
@@ -127,8 +136,19 @@ namespace Game {
 								hasTargetYaw = true;
 							}
 
-							nextPosition +=
-								moveDirection * moveSpeed * deltaTime;
+							if (m_isInCover) {
+								// 壁に沿った向きの成分だけを使い、横へ一定の速さで動く。壁へ押す・離れる成分では動かない。
+								const Engine::Vector3 tangent(m_coverNormal.z, 0.0f, -m_coverNormal.x);
+								const float lateral = moveDirection.Dot(tangent);
+								if (std::abs(lateral) >= CoverSideInputThreshold) {
+									nextPosition += tangent * (lateral > 0.0f ? 1.0f : -1.0f) *
+										(m_isCrouching ? (std::min)(m_coverSideSpeed, m_crouchSpeed) : m_coverSideSpeed) * deltaTime;
+								}
+							}
+							else {
+								nextPosition +=
+									moveDirection * moveSpeed * deltaTime;
+							}
 						}
 					}
 				}
@@ -205,7 +225,22 @@ namespace Game {
 			m_isRunning = false;
 			m_isMoving = false;
 			m_isAiming = false;
+			m_isInCover = false;
+			m_coverNormal = Engine::Vector3::Zero;
+			m_moveInputDirection = Engine::Vector3::Zero;
 			m_hasScriptedInput = false;
+		}
+
+		void PlayerController::EnterCover(const Engine::Vector3& wallNormal, float sideSpeed) noexcept
+		{
+			Engine::Vector3 normal(wallNormal.x, 0.0f, wallNormal.z);
+			if (normal.LengthSquared() <= MovementEpsilon || !std::isfinite(sideSpeed) || sideSpeed < 0.0f) {
+				return;
+			}
+			normal.Normalize();
+			m_coverNormal = normal;
+			m_coverSideSpeed = sideSpeed;
+			m_isInCover = true;
 		}
 
 		void PlayerController::SetControlEnabled(bool enabled) noexcept
@@ -355,7 +390,7 @@ namespace Game {
 		void PlayerController::DrawDebugUI()
 		{
 			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
-			if (ImGui::Begin("Player Move Debug")) {
+			if (Engine::DebugUI::BeginDebugPanel("主人公", "移動")) {
 				ImGui::Text("状態: %s", m_isGrounded ? "Grounded" : "Falling");
 				ImGui::Text("姿勢: %s%s",
 					m_isCrouching ? "しゃがみ" : "立ち",
@@ -438,8 +473,8 @@ namespace Game {
 					"%.4f")) {
 					SetMaxVerticalDeltaTime(maxDeltaTime);
 				}
+				Engine::DebugUI::EndDebugPanel();
 			}
-			ImGui::End();
 		}
 
 		void PlayerController::ResolveTransform() noexcept

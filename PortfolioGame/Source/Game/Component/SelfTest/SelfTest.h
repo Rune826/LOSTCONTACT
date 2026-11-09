@@ -22,6 +22,7 @@ namespace Game {
 		class EnemyVision;
 		class PlayerCamera;
 		class PlayerController;
+		class PlayerCover;
 		class PlayerFootsteps;
 		class PlayerHiding;
 		class PlayerTranquilizer;
@@ -47,6 +48,7 @@ namespace Game {
 				PlayerHiding* Hiding = nullptr;
 				PlayerTranquilizer* Tranquilizer = nullptr;
 				CharacterFigure* PlayerFigure = nullptr;
+				PlayerCover* Cover = nullptr;
 				PlayerCamera* Camera = nullptr;
 				std::vector<EnemyRefs> Enemies;	// [0]=鬼A（検証中は端へ退かす）、[1]=鬼B（検証に使う）
 				StageFlow* Stage = nullptr;
@@ -68,6 +70,9 @@ namespace Game {
 				NoFill,			// 一定時間、気づきゲージが溜まらないことを確かめる。
 				Speed,			// 主人公の移動の速さを測る。
 				FigureHeight,	// 見た目の人型の背丈（立ち・しゃがみ）と、歩き・走りで足の裏が床から浮かないことを確かめる。
+				CoverEnter,		// 壁へ押し続けるとカバーに入り、背中を壁に付けて壁と反対を向くことを確かめる。
+				CoverSlide,		// カバー中は壁に沿って横にだけ動き（足音なし）、壁の端で止まることを確かめる。
+				CoverLowExit,	// 低い物陰ではしゃがんでカバーし、離れる方へ入力すると抜けて姿勢が戻ることを確かめる。
 				ChaseEscape,	// 追跡されてから走ると、鬼との距離が開くことを確かめる。
 				Capture,		// 追跡中に立ち止まると捕まることを確かめる。
 				NoiseRange,		// 足音の物音が、決めた半径の内側には届き、外側には届かないことを確かめる。

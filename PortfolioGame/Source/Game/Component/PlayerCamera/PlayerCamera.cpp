@@ -512,7 +512,7 @@ namespace Game {
 		void PlayerCamera::DrawDebugUI()
 		{
 			// LateUpdateで確定した結果だけを表示し、UI描画がカメラ位置を変えないようにする。
-			if (ImGui::Begin("Player Camera Debug")) {
+			if (Engine::DebugUI::BeginDebugPanel("主人公", "カメラ")) {
 				ImGui::Text(
 					"軌道角: Yaw %.1f度 / Pitch %.1f度",
 					DirectX::XMConvertToDegrees(m_orbitYaw),
@@ -537,8 +537,8 @@ namespace Game {
 				if (ImGui::Checkbox("壁回避を有効", &isAvoidanceEnabled)) {
 					SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
 				}
+				Engine::DebugUI::EndDebugPanel();
 			}
-			ImGui::End();
 		}
 	} // namespace Component
 } // namespace Game

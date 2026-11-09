@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <d3d11.h>
 #include <functional>
+#include <string>
 #include <vector>
 #include "../Application/Application.h"
 
@@ -30,6 +31,12 @@ namespace Engine {
 		static ImFont* m_overlayTitleFont;
 		static ImFont* m_overlayInstructionFont;
 		static bool m_mouseInputEnabled;
+		// Debug表示をまとめる1枚の窓。タブ（グループ）の一覧は、前のフレームに見出しを描こうとしたグループから作る。
+		static bool m_isDebugWindowVisible;
+		static bool m_isDebugHostOpen;
+		static std::vector<std::string> m_debugGroups;
+		static std::vector<std::string> m_frameDebugGroups;
+		static std::string m_selectedDebugGroup;
 
 		// 両リストで登録・解除・安全な走査手順を共通化する。
 		static DebugFunctionId RegisterFunction(
@@ -52,6 +59,13 @@ namespace Engine {
 
 		// 登録済み関数を解除する。未登録IDや終了後の呼び出しは何もしない。
 		static void UnregisterDebugFunction(DebugFunctionId id) noexcept;
+
+		// デバッグ表示関数の中で使う。Debugビルドの表示は画面右の1枚の「デバッグ」窓にまとめ、
+		// group（「全体」「主人公」「鬼A」など）ごとのタブの中に、section（見出し）付きで並べる。
+		// groupのタブが選ばれていて窓が開いている時だけtrueを返すので、その時だけ中身を描いてEndDebugPanelを呼ぶ。
+		// 窓はF1で出し入れできる。床の上の目印など、窓の外へ描く物はこの戻り値に関係なく描いてよい。
+		static bool BeginDebugPanel(const char* group, const char* section);
+		static void EndDebugPanel();
 
 		// ゲーム画面へ重ねる製品表示を登録し、Debug Windowより先に描画する。
 		static DebugFunctionId RegisterOverlayFunction(
