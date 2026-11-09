@@ -83,6 +83,12 @@ namespace Game {
 			// 企画書「カバー（初版の値）」：端で構えると体を端の外へ出す。出す距離32、0.15秒。
 			constexpr float SpecCoverLeanDistance = 32.0f;
 			constexpr float CoverLeanCheckSeconds = 0.4f;
+			// 企画書「カバー（初版の値）」：カバー中は腰を落とす（見た目の背丈が立ちの90より低い）。
+			constexpr float CoverMaxFigureHeight = 80.0f;
+			constexpr float CoverMinFigureHeight = 55.0f;
+			// 向きを変える間に、壁の方（北）を向いてよい上限（正面と北の内積）。
+			constexpr float CoverTurnMaxWallFacing = 0.1f;
+			constexpr float CoverTurnSeconds = 0.6f;
 			// 壁の向こう（北東）から主人公の止まる所を向いて立つ鬼。端で止まった主人公への視線は壁の端に掛かる。
 			const Engine::Vector3 CoverWatcherPosition(250.0f, 0.0f, 330.0f);
 			constexpr float CoverHiddenWatchSeconds = 1.0f;
@@ -300,6 +306,10 @@ namespace Game {
 				// 鬼は止めたまま、壁の端で止まる主人公（およそ(215,202)）の方を向かせる。
 				const Engine::Vector3 toPlayer = Engine::Vector3(215.0f, 0.0f, 202.0f) - CoverWatcherPosition;
 				PlaceEnemy(EnemyB, CoverWatcherPosition, std::atan2(toPlayer.x, toPlayer.z), true);
+				PlacePlayer(CoverStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "カバー中に向きを変える時は、壁の側を向かずに反対側を回る", CaseKind::CoverTurn, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
@@ -809,10 +819,13 @@ namespace Game {
 					const bool inCover = player->IsInCover();
 					const bool gapOk = std::abs(gap) <= CoverGapTolerance;
 					const bool facingOk = std::abs(forward.x) >= 0.98f;	// 壁（東西に伸びる）に沿った向き
-					FinishCase(!m_toggleResult && inCover && gapOk && facingOk,
+					const float height = m_targets.PlayerFigure->GetHeadTopHeight();
+					const bool lowOk = height <= CoverMaxFigureHeight && height >= CoverMinFigureHeight;
+					FinishCase(!m_toggleResult && inCover && gapOk && facingOk && lowOk,
 						std::string(m_toggleResult ? "0.1 秒で入ってしまった" : "0.1 秒ではまだ入らない") +
 						(inCover ? Format("、%.1f 秒でカバー中", m_caseTime) : "、カバーに入らない") +
-						Format("、体と壁の隙間 %.1f、向き (%.2f, ", gap, forward.x) + Format("%.2f)", forward.z));
+						Format("、体と壁の隙間 %.1f、向き (%.2f, ", gap, forward.x) + Format("%.2f)", forward.z) +
+						Format("、腰を落とした背丈 %.1f", height));
 				}
 				break;
 			}
@@ -960,6 +973,44 @@ namespace Game {
 					else if (m_phaseTime >= CoverSpottedTimeout) {
 						FinishCase(false, Format("端で止まっている間の気づきの最大 %.2f", m_recordedDistance) +
 							Format("。体を出しても %.1f 秒見えない", m_phaseTime));
+					}
+				}
+				break;
+			}
+			case CaseKind::CoverTurn: {
+				PlayerController* player = m_targets.PlayerControl;
+				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+				// 段階0: 北へ押して入る → 1: 西へ動いて西を向く → 2: 東へ入力して向きを変える間、北（壁）をどれだけ向いたかを見る。
+				if (m_phase == 0) {
+					if (player->IsInCover()) {
+						player->SetScriptedInput(0.0f, -1.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "カバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phase == 1 && m_phaseTime >= 0.5f) {
+					m_toggleResult = forward.x <= -0.98f;	// 西を向いている
+					player->SetScriptedInput(0.0f, 1.0f, false, true);
+					m_maximumAwareness = -1.0f;	// 向きを変える間の、正面と北（壁の方）の内積の最大
+					m_shotTime = -1.0f;			// 南（壁の外）を最も向いた度合い
+					m_phase = 2;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 2) {
+					m_maximumAwareness = (std::max)(m_maximumAwareness, forward.z);
+					m_shotTime = (std::max)(m_shotTime, -forward.z);
+					if (m_phaseTime >= CoverTurnSeconds) {
+						const bool eastOk = forward.x >= 0.98f;
+						const bool outsideOk = m_maximumAwareness <= CoverTurnMaxWallFacing && m_shotTime >= 0.9f;
+						FinishCase(m_toggleResult && eastOk && outsideOk,
+							std::string(m_toggleResult ? "西を向いてから" : "西を向かずに") +
+							Format("東へ向きを変えた（東 %.2f）。", forward.x) +
+							Format("途中で壁（北）を向いた度合いの最大 %.2f、壁の外（南）を向いた度合いの最大 %.2f", m_maximumAwareness, m_shotTime));
 					}
 				}
 				break;

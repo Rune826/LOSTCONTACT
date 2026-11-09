@@ -177,8 +177,17 @@ namespace Game {
 						currentForward.z);
 				}
 
-				const float yawDelta = DirectX::XMScalarModAngle(
+				float yawDelta = DirectX::XMScalarModAngle(
 					targetYaw - currentYaw);
+				// カバー中に大きく向きを変える時は、壁の側ではなく反対側（壁の外向き）を通って回る。
+				// 外向きへ回る向きと逆回りになっていれば、反対回りに直す。
+				if (m_isInCover && !m_isAiming && std::abs(yawDelta) > Engine::PI * 0.5f) {
+					const float towardOutside = DirectX::XMScalarModAngle(
+						std::atan2(m_coverNormal.x, m_coverNormal.z) - currentYaw);
+					if (yawDelta * towardOutside < 0.0f) {
+						yawDelta += yawDelta < 0.0f ? 2.0f * Engine::PI : -2.0f * Engine::PI;
+					}
+				}
 				const float maxTurnStep = m_turnSpeed * deltaTime;
 				const float turnStep = std::clamp(
 					yawDelta,

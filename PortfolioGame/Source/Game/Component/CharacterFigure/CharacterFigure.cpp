@@ -28,6 +28,8 @@ namespace Game {
 			constexpr float WalkCycleLength = 70.0f;
 			constexpr float RunCycleLength = 120.0f;
 			constexpr float CrouchCycleLength = 46.0f;
+			// カバー中に腰を落とす深さ（しゃがみを1とした割合）。
+			constexpr float CoverCrouchDepth = 0.6f;
 			// 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
 			// 影は床（Y=0）と重ならないよう、少しだけ浮かせる。
@@ -175,12 +177,13 @@ namespace Game {
 			const float s = std::sin(m_gaitPhase);
 			const float c = std::cos(m_gaitPhase);
 			const float run = m_run;
-			const float crouch = m_crouch;
+			// カバー中（構えていない時）は、壁が高くても腰を落とした姿勢にする（低い物陰ではもともとしゃがんでいる）。
+			const float coverLean = m_cover * (1.0f - m_aim);
+			const float crouch = (std::max)(m_crouch, CoverCrouchDepth * coverLean);
 			const float move = m_move;
 
 			// 脚：ももを前後に振り、前へ運ぶ間だけひざを曲げる。しゃがむと、もも・ひざを大きく曲げた姿勢を基準にする。
 			// カバー中も進む向きを向いて歩くので、脚の運びは同じ。
-			const float cover = m_cover;
 			const float thighAmplitude = move * Lerp(Lerp(0.42f, 0.75f, run), 0.32f, crouch);
 			const float kneeAmplitude = move * Lerp(Lerp(0.6f, 1.3f, run), 0.45f, crouch);
 			const float baseThigh = -1.35f * crouch;
@@ -203,20 +206,29 @@ namespace Game {
 			At(pose, Joint::ElbowL).x = elbow;
 			At(pose, Joint::ElbowR).x = elbow;
 
-			// カバー：肩を付けている壁の側へ体を少し寄りかからせ、壁側の腕を開いて手を壁に添える。構え中はやめる。
-			const float lean = cover * (1.0f - m_aim);
-			if (lean > 0.0f && m_player && m_transform) {
-				// 壁が体の右（+1）か左（-1）か。体の右は、正面(+Z)を回した向きから求める。
+			// カバー：腰を落としたまま前かがみになり、壁の側へ体を寄りかからせて、壁側の手を顔の前で壁に付ける。
+			// もう片方の腕は体の前へ下ろす。構え中はやめる。
+			if (coverLean > 0.0f && m_player && m_transform) {
+				// 壁が体の右（+1）か左（-1）か。向きを変える途中（壁の外を向いている時）は0になり、左右が滑らかに入れ替わる。
 				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
 				const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
-				const float wallSide = (-m_player->GetCoverNormal()).Dot(right) >= 0.0f ? 1.0f : -1.0f;
+				const float wallSide = std::clamp((-m_player->GetCoverNormal()).Dot(right), -1.0f, 1.0f);
 				// Zを正に回すと上を向いた骨は左（-X）へ倒れるので、右へ寄りかかる時は負にする。
-				At(pose, Joint::Spine).z -= 0.12f * wallSide * lean;
-				At(pose, Joint::Head).z += 0.06f * wallSide * lean;
-				const Joint wallShoulder = wallSide > 0.0f ? Joint::ShoulderR : Joint::ShoulderL;
-				const Joint wallElbow = wallSide > 0.0f ? Joint::ElbowR : Joint::ElbowL;
-				At(pose, wallShoulder) = Lerp(At(pose, wallShoulder), Engine::Vector3(-0.35f, 0.0f, 0.45f * wallSide), lean);
-				At(pose, wallElbow) = Lerp(At(pose, wallElbow), Engine::Vector3(-0.5f, 0.0f, 0.0f), lean);
+				At(pose, Joint::Spine).x += 0.15f * coverLean;
+				At(pose, Joint::Spine).z -= 0.18f * wallSide * coverLean;
+				At(pose, Joint::Head).x -= 0.12f * coverLean;
+				At(pose, Joint::Head).z += 0.1f * wallSide * coverLean;
+				// 右腕・左腕それぞれ、壁側なら壁に手を付ける形、反対側なら前へ下ろす形へ、壁の側の度合いで寄せる。
+				const float rightWall = (std::max)(0.0f, wallSide) * coverLean;
+				const float leftWall = (std::max)(0.0f, -wallSide) * coverLean;
+				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), Engine::Vector3(-0.95f, 0.0f, 0.3f), rightWall);
+				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), Engine::Vector3(-1.3f, 0.0f, 0.0f), rightWall);
+				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), Engine::Vector3(-0.35f, 0.0f, 0.05f), rightWall);
+				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), Engine::Vector3(-0.7f, 0.0f, 0.0f), rightWall);
+				At(pose, Joint::ShoulderL) = Lerp(At(pose, Joint::ShoulderL), Engine::Vector3(-0.95f, 0.0f, -0.3f), leftWall);
+				At(pose, Joint::ElbowL) = Lerp(At(pose, Joint::ElbowL), Engine::Vector3(-1.3f, 0.0f, 0.0f), leftWall);
+				At(pose, Joint::ShoulderR) = Lerp(At(pose, Joint::ShoulderR), Engine::Vector3(-0.35f, 0.0f, -0.05f), leftWall);
+				At(pose, Joint::ElbowR) = Lerp(At(pose, Joint::ElbowR), Engine::Vector3(-0.7f, 0.0f, 0.0f), leftWall);
 			}
 
 			// 構え：右腕をまっすぐ前へ伸ばして銃を向け、左手を添える。脚の動きはそのまま。

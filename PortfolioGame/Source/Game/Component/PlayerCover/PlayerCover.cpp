@@ -4,14 +4,12 @@
 #include <cmath>
 
 #include "../PlayerController/PlayerController.h"
-#include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 	namespace Component {
@@ -39,12 +37,6 @@ namespace Game {
 			// 入る前の向きの横成分がこれより小さければ、入る前の体の向きで向く側を決める。
 			constexpr float FacingInputThreshold = 0.05f;
 
-			constexpr const char* CoverPrompt = "カバー中";
-			// 「E 隠れる」と重ならないよう、その少し上に出す（画面高720pxでの値）。
-			constexpr float PromptBottomMargin = 134.0f;
-			constexpr ImU32 PromptColor = IM_COL32(255, 255, 255, 240);
-			constexpr ImU32 PromptOutlineColor = IM_COL32(0, 0, 0, 220);
-
 			Engine::Vector3 TangentOf(const Engine::Vector3& normal) noexcept
 			{
 				return Engine::Vector3(normal.z, 0.0f, -normal.x);
@@ -66,10 +58,6 @@ namespace Game {
 				SetActive(false);
 				return;
 			}
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
-				[this]() {
-					DrawOverlay();
-				});
 		}
 
 		void PlayerCover::Update(float deltaTime)
@@ -162,8 +150,6 @@ namespace Game {
 
 		void PlayerCover::Uninit()
 		{
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
 			m_controller = nullptr;
 			m_transform = nullptr;
 			m_pushTimer = 0.0f;
@@ -370,36 +356,6 @@ namespace Game {
 				return;
 			}
 			}
-		}
-
-		void PlayerCover::DrawOverlay()
-		{
-			if (!IsActive() || !IsInCover() || !ImGui::GetCurrentContext()) {
-				return;
-			}
-			ImGuiViewport* viewport = ImGui::GetMainViewport();
-			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-			if (!viewport || !drawList || viewport->Size.x <= 0.0f || viewport->Size.y <= 0.0f) {
-				return;
-			}
-			ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
-			if (!font) {
-				font = ImGui::GetFont();
-			}
-			const float scale = Utility::GetUiScale();
-			const float fontSize = font->FontSize * scale;
-			const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, CoverPrompt);
-			const ImVec2 position(
-				viewport->Pos.x + (viewport->Size.x - textSize.x) * 0.5f,
-				viewport->Pos.y + viewport->Size.y - PromptBottomMargin * scale - textSize.y);
-			const ImVec2 outlineOffsets[] = {
-				ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f) };
-			for (const ImVec2& offset : outlineOffsets) {
-				drawList->AddText(font, fontSize,
-					ImVec2(position.x + offset.x * scale, position.y + offset.y * scale),
-					PromptOutlineColor, CoverPrompt);
-			}
-			drawList->AddText(font, fontSize, position, PromptColor, CoverPrompt);
 		}
 	} // namespace Component
 } // namespace Game

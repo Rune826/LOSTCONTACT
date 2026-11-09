@@ -19,7 +19,7 @@ namespace Game {
 		// 壁・柱・箱・ロッカー（Wallレイヤー）へ向かって移動入力を押し続けると（走っている間は除く）、肩を壁に付けてカバーに入る。
 		// カバー中はPlayerControllerが壁に沿って動かして進む向きを向かせ、このComponentが体が全部壁の陰に入る所で止める。
 		// 壁の端で構えると端の外へ体を出し、腰の高さの箱で構えると立ち上がって狙える。構えを離すと元のカバーへ戻る。
-		// 壁の途中で構えた時、離れる方へ入力した時、操作が止まった時（隠れる・決着）は抜ける。カバー中は画面下に「カバー中」を出す。
+		// 壁の途中で構えた時、離れる方へ入力した時、操作が止まった時（隠れる・決着）は抜ける。カバー中という状態の表示は出さない（見た目の姿勢で分かる）。
 		// 入る判定は同じフレームのPlayerController::Updateが決めた入力の向きを読むので、PlayerControllerの直後に追加する。
 		class PlayerCover final : public Engine::Component::Component {
 		public:
@@ -63,7 +63,6 @@ namespace Game {
 			void Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input);
 			void Exit();
 			void UpdateAim(float deltaTime);
-			void DrawOverlay();
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
@@ -83,7 +82,6 @@ namespace Game {
 			AimState m_aimState = AimState::None;
 			Engine::Vector3 m_coverPosition = Engine::Vector3::Zero;
 			float m_leanBlend = 0.0f;
-			std::uint64_t m_overlayFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game
