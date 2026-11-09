@@ -99,13 +99,16 @@ namespace Game {
 			// 麻酔銃を構えているか。構え中は走れず、止まっていてもカメラの向きへ向き直る（横歩きになる）。
 			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
 			bool IsAiming() const noexcept { return m_isAiming; }
-			// カバー（壁に背を付けている）。wallNormalは壁の外向きの水平な向き。カバー中は走れず、
-			// 移動入力のうち壁に沿った成分だけでsideSpeedの速さで横に動き、壁と反対（wallNormal）を向く。
-			// 入る・出るの判定と壁の端で止める処理はPlayerCoverが行う。
-			void EnterCover(const Engine::Vector3& wallNormal, float sideSpeed) noexcept;
-			void ExitCover() noexcept { m_isInCover = false; }
+			// カバー（壁に肩を付けている）。wallNormalは壁の外向きの水平な向き、facingは壁に沿って向く向き。
+			// カバー中は走れず、移動入力のうち壁に沿った成分だけでsideSpeedの速さで動き、動いた向きを向く（構え中はカメラの向き）。
+			// 入る・出るの判定、壁の端で止める処理、端や低い物陰からの構えはPlayerCoverが行う。
+			void EnterCover(const Engine::Vector3& wallNormal, const Engine::Vector3& facing, float sideSpeed) noexcept;
+			void ExitCover() noexcept { m_isInCover = false; m_isCoverMovementLocked = false; }
 			bool IsInCover() const noexcept { return m_isInCover; }
 			const Engine::Vector3& GetCoverNormal() const noexcept { return m_coverNormal; }
+			const Engine::Vector3& GetCoverFacing() const noexcept { return m_coverFacing; }
+			// trueの間はカバー中でも動かない（端から体を出して構えている間など）。
+			void SetCoverMovementLocked(bool locked) noexcept { m_isCoverMovementLocked = locked; }
 			// 直前のUpdateで入力された移動の向き（世界の水平で長さ1）。入力が無ければ0。カバーの出入りの判定に使う。
 			const Engine::Vector3& GetMoveInputDirection() const noexcept { return m_moveInputDirection; }
 
@@ -143,6 +146,8 @@ namespace Game {
 			bool m_isAiming = false;
 			bool m_isInCover = false;
 			Engine::Vector3 m_coverNormal = Engine::Vector3::Zero;
+			Engine::Vector3 m_coverFacing = Engine::Vector3::Zero;
+			bool m_isCoverMovementLocked = false;
 			float m_coverSideSpeed = 40.0f;
 			Engine::Vector3 m_moveInputDirection = Engine::Vector3::Zero;
 			// キーボードの代わりに使う移動入力。

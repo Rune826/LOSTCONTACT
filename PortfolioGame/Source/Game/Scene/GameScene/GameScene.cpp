@@ -264,6 +264,9 @@ namespace {
 	constexpr float CoverPushSeconds = 0.2f;
 	constexpr float CoverMaxAngleDegrees = 35.0f;
 	constexpr float CoverSideSpeed = 40.0f;
+	// 壁の端で構えた時に体を出す距離（体の幅30と少し）と、出す・戻すのにかける秒数（構えの視点の切り替えと同じ）。
+	constexpr float CoverLeanDistance = 32.0f;
+	constexpr float CoverLeanSeconds = 0.15f;
 
 	// 企画書「麻酔銃（初版の値）」。
 	constexpr int TranquilizerAmmo = 3;
@@ -627,6 +630,7 @@ namespace Game {
 				auto* cover = m_player->AddComponent<Game::Component::PlayerCover>(pController, PlayerRadius);
 				cover->SetEnterParameters(CoverReach, CoverPushSeconds, DirectX::XMConvertToRadians(CoverMaxAngleDegrees));
 				cover->SetSideSpeed(CoverSideSpeed);
+				cover->SetLeanParameters(CoverLeanDistance, CoverLeanSeconds);
 				// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
 				std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
 					Game::Utility::HumanFigure::CreateGoggleParts();

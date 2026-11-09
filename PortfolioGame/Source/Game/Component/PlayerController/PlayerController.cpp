@@ -93,9 +93,9 @@ namespace Game {
 			// 向き直る先のYaw。構え中はカメラの向き、それ以外は移動する向き。
 			bool hasTargetYaw = false;
 			float targetYaw = 0.0f;
-			// カバー中は壁と反対（壁の外向き）を向き、背中を壁に付ける。
-			if (m_isInCover) {
-				targetYaw = std::atan2(m_coverNormal.x, m_coverNormal.z);
+			// 構え中はカメラの向き、カバー中は壁に沿って進む向きを向く（肩を壁に付ける）。
+			if (m_isInCover && !m_isAiming) {
+				targetYaw = std::atan2(m_coverFacing.x, m_coverFacing.z);
 				hasTargetYaw = true;
 			}
 			else if (m_isAiming) {
@@ -137,12 +137,19 @@ namespace Game {
 							}
 
 							if (m_isInCover) {
-								// 壁に沿った向きの成分だけを使い、横へ一定の速さで動く。壁へ押す・離れる成分では動かない。
+								// 壁に沿った向きの成分だけを使い、一定の速さで動いて、その向きを向く。壁へ押す・離れる成分では動かない。
 								const Engine::Vector3 tangent(m_coverNormal.z, 0.0f, -m_coverNormal.x);
 								const float lateral = moveDirection.Dot(tangent);
-								if (std::abs(lateral) >= CoverSideInputThreshold) {
-									nextPosition += tangent * (lateral > 0.0f ? 1.0f : -1.0f) *
+								if (!m_isCoverMovementLocked && std::abs(lateral) >= CoverSideInputThreshold) {
+									m_coverFacing = tangent * (lateral > 0.0f ? 1.0f : -1.0f);
+									if (!m_isAiming) {
+										targetYaw = std::atan2(m_coverFacing.x, m_coverFacing.z);
+									}
+									nextPosition += m_coverFacing *
 										(m_isCrouching ? (std::min)(m_coverSideSpeed, m_crouchSpeed) : m_coverSideSpeed) * deltaTime;
+								}
+								else if (!m_isAiming) {
+									targetYaw = std::atan2(m_coverFacing.x, m_coverFacing.z);
 								}
 							}
 							else {
@@ -227,19 +234,26 @@ namespace Game {
 			m_isAiming = false;
 			m_isInCover = false;
 			m_coverNormal = Engine::Vector3::Zero;
+			m_coverFacing = Engine::Vector3::Zero;
+			m_isCoverMovementLocked = false;
 			m_moveInputDirection = Engine::Vector3::Zero;
 			m_hasScriptedInput = false;
 		}
 
-		void PlayerController::EnterCover(const Engine::Vector3& wallNormal, float sideSpeed) noexcept
+		void PlayerController::EnterCover(
+			const Engine::Vector3& wallNormal, const Engine::Vector3& facing, float sideSpeed) noexcept
 		{
 			Engine::Vector3 normal(wallNormal.x, 0.0f, wallNormal.z);
 			if (normal.LengthSquared() <= MovementEpsilon || !std::isfinite(sideSpeed) || sideSpeed < 0.0f) {
 				return;
 			}
 			normal.Normalize();
+			// 向きは壁に沿った2方向のうち、facingに近い方にそろえる。
+			const Engine::Vector3 tangent(normal.z, 0.0f, -normal.x);
 			m_coverNormal = normal;
+			m_coverFacing = tangent.Dot(facing) >= 0.0f ? tangent : -tangent;
 			m_coverSideSpeed = sideSpeed;
+			m_isCoverMovementLocked = false;
 			m_isInCover = true;
 		}
 
