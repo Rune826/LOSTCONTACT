@@ -394,6 +394,10 @@ namespace Game {
 				}
 				else if (HearNoise(noisePosition)) {
 					// 調べている間に聞こえた新しい物音の地点へ行き先を変える。立ち止まり直しはしない。
+					// 同じ物音は2フレーム聞こえるので、行き先が実際に変わった時だけ数える。
+					if (Engine::Vector3::DistanceSquared(noisePosition, m_investigateTarget) > 1.0f) {
+						++m_investigateRetargets;
+					}
 					m_investigateTarget = noisePosition;
 				}
 				break;
@@ -413,6 +417,11 @@ namespace Game {
 			const MoveResult result = MoveTowards(
 				m_investigateTarget, m_patrolSpeed, LostPositionArriveDistance, true, true, deltaTime);
 			if (result != MoveResult::Moving) {
+				m_lastInvestigateReport.HasValue = true;
+				m_lastInvestigateReport.Arrived = result == MoveResult::Arrived;
+				m_lastInvestigateReport.Target = m_investigateTarget;
+				m_lastInvestigateReport.EndPosition = m_transform->GetPosition();
+				m_lastInvestigateReport.Retargets = m_investigateRetargets;
 				EnterSearch();
 			}
 		}
@@ -428,6 +437,9 @@ namespace Game {
 			m_state = State::Investigate;
 			m_investigateTarget = noisePosition;
 			m_reactTimer = 0.0f;
+			m_investigateRetargets = 0;
+			// 記録は直前の「調べる」1回分だけにする（前に調べた時の記録を、今回の結果と取り違えない）。
+			m_lastInvestigateReport = InvestigateReport{};
 			m_searchPoints.clear();
 			ResetProgress();
 		}

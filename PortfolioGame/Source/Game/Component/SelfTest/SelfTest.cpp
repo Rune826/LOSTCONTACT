@@ -26,6 +26,7 @@
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
+#include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
 
@@ -210,6 +211,8 @@ namespace Game {
 				}
 			}
 			BuildCases();
+			// 検証の間は、手で触ったキーボード・マウスの入力を読まない（主人公の操作は検証側の差し替え入力だけで決める）。
+			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			// 開始直後から鬼を止め、検証の配置を始めるまで勝手に動かないようにする。
 			ParkEnemies();
 			Engine::LogInfo("自己検証を開始します。");
@@ -230,6 +233,8 @@ namespace Game {
 				return;
 			}
 			m_caseTime += deltaTime;
+			++m_caseFrames;
+			m_caseMaxDeltaTime = (std::max)(m_caseMaxDeltaTime, deltaTime);
 			UpdateCase(deltaTime);
 		}
 
@@ -238,6 +243,7 @@ namespace Game {
 			if (m_targets.PlayerControl) {
 				m_targets.PlayerControl->ClearScriptedInput();
 			}
+			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(false);
 			m_targets = Targets{};
 			m_cases.clear();
 		}
@@ -372,7 +378,15 @@ namespace Game {
 			// 鬼Bの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
 			// 鬼は北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（主人公の後ろから北向き）に頭上の「？」が映る。
 			m_cases.push_back({ "物音を聞いた鬼は調べに行き、捜索して巡回へ戻る", CaseKind::Investigate, [this]() {
+				m_investigateStartState = static_cast<int>(m_targets.Enemies[EnemyB].Controller->GetState());
+				m_investigateMinimum = 1.0e9f;
+				m_investigateEndDistance = -1.0f;
+				m_investigateTargetGap = -1.0f;
+				m_investigateArrived = false;
+				m_investigateRetargets = 0;
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 600.0f), FaceForward, false);
+				// 停止の入力をはっきり与える（足音を出さず、鬼の行き先を変えない）。
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_noisePosition = Engine::Vector3(300.0f, 0.0f, 300.0f);
@@ -513,8 +527,12 @@ namespace Game {
 					enemy.Vision->SetTarget(m_targets.Player);
 				}
 			}
+			// 前の項目で出た物音（足音など）を、次の項目へ持ち越さない。
+			Game::Manager::NoiseManager::Instance().Clear();
 			// 配置の中で出入りの結果を記録する項目があるので、配置より前に消しておく。
 			m_toggleResult = false;
+			m_caseFrames = 0;
+			m_caseMaxDeltaTime = 0.0f;
 			if (current.Setup) {
 				current.Setup();
 			}
@@ -644,9 +662,24 @@ namespace Game {
 				break;
 			case CaseKind::Investigate: {
 				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
-				m_minimumDistance = (std::min)(m_minimumDistance,
-					HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition));
+				const float distance = HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition);
+				m_minimumDistance = (std::min)(m_minimumDistance, distance);	// 捜索の間も含めた最小（参考）
 				const EnemyController::State state = enemy->GetState();
+				if (state == EnemyController::State::Investigate) {
+					m_investigateMinimum = (std::min)(m_investigateMinimum, distance);
+				}
+				// 失敗した時に原因を追えるよう、調べ終えた理由と、項目を始めた時の鬼の状態・遅いフレームを結果に残す。
+				const auto details = [this]() {
+					return Format("（調べている間に最も近づいた距離 %.1f", m_investigateMinimum) +
+						Format("、調べ終えた時の距離 %.1f", m_investigateEndDistance) +
+						(m_investigateArrived ? "・着いた" : "・阻まれた") +
+						Format("、行き先と音の地点のずれ %.1f", m_investigateTargetGap) +
+						Format("、行き先を変えた回数 %.0f", static_cast<double>(m_investigateRetargets)) +
+						Format("、捜索も含めた最小 %.1f", m_minimumDistance) +
+						Format("、始めた時の鬼の状態 %.0f", static_cast<double>(m_investigateStartState)) +
+						Format("、%.0f フレーム", static_cast<double>(m_caseFrames)) +
+						Format("・最長 %.3f 秒）", m_caseMaxDeltaTime);
+				};
 				// 段階0: 調べ始める → 段階1: 捜索へ移る → 段階2: 巡回へ戻る。
 				if (m_phase == 0 && state == EnemyController::State::Investigate) {
 					m_phase = 1;
@@ -655,18 +688,28 @@ namespace Game {
 				else if (m_phase == 1 && state == EnemyController::State::Search) {
 					m_phase = 2;
 					m_phaseTime = m_caseTime;			// 捜索へ移った時刻
+					// 着いて捜索へ移ったのか、阻まれて移ったのか。行き先は鳴らした音の地点のままだったか。
+					const EnemyController::InvestigateReport& report = enemy->GetLastInvestigateReport();
+					m_investigateArrived = report.HasValue && report.Arrived;
+					m_investigateEndDistance = HorizontalDistance(report.EndPosition, m_noisePosition);
+					m_investigateTargetGap = HorizontalDistance(report.Target, m_noisePosition);
+					m_investigateRetargets = report.Retargets;
 				}
 				else if (m_phase == 2 && state == EnemyController::State::Patrol) {
-					FinishCase(m_minimumDistance <= InvestigateArriveTolerance,
+					// 合格は「音の地点へ歩いて着いた」時だけ。捜索で近くを通っただけでは数えない。
+					const bool arrivedOk = m_investigateArrived && m_investigateTargetGap >= 0.0f &&
+						m_investigateTargetGap <= 1.0f && m_investigateEndDistance <= InvestigateArriveTolerance;
+					FinishCase(arrivedOk,
 						Format("%.2f 秒で調べ始め、%.1f 秒で捜索へ、", m_recordedDistance, m_phaseTime) +
-						Format("%.1f 秒で巡回へ戻った。音の地点まで最も近づいた距離 %.1f", m_caseTime, m_minimumDistance));
+						Format("%.1f 秒で巡回へ戻った。", m_caseTime) +
+						Format("音の地点の %.1f まで歩いて", m_investigateEndDistance) +
+						(m_investigateArrived ? "着いた" : "阻まれた") + details());
 				}
 				else if (m_phase == 0 && m_caseTime >= SpecHearingReactSeconds) {
-					FinishCase(false, Format("%.2f 秒たっても物音に反応しない", m_caseTime));
+					FinishCase(false, Format("%.2f 秒たっても物音に反応しない", m_caseTime) + details());
 				}
 				else if (m_caseTime >= InvestigateTimeout) {
-					FinishCase(false, Format("%.1f 秒で終わらない（段階 %.0f、最も近づいた距離 %.1f）",
-						m_caseTime, static_cast<double>(m_phase), m_minimumDistance));
+					FinishCase(false, Format("%.1f 秒で終わらない（段階 %.0f）", m_caseTime, static_cast<double>(m_phase)) + details());
 				}
 				break;
 			}

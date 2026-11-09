@@ -123,6 +123,11 @@ namespace Engine {
 			directInput.GetKeyBuffer();
 			directInput.GetMouseState();
 
+			// 実際の入力を止めている間は、マウスの移動量も捨てる（ボタンとキーは下で押していない扱いにする）。
+			if (m_isDeviceInputBlocked) {
+				directInput.ClearMouseDelta();
+			}
+
 			// ロック・再配置でOSカーソルが跳ねた分をカメラの視点移動へ混ぜない。
 			if (m_ignoreNextMouseDelta) {
 				directInput.ClearMouseDelta();
@@ -140,7 +145,7 @@ namespace Engine {
 
 			// キーボード256個分の状態を更新する。
 			for (int index = 0; index < 256; ++index) {
-				const bool pressed =
+				const bool pressed = !m_isDeviceInputBlocked &&
 					directInput.CheckKeyBufferPress(index);
 				UpdateKeyStates(m_keys[index], pressed, now);
 			}
@@ -148,15 +153,15 @@ namespace Engine {
 			// マウスの左右・中央ボタンを更新する。
 			UpdateKeyStates(
 				m_mouseButtons[LEFT],
-				directInput.GetMouseLButtonCheck(),
+				!m_isDeviceInputBlocked && directInput.GetMouseLButtonCheck(),
 				now);
 			UpdateKeyStates(
 				m_mouseButtons[RIGHT],
-				directInput.GetMouseRButtonCheck(),
+				!m_isDeviceInputBlocked && directInput.GetMouseRButtonCheck(),
 				now);
 			UpdateKeyStates(
 				m_mouseButtons[CENTER],
-				directInput.GetMouseCButtonCheck(),
+				!m_isDeviceInputBlocked && directInput.GetMouseCButtonCheck(),
 				now);
 		}
 
@@ -200,6 +205,15 @@ namespace Engine {
 				return 0;
 			}
 			return m_keys[keyCode].lastHoldTime;
+		}
+
+		void InputManager::SetDeviceInputBlocked(bool blocked) noexcept
+		{
+			m_isDeviceInputBlocked = blocked;
+			// 止めた時にマウスを取り込んでいたら放す（止めている間はクリックで取り込み直さない）。
+			if (blocked) {
+				SetMouseLocked(false);
+			}
 		}
 
 		void InputManager::SetMouseLocked(bool locked) noexcept

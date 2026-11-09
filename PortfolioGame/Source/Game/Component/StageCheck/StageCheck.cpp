@@ -18,6 +18,7 @@
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
+#include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
 
 namespace Game {
@@ -72,8 +73,9 @@ namespace Game {
 					return;
 				}
 			}
-			// 検査の間、キーボードで主人公が動かないよう、止まった入力を与え続ける。
+			// 検査の間、キーボードで主人公が動かないよう、止まった入力を与え続け、実際の入力も読まない。
 			m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			Engine::LogInfo("ステージの検査を開始します。");
 			CheckReachability();
 		}
@@ -107,6 +109,7 @@ namespace Game {
 			if (m_targets.PlayerControl) {
 				m_targets.PlayerControl->ClearScriptedInput();
 			}
+			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(false);
 			m_targets = {};
 		}
 

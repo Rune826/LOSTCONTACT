@@ -146,6 +146,16 @@ namespace Game {
 			std::uint64_t m_startPlayRequests = 0;
 			std::uint64_t m_startPlayed = 0;
 			float m_minimumDistance = 0.0f;
+			// 項目ごとのフレーム数と、1フレームの経過時間の最大（遅いフレームが結果に効いたかを見る）。
+			int m_caseFrames = 0;
+			float m_caseMaxDeltaTime = 0.0f;
+			// 物音を調べる項目。項目を始めた時の鬼の状態、調べている間に一番近づいた距離、調べ終えた時の記録。
+			int m_investigateStartState = 0;
+			float m_investigateMinimum = 0.0f;
+			float m_investigateEndDistance = 0.0f;
+			float m_investigateTargetGap = 0.0f;
+			bool m_investigateArrived = false;
+			int m_investigateRetargets = 0;
 			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
 			bool m_toggleResult = false;
 			bool m_sawChase = false;

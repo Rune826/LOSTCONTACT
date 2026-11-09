@@ -46,6 +46,16 @@ namespace Game {
 
 			State GetState() const noexcept { return m_state; }
 
+			// 直前に「調べる」を終えた時の記録（自己検証・調査用）。着いたのか阻まれたのかと、その時の行き先・位置。
+			struct InvestigateReport {
+				bool HasValue = false;
+				bool Arrived = false;			// false なら阻まれた（一定時間、目標へ近づけなかった）
+				Engine::Vector3 Target = Engine::Vector3::Zero;		// 終えた時の行き先（音の地点）
+				Engine::Vector3 EndPosition = Engine::Vector3::Zero;	// 終えた時の自分の位置
+				int Retargets = 0;				// 調べている間に別の物音で行き先を変えた回数
+			};
+			const InvestigateReport& GetLastInvestigateReport() const noexcept { return m_lastInvestigateReport; }
+
 			// trueの間は移動も向き直りも状態の変化もしない。捕獲後に全ての鬼を止めるために使う。
 			void SetHalted(bool halted) noexcept { m_isHalted = halted; }
 			bool IsHalted() const noexcept { return m_isHalted; }
@@ -159,6 +169,8 @@ namespace Game {
 			// 物音を調べる状態。音の地点と、聞いてから立ち止まっている時間。
 			Engine::Vector3 m_investigateTarget = Engine::Vector3::Zero;
 			float m_reactTimer = 0.0f;
+			int m_investigateRetargets = 0;
+			InvestigateReport m_lastInvestigateReport;
 
 			// 捜索の状態。見て回る地点は捜索を始めた時に、壁の手前までの範囲で決める。
 			std::vector<Engine::Vector3> m_searchPoints;

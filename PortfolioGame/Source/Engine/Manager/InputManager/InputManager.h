@@ -27,6 +27,7 @@ namespace Engine {
 			KeyInfo m_mouseButtons[8]{};	// マウスボタン8個分
 			bool m_isMouseLocked = false;	// カーソルをゲーム画面内へ固定しているか
 			bool m_ignoreNextMouseDelta = false;	// ロック切替やカーソル再配置直後の移動を捨てる
+			bool m_isDeviceInputBlocked = false;	// キーボード・マウスの実際の入力を読まないか
 
 			// シングルトンなのでprivate化
 			InputManager() = default;
@@ -87,6 +88,11 @@ namespace Engine {
 			// 非Foreground時はロックせず、Focusを失った場合はUpdateで自動解除する。
 			void SetMouseLocked(bool locked) noexcept;
 			bool IsMouseLocked() const noexcept { return m_isMouseLocked; }
+
+			// trueの間は、キーボード・マウスの実際の入力を「何も押していない・動かしていない」として扱う。
+			// 自己検証やステージの検査の間に、手で触った入力が結果へ混ざらないようにするために使う。
+			void SetDeviceInputBlocked(bool blocked) noexcept;
+			bool IsDeviceInputBlocked() const noexcept { return m_isDeviceInputBlocked; }
 		};
 	} // namespace Manager
 } // namespace Engine
