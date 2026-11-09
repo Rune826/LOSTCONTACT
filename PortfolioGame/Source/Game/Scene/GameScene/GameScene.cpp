@@ -28,6 +28,7 @@
 #include "../../Component/PlayerCover/PlayerCover.h"
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
+#include "../../Component/PerfProbe/PerfProbe.h"
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
@@ -793,6 +794,11 @@ namespace Game {
 				m_selfTest->AddComponent<Game::Component::StageCheck>(std::move(targets));
 			}
 #endif
+			// --perf 付きで起動した時（Debug・Releaseどちらでも）は、性能の計測を置く。自己検証・ステージの検査とは同時に行わない。
+			if (!m_selfTest && Game::Component::PerfProbe::IsRequested()) {
+				m_selfTest = std::make_unique<GameObject>();
+				m_selfTest->AddComponent<Game::Component::PerfProbe>(m_player->GetComponent<Game::Component::PlayerController>());
+			}
 		}
 		void GameScene::Update(float deltaTime)
 		{

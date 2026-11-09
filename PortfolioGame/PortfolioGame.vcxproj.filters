@@ -99,6 +99,12 @@
     <ClCompile Include="Source\Game\Component\StageCheck\StageCheck.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\PerfProbe\PerfProbe.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Utility\FrameProfiler.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\CharacterFigure\CharacterFigure.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -296,6 +302,9 @@
     <ClInclude Include="Source\Game\Component\StageCheck\StageCheck.h">
       <Filter>Game</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\Component\PerfProbe\PerfProbe.h">
+      <Filter>Game</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Game\Component\CharacterFigure\CharacterFigure.h">
       <Filter>Game</Filter>
     </ClInclude>
@@ -339,6 +348,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Utility\FpsController.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\FrameProfiler.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Utility\DirectInput.h">

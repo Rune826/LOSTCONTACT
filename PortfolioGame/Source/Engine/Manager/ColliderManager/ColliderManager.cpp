@@ -1,12 +1,14 @@
 ﻿#include "ColliderManager.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <functional>
 #include <limits>
 #include <utility>
 
 #include "../../GameObject/GameObject.h"
+#include "../../Utility/FrameProfiler.h"
 
 namespace Engine {
 		namespace Manager {
@@ -41,6 +43,12 @@ namespace Engine {
 				}
 			}
 
+			FrameProfiler& profiler = FrameProfiler::Instance();
+			profiler.Add(FrameProfiler::Counter::Colliders, static_cast<std::uint32_t>(activeColliders.size()));
+			// 大まかな判定で調べる組は、有効なColliderの全組み合わせ（同じGameObject・レイヤーで外す組も含む）。
+			profiler.Add(FrameProfiler::Counter::BroadPairs,
+				static_cast<std::uint32_t>(activeColliders.size() * (activeColliders.size() > 0 ? activeColliders.size() - 1 : 0) / 2));
+
 			// Broad Phase（大まかな判定）:
 			// OBBを包む軽量なAABB判定を使い、負荷の高い詳細判定を行う組を絞り込む。
 			std::vector<Collision::CollisionPair> candidates;
@@ -59,6 +67,8 @@ namespace Engine {
 					}
 				}
 			}
+
+			profiler.Add(FrameProfiler::Counter::NarrowCandidates, static_cast<std::uint32_t>(candidates.size()));
 
 			// Narrow Phase（詳細な判定）:
 			// 候補の形状組み合わせに合う計算を行い、実際に接触するペアだけを残す。
@@ -79,6 +89,8 @@ namespace Engine {
 					CacheContact(contact);
 				}
 			}
+
+			profiler.Add(FrameProfiler::Counter::Contacts, static_cast<std::uint32_t>(currentPairs.size()));
 
 			// 詳細判定を再計算しながら、Trigger以外のめり込みをSolverで解消する。
 			m_collisionSolver.Solve(candidates, m_collisionDetector);
@@ -217,6 +229,8 @@ namespace Engine {
 				return false;
 			}
 
+			FrameProfiler& profiler = FrameProfiler::Instance();
+			profiler.Add(FrameProfiler::Counter::Raycasts);
 			// 登録順に全対象を調べ、距離が短い候補だけを残す。
 			bool found = false;
 			float closestDistance =
@@ -234,6 +248,7 @@ namespace Engine {
 					continue;
 				}
 
+				profiler.Add(FrameProfiler::Counter::RaycastTargets);
 				// Updateより先に呼ばれても、現在のTransform位置で判定する。
 				if (!collider->SyncBounds()) {
 					continue;

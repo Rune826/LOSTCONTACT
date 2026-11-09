@@ -239,6 +239,8 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.cpp" />
     <ClCompile Include="Source\Game\Component\StageCheck\StageCheck.cpp" />
+    <ClCompile Include="Source\Game\Component\PerfProbe\PerfProbe.cpp" />
+    <ClCompile Include="Source\Engine\Utility\FrameProfiler.cpp" />
     <ClCompile Include="Source\Game\Component\CharacterFigure\CharacterFigure.cpp" />
     <ClCompile Include="Source\Game\Utility\HumanFigure.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerCover\PlayerCover.cpp" />
@@ -272,6 +274,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Engine\Component\TextureRenderer\TextureRenderer.h" />
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h" />
     <ClInclude Include="Source\Engine\Utility\FpsController.h" />
+    <ClInclude Include="Source\Engine\Utility\FrameProfiler.h" />
     <ClInclude Include="Source\Engine\Utility\DirectInput.h" />
     <ClInclude Include="Source\Engine\Manager\InputManager\InputManager.h" />
     <ClInclude Include="Source\Engine\Manager\ColliderManager\ColliderManager.h" />
@@ -312,6 +315,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h" />
     <ClInclude Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.h" />
     <ClInclude Include="Source\Game\Component\StageCheck\StageCheck.h" />
+    <ClInclude Include="Source\Game\Component\PerfProbe\PerfProbe.h" />
     <ClInclude Include="Source\Game\Component\CharacterFigure\CharacterFigure.h" />
     <ClInclude Include="Source\Game\Utility\HumanFigure.h" />
     <ClInclude Include="Source\Game\Component\PlayerCover\PlayerCover.h" />

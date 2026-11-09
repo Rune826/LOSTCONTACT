@@ -7,6 +7,7 @@
 #include "../../Engine/Utility/DirectInput.h"
 #include "../../Engine/Utility/DebugUI.h"
 #include "../../Engine/Utility/FpsController.h"
+#include "../../Engine/Utility/FrameProfiler.h"
 #include "../Manager/SceneManager/SceneManager.h"
 #include "../../Engine/Manager/ModelManager/ModelManager.h"
 #include "../../Engine/Manager/ShaderManager/ShaderManager.h"
@@ -50,10 +51,10 @@ namespace Game {
 		// デバッグUIの初期化
 		DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
 
-		// 音の再生。--mute・--selftest・--stagecheck を付けて起動したら、初期化より前に消音して一度も鳴らさない。
+		// 音の再生。--mute・--selftest・--stagecheck・--perf を付けて起動したら、初期化より前に消音して一度も鳴らさない。
 		AudioManager::Instance().SetMuted(
 			HasCommandLineOption(L"--mute") || HasCommandLineOption(L"--selftest") ||
-			HasCommandLineOption(L"--stagecheck"));
+			HasCommandLineOption(L"--stagecheck") || HasCommandLineOption(L"--perf"));
 		AudioManager::Instance().Init();
 
 		// シーンマネージャー初期化
@@ -62,39 +63,69 @@ namespace Game {
 
 	void Game::Update(float deltaTime)
 	{
+		// 各処理の時間は、--perf の計測中だけFrameProfilerが測る（それ以外は何もしない）。
+		using Section = FrameProfiler::Section;
 		// 入力状態は全シーン・コンポーネントが参照する前に、1フレームで一度だけ更新する。
-		InputManager::Instance().Update();
+		{
+			ScopedProfileSection section(Section::Input);
+			InputManager::Instance().Update();
+		}
 
 		// シーンマネージャー更新
-		SceneManager::Instance().Update(deltaTime);
+		{
+			ScopedProfileSection section(Section::SceneUpdate);
+			SceneManager::Instance().Update(deltaTime);
+		}
 
 		// Scene内のTransform更新が終わってからEmitter全体の粒子を一括更新する。
-		EffectManager::Instance().Update(deltaTime);
+		{
+			ScopedProfileSection section(Section::Effect);
+			EffectManager::Instance().Update(deltaTime);
+		}
 
 		// 全GameObjectのTransform更新が終わってから衝突判定とめり込み解消を行う。
-		ColliderManager::Instance().Update();
+		{
+			ScopedProfileSection section(Section::Collision);
+			ColliderManager::Instance().Update();
+		}
 
 		// 衝突解決後の最終Transformを、追従カメラなどへ反映する。
-		GameObjectManager::Instance().LateUpdate(deltaTime);
+		{
+			ScopedProfileSection section(Section::LateUpdate);
+			GameObjectManager::Instance().LateUpdate(deltaTime);
+		}
 
 		// 鳴り終わった音のボイスを片付ける。
-		AudioManager::Instance().Update();
+		{
+			ScopedProfileSection section(Section::Audio);
+			AudioManager::Instance().Update();
+		}
 	}
 
 	void Game::Draw()
 	{
 		// 3Dシーンの後へDebugUIを重ね、最後にバックバッファを画面へ表示する。
-		// レンダリング前処理
-		Renderer::Begin();
+		using Section = FrameProfiler::Section;
+		{
+			ScopedProfileSection section(Section::SceneDraw);
+			// レンダリング前処理
+			Renderer::Begin();
 
-		// シーンマネージャー描画
-		SceneManager::Instance().Draw();
+			// シーンマネージャー描画
+			SceneManager::Instance().Draw();
+		}
 
 		// デバッグUIの描画
-		DebugUI::Render();
+		{
+			ScopedProfileSection section(Section::DebugUI);
+			DebugUI::Render();
+		}
 
-		// レンダリング後処理
-		Renderer::End();
+		// レンダリング後処理（垂直同期を待つ）
+		{
+			ScopedProfileSection section(Section::Present);
+			Renderer::End();
+		}
 	}
 
 	void Game::Uninit()
@@ -139,8 +170,10 @@ namespace Game {
 			static_cast<float>(fpsrate.StartFrame()) / 1'000'000.0f,
 			MaxDeltaTime);
 
+		FrameProfiler::Instance().BeginFrame();
 		Update(deltaTime);	// ゲームの更新処理
 		Draw();				// ゲームの描画処理
+		FrameProfiler::Instance().EndFrame();
 
 		// 規定時間までWAIT
 		fpsrate.EndFrame();

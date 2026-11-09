@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <type_traits>
 #include <utility>
 
 #include "../EnemyController/EnemyController.h"
@@ -397,8 +399,10 @@ namespace Game {
 				return;
 			}
 			MotionTuning& t = m_tuning;
-			// 開いている間は、値を変えたかもしれないので、カバーの体の広がりを毎フレーム測り直す。
-			m_isCoverExtentDirty = true;
+			// 値が変わった時だけ、カバーの体の広がりを測り直す。スライダー・「初期値に戻す」のどれで変えても拾えるよう、
+			// 窓を描く前後の値を丸ごと比べる（MotionTuningはfloatだけを並べた型）。
+			static_assert(std::is_trivially_copyable_v<MotionTuning>);
+			const MotionTuning before = t;
 			if (ImGui::Button("初期値に戻す")) {
 				t = MotionTuning{};
 			}
@@ -440,6 +444,9 @@ namespace Game {
 				ImGui::SliderFloat("腕の振り（走り）", &t.RunArmSwing, 0.0f, 1.5f, "%.2f");
 				ImGui::SliderFloat("腕の振り（しゃがみ）", &t.CrouchArmSwing, 0.0f, 1.5f, "%.2f");
 				ImGui::TreePop();
+			}
+			if (std::memcmp(&before, &t, sizeof(MotionTuning)) != 0) {
+				m_isCoverExtentDirty = true;
 			}
 			ImGui::TreePop();
 		}

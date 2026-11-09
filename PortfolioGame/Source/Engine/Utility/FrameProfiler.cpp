@@ -1,0 +1,155 @@
+#include "FrameProfiler.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Engine {
+	FrameProfiler& FrameProfiler::Instance()
+	{
+		static FrameProfiler instance;
+		return instance;
+	}
+
+	void FrameProfiler::BeginFrame() noexcept
+	{
+		m_currentSections.fill(0.0);
+		m_currentCounters.fill(0);
+		if (!m_isEnabled) {
+			m_hasFrameStart = false;
+			return;
+		}
+		const Clock::time_point now = Clock::now();
+		m_lastFrameInterval = m_hasFrameStart
+			? std::chrono::duration<double, std::milli>(now - m_frameStart).count()
+			: 0.0;
+		m_frameStart = now;
+		m_hasFrameStart = true;
+	}
+
+	void FrameProfiler::EndFrame()
+	{
+		// 記録を始めた直後のフレームは、前のフレームからの間隔が記録の外にまたがるので数えない。
+		if (!m_isEnabled || !m_isRecording || m_lastFrameInterval <= 0.0) {
+			return;
+		}
+		m_sectionSamples.push_back(m_currentSections);
+		m_counterSamples.push_back(m_currentCounters);
+		m_frameIntervals.push_back(m_lastFrameInterval);
+	}
+
+	void FrameProfiler::Begin(Section section) noexcept
+	{
+		if (m_isEnabled) {
+			m_sectionStart[static_cast<std::size_t>(section)] = Clock::now();
+		}
+	}
+
+	void FrameProfiler::End(Section section) noexcept
+	{
+		if (m_isEnabled) {
+			const std::size_t index = static_cast<std::size_t>(section);
+			m_currentSections[index] +=
+				std::chrono::duration<double, std::milli>(Clock::now() - m_sectionStart[index]).count();
+		}
+	}
+
+	void FrameProfiler::StartRecording()
+	{
+		m_sectionSamples.clear();
+		m_counterSamples.clear();
+		m_frameIntervals.clear();
+		m_lastFrameInterval = 0.0;
+		m_isRecording = true;
+	}
+
+	FrameProfiler::Summary FrameProfiler::Summarize(std::vector<double> values)
+	{
+		Summary summary;
+		if (values.empty()) {
+			return summary;
+		}
+		double total = 0.0;
+		for (const double value : values) {
+			total += value;
+		}
+		summary.Average = total / static_cast<double>(values.size());
+		std::sort(values.begin(), values.end());
+		// 95%の値は、小さい方から数えて95%の位置（切り上げ）の値。
+		const std::size_t index = static_cast<std::size_t>(
+			std::ceil(0.95 * static_cast<double>(values.size()))) - 1;
+		summary.Percentile95 = values[(std::min)(index, values.size() - 1)];
+		summary.Max = values.back();
+		return summary;
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetSectionSummary(Section section) const
+	{
+		std::vector<double> values;
+		values.reserve(m_sectionSamples.size());
+		for (const auto& sample : m_sectionSamples) {
+			values.push_back(sample[static_cast<std::size_t>(section)]);
+		}
+		return Summarize(std::move(values));
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetWorkSummary() const
+	{
+		std::vector<double> values;
+		values.reserve(m_sectionSamples.size());
+		for (const auto& sample : m_sectionSamples) {
+			double total = 0.0;
+			for (int index = 0; index < SectionCount; ++index) {
+				if (index != static_cast<int>(Section::Present)) {
+					total += sample[static_cast<std::size_t>(index)];
+				}
+			}
+			values.push_back(total);
+		}
+		return Summarize(std::move(values));
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetFrameIntervalSummary() const
+	{
+		return Summarize(m_frameIntervals);
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetCounterSummary(Counter counter) const
+	{
+		std::vector<double> values;
+		values.reserve(m_counterSamples.size());
+		for (const auto& sample : m_counterSamples) {
+			values.push_back(static_cast<double>(sample[static_cast<std::size_t>(counter)]));
+		}
+		return Summarize(std::move(values));
+	}
+
+	const char* FrameProfiler::GetSectionName(Section section) noexcept
+	{
+		switch (section) {
+		case Section::Input: return "入力";
+		case Section::SceneUpdate: return "Update（Scene・Component）";
+		case Section::Effect: return "エフェクト";
+		case Section::Collision: return "衝突判定と押し戻し";
+		case Section::LateUpdate: return "LateUpdate";
+		case Section::Audio: return "音";
+		case Section::SceneDraw: return "描画（消去・全Component）";
+		case Section::DebugUI: return "ImGui";
+		case Section::Present: return "画面へ出す（垂直同期の待ちを含む）";
+		default: return "?";
+		}
+	}
+
+	const char* FrameProfiler::GetCounterName(Counter counter) noexcept
+	{
+		switch (counter) {
+		case Counter::Colliders: return "有効なCollider";
+		case Counter::BroadPairs: return "大まかな判定で調べた組";
+		case Counter::NarrowCandidates: return "詳細な判定へ進んだ組";
+		case Counter::Contacts: return "接触していた組";
+		case Counter::Raycasts: return "レイの本数";
+		case Counter::RaycastTargets: return "レイが形状まで調べたCollider";
+		case Counter::DrawCalls: return "DrawIndexedの回数";
+		default: return "?";
+		}
+	}
+} // namespace Engine

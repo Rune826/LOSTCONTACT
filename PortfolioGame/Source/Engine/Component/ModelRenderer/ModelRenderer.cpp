@@ -14,6 +14,7 @@
 #include "../../Resource/Model/ModelResource.h"
 #include "../../Resource/Shader/ShaderResource.h"
 #include "../../Utility/Debug.h"
+#include "../../Utility/FrameProfiler.h"
 
 namespace Engine {
 	namespace Component {
@@ -124,6 +125,7 @@ namespace Engine {
 				material.EffectHeightBounds[1] = m_effectHeightBounds.y;
 				Renderer::SetMaterial(material);
 				context->DrawIndexed(mesh.IndexCount, 0, 0);
+				FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
 			}
 		}
 
