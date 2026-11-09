@@ -8,28 +8,28 @@
 namespace Engine {
 	namespace Component {
 		class Collider;
-		class ModelRenderer;
 		class Transform;
 	}
 }
 
 namespace Game {
 	namespace Component {
+		class CharacterFigure;
 		class EnemyVision;
 		class HidingSpot;
 		class PlayerController;
 
 		// 主人公が隠れ場所に出入りする。隠れ場所の正面から使える距離でEを押すと入り、もう一度Eで出る。
-		// 入ると隠れ場所の正面へ立ち位置をそろえ、姿（ModelRenderer）と当たり判定（Collider）を消して操作を止める。
+		// 入ると隠れ場所の正面へ立ち位置をそろえ、姿（CharacterFigure）と当たり判定（Collider）を消して操作を止める。
 		// 出ると正面に姿を戻す。入る瞬間に主人公が見えていた鬼には、気づきゲージを満タンにして見つかったことにする。
 		// 隠れ中は画面の端を暗くし、近くでは「E 隠れる」、中では「E 出る」を出す（製品表示）。
 		// 隠れ場所・鬼の視界は別GameObjectの非所有参照。Sceneは主人公をそれらより先に、鬼より後に破棄する。
 		class PlayerHiding final : public Engine::Component::Component {
 		public:
-			// controller・model・colliderは同じGameObjectのComponent。
+			// controller・figure・colliderは同じGameObjectのComponent。
 			PlayerHiding(
 				PlayerController* controller,
-				Engine::Component::ModelRenderer* model,
+				CharacterFigure* figure,
 				Engine::Component::Collider* collider) noexcept;
 
 			void Init() override;
@@ -58,7 +58,7 @@ namespace Game {
 			void DrawOverlay();
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
-			Engine::Component::ModelRenderer* m_model = nullptr;	// 同じGameObjectが所有する。
+			CharacterFigure* m_figure = nullptr;					// 同じGameObjectが所有する。
 			Engine::Component::Collider* m_collider = nullptr;		// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			std::vector<HidingSpot*> m_spots;		// 隠れ場所。所有権は持たない。

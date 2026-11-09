@@ -73,6 +73,31 @@ namespace Engine {
 			return found != m_models.end() ? found->second : nullptr;
 		}
 
+		std::shared_ptr<Resource::ModelResource> ModelManager::CreateFromMeshData(
+			const std::filesystem::path& name,
+			const std::vector<Resource::ModelVertex>& vertices,
+			const std::vector<uint32_t>& indices)
+		{
+			if (name.empty()) {
+				m_lastError = "モデルの名前が空です。";
+				return nullptr;
+			}
+			const std::wstring key = CreateKey(name);
+			if (const auto found = m_models.find(key); found != m_models.end()) {
+				m_lastError.clear();
+				return found->second;
+			}
+
+			auto model = std::make_shared<Resource::ModelResource>();
+			if (!model->CreateFromMeshData(name, vertices, indices)) {
+				m_lastError = model->GetLastError();
+				return nullptr;
+			}
+			m_models.emplace(key, model);
+			m_lastError.clear();
+			return model;
+		}
+
 		bool ModelManager::Contains(const std::filesystem::path& filePath) const
 		{
 			return m_models.contains(CreateKey(filePath));

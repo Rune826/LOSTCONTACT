@@ -17,6 +17,7 @@ namespace Engine {
 
 namespace Game {
 	namespace Component {
+		class CharacterFigure;
 		class EnemyController;
 		class EnemyVision;
 		class PlayerCamera;
@@ -45,6 +46,7 @@ namespace Game {
 				PlayerFootsteps* Footsteps = nullptr;
 				PlayerHiding* Hiding = nullptr;
 				PlayerTranquilizer* Tranquilizer = nullptr;
+				CharacterFigure* PlayerFigure = nullptr;
 				PlayerCamera* Camera = nullptr;
 				std::vector<EnemyRefs> Enemies;	// [0]=鬼A（検証中は端へ退かす）、[1]=鬼B（検証に使う）
 				StageFlow* Stage = nullptr;
@@ -65,6 +67,7 @@ namespace Game {
 				Fill,			// 気づきゲージが満タンになるまでの秒数を測る。
 				NoFill,			// 一定時間、気づきゲージが溜まらないことを確かめる。
 				Speed,			// 主人公の移動の速さを測る。
+				FigureHeight,	// 見た目の人型の背丈（立ち・しゃがみ）と、歩き・走りで足の裏が床から浮かないことを確かめる。
 				ChaseEscape,	// 追跡されてから走ると、鬼との距離が開くことを確かめる。
 				Capture,		// 追跡中に立ち止まると捕まることを確かめる。
 				NoiseRange,		// 足音の物音が、決めた半径の内側には届き、外側には届かないことを確かめる。

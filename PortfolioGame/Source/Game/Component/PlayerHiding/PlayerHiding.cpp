@@ -2,12 +2,12 @@
 
 #include <algorithm>
 
+#include "../CharacterFigure/CharacterFigure.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../HidingSpot/HidingSpot.h"
 #include "../PlayerController/PlayerController.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Component/Collider/Collider.h"
-#include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -31,10 +31,10 @@ namespace Game {
 
 		PlayerHiding::PlayerHiding(
 			PlayerController* controller,
-			Engine::Component::ModelRenderer* model,
+			CharacterFigure* figure,
 			Engine::Component::Collider* collider) noexcept
 			: m_controller(controller),
-			m_model(model),
+			m_figure(figure),
 			m_collider(collider)
 		{
 		}
@@ -43,8 +43,8 @@ namespace Game {
 		{
 			Engine::GameObject* owner = GetOwner();
 			m_transform = owner ? owner->GetComponent<Engine::Component::Transform>() : nullptr;
-			if (!m_controller || !m_model || !m_collider || !m_transform) {
-				Engine::LogError("PlayerHidingにはPlayerController・ModelRenderer・Collider・Transformが必要です。");
+			if (!m_controller || !m_figure || !m_collider || !m_transform) {
+				Engine::LogError("PlayerHidingにはPlayerController・CharacterFigure・Collider・Transformが必要です。");
 				SetActive(false);
 				return;
 			}
@@ -68,7 +68,7 @@ namespace Game {
 			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
 			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
 			m_controller = nullptr;
-			m_model = nullptr;
+			m_figure = nullptr;
 			m_collider = nullptr;
 			m_transform = nullptr;
 			m_spots.clear();
@@ -150,7 +150,7 @@ namespace Game {
 			m_transform->SetPosition(Engine::Vector3(front.x, m_transform->GetPosition().y, front.z));
 			m_controller->ClearScriptedInput();
 			m_controller->SetControlEnabled(false);
-			m_model->SetActive(false);
+			m_figure->SetVisible(false);
 			m_collider->SetActive(false);
 			m_hiddenSpot = spot;
 		}
@@ -159,7 +159,7 @@ namespace Game {
 		{
 			const Engine::Vector3 front = m_hiddenSpot->GetFrontPosition();
 			m_transform->SetPosition(Engine::Vector3(front.x, m_transform->GetPosition().y, front.z));
-			m_model->SetActive(true);
+			m_figure->SetVisible(true);
 			m_collider->SetActive(true);
 			m_controller->SetControlEnabled(true);
 			m_hiddenSpot = nullptr;

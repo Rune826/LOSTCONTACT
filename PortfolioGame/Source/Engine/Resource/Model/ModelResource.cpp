@@ -165,55 +165,13 @@ namespace Engine {
 					indices.push_back(face.mIndices[2]);
 				}
 
-				if (indices.empty() ||
-					vertices.size() > (std::numeric_limits<UINT>::max)() / sizeof(ModelVertex) ||
-					indices.size() > (std::numeric_limits<UINT>::max)() / sizeof(uint32_t)) {
-					m_lastError = "モデルデータが空、またはGPUバッファへ収まらない大きさです。";
-					Unload();
-					return false;
-				}
-
-				// 静的モデルなので、作成後にCPUから書き替えないIMMUTABLE Bufferを使う。
-				ModelMesh mesh;
-				D3D11_BUFFER_DESC vertexBufferDesc{};
-				vertexBufferDesc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(ModelVertex));
-				vertexBufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
-				vertexBufferDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-
-				D3D11_SUBRESOURCE_DATA vertexData{};
-				vertexData.pSysMem = vertices.data();
-				HRESULT result = device->CreateBuffer(
-					&vertexBufferDesc,
-					&vertexData,
-					mesh.VertexBuffer.GetAddressOf());
-				if (FAILED(result)) {
-					m_lastError = CreateHResultMessage("頂点バッファの作成", result);
-					Unload();
-					return false;
-				}
-
-				D3D11_BUFFER_DESC indexBufferDesc{};
-				indexBufferDesc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
-				indexBufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
-				indexBufferDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-
-				D3D11_SUBRESOURCE_DATA indexData{};
-				indexData.pSysMem = indices.data();
-				result = device->CreateBuffer(
-					&indexBufferDesc,
-					&indexData,
-					mesh.IndexBuffer.GetAddressOf());
-				if (FAILED(result)) {
-					m_lastError = CreateHResultMessage("インデックスバッファの作成", result);
-					Unload();
-					return false;
-				}
-
-				mesh.IndexCount = static_cast<uint32_t>(indices.size());
-				mesh.MaterialIndex = sourceMesh->mMaterialIndex < m_materials.size()
+				const uint32_t materialIndex = sourceMesh->mMaterialIndex < m_materials.size()
 					? sourceMesh->mMaterialIndex
 					: 0;
-				m_meshes.push_back(std::move(mesh));
+				if (!AddMesh(device, vertices, indices, materialIndex)) {
+					Unload();
+					return false;
+				}
 			}
 
 			if (m_meshes.empty()) {
@@ -236,6 +194,106 @@ namespace Engine {
 			m_hasBounds = true;
 
 			m_lastError.clear();
+			return true;
+		}
+
+		bool ModelResource::CreateFromMeshData(
+			const std::filesystem::path& name,
+			const std::vector<ModelVertex>& vertices,
+			const std::vector<uint32_t>& indices)
+		{
+			Unload();
+			m_filePath = name;
+
+			ID3D11Device* device = Renderer::GetDevice();
+			if (!device) {
+				m_lastError = "Rendererの初期化前にモデルを作ろうとしました。";
+				return false;
+			}
+			if (vertices.empty() || indices.size() % 3 != 0) {
+				m_lastError = "モデルの頂点が空か、インデックスが三角形の並びになっていません。";
+				return false;
+			}
+			for (const uint32_t index : indices) {
+				if (index >= vertices.size()) {
+					m_lastError = "モデルのインデックスが頂点の数を超えています。";
+					return false;
+				}
+			}
+
+			// ファイルから読む場合と同じく、材質を1つ持たせて描画側の前提をそろえる。
+			m_materials.emplace_back();
+			if (!AddMesh(device, vertices, indices, 0)) {
+				Unload();
+				return false;
+			}
+
+			const float largestValue = (std::numeric_limits<float>::max)();
+			Vector3 minimumPosition(largestValue, largestValue, largestValue);
+			Vector3 maximumPosition(-largestValue, -largestValue, -largestValue);
+			for (const ModelVertex& vertex : vertices) {
+				minimumPosition = Vector3::Min(minimumPosition, vertex.Position);
+				maximumPosition = Vector3::Max(maximumPosition, vertex.Position);
+			}
+			m_bounds.Min = minimumPosition;
+			m_bounds.Max = maximumPosition;
+			m_bounds.Center = (minimumPosition + maximumPosition) * 0.5f;
+			m_bounds.Size = maximumPosition - minimumPosition;
+			m_hasBounds = true;
+			m_lastError.clear();
+			return true;
+		}
+
+		bool ModelResource::AddMesh(
+			ID3D11Device* device,
+			const std::vector<ModelVertex>& vertices,
+			const std::vector<uint32_t>& indices,
+			uint32_t materialIndex)
+		{
+			if (indices.empty() ||
+				vertices.size() > (std::numeric_limits<UINT>::max)() / sizeof(ModelVertex) ||
+				indices.size() > (std::numeric_limits<UINT>::max)() / sizeof(uint32_t)) {
+				m_lastError = "モデルデータが空、またはGPUバッファへ収まらない大きさです。";
+				return false;
+			}
+
+			// 静的モデルなので、作成後にCPUから書き替えないIMMUTABLE Bufferを使う。
+			ModelMesh mesh;
+			D3D11_BUFFER_DESC vertexBufferDesc{};
+			vertexBufferDesc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(ModelVertex));
+			vertexBufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
+			vertexBufferDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+
+			D3D11_SUBRESOURCE_DATA vertexData{};
+			vertexData.pSysMem = vertices.data();
+			HRESULT result = device->CreateBuffer(
+				&vertexBufferDesc,
+				&vertexData,
+				mesh.VertexBuffer.GetAddressOf());
+			if (FAILED(result)) {
+				m_lastError = CreateHResultMessage("頂点バッファの作成", result);
+				return false;
+			}
+
+			D3D11_BUFFER_DESC indexBufferDesc{};
+			indexBufferDesc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+			indexBufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
+			indexBufferDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+
+			D3D11_SUBRESOURCE_DATA indexData{};
+			indexData.pSysMem = indices.data();
+			result = device->CreateBuffer(
+				&indexBufferDesc,
+				&indexData,
+				mesh.IndexBuffer.GetAddressOf());
+			if (FAILED(result)) {
+				m_lastError = CreateHResultMessage("インデックスバッファの作成", result);
+				return false;
+			}
+
+			mesh.IndexCount = static_cast<uint32_t>(indices.size());
+			mesh.MaterialIndex = materialIndex;
+			m_meshes.push_back(std::move(mesh));
 			return true;
 		}
 

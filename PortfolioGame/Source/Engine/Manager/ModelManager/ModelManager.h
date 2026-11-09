@@ -1,16 +1,19 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "../../Utility/NonCopyable.h"
 
 namespace Engine {
 	namespace Resource {
 		class ModelResource;
+		struct ModelVertex;
 	}
 
 	namespace Manager {
@@ -28,6 +31,12 @@ namespace Engine {
 				const std::filesystem::path& filePath);
 			std::shared_ptr<Resource::ModelResource> Get(
 				const std::filesystem::path& filePath) const;
+			// プログラムで作った頂点・インデックスからモデルを作り、nameを管理キーにして共有する。
+			// 同じnameが既にあれば、作り直さずにそれを返す（頂点は使わない）。
+			std::shared_ptr<Resource::ModelResource> CreateFromMeshData(
+				const std::filesystem::path& name,
+				const std::vector<Resource::ModelVertex>& vertices,
+				const std::vector<uint32_t>& indices);
 
 			bool Contains(const std::filesystem::path& filePath) const;
 			void Unload(const std::filesystem::path& filePath);

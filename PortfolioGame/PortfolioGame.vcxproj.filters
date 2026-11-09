@@ -78,9 +78,6 @@
     <ClCompile Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.cpp">
       <Filter>Game</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Game\Component\PlayerPostureVisual\PlayerPostureVisual.cpp">
-      <Filter>Game</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Game\Component\SelfTest\SelfTest.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -96,13 +93,16 @@
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp">
       <Filter>Game</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Game\Component\EnemySleepVisual\EnemySleepVisual.cpp">
-      <Filter>Game</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.cpp">
       <Filter>Game</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Component\StageCheck\StageCheck.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Component\CharacterFigure\CharacterFigure.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Utility\HumanFigure.cpp">
       <Filter>Game</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp">
@@ -272,9 +272,6 @@
     <ClInclude Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.h">
       <Filter>Game</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Game\Component\PlayerPostureVisual\PlayerPostureVisual.h">
-      <Filter>Game</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Game\Component\SelfTest\SelfTest.h">
       <Filter>Game</Filter>
     </ClInclude>
@@ -290,13 +287,16 @@
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h">
       <Filter>Game</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Game\Component\EnemySleepVisual\EnemySleepVisual.h">
-      <Filter>Game</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\StageCheck\StageCheck.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\CharacterFigure\CharacterFigure.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Utility\HumanFigure.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h">

@@ -49,6 +49,12 @@ namespace Engine {
 
 			// FBX・OBJなどを読み込み、頂点・インデックスバッファと全体境界を作成する。
 			bool Load(const std::filesystem::path& filePath);
+			// プログラムで作った頂点・インデックス（三角形リスト）から、既定マテリアル1つのモデルを作る。
+			// nameはファイルの代わりに管理と表示へ使う名前（ディスク上には無くてよい）。
+			bool CreateFromMeshData(
+				const std::filesystem::path& name,
+				const std::vector<ModelVertex>& vertices,
+				const std::vector<uint32_t>& indices);
 			void Unload() noexcept;
 
 			bool IsLoaded() const noexcept { return !m_meshes.empty(); }
@@ -65,6 +71,13 @@ namespace Engine {
 			const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept;
 
 		private:
+			// 頂点・インデックスから変更しないGPU Bufferを作り、メッシュとして追加する。失敗時はm_lastErrorを設定する。
+			bool AddMesh(
+				ID3D11Device* device,
+				const std::vector<ModelVertex>& vertices,
+				const std::vector<uint32_t>& indices,
+				uint32_t materialIndex);
+
 			std::filesystem::path m_filePath;	// 読み込んだモデルのファイルパス
 			std::string m_lastError;			// 最後に発生したエラーの内容
 			std::vector<ModelMesh> m_meshes;	// モデルのメッシュ情報

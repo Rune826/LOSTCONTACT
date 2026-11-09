@@ -14,18 +14,19 @@
 #include "../../../Engine/Component/TextureRenderer/TextureRenderer.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
+#include "../../../Engine/Manager/ModelManager/ModelManager.h"
 #include "../../../Engine/Renderer/Renderer.h"
+#include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/DebugUI.h"
+#include "../../Component/CharacterFigure/CharacterFigure.h"
 #include "../../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../../Component/EnemyController/EnemyController.h"
-#include "../../Component/EnemySleepVisual/EnemySleepVisual.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
-#include "../../Component/PlayerPostureVisual/PlayerPostureVisual.h"
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
@@ -33,6 +34,7 @@
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
+#include "../../Utility/HumanFigure.h"
 
 using namespace Engine::Component;
 using namespace Engine::Manager;
@@ -207,15 +209,44 @@ namespace {
 	// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
 	constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
 
-	// 仮の鬼はプレイヤーと同じ背丈の箱。紺色の体に、正面(+Z)の目の高さへ黄色い帯を付けて向きを示す。
-	const Engine::Color EnemyBodyColor(0.25f, 0.30f, 0.65f, 1.0f);
-	const Engine::Color EnemyVisorColor(1.0f, 0.85f, 0.2f, 1.0f);
-	// 麻酔銃で眠っている間の体の色（暗い紺）。目の帯は消す。
-	const Engine::Color EnemySleepingColor(0.10f, 0.12f, 0.28f, 1.0f);
-	constexpr float EnemyVisorWidth = 24.0f;
-	constexpr float EnemyVisorHeight = 8.0f;
-	constexpr float EnemyVisorDepth = 6.0f;
-	// 企画書「鬼の視界」の目の高さ。帯の中心もここへそろえる。
+	// 企画書「見た目（初版の値）」の人型の色。主人公は濃紺の潜入服（頭は同じ色の頭巾で顔だけ出す）に橙のゴーグル、手足の先は濃い灰色。
+	// 鬼は赤い体に白い角と黄色く光る目、脚は暗い赤。眠ると体が暗くなり目が消える（CharacterFigure）。
+	Game::Component::CharacterFigure::Palette MakePlayerPalette()
+	{
+		using Role = Game::Utility::HumanFigure::Role;
+		Game::Component::CharacterFigure::Palette palette;
+		palette.Set(Role::Skin, Engine::Color(0.14f, 0.18f, 0.28f, 1.0f));
+		palette.Set(Role::Face, Engine::Color(0.86f, 0.70f, 0.58f, 1.0f));
+		palette.Set(Role::Torso, Engine::Color(0.16f, 0.21f, 0.32f, 1.0f));
+		palette.Set(Role::Pelvis, Engine::Color(0.12f, 0.15f, 0.24f, 1.0f));
+		palette.Set(Role::Arm, Engine::Color(0.16f, 0.21f, 0.32f, 1.0f));
+		palette.Set(Role::Hand, Engine::Color(0.22f, 0.22f, 0.24f, 1.0f));
+		palette.Set(Role::Leg, Engine::Color(0.12f, 0.15f, 0.24f, 1.0f));
+		palette.Set(Role::Foot, Engine::Color(0.20f, 0.20f, 0.22f, 1.0f));
+		palette.Set(Role::Accent, Engine::Color(1.0f, 0.55f, 0.15f, 1.0f));
+		palette.Set(Role::Weapon, Engine::Color(0.28f, 0.28f, 0.30f, 1.0f));
+		return palette;
+	}
+
+	Game::Component::CharacterFigure::Palette MakeOniPalette()
+	{
+		using Role = Game::Utility::HumanFigure::Role;
+		Game::Component::CharacterFigure::Palette palette;
+		palette.Set(Role::Skin, Engine::Color(0.78f, 0.22f, 0.20f, 1.0f));
+		palette.Set(Role::Torso, Engine::Color(0.62f, 0.14f, 0.13f, 1.0f));
+		palette.Set(Role::Pelvis, Engine::Color(0.32f, 0.08f, 0.08f, 1.0f));
+		palette.Set(Role::Arm, Engine::Color(0.62f, 0.14f, 0.13f, 1.0f));
+		palette.Set(Role::Hand, Engine::Color(0.78f, 0.22f, 0.20f, 1.0f));
+		palette.Set(Role::Leg, Engine::Color(0.32f, 0.08f, 0.08f, 1.0f));
+		palette.Set(Role::Foot, Engine::Color(0.12f, 0.10f, 0.10f, 1.0f));
+		palette.Set(Role::Horn, Engine::Color(0.95f, 0.92f, 0.80f, 1.0f));
+		palette.Set(Role::Eyes, Engine::Color(1.0f, 0.85f, 0.2f, 1.0f));
+		return palette;
+	}
+	// 足元の丸い影。半径22の黒い円盤を、薄く（不透明度0.35）重ねる。
+	constexpr float ShadowRadius = 22.0f;
+	constexpr float ShadowOpacity = 0.35f;
+	// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 	constexpr float EnemyEyeHeight = 80.0f;
 	// 気づきゲージは頭の少し上に出す。
 	constexpr float EnemyGaugeHeight = PlayerHeight + 20.0f;
@@ -448,7 +479,44 @@ namespace {
 		return goal;
 	}
 
-	// 巡回路を歩く仮の鬼。視界で主人公を探し、頭上に気づきゲージを出す。
+	// 人型の部位（作ったモデルはModelManagerへ名前で登録し、全員で共有する）をModelRendererとして足し、
+	// 関節で動かすCharacterFigureを最後に足す。extraPartsは主人公のゴーグルや鬼の角など。
+	Game::Component::CharacterFigure* AddCharacterFigure(
+		Engine::GameObject& object,
+		const char* modelPrefix,
+		std::vector<Game::Utility::HumanFigure::PartDefinition> extraParts,
+		const Game::Component::CharacterFigure::Palette& palette)
+	{
+		std::vector<Game::Component::CharacterFigure::PartRenderer> renderers;
+		const auto addParts = [&](const std::vector<Game::Utility::HumanFigure::PartDefinition>& parts, const std::string& prefix) {
+			for (std::size_t i = 0; i < parts.size(); ++i) {
+				const Game::Utility::HumanFigure::PartDefinition& part = parts[i];
+				auto model = Engine::Manager::ModelManager::Instance().CreateFromMeshData(
+					"Generated/HumanFigure/" + prefix + std::to_string(i), part.Vertices, part.Indices);
+				if (!model) {
+					Engine::LogError("人型の部位のモデルを作れませんでした: " + Engine::Manager::ModelManager::Instance().GetLastError());
+					continue;
+				}
+				auto* renderer = object.AddComponent<ModelRenderer>(model);
+				renderers.push_back({ renderer, part.Bone, part.ColorRole });
+			}
+		};
+		addParts(Game::Utility::HumanFigure::CreateBodyParts(), "body_");
+		addParts(extraParts, std::string(modelPrefix) + "_");
+
+		auto shadowModel = Engine::Manager::ModelManager::Instance().CreateFromMeshData(
+			"Generated/HumanFigure/shadow", Game::Utility::HumanFigure::CreateShadowDisc(ShadowRadius).Vertices,
+			Game::Utility::HumanFigure::CreateShadowDisc(ShadowRadius).Indices);
+		ModelRenderer* shadow = nullptr;
+		if (shadowModel) {
+			shadow = object.AddComponent<ModelRenderer>(shadowModel);
+			shadow->SetDiffuseColorOverride(Engine::Color(0.0f, 0.0f, 0.0f, 1.0f));
+			shadow->SetOpacity(ShadowOpacity);
+		}
+		return object.AddComponent<Game::Component::CharacterFigure>(std::move(renderers), shadow, palette, PlayerHeight);
+	}
+
+	// 巡回路を歩く鬼。視界で主人公を探し、頭上に気づきゲージを出す。
 	// playerとplayerPostureは見る相手の非所有参照。鬼はプレイヤーより先に破棄する。
 	std::unique_ptr<Engine::GameObject> CreateEnemy(
 		const char* label,
@@ -460,24 +528,6 @@ namespace {
 	{
 		auto enemy = std::make_unique<Engine::GameObject>();
 		enemy->AddComponent<Transform>(waypoints.empty() ? Engine::Vector3::Zero : waypoints.front());
-
-		// 見た目はプレイヤーと同じ立方体を伸ばして使い、拡散色だけを個体ごとに変える。
-		auto* body = enemy->AddComponent<ModelRenderer>(PlayerModelPath);
-		body->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(
-				PlayerRadius * 2.0f / SampleCubeSize,
-				PlayerHeight / SampleCubeSize,
-				PlayerRadius * 2.0f / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, PlayerHeight * 0.5f, 0.0f));
-		body->SetDiffuseColorOverride(EnemyBodyColor);
-		auto* visor = enemy->AddComponent<ModelRenderer>(PlayerModelPath);
-		visor->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(
-				EnemyVisorWidth / SampleCubeSize,
-				EnemyVisorHeight / SampleCubeSize,
-				EnemyVisorDepth / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, EnemyEyeHeight, PlayerRadius));
-		visor->SetDiffuseColorOverride(EnemyVisorColor);
 
 		// 鬼は壁・柱に押し戻されて通り抜けず、プレイヤーとは押し合う。
 		// 床とは判定せず、高さはEnemyControllerが巡回路の高さに保つ（重力を持たない）。
@@ -505,9 +555,10 @@ namespace {
 		controller->SetChaseStopDistance(EnemyChaseStopDistance);
 		controller->SetWakeSuspicion(EnemyWakeSuspicion);
 		enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
-		// 眠っている間の見た目。EnemyControllerの状態を読むため、その後に追加する。
-		enemy->AddComponent<Game::Component::EnemySleepVisual>(
-			controller, body, visor, EnemyBodyColor, EnemySleepingColor);
+		// 見た目（角と光る目の付いた赤い人型）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
+		auto* figure = AddCharacterFigure(*enemy, "oni", Game::Utility::HumanFigure::CreateOniParts(), MakeOniPalette());
+		figure->SetEnemySource(controller);
+		figure->SetDebugLabel(label);
 		return enemy;
 	}
 }
@@ -552,8 +603,6 @@ namespace Game {
 					DirectX::XMConvertToRadians(60.0f),
 					0.1f,
 					2000.0f);
-				// 仮モデル。マテリアル色だけで描くため、TextureRendererは付けない。
-				auto* pModel = m_player->AddComponent<ModelRenderer>(PlayerModelPath);
 				auto* playerCollider = m_player->AddComponent<CapsuleCollider>(
 					PlayerRadius, PlayerHeight, Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
 				playerCollider->SetTag(ObjectType::Player);
@@ -569,15 +618,17 @@ namespace Game {
 						playerCamera,
 						playerCollider);
 				pController->SetTurnSpeed(DirectX::XMConvertToRadians(540.0f));	// 1秒あたり540度回転する。
-				// 原点中心の立方体を、底面が足元(Transform位置)に来る縦長の箱へ見た目だけ変形し、
-				// しゃがむと低くする。PlayerControllerの姿勢を読むため、その後に追加する。
-				m_player->AddComponent<Game::Component::PlayerPostureVisual>(
-					pController, pModel, SampleCubeSize, PlayerRadius * 2.0f,
-					PlayerHeight, PlayerCrouchHeight);
+				// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
+				std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
+					Game::Utility::HumanFigure::CreateGoggleParts();
+				playerExtras.push_back(Game::Utility::HumanFigure::CreateTranquilizerPart());
+				auto* playerFigure = AddCharacterFigure(*m_player, "player", std::move(playerExtras), MakePlayerPalette());
+				playerFigure->SetPlayerSource(pController);
+				playerFigure->SetDebugLabel("主人公");
 				// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 				m_player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
 				// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
-				m_player->AddComponent<Game::Component::PlayerHiding>(pController, pModel, playerCollider);
+				m_player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
 				// 麻酔銃。押し戻し後のカメラで撃つためLateUpdateで動き、鬼の視界（鬼のLateUpdate）より先に当たりを決める。
 				auto* tranquilizer = m_player->AddComponent<Game::Component::PlayerTranquilizer>(pController, playerCamera);
 				tranquilizer->SetMaxAmmo(TranquilizerAmmo);
@@ -693,6 +744,7 @@ namespace Game {
 				}
 				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
 				targets.Hiding = playerHiding;
+				targets.PlayerFigure = m_player->GetComponent<Game::Component::CharacterFigure>();
 				targets.Tranquilizer = m_player->GetComponent<Game::Component::PlayerTranquilizer>();
 				targets.Camera = m_camera->GetComponent<Game::Component::PlayerCamera>();
 				targets.Stage = stageFlow;

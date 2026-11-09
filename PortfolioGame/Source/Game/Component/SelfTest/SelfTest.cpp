@@ -9,6 +9,7 @@
 
 #include "../EnemyController/EnemyController.h"
 #include "../EnemyVision/EnemyVision.h"
+#include "../CharacterFigure/CharacterFigure.h"
 #include "../PlayerCamera/PlayerCamera.h"
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerFootsteps/PlayerFootsteps.h"
@@ -53,6 +54,14 @@ namespace Game {
 			constexpr float FillTolerance = 0.04f;
 			constexpr float NoFillSeconds = 3.0f;
 			constexpr float SpeedMeasureSeconds = 1.0f;
+			// 企画書「見た目（初版の値）」の背丈90と、「走る・しゃがむ（初版の値）」のしゃがんだ背丈55。
+			constexpr float SpecFigureHeight = 90.0f;
+			constexpr float SpecCrouchFigureHeight = 55.0f;
+			constexpr float FigureHeightTolerance = 2.0f;
+			constexpr float CrouchFigureHeightTolerance = 4.0f;
+			constexpr float FigureSettleSeconds = 0.4f;
+			constexpr float FigureWalkSeconds = 1.0f;
+			constexpr float SoleTolerance = 1.5f;
 			constexpr float ChaseStartTimeout = 3.0f;
 			constexpr float EscapeRunSeconds = 2.0f;
 			constexpr float EscapeMinimumGain = 60.0f;
@@ -142,7 +151,7 @@ namespace Game {
 		void SelfTest::Init()
 		{
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
-				!m_targets.Tranquilizer || !m_targets.Camera ||
+				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure ||
 				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover) {
 				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
@@ -243,6 +252,11 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunSpeed, SpecRunSpeed * 0.05f });
+			// 見た目の人型。立って0.4秒、しゃがんで0.4秒で背丈を測り、立って北へ1秒歩き、1秒走る間の足の裏の高さを見る。
+			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩いても走っても足が床から浮かない", CaseKind::FigureHeight, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+			} });
 			m_cases.push_back({ "しゃがみの速さ30", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
@@ -678,6 +692,44 @@ namespace Game {
 					// 目標地点に立ったまま決着を取り消すと、次のフレームにまたクリアになるので、先に離れた所へ移す。
 					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 					m_targets.Stage->ResetResult();
+				}
+				break;
+			}
+			case CaseKind::FigureHeight: {
+				const CharacterFigure* figure = m_targets.PlayerFigure;
+				m_phaseTime += deltaTime;
+				if (m_phase == 0 && m_phaseTime >= FigureSettleSeconds) {
+					m_recordedDistance = figure->GetHeadTopHeight();	// 立った背丈
+					m_targets.PlayerControl->SetCrouching(true);
+					m_phase = 1;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 1 && m_phaseTime >= FigureSettleSeconds) {
+					m_shotTime = figure->GetHeadTopHeight();	// しゃがんだ背丈
+					m_targets.PlayerControl->SetCrouching(false);
+					m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+					m_maximumAwareness = 0.0f;	// 足の裏が床から離れた最大の高さ
+					m_phase = 2;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase >= 2) {
+					// 立ち上がりの混ざる間（0.15秒）は除いて、足の裏の高さを見る。
+					if (m_phase == 3 || m_phaseTime >= 0.15f) {
+						m_maximumAwareness = (std::max)(m_maximumAwareness, std::abs(figure->GetLowestSoleHeight()));
+					}
+					if (m_phase == 2 && m_phaseTime >= FigureWalkSeconds) {
+						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
+						m_phase = 3;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_phase == 3 && m_phaseTime >= FigureWalkSeconds) {
+						const bool standOk = std::abs(m_recordedDistance - SpecFigureHeight) <= FigureHeightTolerance;
+						const bool crouchOk = std::abs(m_shotTime - SpecCrouchFigureHeight) <= CrouchFigureHeightTolerance;
+						const bool soleOk = m_maximumAwareness <= SoleTolerance;
+						FinishCase(standOk && crouchOk && soleOk,
+							Format("立ち %.1f（期待 %.0f）、しゃがみ %.1f", m_recordedDistance, SpecFigureHeight, m_shotTime) +
+							Format("（期待 %.0f）、歩き・走りで低い方の足の裏の高さは最大 %.2f", SpecCrouchFigureHeight, m_maximumAwareness));
+					}
 				}
 				break;
 			}
