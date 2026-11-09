@@ -22,6 +22,7 @@ namespace Game {
 		// カバー中はPlayerControllerが壁に沿って動かして進む向きを向かせ、このComponentが体が全部壁の陰に入る所で止める。
 		// 「体」は当たり判定の円だけでなく、見た目の人型（腰を落として前かがみになった頭・肩・腕）の広がりも含む。
 		// 壁の端で構えると端の外へ体を出し、腰の高さの箱で構えると立ち上がって狙える。構えを離すと元のカバーへ戻る。
+		// 角でさらに押し続けると、隣の面へ回り込む（外側の角は角を回って側面へ、内側の角は前の壁へ）。体が全部隠れる面だけ。
 		// 壁の途中で構えた時、離れる方へ入力した時、操作が止まった時（隠れる・決着）は抜ける。カバー中という状態の表示は出さない（見た目の姿勢で分かる）。
 		// 入る判定は同じフレームのPlayerController::Updateが決めた入力の向きを読むので、PlayerControllerの直後に追加する。
 		class PlayerCover final : public Engine::Component::Component {
@@ -47,6 +48,8 @@ namespace Game {
 			void SetSideSpeed(float speed) noexcept;
 			// 端から体を出す距離と、出す・戻すのにかける秒数。
 			void SetLeanParameters(float distance, float seconds) noexcept;
+			// 角を回り込む時に動く速さ（units/s）。
+			void SetCornerSpeed(float speed) noexcept;
 			// 見た目の人型。体が壁の陰に入るかを、その広がりでも確かめる。同じGameObjectが所有する（nullptrなら当たり判定の円だけ）。
 			void SetFigure(const CharacterFigure* figure) noexcept { m_figure = figure; }
 			// 主人公を追うカメラ。カメラのLateUpdateは主人公より先に走るので、LateUpdateで位置を直した時に追従し直させる。
@@ -57,6 +60,8 @@ namespace Game {
 			// 低い物陰でしゃがんでカバーしているか。
 			bool IsLowCover() const noexcept { return m_isLowCover; }
 			AimState GetAimState() const noexcept { return m_aimState; }
+			// 角を回り込んでいる途中か。
+			bool IsTurningCorner() const noexcept { return m_isTurningCorner; }
 			// 今の位置で、進む向きの先に壁が無い（壁の端にいる）か。
 			bool IsAtEdge() const;
 			// 端から体を出して構えている時の、出す距離（端で止まった位置から）。体の前の広がりが円より大きい分だけ足す。
@@ -79,6 +84,17 @@ namespace Game {
 			void Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input);
 			void Exit();
 			void UpdateAim(float deltaTime);
+			// 角：今の位置で、内側の角（前に壁）か外側の角（壁の端の向こうに側面）があり、回り込んだ先で体が全部隠れるなら始める。
+			bool TryTurnCorner(const Engine::Vector3& input);
+			// 内側の角。前の壁の法線と、回り込んだ先の位置を返す。
+			bool FindInnerCorner(Engine::Vector3& outNormal, Engine::Vector3& outEnd);
+			// 外側の角。側面の法線と、角を回った先の位置を返す。
+			bool FindOuterCorner(Engine::Vector3& outNormal, Engine::Vector3& outEnd);
+			// 新しい面（normal・facing）で、startの近くに体が全部隠れる位置を探す。新しい面が低いかどうかで姿勢も合わせる。
+			// 見つからなければ姿勢を元へ戻してfalse。
+			bool FindCoveredOnNewFace(Engine::Vector3& position, const Engine::Vector3& normal, const Engine::Vector3& facing);
+			void UpdateCornerTurn(float deltaTime);
+			void CancelCornerTurn() noexcept;
 			void DrawDebugUI();
 			// LateUpdateで主人公の位置を変えた後、カメラを同じフレームのうちに追従し直させる。
 			void SetPositionAndRefollow(const Engine::Vector3& position);
@@ -104,6 +120,15 @@ namespace Game {
 			Engine::Vector3 m_coverPosition = Engine::Vector3::Zero;
 			float m_leanBlend = 0.0f;
 			float m_leanOutDistance = 0.0f;
+			// 角の回り込み。押し続けた時間、途中か、通る道（今の位置→角の外→回った先）と進んだ距離。
+			float m_cornerSpeed = 180.0f;
+			float m_cornerPushTimer = 0.0f;
+			bool m_isTurningCorner = false;
+			Engine::Vector3 m_cornerPath[3] = { Engine::Vector3::Zero, Engine::Vector3::Zero, Engine::Vector3::Zero };
+			float m_cornerTravel = 0.0f;
+			// 回り込んだ時の入力。同じ向きの入力が続く間は、新しい面から離れる方への入力として抜けない。
+			bool m_hasCornerHeldInput = false;
+			Engine::Vector3 m_cornerHeldInput = Engine::Vector3::Zero;
 			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component

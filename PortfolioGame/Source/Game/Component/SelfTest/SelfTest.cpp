@@ -88,6 +88,14 @@ namespace Game {
 			constexpr float CoverNearEdgeLateralInput = 0.3f;
 			// 企画書「カバー（初版の値）」：端で構えると体を端の外へ出す。出す距離32、0.15秒。
 			constexpr float SpecCoverLeanDistance = 32.0f;
+			// 角の回り込み。内側の角は部屋の南西の隅（南の外壁に入って西へ動く）、外側の角は高い箱（60×110×60）の南東の角。
+			const Engine::Vector3 CornerInnerStartPosition(20.0f, 0.0f, -45.0f);
+			const Engine::Vector3 CornerBoxCenter(300.0f, 0.0f, 330.0f);
+			const Engine::Vector3 CornerOuterStartPosition(300.0f, 0.0f, 282.0f);
+			constexpr float CornerCheckSeconds = 4.0f;
+			// 回った先の位置の許容（箱の東の面から体の半径＋隙間 = 345.5）。
+			constexpr float CornerOuterExpectedX = 330.0f + 15.0f + 0.5f;
+			constexpr float CornerPositionTolerance = 1.5f;
 			constexpr float CoverLeanCheckSeconds = 0.4f;
 			// 企画書「カバー（初版の値）」：カバー中は腰を落とす（見た目の背丈が立ちの90より低い）。
 			constexpr float CoverMaxFigureHeight = 80.0f;
@@ -200,7 +208,7 @@ namespace Game {
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
 				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure || !m_targets.Cover ||
 				m_targets.Enemies.size() < 2 ||
-				!m_targets.Stage || !m_targets.LowCover) {
+				!m_targets.Stage || !m_targets.LowCover || !m_targets.CornerBox) {
 				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
 				SetActive(false);
 				return;
@@ -346,6 +354,17 @@ namespace Game {
 				PlaceLowCover(Engine::Vector3(300.0f, 0.0f, 330.0f));
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			// 南の外壁へ少し西寄りに押して入り（西を向く）、西へ動き続けて南西の隅で押し続ける。
+			m_cases.push_back({ "内側の角でさらに押すと、前の壁へ移って向きを変える", CaseKind::CoverCornerInner, [this]() {
+				PlacePlayer(CornerInnerStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(-1.0f, -0.3f, false, true);
+			} });
+			// 高い箱の南の面へ少し東寄りに押して入り（東を向く）、東へ動き続けて角で押し続ける。
+			m_cases.push_back({ "高い箱の角でさらに押すと角を回って側面へ移り、同じ入力を続けても抜けない", CaseKind::CoverCornerOuter, [this]() {
+				m_targets.CornerBox->SetPosition(CornerBoxCenter);
+				PlacePlayer(CornerOuterStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.3f, false, true);
 			} });
 			m_cases.push_back({ "しゃがみの速さ30", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -1212,6 +1231,57 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::CoverCornerInner:
+			case CaseKind::CoverCornerOuter: {
+				const bool outer = current.Kind == CaseKind::CoverCornerOuter;
+				PlayerController* player = m_targets.PlayerControl;
+				// 段階0: 押して入る → 1: 進む向き（内側は西、外側は東）へ押し続け、回り込みを見てから決めた時間で確かめる。
+				if (m_phase == 0) {
+					if (player->IsInCover()) {
+						player->SetScriptedInput(0.0f, outer ? 1.0f : -1.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "カバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				m_toggleResult = m_toggleResult || m_targets.Cover->IsTurningCorner();	// 回り込みを見たか
+				if (m_phaseTime < CornerCheckSeconds) {
+					break;
+				}
+				// 内側の角: 西の壁（法線 +X）へ移って北を向く。外側の角: 箱の東の面（法線 +X）へ回って北を向く。
+				const Engine::Vector3 position = m_targets.Player->GetPosition();
+				const Engine::Vector3 normal = player->GetCoverNormal();
+				const Engine::Vector3 facing = player->GetCoverFacing();
+				const bool inCover = player->IsInCover();
+				const bool faceOk = inCover && normal.Dot(Engine::Vector3::UnitX) >= 0.98f && facing.Dot(Engine::Vector3::UnitZ) >= 0.98f;
+				const bool lowOk = !m_targets.Cover->IsLowCover() && !player->IsCrouching();	// 高い壁・箱なので立ったまま
+				const bool positionOk = !outer || std::abs(position.x - CornerOuterExpectedX) <= CornerPositionTolerance;
+				// 体の中心と前後の端から、壁へ向かう向き（-X）へレイを飛ばし、すべて当たれば体は全部陰。
+				float front = 0.0f;
+				float back = 0.0f;
+				m_targets.Cover->GetBodyExtents(normal, facing, front, back);
+				const float rayHeight = 45.0f;
+				bool hiddenOk = inCover;
+				for (const float offset : { 0.0f, front - CoverFigureEdgeInset, -(back - CoverFigureEdgeInset) }) {
+					Engine::Collision::RaycastHit hit;
+					hiddenOk = hiddenOk && Engine::Manager::ColliderManager::Instance().Raycast(
+						position + facing * offset + Engine::Vector3(0.0f, rayHeight, 0.0f), -Engine::Vector3::UnitX, 40.0f,
+						Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit);
+				}
+				FinishCase(m_toggleResult && faceOk && lowOk && positionOk && hiddenOk,
+					std::string(m_toggleResult ? "回り込んだ" : "回り込まない") +
+					(inCover ? "、カバーのまま" : "、カバーが外れた") +
+					Format("、壁の外向き (%.2f, %.2f)", normal.x, normal.z) + Format("・進む向き (%.2f, %.2f)", facing.x, facing.z) +
+					Format("、位置 (%.1f, %.1f)", position.x, position.z) +
+					(lowOk ? "、立ったまま" : "、しゃがんでいる") +
+					(hiddenOk ? "、体の前後とも陰" : "、体が陰からはみ出している") +
+					Format("（押し続けて %.1f 秒）", m_phaseTime));
+				break;
+			}
 			case CaseKind::CoverLowExit: {
 				PlayerController* player = m_targets.PlayerControl;
 				if (m_phase == 0) {
@@ -1585,6 +1655,7 @@ namespace Game {
 		void SelfTest::HideLowCover()
 		{
 			m_targets.LowCover->SetPosition(HiddenCoverPosition);
+			m_targets.CornerBox->SetPosition(HiddenCoverPosition);
 		}
 
 		void SelfTest::ResetAllAwareness()

@@ -41,6 +41,12 @@ namespace Game {
 			// そこへ戻す速さ（units/s。一瞬で飛ばないように）。
 			constexpr float CoverSearchRadiusScale = 2.0f;
 			constexpr float CoverRecoverSpeed = 80.0f;
+			// 角の回り込み。進む向きへの入力（向きとの内積）がこれ以上で押し続けたら回り込む。
+			constexpr float CornerInputCosine = 0.5f;
+			// 外側の角の側面を探すレイは、もとの面からこの距離だけ奥（壁の中）の高さを、端の向こうから戻る向きへ飛ばす。
+			constexpr float CornerProbeDepth = 3.0f;
+			// 回り込んだ時の入力とこれ以上近い向きの入力が続く間は、離れる方への入力として抜けない（約25度）。
+			constexpr float CornerHeldInputCosine = 0.9f;
 			// 入る前の向きの横成分がこれより小さければ、入る前の体の向きで向く側を決める。
 			constexpr float FacingInputThreshold = 0.05f;
 
@@ -77,10 +83,13 @@ namespace Game {
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
 				return;
 			}
-			// 外からカバーを解かれた（自己検証の置き直しなど）時は、構えの様子も戻しておく。
+			// 外からカバーを解かれた（自己検証の置き直しなど）時は、構えの様子と角の回り込みも戻しておく。
 			if (!IsInCover() && m_aimState != AimState::None) {
 				m_aimState = AimState::None;
 				m_leanBlend = 0.0f;
+			}
+			if (!IsInCover()) {
+				CancelCornerTurn();
 			}
 			// 操作が止まっている（隠れた・決着した）時は、カバーに入らず、入っていれば抜ける。
 			if (!m_controller->IsControlEnabled()) {
@@ -93,14 +102,44 @@ namespace Game {
 
 			const Engine::Vector3 input = m_controller->GetMoveInputDirection();
 			if (IsInCover()) {
+				// 角を回り込んでいる間は、構え・抜ける・押し続ける判定をせず、道に沿って動かすだけにする。
+				if (m_isTurningCorner) {
+					UpdateCornerTurn(deltaTime);
+					return;
+				}
 				UpdateAim(deltaTime);
 				if (!IsInCover() || m_aimState != AimState::None) {
+					m_cornerPushTimer = 0.0f;
 					return;
+				}
+				// 回り込んだ時と同じ向きの入力が続いている間は、新しい面から離れる方への入力でも抜けない。
+				if (m_hasCornerHeldInput) {
+					if (input.LengthSquared() > 0.0f && input.Dot(m_cornerHeldInput) >= CornerHeldInputCosine) {
+						if (m_isLowCover && !m_controller->IsCrouching()) {
+							m_controller->SetCrouching(true);
+						}
+						return;
+					}
+					m_hasCornerHeldInput = false;
 				}
 				// 壁から離れる方へ入力したら抜ける。
 				if (input.Dot(m_controller->GetCoverNormal()) > ExitInputCosine) {
 					Exit();
 					return;
+				}
+				// 角：進む向きへ押し続けて0.2秒たったら（入るのと同じ秒数）、隣の面へ回り込めるか確かめる。
+				// 回り込めなければ（細い壁の端など）、端で止まったまま、また0.2秒ごとに確かめる。
+				if (input.Dot(m_controller->GetCoverFacing()) >= CornerInputCosine) {
+					m_cornerPushTimer += deltaTime;
+					if (m_cornerPushTimer >= m_pushSeconds) {
+						m_cornerPushTimer = 0.0f;
+						if (TryTurnCorner(input)) {
+							return;
+						}
+					}
+				}
+				else {
+					m_cornerPushTimer = 0.0f;
 				}
 				// 低い物陰ではしゃがんだままにする（Ctrlで立っても戻す）。
 				if (m_isLowCover && !m_controller->IsCrouching()) {
@@ -128,8 +167,8 @@ namespace Game {
 
 		void PlayerCover::LateUpdate(float deltaTime)
 		{
-			// 端から体を出している間・立ち上がっている間は、位置を戻さない（構えを離すと元の位置へ戻る）。
-			if (!IsInCover() || m_aimState != AimState::None) {
+			// 端から体を出している間・立ち上がっている間・角を回り込んでいる間は、位置を戻さない。
+			if (!IsInCover() || m_aimState != AimState::None || m_isTurningCorner) {
 				return;
 			}
 			// 押し戻し後の位置で、体が全部壁の陰か確かめる。外れていれば（端を越えた）、陰に入っていた最後の位置へ戻して止める。
@@ -175,6 +214,7 @@ namespace Game {
 		{
 			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
 			m_debugFunctionId = Engine::InvalidDebugFunctionId;
+			CancelCornerTurn();
 			m_controller = nullptr;
 			m_figure = nullptr;
 			m_camera = nullptr;
@@ -199,6 +239,13 @@ namespace Game {
 		{
 			if (std::isfinite(speed) && speed >= 0.0f) {
 				m_sideSpeed = speed;
+			}
+		}
+
+		void PlayerCover::SetCornerSpeed(float speed) noexcept
+		{
+			if (std::isfinite(speed) && speed > 0.0f) {
+				m_cornerSpeed = speed;
 			}
 		}
 
@@ -362,6 +409,7 @@ namespace Game {
 			m_lastValidPosition = position;
 
 			m_controller->EnterCover(wallNormal, facingHint, m_sideSpeed);
+			CancelCornerTurn();
 			m_aimState = AimState::None;
 			m_leanBlend = 0.0f;
 			m_pushTimer = 0.0f;
@@ -378,6 +426,7 @@ namespace Game {
 			m_aimState = AimState::None;
 			m_leanBlend = 0.0f;
 			m_pushTimer = 0.0f;
+			CancelCornerTurn();
 		}
 
 		void PlayerCover::UpdateAim(float deltaTime)
@@ -435,6 +484,158 @@ namespace Game {
 			}
 		}
 
+		bool PlayerCover::TryTurnCorner(const Engine::Vector3& input)
+		{
+			// 前に壁があれば内側の角、なければ壁の端の向こうの側面（外側の角）を探す。
+			Engine::Vector3 newNormal;
+			Engine::Vector3 end;
+			const Engine::Vector3 position = m_transform->GetPosition();
+			const Engine::Vector3 facing = m_controller->GetCoverFacing();
+			const Engine::Vector3 oldNormal = m_controller->GetCoverNormal();
+			Engine::Vector3 corner;
+			if (FindInnerCorner(newNormal, end)) {
+				// 内側の角は、前の壁へまっすぐ寄るだけ。
+				corner = end;
+			}
+			else if (IsAtEdge() && FindOuterCorner(newNormal, end)) {
+				// 外側の角は、進む向きへ角の外まで出てから、側面に沿って回る（角に体をこすらない）。
+				corner = position + facing * (end - position).Dot(facing);
+			}
+			else {
+				return false;
+			}
+			// 新しい面に沿った向きは、もとの面から離れる向き（もとの面の外向き、または内向き）。
+			const Engine::Vector3 newFacing = newNormal.Dot(facing) < 0.0f ? oldNormal : -oldNormal;
+			m_controller->EnterCover(newNormal, newFacing, m_sideSpeed);
+			m_controller->SetCoverMovementLocked(true);
+			m_isTurningCorner = true;
+			m_cornerPath[0] = position;
+			m_cornerPath[1] = corner;
+			m_cornerPath[2] = end;
+			m_cornerTravel = 0.0f;
+			// 回り込んだ後に同じ入力を続けても抜けないよう、この時の入力を覚える。
+			m_hasCornerHeldInput = input.LengthSquared() > 0.0f;
+			m_cornerHeldInput = input;
+			if (m_hasCornerHeldInput) {
+				m_cornerHeldInput.Normalize();
+			}
+			return true;
+		}
+
+		bool PlayerCover::FindInnerCorner(Engine::Vector3& outNormal, Engine::Vector3& outEnd)
+		{
+			const Engine::Vector3 position = m_transform->GetPosition();
+			const Engine::Vector3 oldNormal = m_controller->GetCoverNormal();
+			const Engine::Vector3 facing = m_controller->GetCoverFacing();
+			float front = 0.0f;
+			float back = 0.0f;
+			GetBodyExtents(oldNormal, facing, front, back);
+			// 進む向きの、体の前の少し先までに、こちらを向いた壁があれば内側の角。
+			Engine::Vector3 normal;
+			float distance = 0.0f;
+			if (!FindWall(position, facing, GetFollowHeight(), front + EdgeProbeDistance, normal, distance) ||
+				normal.Dot(facing) > -SameWallCosine) {
+				return false;
+			}
+			// 前の壁に体を付けた所で、新しい面に沿って体が全部隠れる位置を探す。
+			Engine::Vector3 end = position + facing * (distance - m_playerRadius - CoverGap);
+			if (!FindCoveredOnNewFace(end, normal, oldNormal)) {
+				return false;
+			}
+			outNormal = normal;
+			outEnd = end;
+			return true;
+		}
+
+		bool PlayerCover::FindOuterCorner(Engine::Vector3& outNormal, Engine::Vector3& outEnd)
+		{
+			const Engine::Vector3 position = m_transform->GetPosition();
+			const Engine::Vector3 oldNormal = m_controller->GetCoverNormal();
+			const Engine::Vector3 facing = m_controller->GetCoverFacing();
+			float front = 0.0f;
+			float back = 0.0f;
+			GetBodyExtents(oldNormal, facing, front, back);
+			// 端の向こうの、もとの面より少し奥の所から、戻る向きへレイを飛ばして側面を探す。
+			const float frontDistance = m_playerRadius + CoverGap;	// 体の中心からもとの面まで
+			const float reach = front + m_playerRadius * 2.0f;
+			const Engine::Vector3 origin = position - oldNormal * (frontDistance + CornerProbeDepth) + facing * reach;
+			Engine::Vector3 normal;
+			float distance = 0.0f;
+			if (!FindWall(origin, -facing, GetFollowHeight(), reach, normal, distance) ||
+				normal.Dot(facing) < SameWallCosine) {
+				return false;
+			}
+			// 側面に体を付け、もとの面の並びの所から、側面に沿って体が全部隠れる位置を探す（角の向こうへ回った所が見つかる）。
+			const float toSide = reach - distance;	// 体の中心から側面までの、進む向きの距離
+			Engine::Vector3 end = position + facing * (toSide + m_playerRadius + CoverGap) - oldNormal * frontDistance;
+			if (!FindCoveredOnNewFace(end, normal, -oldNormal)) {
+				return false;
+			}
+			outNormal = normal;
+			outEnd = end;
+			return true;
+		}
+
+		bool PlayerCover::FindCoveredOnNewFace(
+			Engine::Vector3& position, const Engine::Vector3& normal, const Engine::Vector3& facing)
+		{
+			// 新しい面が低い（目の少し下に壁が無い）かで、しゃがむかを合わせてから、体の広がりで探す。
+			const bool wasLowCover = m_isLowCover;
+			const bool wasCrouching = m_controller->IsCrouching();
+			Engine::Vector3 hitNormal;
+			float hitDistance = 0.0f;
+			m_isLowCover = !FindWall(position, -normal, LowCoverCheckHeight, m_playerRadius + FollowRayMargin, hitNormal, hitDistance);
+			if (m_isLowCover != wasLowCover) {
+				m_controller->SetCrouching(m_isLowCover ? true : m_wasCrouching);
+			}
+			float front = 0.0f;
+			float back = 0.0f;
+			GetBodyExtents(normal, facing, front, back);
+			if (FindCoveredPosition(position, normal, facing, (std::max)(front, back) * CoverSearchRadiusScale)) {
+				return true;
+			}
+			m_isLowCover = wasLowCover;
+			m_controller->SetCrouching(wasCrouching);
+			return false;
+		}
+
+		void PlayerCover::UpdateCornerTurn(float deltaTime)
+		{
+			// 今の位置→角の外→回った先の道を、一定の速さで進む。
+			const float firstLength = (m_cornerPath[1] - m_cornerPath[0]).Length();
+			const float secondLength = (m_cornerPath[2] - m_cornerPath[1]).Length();
+			m_cornerTravel = (std::min)(m_cornerTravel + m_cornerSpeed * deltaTime, firstLength + secondLength);
+			Engine::Vector3 position;
+			if (m_cornerTravel <= firstLength) {
+				position = firstLength > 0.0f
+					? m_cornerPath[0] + (m_cornerPath[1] - m_cornerPath[0]) * (m_cornerTravel / firstLength)
+					: m_cornerPath[1];
+			}
+			else {
+				position = secondLength > 0.0f
+					? m_cornerPath[1] + (m_cornerPath[2] - m_cornerPath[1]) * ((m_cornerTravel - firstLength) / secondLength)
+					: m_cornerPath[2];
+			}
+			position.y = m_transform->GetPosition().y;
+			m_transform->SetPosition(position);
+			if (m_cornerTravel >= firstLength + secondLength) {
+				m_isTurningCorner = false;
+				m_controller->SetCoverMovementLocked(false);
+				m_lastValidPosition = position;
+			}
+		}
+
+		void PlayerCover::CancelCornerTurn() noexcept
+		{
+			if (m_isTurningCorner && m_controller) {
+				m_controller->SetCoverMovementLocked(false);
+			}
+			m_isTurningCorner = false;
+			m_cornerTravel = 0.0f;
+			m_cornerPushTimer = 0.0f;
+			m_hasCornerHeldInput = false;
+		}
+
 		void PlayerCover::DrawDebugUI()
 		{
 			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
@@ -448,6 +649,10 @@ namespace Game {
 				inCover && m_isLowCover ? "（低い物陰）" : "",
 				AimStateNames[static_cast<int>(m_aimState)],
 				inCover && IsAtEdge() ? "はい" : "いいえ");
+			if (m_isTurningCorner) {
+				ImGui::Text("角を回り込んでいる（%.0f / %.0f）", m_cornerTravel,
+					(m_cornerPath[1] - m_cornerPath[0]).Length() + (m_cornerPath[2] - m_cornerPath[1]).Length());
+			}
 			if (inCover) {
 				float front = 0.0f;
 				float back = 0.0f;
@@ -461,6 +666,7 @@ namespace Game {
 			ImGui::SliderFloat("壁へ届く距離", &m_reach, 0.0f, 60.0f, "%.1f");
 			ImGui::SliderFloat("押し続ける秒数", &m_pushSeconds, 0.0f, 1.0f, "%.2f");
 			ImGui::SliderAngle("壁へ向かう向きのずれ", &m_maxAngle, 1.0f, 89.0f);
+			ImGui::SliderFloat("角を回り込む速さ", &m_cornerSpeed, 20.0f, 600.0f, "%.0f");
 			Engine::DebugUI::EndDebugPanel();
 		}
 	} // namespace Component

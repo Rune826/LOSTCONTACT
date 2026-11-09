@@ -268,6 +268,8 @@ namespace {
 	// 壁の端で構えた時に体を出す距離（体の幅30と少し）と、出す・戻すのにかける秒数（構えの視点の切り替えと同じ）。
 	constexpr float CoverLeanDistance = 32.0f;
 	constexpr float CoverLeanSeconds = 0.15f;
+	// 角を回り込む時に動く速さ（企画書「カバー（初版の値）」の「角」。回り込む道は1面あたり約40〜70なので、0.2〜0.4秒で回る）。
+	constexpr float CoverCornerSpeed = 180.0f;
 
 	// 企画書「麻酔銃（初版の値）」。
 	constexpr int TranquilizerAmmo = 3;
@@ -329,11 +331,13 @@ namespace {
 	}
 
 #ifdef _DEBUG
-	// 自己検証で使う低い物陰（幅80・高さ60・厚さ10の灰色の箱）。しゃがめば視線が通らない高さ。
+	// 自己検証で使う灰色の箱。低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）と、
+	// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
 	// 自己検証が使う時だけ所定の位置へ動かし、それ以外は床の下へ退かしておく。
-	std::unique_ptr<Engine::GameObject> CreateSelfTestLowCover()
+	const Engine::Vector3 SelfTestLowCoverSize(80.0f, 60.0f, 10.0f);
+	const Engine::Vector3 SelfTestCornerBoxSize(60.0f, 110.0f, 60.0f);
+	std::unique_ptr<Engine::GameObject> CreateSelfTestBox(const Engine::Vector3& size)
 	{
-		const Engine::Vector3 size(80.0f, 60.0f, 10.0f);
 		auto cover = std::make_unique<Engine::GameObject>();
 		cover->AddComponent<Transform>(Engine::Vector3(0.0f, -1000.0f, 0.0f));
 		auto* model = cover->AddComponent<ModelRenderer>(PlayerModelPath);
@@ -637,6 +641,7 @@ namespace Game {
 				cover->SetEnterParameters(CoverReach, CoverPushSeconds, DirectX::XMConvertToRadians(CoverMaxAngleDegrees));
 				cover->SetSideSpeed(CoverSideSpeed);
 				cover->SetLeanParameters(CoverLeanDistance, CoverLeanSeconds);
+				cover->SetCornerSpeed(CoverCornerSpeed);
 				cover->SetCamera(playerCamera);
 				// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
 				std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
@@ -754,7 +759,8 @@ namespace Game {
 #ifdef _DEBUG
 			// Debugビルドを --selftest 付きで起動した時だけ、自己検証を置く。全てを参照するので最後に作る。
 			if (Game::Component::SelfTest::IsRequested()) {
-				auto cover = CreateSelfTestLowCover();
+				auto cover = CreateSelfTestBox(SelfTestLowCoverSize);
+				auto cornerBox = CreateSelfTestBox(SelfTestCornerBoxSize);
 				Game::Component::SelfTest::Targets targets;
 				targets.Player = playerTransform;
 				targets.PlayerControl = playerController;
@@ -772,7 +778,9 @@ namespace Game {
 				targets.Camera = m_camera->GetComponent<Game::Component::PlayerCamera>();
 				targets.Stage = stageFlow;
 				targets.LowCover = cover->GetComponent<Transform>();
+				targets.CornerBox = cornerBox->GetComponent<Transform>();
 				m_stageObjects.push_back(std::move(cover));
+				m_stageObjects.push_back(std::move(cornerBox));
 				m_selfTest = std::make_unique<GameObject>();
 				m_selfTest->AddComponent<Game::Component::SelfTest>(std::move(targets));
 			}

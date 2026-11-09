@@ -53,6 +53,7 @@ namespace Game {
 				std::vector<EnemyRefs> Enemies;	// [0]=鬼A（検証中は端へ退かす）、[1]=鬼B（検証に使う）
 				StageFlow* Stage = nullptr;
 				Engine::Component::Transform* LowCover = nullptr;	// 低い物陰。使わない間は床の下へ退かす
+				Engine::Component::Transform* CornerBox = nullptr;	// 角を回り込む確認用の高い箱。使わない間は床の下へ退かす
 			};
 
 			// 起動引数に --selftest が付いているか。
@@ -78,6 +79,8 @@ namespace Game {
 				CoverTurn,		// カバー中に向きを変える時、壁の側を向かずに壁と反対側を回ることを確かめる。
 				CoverEdgeHidden,	// 壁の端でカバーしている間は壁の向こうの鬼に見つからず、体を出すと見つかることを確かめる。
 				CoverLowExit,	// 低い物陰ではしゃがんでカバーし、構えると立ち上がり、離すとしゃがみに戻り、離れる方へ入力すると抜けることを確かめる。
+				CoverCornerInner,	// 内側の角でさらに押すと、前の壁へ移って向きを変えることを確かめる。
+				CoverCornerOuter,	// 箱の角でさらに押すと、角を回って側面へ移り、同じ入力を続けても抜けないことを確かめる。
 				ChaseEscape,	// 追跡されてから走ると、鬼との距離が開くことを確かめる。
 				Capture,		// 追跡中に立ち止まると捕まることを確かめる。
 				NoiseRange,		// 足音の物音が、決めた半径の内側には届き、外側には届かないことを確かめる。
