@@ -99,6 +99,18 @@ namespace Game {
 			m_hasLastSeenPosition = false;
 		}
 
+		bool EnemyVision::CanSeeTargetNow()
+		{
+			if (!m_transform) {
+				ResolveTransform();
+			}
+			if (m_isBlinded) {
+				return false;
+			}
+			float distance = 0.0f;
+			return CheckSight(distance);
+		}
+
 		void EnemyVision::ResetAwareness() noexcept
 		{
 			m_awareness = 0.0f;

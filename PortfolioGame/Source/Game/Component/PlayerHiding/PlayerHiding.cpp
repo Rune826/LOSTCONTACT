@@ -136,11 +136,14 @@ namespace Game {
 
 		void PlayerHiding::Enter(HidingSpot* spot)
 		{
-			// 入る瞬間に主人公が見えていた鬼には見つかる。視界は直前のLateUpdateの結果を使う。
+			// 入る瞬間に主人公が見えていた鬼には見つかる（企画書「隠れる（初版の値）」）。
+			// 直前のLateUpdateの結果ではなく、入るこの瞬間の鬼と主人公の位置・向き・姿勢で視線が通るかを確かめる。
+			// 前のフレームの結果だと、物陰へ入った・鬼が振り向いたのと同じフレームに隠れた時に、見られ方が食い違う。
 			m_isExposed = false;
+			const Engine::Vector3 seenPosition = m_transform->GetPosition();
 			for (EnemyVision* watcher : m_watchers) {
-				if (watcher && watcher->CanSeeTarget()) {
-					watcher->ForceFullAwareness(watcher->GetLastSeenPosition());
+				if (watcher && watcher->CanSeeTargetNow()) {
+					watcher->ForceFullAwareness(seenPosition);
 					m_isExposed = true;
 				}
 			}

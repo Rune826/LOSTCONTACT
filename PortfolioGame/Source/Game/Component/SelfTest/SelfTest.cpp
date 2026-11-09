@@ -116,6 +116,8 @@ namespace Game {
 			const Engine::Vector3 LockerWatcherPosition(145.0f, 0.0f, 300.0f);
 			constexpr float SpecUseDistance = 60.0f;
 			constexpr float HideCheckDelay = 0.05f;
+			// 隠れる瞬間の項目で、背を向けた鬼の視界が更新されるのを待つ秒数。
+			constexpr float MomentWaitSeconds = 0.05f;
 			constexpr float HideWaitBeforeExit = 0.5f;
 			constexpr float SeenEnteringTimeout = 0.3f;
 			constexpr float NotCaughtWatchSeconds = 6.0f;
@@ -402,9 +404,10 @@ namespace Game {
 				m_toggleResult = m_targets.Hiding->RequestToggle();
 			}, SpecUseDistance });
 			m_cases.push_back({ "隠れている間は、正面の鬼にも見つからない", CaseKind::NoFill, [this]() {
-				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+				// 見られずに隠れてから、鬼を正面に置く（隠れる瞬間の視線で見られたかが決まるので、置く順が逆だと見られた扱いになる）。
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 			} });
 			m_cases.push_back({ "隠れている間は、動こうとしても足音が出ない", CaseKind::NoiseSilent, [this]() {
 				PlacePlayer(LockerFront, false);
@@ -412,11 +415,18 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
 			m_cases.push_back({ "隠れ場所から出ると正面に戻り、また見つかる", CaseKind::HideExitSeen, [this]() {
-				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+				// 見られずに隠れてから、鬼を正面に置く（隠れる瞬間の視線で見られたかが決まるので、置く順が逆だと見られた扱いになる）。
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 			} });
 			m_cases.push_back({ "隠れる瞬間を見ていた鬼には、すぐ見つかる", CaseKind::HideSeenEntering, [this]() {
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+				PlacePlayer(LockerFront, false);
+			} });
+			// 隠れるその瞬間の視線で決まるか。鬼Bが主人公を見ていた（前のフレームは見えていた）直後に背を向けさせて隠れる、
+			// 背を向けていた（前のフレームは見えていなかった）直後に振り向かせて隠れる、の2通り。
+			m_cases.push_back({ "見られたかは隠れるその瞬間の視線で決まる（前のフレームの結果を使わない）", CaseKind::HideEnterMoment, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 				PlacePlayer(LockerFront, false);
 			} });
@@ -771,6 +781,45 @@ namespace Game {
 				}
 				else if (m_caseTime >= SeenEnteringTimeout) {
 					FinishCase(false, Format("%.2f 秒たっても鬼に見えない", m_caseTime));
+				}
+				break;
+			}
+			case CaseKind::HideEnterMoment: {
+				EnemyVision* watcher = m_targets.Enemies[EnemyB].Vision;
+				if (m_phase == 0) {
+					// 鬼が主人公を見ている（直前のLateUpdateで見えた）フレームに、背を向けさせてすぐ隠れる。
+					if (watcher->CanSeeTarget()) {
+						PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, true);
+						m_targets.Hiding->RequestToggle();
+						m_toggleResult = m_targets.Hiding->IsHidden() && !m_targets.Hiding->IsExposed();
+						m_recordedDistance = watcher->GetAwareness();	// 背を向けた瞬間に隠れた時の気づき
+						// 出て、気づきを空にし、背を向けたまま次へ。
+						m_targets.Hiding->RequestToggle();
+						watcher->ResetAwareness();
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= SeenEnteringTimeout) {
+						FinishCase(false, Format("%.2f 秒たっても鬼に見えない", m_caseTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				// 背を向けた鬼に見えていない（直前のLateUpdateで見えていない）ことを確かめてから、振り向かせてすぐ隠れる。
+				if (m_phaseTime >= MomentWaitSeconds && !watcher->CanSeeTarget()) {
+					PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
+					m_targets.Hiding->RequestToggle();
+					const bool hidden = m_targets.Hiding->IsHidden();
+					const bool exposed = m_targets.Hiding->IsExposed();
+					const float awareness = watcher->GetAwareness();
+					FinishCase(m_toggleResult && hidden && exposed && awareness >= 1.0f,
+						std::string(m_toggleResult ? "見ていた鬼が背を向けた瞬間に隠れると、見られていない扱い" : "見ていた鬼が背を向けた瞬間に隠れても、見られた扱いになった") +
+						Format("（気づき %.2f）", m_recordedDistance) +
+						(exposed ? "。背を向けていた鬼が振り向いた瞬間に隠れると、見られた扱い" : "。背を向けていた鬼が振り向いた瞬間に隠れても、見られていない扱い") +
+						Format("（気づき %.2f）", awareness));
+				}
+				else if (m_phaseTime >= SeenEnteringTimeout) {
+					FinishCase(false, "背を向けた鬼にまだ見えている");
 				}
 				break;
 			}

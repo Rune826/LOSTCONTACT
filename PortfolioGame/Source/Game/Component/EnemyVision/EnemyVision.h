@@ -76,6 +76,9 @@ namespace Game {
 			bool CanSeePoint(const Engine::Vector3& point);
 			// 直前のLateUpdateで主人公が見えていたか。
 			bool CanSeeTarget() const noexcept { return m_canSeeTarget; }
+			// 今の鬼と主人公の位置・向き・姿勢で、主人公が見えるか（扇形と視線。ゲージや見えていた記録は変えない）。
+			// 隠れる瞬間を見られたかを、その場で確かめる時に使う。眠っている間・隠れた後は見えない。
+			bool CanSeeTargetNow();
 			// 最後に見えた主人公の足元の位置。一度も見ていなければfalse。
 			bool HasLastSeenPosition() const noexcept { return m_hasLastSeenPosition; }
 			const Engine::Vector3& GetLastSeenPosition() const noexcept {
