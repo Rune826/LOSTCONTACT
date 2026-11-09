@@ -14,6 +14,7 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		class CharacterFigure;
+		class PlayerCamera;
 		class PlayerController;
 
 		// 主人公のカバー（企画書「カバー（初版の値）」。操作感はメタルギアソリッドVが手本）。
@@ -48,6 +49,9 @@ namespace Game {
 			void SetLeanParameters(float distance, float seconds) noexcept;
 			// 見た目の人型。体が壁の陰に入るかを、その広がりでも確かめる。同じGameObjectが所有する（nullptrなら当たり判定の円だけ）。
 			void SetFigure(const CharacterFigure* figure) noexcept { m_figure = figure; }
+			// 主人公を追うカメラ。カメラのLateUpdateは主人公より先に走るので、LateUpdateで位置を直した時に追従し直させる。
+			// Sceneが所有し、主人公より先に破棄する（破棄の後に更新は走らない）。nullptrなら追従し直さない。
+			void SetCamera(PlayerCamera* camera) noexcept { m_camera = camera; }
 
 			bool IsInCover() const noexcept;
 			// 低い物陰でしゃがんでカバーしているか。
@@ -76,9 +80,12 @@ namespace Game {
 			void Exit();
 			void UpdateAim(float deltaTime);
 			void DrawDebugUI();
+			// LateUpdateで主人公の位置を変えた後、カメラを同じフレームのうちに追従し直させる。
+			void SetPositionAndRefollow(const Engine::Vector3& position);
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			const CharacterFigure* m_figure = nullptr;				// 同じGameObjectが所有する。
+			PlayerCamera* m_camera = nullptr;						// Sceneが所有する。所有権は持たない。
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			float m_playerRadius = 15.0f;
 			float m_reach = 12.0f;

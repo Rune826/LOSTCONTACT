@@ -80,6 +80,9 @@ namespace Game {
 			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
 			// 自己検証で向きをそろえる時に使う。pitchは上下角の可動範囲に収める。
 			void SetViewAngles(float yaw, float pitch) noexcept;
+			// このカメラのLateUpdateより後に、同じフレームで追従対象を動かした時（カバーで位置を直した時など）に呼ぶ。
+			// 動かした後の位置へ追従し直し、壁の遮蔽も解き直す（壁から離れる向きへは、このフレームでは進めない）。
+			void RefollowTarget();
 			// カメラの位置（直前の追従後）。
 			Engine::Vector3 GetViewPosition() const noexcept;
 
@@ -103,7 +106,8 @@ namespace Game {
 				float allowedDistance,
 				float deltaTime) noexcept;
 			// resolveOcclusionがfalseなら追従距離を変えず、角度の変更だけを反映する。
-			bool ApplyFollowTransform(float deltaTime, bool resolveOcclusion);
+			// allowExtendがfalseなら、壁を避けた距離を詰めるだけで、離れる向きへは進めない（同じフレームの2回目の追従用）。
+			bool ApplyFollowTransform(float deltaTime, bool resolveOcclusion, bool allowExtend = true);
 			void ReportMissingTarget();
 			void DrawDebugUI();
 

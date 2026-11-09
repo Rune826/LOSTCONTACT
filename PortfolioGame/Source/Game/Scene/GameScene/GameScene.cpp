@@ -636,6 +636,7 @@ namespace Game {
 				cover->SetEnterParameters(CoverReach, CoverPushSeconds, DirectX::XMConvertToRadians(CoverMaxAngleDegrees));
 				cover->SetSideSpeed(CoverSideSpeed);
 				cover->SetLeanParameters(CoverLeanDistance, CoverLeanSeconds);
+				cover->SetCamera(playerCamera);
 				// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
 				std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
 					Game::Utility::HumanFigure::CreateGoggleParts();

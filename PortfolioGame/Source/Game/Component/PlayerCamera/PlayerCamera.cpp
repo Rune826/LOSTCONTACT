@@ -201,6 +201,22 @@ namespace Game {
 			Engine::Component::CameraController::Update(deltaTime);
 		}
 
+		void PlayerCamera::RefollowTarget()
+		{
+			if (s_activeCamera != this) {
+				return;
+			}
+			if (!m_cameraTransform) {
+				ResolveCameraTransform();
+			}
+			// 同じフレームの2回目なので、離れる向きの距離は進めない（LateUpdateで進めた分を二重に足さない）。
+			if (!ApplyFollowTransform(0.0f, true, false)) {
+				ReportMissingTarget();
+				return;
+			}
+			Engine::Component::CameraController::Update(0.0f);
+		}
+
 		void PlayerCamera::Draw()
 		{
 			// 現在のシーンで有効なPlayerCameraでなければ、描画処理を行わない。
@@ -395,7 +411,8 @@ namespace Game {
 
 		bool PlayerCamera::ApplyFollowTransform(
 			float deltaTime,
-			bool resolveOcclusion)
+			bool resolveOcclusion,
+			bool allowExtend)
 		{
 			if (!m_target || !m_cameraTransform ||
 				m_target == m_cameraTransform) {
@@ -424,7 +441,12 @@ namespace Game {
 					worldLookAt,
 					orbitDirection,
 					GetDesiredDistance());
-				AdvanceCurrentDistance(m_allowedDistance, deltaTime);
+				if (allowExtend) {
+					AdvanceCurrentDistance(m_allowedDistance, deltaTime);
+				}
+				else if (std::isfinite(m_allowedDistance)) {
+					m_currentDistance = (std::min)(m_currentDistance, m_allowedDistance);
+				}
 			}
 
 			// Playerが旋回しても、世界基準の軌道ベクトルには回転を重ねない。

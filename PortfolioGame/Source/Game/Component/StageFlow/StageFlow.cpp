@@ -79,10 +79,12 @@ namespace Game {
 			if (m_playerHiding && m_playerHiding->IsHidden()) {
 				return false;
 			}
-			// 主人公の体（円）と目標地点（正方形）が重なるかを、各軸の距離で見る。
+			// 主人公の体（円）と目標地点（正方形）が重なるかを、正方形の上で体の中心に一番近い点までの水平距離で見る。
+			// 各軸の距離だけで見ると、正方形の角の斜め外側で、体が触れる前にクリアになってしまう。
 			const Engine::Vector3 offset = m_player->GetPosition() - m_goalCenter;
-			const float reach = m_goalHalfSize + m_playerRadius;
-			return std::abs(offset.x) <= reach && std::abs(offset.z) <= reach;
+			const float outsideX = (std::max)(0.0f, std::abs(offset.x) - m_goalHalfSize);
+			const float outsideZ = (std::max)(0.0f, std::abs(offset.z) - m_goalHalfSize);
+			return outsideX * outsideX + outsideZ * outsideZ <= m_playerRadius * m_playerRadius;
 		}
 
 		void StageFlow::Uninit()

@@ -123,6 +123,13 @@ namespace Game {
 			constexpr float SpecGoalTouchZ = 600.0f - 30.0f - 15.0f;
 			constexpr float GoalTouchTolerance = 2.5f;
 			constexpr float ClearTimeout = 3.0f;
+			// 目標地点（中心 (600,600)、半幅30）の南東の角の斜め外側。体（半径15）は (44,-44) では触れず（角まで 19.8）、
+			// (40,-40) では触れる（角まで 14.1）。
+			const Engine::Vector3 GoalCornerApartPosition(644.0f, 0.0f, 556.0f);
+			const Engine::Vector3 GoalCornerTouchPosition(640.0f, 0.0f, 560.0f);
+			constexpr float GoalCornerWaitSeconds = 0.3f;
+			// カメラの注視点と主人公の位置の、水平なずれの許容。
+			constexpr float CameraFollowTolerance = 0.01f;
 			constexpr float ResultFadeWait = 0.6f;
 			// 企画書「麻酔銃（初版の値）」。
 			constexpr int SpecTranquilizerAmmo = 3;
@@ -455,6 +462,11 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
 				m_noisePosition = sleeperPosition;
 			} });
+			// 目標地点の角。角の斜め外側に止まって置き、触れる所へ置き直す。確かめた後は決着を取り消す。
+			m_cases.push_back({ "目標地点の角の斜め外側では、体が触れるまでクリアにならない", CaseKind::GoalCorner, [this]() {
+				PlacePlayer(GoalCornerApartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
 			// 目標地点。クリアを確かめた後は決着を取り消し、残りの項目（追跡・捕獲）を続ける。
 			m_cases.push_back({ "目標地点に触れるとクリアになる", CaseKind::Clear, [this]() {
 				PlacePlayer(ClearStartPosition, false);
@@ -735,6 +747,32 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::GoalCorner: {
+				const bool cleared = m_targets.Stage->GetResult() == StageFlow::Result::Cleared;
+				if (m_phase == 0) {
+					if (cleared || m_caseTime >= GoalCornerWaitSeconds) {
+						m_toggleResult = cleared;	// 触れていないのにクリアになった
+						if (cleared) {
+							m_targets.Stage->ResetResult();
+						}
+						PlacePlayer(GoalCornerTouchPosition, false);
+						m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (cleared || m_phaseTime >= GoalCornerWaitSeconds) {
+					FinishCase(!m_toggleResult && cleared,
+						std::string(m_toggleResult ? "角の斜め外側 (44,-44) でクリアになった" : "角の斜め外側 (44,-44) ではクリアにならない") +
+						(cleared ? "、触れる所 (40,-40) でクリアになった" : "、触れる所 (40,-40) でもクリアにならない"));
+					// 目標地点に立ったまま決着を取り消すと、次のフレームにまたクリアになるので、先に離れた所へ移す。
+					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
+					m_targets.Stage->ResetResult();
+				}
+				break;
+			}
 			case CaseKind::Clear: {
 				if (m_phase == 0) {
 					if (m_targets.Stage->GetResult() == StageFlow::Result::Cleared) {
@@ -886,6 +924,10 @@ namespace Game {
 					m_phase = 3;
 				}
 				else if (m_phase == 3 && m_phaseTime >= CoverSlideTotalSeconds) {
+					// 端で押し続けて、PlayerCoverがLateUpdateで位置を戻しているフレーム。カメラの注視点が、戻した後の位置と水平に一致するか。
+					const Engine::Vector3 lookAt = m_targets.Camera->GetLookAt();
+					const float cameraGap = HorizontalDistance(lookAt, position);
+					const bool cameraOk = cameraGap <= CameraFollowTolerance;
 					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
 					const bool speedOk = std::abs(m_recordedDistance - current.Expected) <= current.Tolerance;
@@ -905,13 +947,14 @@ namespace Game {
 							position + Engine::Vector3(offset, 45.0f, 0.0f), Engine::Vector3::UnitZ, 60.0f,
 							Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit);
 					}
-					FinishCase(speedOk && stayOk && facingOk && edgeOk && hiddenOk && steps == 0,
+					FinishCase(speedOk && stayOk && facingOk && edgeOk && hiddenOk && cameraOk && steps == 0,
 						Format("毎秒 %.1f（期待 %.0f）、壁からのずれ %.2f", m_recordedDistance, current.Expected, m_shotTime) +
 						Format("、向き X %.2f", forward.x) +
 						Format("、%.0f 秒押して X=%.1f で止まった", CoverSlideTotalSeconds, position.x) +
 						(player->IsInCover() ? "（カバーのまま）" : "（カバーが外れた）") +
 						(hiddenOk ? "、体の両端とも壁の陰" : "、体が壁からはみ出している") +
 						Format("（見た目の体の前 %.1f・後ろ %.1f）", front, back) +
+						Format("、端で押している間のカメラの注視点のずれ %.3f", cameraGap) +
 						Format("、足音を鳴らそうとした回数 %.0f", static_cast<double>(steps)));
 				}
 				break;

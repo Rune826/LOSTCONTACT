@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "../CharacterFigure/CharacterFigure.h"
+#include "../PlayerCamera/PlayerCamera.h"
 #include "../PlayerController/PlayerController.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -143,7 +144,7 @@ namespace Game {
 					const float gap = distance - m_playerRadius;
 					if (gap > CoverGap * 4.0f) {
 						position -= coverNormal * (gap - CoverGap);
-						m_transform->SetPosition(position);
+						SetPositionAndRefollow(position);
 					}
 				}
 				m_lastValidPosition = position;
@@ -162,7 +163,7 @@ namespace Game {
 			}
 			position.x = m_lastValidPosition.x;
 			position.z = m_lastValidPosition.z;
-			m_transform->SetPosition(position);
+			SetPositionAndRefollow(position);
 			Engine::Vector3 normal;
 			float distance = 0.0f;
 			if (!FindWall(position, -coverNormal, GetFollowHeight(), m_playerRadius + FollowRayMargin, normal, distance)) {
@@ -176,6 +177,7 @@ namespace Game {
 			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			m_controller = nullptr;
 			m_figure = nullptr;
+			m_camera = nullptr;
 			m_transform = nullptr;
 			m_pushTimer = 0.0f;
 			m_isLowCover = false;
@@ -302,6 +304,16 @@ namespace Game {
 			const CharacterFigure::CoverExtent extent = m_figure->GetCoverExtent(wallOnRight, m_controller->IsCrouching());
 			outFront = (std::max)(outFront, extent.Front);
 			outBack = (std::max)(outBack, extent.Back);
+		}
+
+		void PlayerCover::SetPositionAndRefollow(const Engine::Vector3& position)
+		{
+			m_transform->SetPosition(position);
+			// カメラは主人公より先にLateUpdateで追従を済ませているので、直した位置へ同じフレームのうちに追従し直させる。
+			// そうしないと、カメラが直す前の位置を見たまま描かれ、壁の端で押し続けると画面が揺れる。
+			if (m_camera) {
+				m_camera->RefollowTarget();
+			}
 		}
 
 		float PlayerCover::GetFollowHeight() const noexcept
