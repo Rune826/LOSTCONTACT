@@ -108,9 +108,8 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
    `m_poseOffset` は補正回転で向きをそろえた後の GameObject ローカル空間（+Z = 前）で掛かるため、
    前傾・旋回傾き・伸縮・上下の揺れをモデルの元の向きを気にせず書ける。
    Transform・Collider・カメラには影響せず、`Uninit()` で Identity に戻る。
-   仮プレイヤーと仮の鬼の立方体は、この追加行列だけで縦長に変形している（Transform の Scale は 1 のまま）。
-   プレイヤーは `PlayerPostureVisual` が毎フレーム設定し、しゃがむと背丈を縮める。
-   1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、鬼は体と正面の帯を別の `ModelRenderer` で描いている。
+   主人公と鬼の人型は、部位ごとの `ModelRenderer` へ `CharacterFigure` が毎フレーム「関節の行列 × 縮尺」を設定して動かしている
+   （Transform の Scale は 1 のまま）。1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、人型は 1 体で 17〜19 個を持つ。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
 3. **毎 Draw で `m_owner->GetComponent<TextureRenderer>()` を取り直す**（`ModelRenderer.cpp:89-91`）。
    Component の追加順に描画結果が左右されないようにするため（`GetComponent` が

@@ -204,7 +204,7 @@ flowchart LR
 
 ---
 
-## ModelManager（`Source/Engine/Manager/ModelManager/` — 49 / 107 行）
+## ModelManager（`Source/Engine/Manager/ModelManager/` — 58 / 132 行）
 
 - **役割**: 正規化済みファイルパスをキーに `ModelResource` をキャッシュし、
   同一モデルの Assimp 再読み込みと GPU バッファ再作成を防ぐ。
@@ -212,6 +212,9 @@ flowchart LR
   - `static ModelManager& Instance()`
   - `std::shared_ptr<Resource::ModelResource> Load(const std::filesystem::path&)`
   - `std::shared_ptr<Resource::ModelResource> Get(const std::filesystem::path&) const`
+  - `std::shared_ptr<Resource::ModelResource> CreateFromMeshData(name, vertices, indices)`:
+    プログラムで作った頂点・インデックスからモデルを作り、`name` を管理キーにして共有する（同じ名前が既にあればそれを返す）。
+    名前はファイルでなくてよい（人型の部位は `Generated/HumanFigure/...`）。`Clear()` でファイルのモデルと一緒に解放される
   - `bool Contains(const std::filesystem::path&) const`
   - `void Unload(const std::filesystem::path&)` / `void Clear() noexcept`
   - `std::size_t GetCount() const noexcept` / `const std::string& GetLastError() const noexcept`
@@ -237,9 +240,10 @@ flowchart LR
      `resolvedKey` を作り直して再検索。ヒットすれば新規 Resource を捨てて既存を返す
 - **`Unload` は `erase` のみ。** 利用側が `shared_ptr` を持っていれば GPU リソースは延命される
   （`ModelManager.cpp:83` のコメント）。
-- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）
+- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）、`GameScene` の `AddCharacterFigure`（`CreateFromMeshData`）
 - **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
-  - `Assets/Models/SampleCube.obj`（仮プレイヤー、`GameScene.cpp:124` の `PlayerModelPath`）
+  - `Assets/Models/SampleCube.obj`（隠れ場所・物陰の箱・目標地点、`GameScene.cpp` の `PlayerModelPath`）
+  - 人型の部位と影（`CreateFromMeshData`、名前 `Generated/HumanFigure/body_0`〜`body_14`・`player_*`・`oni_*`・`shadow`）
   - `Assets/BuildingKit/FBX/` + ファイル名（`CreateKitPiece`）。
     実値は `wall.fbx` / `wall-window-square.fbx` / `floor.fbx` / `column-thin.fbx` の **4 種のみ**
 
@@ -449,10 +453,12 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## ModelResource（`Source/Engine/Resource/Model/` — 76 / 275 行）
+## ModelResource（`Source/Engine/Resource/Model/` — 89 / 333 行）
 
 - **役割**: Assimp で静的モデルを読み込み、描画用 GPU バッファ（VB / IB）・マテリアル配列・
   ローカル境界を保持する。GameObject の位置・透明度・テクスチャなど個体の状態は持たない。
+  `CreateFromMeshData(name, vertices, indices)` は、プログラムで作った三角形リストから既定マテリアル 1 つのモデルを作る
+  （インデックスが頂点数を超える・3 の倍数でない時は失敗）。GPU バッファの作成はファイルからの読み込みと同じ `AddMesh` を通る。
 - **データ構造**
 
   ```cpp
