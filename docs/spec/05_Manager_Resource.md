@@ -179,6 +179,7 @@ flowchart LR
     `GetMouseHoldTime` / `GetMouseLastHoldTime`
   - マウス座標: `int GetMouseX() / GetMouseY()`、`int GetMouseDeltaX() / GetMouseDeltaY() noexcept`
   - カーソル: `void SetMouseLocked(bool) noexcept` / `bool IsMouseLocked() const noexcept`
+  - 実際の入力を止める: `void SetDeviceInputBlocked(bool) noexcept` / `bool IsDeviceInputBlocked() const noexcept`。止めている間はキー・マウスボタンを押していない扱いにし、マウスの移動量も捨てる（止めた時にマウスの取り込みも解く）。自己検証（`SelfTest`）とステージの検査（`StageCheck`）が、手で触った入力を結果へ混ぜないために使う
 - **保持するもの**（**動的コンテナを使わない唯一の Manager**）
   - `struct KeyInfo { bool isPressed; bool wasPressed; DWORD pressStartTime;
     DWORD pressDuration; DWORD lastHoldTime; }`（`InputManager.h:17-24`）
