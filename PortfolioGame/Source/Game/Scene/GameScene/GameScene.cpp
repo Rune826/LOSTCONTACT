@@ -1041,11 +1041,6 @@ namespace Game {
 				Engine::Editor::SceneEditor::Instance().SetHost(this);
 			}
 #endif
-			// カメラは追加した時（Init）に、追従の位置を読み込む前の値で行列を作っている。編集中はUpdateが走らないので、
-			// 壁などを置き終えたここで追従し直し、エディタのゲーム窓にも開始時の視点が映るようにする。
-			if (auto* playerCamera = m_camera->GetComponent<Game::Component::PlayerCamera>()) {
-				playerCamera->RefollowTarget();
-			}
 		}
 		void GameScene::Update(float deltaTime)
 		{

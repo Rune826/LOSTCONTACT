@@ -123,7 +123,7 @@ namespace Game {
 			Renderer::Begin();
 
 #ifdef _DEBUG
-			// エディタを出している間（編集モード）は、3Dをシーン窓・ゲーム窓の画像へ描き、
+			// エディタを出している間（編集モード）は、3Dをシーン窓の画像へ描き、
 			// BackBufferはエディタの窓だけにする。
 			if (Editor::SceneEditor::Instance().IsEditMode()) {
 				Editor::SceneEditor::Instance().RenderViews([]() {

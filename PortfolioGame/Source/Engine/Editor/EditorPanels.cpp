@@ -25,7 +25,6 @@ namespace Engine {
 			constexpr const char* HierarchyWindow = "ヒエラルキー###Hierarchy";
 			constexpr const char* InspectorWindow = "インスペクター###Inspector";
 			constexpr const char* SceneWindow = "シーン###Scene";
-			constexpr const char* GameWindow = "ゲーム###Game";
 			constexpr const char* ConsoleWindow = "コンソール###Console";
 			constexpr const char* RevertPopup = "保存した状態へ戻す###RevertScene";
 
@@ -160,7 +159,6 @@ namespace Engine {
 					ImGui::MenuItem("ヒエラルキー", nullptr, &m_showHierarchy);
 					ImGui::MenuItem("インスペクター", nullptr, &m_showInspector);
 					ImGui::MenuItem("シーン", nullptr, &m_showScene);
-					ImGui::MenuItem("ゲーム", nullptr, &m_showGame);
 					ImGui::MenuItem("コンソール", nullptr, &m_showConsole);
 					ImGui::Separator();
 					if (ImGui::MenuItem("レイアウトを初期化")) {
@@ -328,7 +326,7 @@ namespace Engine {
 
 		void SceneEditor::BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size)
 		{
-			// 左にヒエラルキー、右にインスペクター、中央の下にコンソール、中央にシーンとゲームのタブ。
+			// 左にヒエラルキー、右にインスペクター、中央の下にコンソール、中央にシーン。
 			ImGui::DockBuilderRemoveNode(dockSpaceId);
 			ImGui::DockBuilderAddNode(dockSpaceId, ImGuiDockNodeFlags_DockSpace);
 			ImGui::DockBuilderSetNodeSize(dockSpaceId, size);
@@ -340,12 +338,10 @@ namespace Engine {
 			ImGui::DockBuilderDockWindow(InspectorWindow, right);
 			ImGui::DockBuilderDockWindow(ConsoleWindow, bottom);
 			ImGui::DockBuilderDockWindow(SceneWindow, center);
-			ImGui::DockBuilderDockWindow(GameWindow, center);
 			ImGui::DockBuilderFinish(dockSpaceId);
 			m_showHierarchy = true;
 			m_showInspector = true;
 			m_showScene = true;
-			m_showGame = true;
 			m_showConsole = true;
 			m_shouldFocusScene = true;
 		}
@@ -453,27 +449,15 @@ namespace Engine {
 		}
 
 		// =====================================================================================
-		// シーン・ゲーム
+		// シーン
 		// =====================================================================================
-		void SceneEditor::DrawViewImage(View& view, const ImVec2& available, bool keepAspect)
+		void SceneEditor::DrawViewImage(View& view, const ImVec2& available)
 		{
-			ImVec2 size(std::floor(available.x), std::floor(available.y));
+			const ImVec2 size(std::floor(available.x), std::floor(available.y));
 			if (size.x < 1.0f || size.y < 1.0f) {
 				view.ImageSize = ImVec2(0.0f, 0.0f);
 				return;
 			}
-			if (keepAspect && view.Target.IsValid()) {
-				// 画像の縦横比を保って、窓の中へ収める（余白は背景の色）。
-				const float aspect = static_cast<float>(view.Target.GetWidth()) / static_cast<float>(view.Target.GetHeight());
-				if (size.x / size.y > aspect) {
-					size.x = std::floor(size.y * aspect);
-				}
-				else {
-					size.y = std::floor(size.x / aspect);
-				}
-			}
-			const ImVec2 cursor = ImGui::GetCursorPos();
-			ImGui::SetCursorPos(ImVec2(cursor.x + std::floor((available.x - size.x) * 0.5f), cursor.y + std::floor((available.y - size.y) * 0.5f)));
 			if (view.Target.IsValid()) {
 				ImGui::Image(reinterpret_cast<ImTextureID>(view.Target.GetShaderResourceView()), size);
 			}
@@ -528,34 +512,12 @@ namespace Engine {
 
 			const ImVec2 available = ImGui::GetContentRegionAvail();
 			m_sceneView.RequestedSize = ImVec2(std::floor(available.x), std::floor(available.y));
-			DrawViewImage(m_sceneView, available, false);
+			DrawViewImage(m_sceneView, available);
 			m_sceneView.IsHovered = m_sceneView.ImageSize.x > 0.0f && ImGui::IsItemHovered();
 
 			UpdateSceneCamera();
 			if (m_sceneView.ImageSize.x > 0.0f) {
 				DrawSceneOverlays(selected);
-			}
-			ImGui::End();
-		}
-
-		void SceneEditor::DrawGameWindow()
-		{
-			if (!m_showGame) {
-				m_gameView.IsVisible = false;
-				return;
-			}
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-			const bool isOpen = ImGui::Begin(GameWindow, &m_showGame, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-			ImGui::PopStyleVar();
-			m_gameView.IsVisible = isOpen;
-			if (isOpen) {
-				DrawViewImage(m_gameView, ImGui::GetContentRegionAvail(), true);
-				if (m_gameView.ImageSize.x > 0.0f) {
-					// 止まっている時の、主人公を追うカメラの絵。プレイはF1で全画面になる。
-					ImGui::GetWindowDrawList()->AddText(
-						ImVec2(m_gameView.ImagePosition.x + 8.0f, m_gameView.ImagePosition.y + 6.0f),
-						IM_COL32(255, 255, 255, 170), "主人公のカメラ（F1でこの位置からプレイ）");
-				}
 			}
 			ImGui::End();
 		}

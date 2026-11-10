@@ -120,7 +120,7 @@ namespace Engine {
 
     class Renderer;
 
-	// オフスクリーンの描画先（色とその深度）。エディタのシーン・ゲーム窓が、3Dを画像として表示するために使う。
+	// オフスクリーンの描画先（色とその深度）。エディタのシーン窓が、3Dを画像として表示するために使う。
 	// 色はシェーダーから読める（ImGui::Imageへ渡せる）。Rendererより先に破棄するか、Releaseで手放す。
     class RenderTarget : Engine::NonCopyable {
     public:

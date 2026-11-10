@@ -141,15 +141,6 @@ namespace Engine {
 			}
 			Renderer::ClearCameraOverride();
 
-			// ゲーム窓：Scene側のカメラ（主人公を追うカメラ）で、ウィンドウと同じ大きさの画像へ描く。
-			// カメラのアスペクト比は画面サイズから作るので、画像も画面サイズにして窓の中へ縦横比を保って収める。
-			if (m_gameView.IsVisible) {
-				m_gameView.Target.Resize(Application::GetScreenWidth(), Application::GetScreenHeight());
-				if (Renderer::BeginRenderTarget(m_gameView.Target)) {
-					drawScene();
-				}
-			}
-
 			Renderer::BeginBackBuffer(EditorStyle::ViewportBackground);
 		}
 
@@ -194,7 +185,6 @@ namespace Engine {
 			selected = FindSelected();
 			DrawSceneWindow(selected);
 			selected = FindSelected();
-			DrawGameWindow();
 			DrawInspector(selected);
 			DrawConsole();
 

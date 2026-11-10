@@ -41,7 +41,7 @@ namespace Engine {
 		// Unity風のシーンエディタ（Debugビルドだけで使う）。F1（またはツールバーの再生ボタン）で出し入れする。
 		//
 		// 出している間（編集モード）はゲームの進行が止まり（Game::Update）、3Dは画像（RenderTarget）へ描いて
-		// ドッキングできる「シーン」「ゲーム」の窓に表示する。他に「ヒエラルキー」「インスペクター」「コンソール」の窓と、
+		// ドッキングできる「シーン」の窓に表示する。他に「ヒエラルキー」「インスペクター」「コンソール」の窓と、
 		// メインメニュー・ツールバー・ステータスバーを出す。出し入れのたびに、保存データからSceneを作り直す
 		// （Unityの再生ボタンと同じ考え。プレイ中に動いた位置は保存しない）。
 		// 消している間（プレイ中）は、今までどおり全画面でプレイする。ギズモの「プレイ中も表示」を選んでいれば、ギズモだけ重ねる。
@@ -62,7 +62,7 @@ namespace Engine {
 			bool IsEditMode() const noexcept { return m_isEditMode; }
 
 			// 編集モード中の3D描画（Game::Drawから、Renderer::Beginの後で呼ぶ）。
-			// 見えている「シーン」「ゲーム」の窓の画像へ、それぞれのカメラでdrawSceneを描き、
+			// 「シーン」の窓が見えていれば、その画像へ自由カメラでdrawSceneを描き、
 			// 最後にBackBufferへ戻してエディタの背景色で消す。
 			void RenderViews(const std::function<void()>& drawScene);
 			// ImGuiのフレームの中（DebugUI::Render）で呼ぶ。キー操作・窓・ギズモ・選択をまとめて処理する。
@@ -77,7 +77,7 @@ namespace Engine {
 				Scale,
 			};
 
-			// 3Dを映す窓（シーン・ゲーム）。画像の大きさは前のフレームの窓の大きさで決める。
+			// 3Dを映す窓（シーン）。画像の大きさは前のフレームの窓の大きさで決める。
 			struct View {
 				RenderTarget Target;
 				ImVec2 ImagePosition = ImVec2(0.0f, 0.0f);	// 画像を描いた画面上の位置
@@ -132,10 +132,9 @@ namespace Engine {
 			void BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size);
 			void DrawHierarchy(GameObject* selected);
 			void DrawSceneWindow(GameObject* selected);
-			void DrawGameWindow();
 			void DrawConsole();
-			// 窓の中に、縦横比を保った画像を描く。描いた位置と大きさを返す。
-			static void DrawViewImage(View& view, const ImVec2& available, bool keepAspect);
+			// 窓の中に、使える大きさいっぱいの画像を描く。描いた位置と大きさをviewへ書く。
+			static void DrawViewImage(View& view, const ImVec2& available);
 
 			// --- インスペクター（EditorInspector.cpp） ---
 			void DrawInspector(GameObject* selected);
@@ -147,7 +146,6 @@ namespace Engine {
 			bool m_showHierarchy = true;
 			bool m_showInspector = true;
 			bool m_showScene = true;
-			bool m_showGame = true;
 			bool m_showConsole = true;
 			bool m_shouldResetLayout = false;
 			bool m_shouldFocusScene = false;
@@ -166,7 +164,6 @@ namespace Engine {
 
 			// シーン窓の自由カメラ。向きは+Zを0として+Xへ回すと正のYawと、上向きが正のPitch（ラジアン）。
 			View m_sceneView;
-			View m_gameView;
 			bool m_hasCameraPosition = false;
 			Vector3 m_cameraPosition = Vector3(0.0f, 300.0f, -300.0f);
 			float m_cameraYaw = 0.0f;
