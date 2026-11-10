@@ -1,6 +1,8 @@
 #include "CharacterPrefabs.h"
 
+#include <cmath>
 #include <string>
+#include <vector>
 
 #include "PrefabSettings.h"
 #include "../../Engine/Component/Animator/Animator.h"
@@ -10,6 +12,7 @@
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Manager/AnimationManager/AnimationManager.h"
 #include "../../Engine/Manager/ModelManager/ModelManager.h"
+#include "../../Engine/Resource/Model/ModelResource.h"
 #include "../../Engine/Resource/Model/SkinnedModelResource.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../Component/CharacterFigure/CharacterFigure.h"
@@ -23,7 +26,6 @@
 #include "../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../Component/PlayerHiding/PlayerHiding.h"
 #include "../Component/PlayerTranquilizer/PlayerTranquilizer.h"
-#include "../Utility/HumanFigure.h"
 
 using namespace Engine;
 using namespace Engine::Component;
@@ -66,84 +68,131 @@ namespace Game {
 			constexpr float AimShoulderOffset = 30.0f;
 			constexpr float AimBlendSeconds = 0.15f;
 
-			// 企画書「見た目（初版の値）」の人型の色。主人公は濃紺の潜入服（頭は同じ色の頭巾で顔だけ出す）に橙のゴーグル、手足の先は濃い灰色。
-			// 鬼は赤い体に白い角と黄色く光る目、脚は暗い赤。眠ると体が暗くなり目が消える（CharacterFigure）。
-			Game::Component::CharacterFigure::Palette MakePlayerPalette()
+			// 企画書「見た目（初版の値）」の人型のモデルとモーション（Mixamoの素材）。プレイヤーはAlien Soldier、警備兵はGas Mask。
+			// モーションはモデルごとに落とした物を使う（骨の長さがモデルごとに違うため）。
+			struct FigureAssets {
+				const char* Model = nullptr;
+				const char* Idle = nullptr;
+				const char* Walk = nullptr;
+				const char* Run = nullptr;
+				const char* CrouchIdle = nullptr;
+				const char* CrouchWalk = nullptr;
+				const char* Aim = nullptr;
+				const char* Sleep = nullptr;
+			};
+			constexpr FigureAssets PlayerAssets = {
+				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
+				"Assets/Characters/AlienSoldier/Idle.fbx",
+				"Assets/Characters/AlienSoldier/Walking.fbx",
+				"Assets/Characters/AlienSoldier/Running.fbx",
+				"Assets/Characters/AlienSoldier/Crouch Idle.fbx",
+				"Assets/Characters/AlienSoldier/Crouch Walking.fbx",
+				"Assets/Characters/AlienSoldier/Pistol Idle.fbx",
+				nullptr };
+			// 追跡の走りは、追跡の速さ（毎秒70）に近い Rifle Run (1) を使う（(2) は自然な速さが約2倍で、遅回しになり過ぎる）。
+			constexpr FigureAssets GuardAssets = {
+				"Assets/Characters/GasMask/GasMask.fbx",
+				"Assets/Characters/GasMask/Rifle Idle.fbx",
+				"Assets/Characters/GasMask/Walk With Rifle.fbx",
+				"Assets/Characters/GasMask/Rifle Run (1).fbx",
+				nullptr,
+				nullptr,
+				nullptr,
+				"Assets/Characters/GasMask/Sitting Dazed.fbx" };
+
+			// 麻酔銃の見た目。SampleCube（一辺20、原点中心）を、モデルの単位で細長い箱へ伸ばす。長い向き（Y）が手の先の向き。
+			constexpr const char* WeaponModelPath = "Assets/Models/SampleCube.obj";
+			constexpr float WeaponModelSize = 20.0f;
+			const Vector3 WeaponSize(5.0f, 22.0f, 7.0f);
+			const Color WeaponColor(0.28f, 0.28f, 0.30f, 1.0f);
+
+			// 足元の丸い影の円盤（上向き、原点中心）。全員で1つのモデルを共有する。
+			std::shared_ptr<Engine::Resource::ModelResource> GetShadowDiscModel()
 			{
-				using Role = Game::Utility::HumanFigure::Role;
-				Game::Component::CharacterFigure::Palette palette;
-				palette.Set(Role::Skin, Color(0.14f, 0.18f, 0.28f, 1.0f));
-				palette.Set(Role::Face, Color(0.86f, 0.70f, 0.58f, 1.0f));
-				palette.Set(Role::Torso, Color(0.16f, 0.21f, 0.32f, 1.0f));
-				palette.Set(Role::Pelvis, Color(0.12f, 0.15f, 0.24f, 1.0f));
-				palette.Set(Role::Arm, Color(0.16f, 0.21f, 0.32f, 1.0f));
-				palette.Set(Role::Hand, Color(0.22f, 0.22f, 0.24f, 1.0f));
-				palette.Set(Role::Leg, Color(0.12f, 0.15f, 0.24f, 1.0f));
-				palette.Set(Role::Foot, Color(0.20f, 0.20f, 0.22f, 1.0f));
-				palette.Set(Role::Accent, Color(1.0f, 0.55f, 0.15f, 1.0f));
-				palette.Set(Role::Weapon, Color(0.28f, 0.28f, 0.30f, 1.0f));
-				return palette;
+				constexpr const char* name = "Generated/CharacterShadow";
+				constexpr uint32_t divisions = 24;
+				std::vector<Engine::Resource::ModelVertex> vertices;
+				std::vector<uint32_t> indices;
+				Engine::Resource::ModelVertex center;
+				center.Normal = Vector3::UnitY;
+				vertices.push_back(center);
+				for (uint32_t i = 0; i <= divisions; ++i) {
+					const float angle = 2.0f * Engine::PI * static_cast<float>(i) / static_cast<float>(divisions);
+					Engine::Resource::ModelVertex vertex;
+					vertex.Position = Vector3(ShadowRadius * std::cos(angle), 0.0f, ShadowRadius * std::sin(angle));
+					vertex.Normal = Vector3::UnitY;
+					vertices.push_back(vertex);
+				}
+				// 上（+Y）から見て時計回りに並べる（表を上へ向ける）。
+				for (uint32_t i = 1; i <= divisions; ++i) {
+					indices.push_back(0);
+					indices.push_back(i + 1);
+					indices.push_back(i);
+				}
+				return Engine::Manager::ModelManager::Instance().CreateFromMeshData(name, vertices, indices);
 			}
 
-			Game::Component::CharacterFigure::Palette MakeOniPalette()
+			// モーションを読み込む。requiredでないモーションが無い時は、近いモーションで代用する（CharacterFigure）ので知らせるだけ。
+			Game::Component::CharacterFigure::Clip LoadMotion(const char* path, bool required)
 			{
-				using Role = Game::Utility::HumanFigure::Role;
-				Game::Component::CharacterFigure::Palette palette;
-				palette.Set(Role::Skin, Color(0.78f, 0.22f, 0.20f, 1.0f));
-				palette.Set(Role::Torso, Color(0.62f, 0.14f, 0.13f, 1.0f));
-				palette.Set(Role::Pelvis, Color(0.32f, 0.08f, 0.08f, 1.0f));
-				palette.Set(Role::Arm, Color(0.62f, 0.14f, 0.13f, 1.0f));
-				palette.Set(Role::Hand, Color(0.78f, 0.22f, 0.20f, 1.0f));
-				palette.Set(Role::Leg, Color(0.32f, 0.08f, 0.08f, 1.0f));
-				palette.Set(Role::Foot, Color(0.12f, 0.10f, 0.10f, 1.0f));
-				palette.Set(Role::Horn, Color(0.95f, 0.92f, 0.80f, 1.0f));
-				palette.Set(Role::Eyes, Color(1.0f, 0.85f, 0.2f, 1.0f));
-				return palette;
+				if (!path) {
+					return nullptr;
+				}
+				auto clip = Engine::Manager::AnimationManager::Instance().LoadClip(path);
+				if (!clip) {
+					const std::string reason = Engine::Manager::AnimationManager::Instance().GetLastError();
+					if (required) {
+						Engine::LogError("人型のモーションを読み込めませんでした: " + reason);
+					}
+					else {
+						Engine::LogInfo(std::string("人型のモーションがまだ無いので、近いモーションで代用します: ") + path);
+					}
+				}
+				return clip;
 			}
 
-			// 人型の部位（作ったモデルはModelManagerへ名前で登録し、全員で共有する）をModelRendererとして足し、
-			// 関節で動かすCharacterFigureを最後に足す。extraPartsは主人公のゴーグルや鬼の角など。
+			// 骨で動かす人型のモデル・Animator・足元の影（と麻酔銃）を足し、状態に合わせてモーションを選ぶCharacterFigureを最後に足す。
+			// モデルや待機のモーションを読み込めなかった時はnullptr（理由はログへ出す）。
 			Game::Component::CharacterFigure* AddCharacterFigure(
 				GameObject& object,
-				const char* modelPrefix,
-				std::vector<Game::Utility::HumanFigure::PartDefinition> extraParts,
-				const Game::Component::CharacterFigure::Palette& palette)
+				const FigureAssets& assets,
+				bool hasWeapon)
 			{
-				std::vector<Game::Component::CharacterFigure::PartRenderer> renderers;
-				const auto addParts = [&](const std::vector<Game::Utility::HumanFigure::PartDefinition>& parts, const std::string& prefix) {
-					for (std::size_t i = 0; i < parts.size(); ++i) {
-						const Game::Utility::HumanFigure::PartDefinition& part = parts[i];
-						auto model = Engine::Manager::ModelManager::Instance().CreateFromMeshData(
-							"Generated/HumanFigure/" + prefix + std::to_string(i), part.Vertices, part.Indices);
-						if (!model) {
-							Engine::LogError("人型の部位のモデルを作れませんでした: " + Engine::Manager::ModelManager::Instance().GetLastError());
-							continue;
-						}
-						auto* renderer = object.AddComponent<ModelRenderer>(model);
-						// 部位の色と姿勢はCharacterFigureが決めるので、インスペクターと保存データには出さない。
-						renderer->SetEditorHidden(true);
-						std::vector<Vector3> points;
-						points.reserve(part.Vertices.size());
-						for (const Engine::Resource::ModelVertex& vertex : part.Vertices) {
-							points.push_back(vertex.Position);
-						}
-						renderers.push_back({ renderer, part.Bone, part.ColorRole, std::move(points) });
-					}
-				};
-				addParts(Game::Utility::HumanFigure::CreateBodyParts(), "body_");
-				addParts(extraParts, std::string(modelPrefix) + "_");
+				auto* model = object.AddComponent<SkinnedModelRenderer>(assets.Model);
+				if (!model->IsReady()) {
+					Engine::LogError("人型のモデルを読み込めませんでした: " + model->GetLastError());
+					return nullptr;
+				}
+				auto* animator = object.AddComponent<Animator>();
 
-				auto shadowModel = Engine::Manager::ModelManager::Instance().CreateFromMeshData(
-					"Generated/HumanFigure/shadow", Game::Utility::HumanFigure::CreateShadowDisc(ShadowRadius).Vertices,
-					Game::Utility::HumanFigure::CreateShadowDisc(ShadowRadius).Indices);
+				Game::Component::CharacterFigure::Clips clips;
+				clips.Idle = LoadMotion(assets.Idle, true);
+				clips.Walk = LoadMotion(assets.Walk, true);
+				clips.Run = LoadMotion(assets.Run, true);
+				clips.CrouchIdle = LoadMotion(assets.CrouchIdle, false);
+				clips.CrouchWalk = LoadMotion(assets.CrouchWalk, false);
+				clips.Aim = LoadMotion(assets.Aim, false);
+				clips.Sleep = LoadMotion(assets.Sleep, false);
+
 				ModelRenderer* shadow = nullptr;
-				if (shadowModel) {
+				if (auto shadowModel = GetShadowDiscModel()) {
 					shadow = object.AddComponent<ModelRenderer>(shadowModel);
+					// 影と麻酔銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。
 					shadow->SetEditorHidden(true);
 					shadow->SetDiffuseColorOverride(Color(0.0f, 0.0f, 0.0f, 1.0f));
 					shadow->SetOpacity(ShadowOpacity);
 				}
-				return object.AddComponent<Game::Component::CharacterFigure>(std::move(renderers), shadow, palette, PlayerHeight);
+				ModelRenderer* weapon = nullptr;
+				if (hasWeapon) {
+					weapon = object.AddComponent<ModelRenderer>(WeaponModelPath);
+					weapon->SetEditorHidden(true);
+					weapon->SetDiffuseColorOverride(WeaponColor);
+				}
+
+				auto* figure = object.AddComponent<Game::Component::CharacterFigure>(
+					model, animator, shadow, weapon, std::move(clips), PlayerHeight);
+				figure->SetWeaponShape(Matrix4x4::CreateScale(WeaponSize / WeaponModelSize));
+				return figure;
 			}
 		}
 
@@ -190,13 +239,12 @@ namespace Game {
 			cover->SetLeanParameters(CoverLeanDistance, CoverLeanSeconds);
 			cover->SetCornerSpeed(CoverCornerSpeed);
 			cover->SetCamera(playerCamera);
-			// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
-			std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
-				Game::Utility::HumanFigure::CreateGoggleParts();
-			playerExtras.push_back(Game::Utility::HumanFigure::CreateTranquilizerPart());
-			auto* playerFigure = AddCharacterFigure(*parts.Player, "player", std::move(playerExtras), MakePlayerPalette());
-			playerFigure->SetPlayerSource(pController);
-			// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める。
+			// 見た目（黒い潜入スーツの人型のモデルと、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
+			auto* playerFigure = AddCharacterFigure(*parts.Player, PlayerAssets, true);
+			if (playerFigure) {
+				playerFigure->SetPlayerSource(pController);
+			}
+			// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める（見た目を作れなかった時は当たり判定の半径を使う）。
 			cover->SetFigure(playerFigure);
 			// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 			parts.Player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
@@ -246,9 +294,10 @@ namespace Game {
 			controller->SetChaseStopDistance(EnemyChaseStopDistance);
 			controller->SetWakeSuspicion(EnemyWakeSuspicion);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
-			// 見た目（角と光る目の付いた赤い人型）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
-			auto* figure = AddCharacterFigure(*enemy, "oni", Game::Utility::HumanFigure::CreateOniParts(), MakeOniPalette());
-			figure->SetEnemySource(controller);
+			// 見た目（戦闘服にガスマスクの人型のモデル）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
+			if (auto* figure = AddCharacterFigure(*enemy, GuardAssets, false)) {
+				figure->SetEnemySource(controller);
+			}
 			return enemy;
 		}
 

@@ -67,7 +67,9 @@ namespace Game {
 			constexpr float CrouchFigureHeightTolerance = 4.0f;
 			constexpr float FigureSettleSeconds = 0.4f;
 			constexpr float FigureWalkSeconds = 1.0f;
-			constexpr float SoleTolerance = 1.5f;
+			// 歩き・走りで、動き出してから速さが落ち着くまで待つ秒数と、モーションの進む距離と実際に動いた距離の差の許容（割合）。
+			constexpr float FigureMotionSettleSeconds = 0.3f;
+			constexpr float FigureMotionMismatchTolerance = 0.08f;
 			// 企画書「カバー（初版の値）」。検証用の部屋の、区画の間の壁（Z=225、X=75〜225）の南の面を使う。
 			// 背中と壁の隙間は、胴の高さから北へ飛ばしたレイで壁の面を測って確かめる。
 			const Engine::Vector3 CoverStartPosition(150.0f, 0.0f, 195.0f);
@@ -328,7 +330,7 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunSpeed, SpecRunSpeed * 0.05f });
 			// 見た目の人型。立って0.4秒、しゃがんで0.4秒で背丈を測り、立って北へ1秒歩き、1秒走る間の足の裏の高さを見る。
-			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩いても走っても足が床から浮かない", CaseKind::FigureHeight, [this]() {
+			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩き・走りのモーションは実際の速さに合い足が滑らない", CaseKind::FigureHeight, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 			} });
@@ -985,27 +987,43 @@ namespace Game {
 					m_shotTime = figure->GetHeadTopHeight();	// しゃがんだ背丈
 					m_targets.PlayerControl->SetCrouching(false);
 					m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
-					m_maximumAwareness = 0.0f;	// 足の裏が床から離れた最大の高さ
+					m_toggleResult = false;	// 距離を測り始めたか
 					m_phase = 2;
 					m_phaseTime = 0.0f;
 				}
 				else if (m_phase >= 2) {
-					// 立ち上がりの混ざる間（0.15秒）は除いて、足の裏の高さを見る。
-					if (m_phase == 3 || m_phaseTime >= 0.15f) {
-						m_maximumAwareness = (std::max)(m_maximumAwareness, std::abs(figure->GetLowestSoleHeight()));
+					// 動き出して速さが落ち着いた後、モーションの進む距離（足が滑らない速さ × 時間の合計）と、実際に動いた距離を比べる。
+					const Engine::Vector3 position = m_targets.Player->GetPosition();
+					if (m_phaseTime >= FigureMotionSettleSeconds) {
+						if (!m_toggleResult) {
+							m_toggleResult = true;
+							m_startPosition = position;
+							m_maximumAwareness = 0.0f;	// モーションの進んだ距離
+						}
+						else {
+							m_maximumAwareness += figure->GetMotionGroundSpeed() * deltaTime;
+						}
 					}
-					if (m_phase == 2 && m_phaseTime >= FigureWalkSeconds) {
-						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
-						m_phase = 3;
-						m_phaseTime = 0.0f;
-					}
-					else if (m_phase == 3 && m_phaseTime >= FigureWalkSeconds) {
-						const bool standOk = std::abs(m_recordedDistance - SpecFigureHeight) <= FigureHeightTolerance;
-						const bool crouchOk = std::abs(m_shotTime - SpecCrouchFigureHeight) <= CrouchFigureHeightTolerance;
-						const bool soleOk = m_maximumAwareness <= SoleTolerance;
-						FinishCase(standOk && crouchOk && soleOk,
-							Format("立ち %.1f（期待 %.0f）、しゃがみ %.1f", m_recordedDistance, SpecFigureHeight, m_shotTime) +
-							Format("（期待 %.0f）、歩き・走りで低い方の足の裏の高さは最大 %.2f", SpecCrouchFigureHeight, m_maximumAwareness));
+					if (m_phaseTime >= FigureWalkSeconds) {
+						const float actual = HorizontalDistance(position, m_startPosition);
+						const float mismatch = actual > 1.0f ? std::abs(m_maximumAwareness - actual) / actual : 1.0f;
+						if (m_phase == 2) {
+							m_minimumDistance = mismatch;	// 歩きの差（割合）
+							m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
+							m_toggleResult = false;
+							m_phase = 3;
+							m_phaseTime = 0.0f;
+						}
+						else {
+							const bool standOk = std::abs(m_recordedDistance - SpecFigureHeight) <= FigureHeightTolerance;
+							const bool crouchOk = std::abs(m_shotTime - SpecCrouchFigureHeight) <= CrouchFigureHeightTolerance;
+							const bool motionOk =
+								m_minimumDistance <= FigureMotionMismatchTolerance && mismatch <= FigureMotionMismatchTolerance;
+							FinishCase(standOk && crouchOk && motionOk,
+								Format("立ち %.1f（期待 %.0f）、しゃがみ %.1f", m_recordedDistance, SpecFigureHeight, m_shotTime) +
+								Format("（期待 %.0f）、モーションの進む距離と実際の距離の差は歩き %.1f%%", SpecCrouchFigureHeight, m_minimumDistance * 100.0f) +
+								Format("・走り %.1f%%", mismatch * 100.0f));
+						}
 					}
 				}
 				break;

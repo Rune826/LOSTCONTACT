@@ -271,7 +271,6 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Game\Component\PerfProbe\PerfProbe.cpp" />
     <ClCompile Include="Source\Engine\Utility\FrameProfiler.cpp" />
     <ClCompile Include="Source\Game\Component\CharacterFigure\CharacterFigure.cpp" />
-    <ClCompile Include="Source\Game\Utility\HumanFigure.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerCover\PlayerCover.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerCamera\PlayerCamera.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerController\PlayerController.cpp" />
@@ -374,7 +373,6 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Game\Component\StageCheck\StageCheck.h" />
     <ClInclude Include="Source\Game\Component\PerfProbe\PerfProbe.h" />
     <ClInclude Include="Source\Game\Component\CharacterFigure\CharacterFigure.h" />
-    <ClInclude Include="Source\Game\Utility\HumanFigure.h" />
     <ClInclude Include="Source\Game\Component\PlayerCover\PlayerCover.h" />
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h" />
     <ClInclude Include="Source\Game\Component\PlayerController\PlayerController.h" />
