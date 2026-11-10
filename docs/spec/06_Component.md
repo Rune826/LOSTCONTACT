@@ -37,7 +37,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - `SetRotation(const Quaternion&)` / `const Quaternion& GetRotation() const`
   - `SetEulerAngles(const Vector3&)` / `SetEulerAngles(float, float, float)` / `Vector3 GetEulerAngles() const`
   - `SetScale(const Vector3&)` / `SetScale(float, float, float)` / `SetScale(float uniformScale)` /
-    `const Vector3& GetScale() const`
+    `const Vector3& GetScale() const`（各軸 0.001 未満は 0.001 に、有限でない値は 1 にする。0 だと行列を分解できない）
   - `bool SetMatrix(const Matrix4x4&)` / `const Matrix4x4& GetMatrix() const`
   - `void Reset()`
 - **依存**: `Component.h` / `Utility/CommonTypes.h`、cpp で `<algorithm> <cmath>`
