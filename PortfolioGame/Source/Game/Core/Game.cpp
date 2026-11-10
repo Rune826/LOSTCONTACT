@@ -10,6 +10,7 @@
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
 #include "../Manager/SceneManager/SceneManager.h"
+#include "../Utility/DiagnosticRun.h"
 #include "../../Engine/Manager/ModelManager/ModelManager.h"
 #include "../../Engine/Manager/ShaderManager/ShaderManager.h"
 #include "../../Engine/Manager/TextureManager/TextureManager.h"
@@ -57,6 +58,15 @@ namespace Game {
 			HasCommandLineOption(L"--mute") || HasCommandLineOption(L"--selftest") ||
 			HasCommandLineOption(L"--stagecheck") || HasCommandLineOption(L"--perf"));
 		AudioManager::Instance().Init();
+
+		// 診断を頼まれていれば、前回の結果ファイルを消してから始める（始められなかった時に、前回の合格を読み違えないように）。
+		Utility::DiagnosticRun::ClearPreviousResult();
+#ifndef _DEBUG
+		// 自己検証とステージの検査はDebugビルドにしか無い。Releaseで頼まれたら、無音のゲームを動かし続けずに閉じる。
+		if (HasCommandLineOption(L"--selftest") || HasCommandLineOption(L"--stagecheck")) {
+			Utility::DiagnosticRun::Abort("自己検証とステージの検査はDebugビルドでしか行えません。");
+		}
+#endif
 
 		// シーンマネージャー初期化
 		SceneManager::Instance().Init();

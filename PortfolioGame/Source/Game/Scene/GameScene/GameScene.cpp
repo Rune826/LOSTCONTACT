@@ -20,6 +20,7 @@
 #include "../../Prefab/PrefabKind.h"
 #include "../../Prefab/PrefabSettings.h"
 #include "../../Prefab/StagePrefabs.h"
+#include "../../Utility/DiagnosticRun.h"
 
 namespace Game {
 	namespace Scene {
@@ -57,7 +58,10 @@ namespace Game {
 			const MapObjectRecord* playerRecord = Map::FindSingleRecord(records, Kind::Player);
 			if (!cameraRecord || !playerRecord ||
 				!Map::FindSingleRecord(records, Kind::Goal) || !Map::FindSingleRecord(records, Kind::StageFlow)) {
-				Engine::LogError(std::string(SelectMap()) + " に、カメラ・主人公・目標地点・進行が1つずつ揃っていません。何も置きません。");
+				const std::string reason = std::string(SelectMap()) + " に、カメラ・主人公・目標地点・進行が1つずつ揃っていません。";
+				Engine::LogError(reason + "何も置きません。");
+				// 診断を頼まれていれば、普通のゲームとして動き続けないよう「始められない」と書いて閉じる。
+				Game::Utility::DiagnosticRun::Abort(reason);
 				return;
 			}
 

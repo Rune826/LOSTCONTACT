@@ -162,6 +162,7 @@ namespace Game {
 			int m_investigateRetargets = 0;
 			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
 			bool m_toggleResult = false;
+			bool m_isEarlyFireBlocked = false;	// 発射の間隔の少し手前で、撃てなかったか
 			bool m_sawChase = false;
 			// 麻酔銃の項目。カメラの向き、撃つ前の発射回数と時刻、眠りの記録。
 			float m_viewYaw = 0.0f;

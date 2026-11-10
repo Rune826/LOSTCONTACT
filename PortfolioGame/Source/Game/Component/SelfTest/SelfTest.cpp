@@ -29,6 +29,7 @@
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../Utility/DiagnosticRun.h"
 
 namespace Game {
 	namespace Component {
@@ -161,6 +162,10 @@ namespace Game {
 			constexpr float WakeFacingTolerance = 0.18f;	// 約10度
 			constexpr float FireBlockedCheckSeconds = 0.5f;
 			constexpr float SecondFireDelay = 1.05f;
+			// 発射の間隔（1秒）の、この秒数だけ手前では撃てないことを確かめる（直後の SecondFireDelay では撃てる）。
+			constexpr float CooldownMargin = 0.05f;
+			// 隠れ場所の使える距離（60）の、この距離だけ内側では入れ、外側では入れないことを確かめる。
+			constexpr float HideDistanceMargin = 5.0f;
 			constexpr float EmptyFireDelay = 2.3f;
 			constexpr float AllyNoticeTimeout = 0.5f;
 			constexpr float AllyInvestigateTimeout = 15.0f;
@@ -210,13 +215,13 @@ namespace Game {
 				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure || !m_targets.Cover ||
 				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover || !m_targets.CornerBox) {
-				Engine::LogError("SelfTestに必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
+				Game::Utility::DiagnosticRun::Abort("自己検証に必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
 				SetActive(false);
 				return;
 			}
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
 				if (!enemy.Controller || !enemy.Vision || !enemy.Body) {
-					Engine::LogError("SelfTestの鬼の参照が欠けています。");
+					Game::Utility::DiagnosticRun::Abort("自己検証の鬼の参照が欠けています。");
 					SetActive(false);
 					return;
 				}
@@ -419,8 +424,12 @@ namespace Game {
 				PlacePlayer(LockerFront, false);
 				m_toggleResult = m_targets.Hiding->RequestToggle();
 			} });
-			m_cases.push_back({ "隠れ場所から100離れていると隠れられない", CaseKind::HideTooFar, [this]() {
-				PlacePlayer(LockerFront + Engine::Vector3(100.0f, 0.0f, 0.0f), false);
+			m_cases.push_back({ "隠れ場所の正面から使える距離（60）の5内側では隠れられる", CaseKind::HideEnter, [this]() {
+				PlacePlayer(LockerFront + Engine::Vector3(SpecUseDistance - HideDistanceMargin, 0.0f, 0.0f), false);
+				m_toggleResult = m_targets.Hiding->RequestToggle();
+			} });
+			m_cases.push_back({ "隠れ場所の正面から使える距離（60）の5外側では隠れられない", CaseKind::HideTooFar, [this]() {
+				PlacePlayer(LockerFront + Engine::Vector3(SpecUseDistance + HideDistanceMargin, 0.0f, 0.0f), false);
 				m_toggleResult = m_targets.Hiding->RequestToggle();
 			}, SpecUseDistance });
 			m_cases.push_back({ "隠れている間は、正面の鬼にも見つからない", CaseKind::NoFill, [this]() {
@@ -680,9 +689,10 @@ namespace Game {
 						Engine::Manager::AudioManager::Instance().GetPlayRequestCount() - m_startPlayRequests;
 					const std::uint64_t played =
 						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
-					// 動き出しの1歩目と、その後の間隔ごと。フレームの区切りで1回ずれることは許す。
+					// 動き出しの1歩目と、その後の間隔ごと。測る長さ（1.6秒）は、どちらの間隔でも次の1歩まで0.1秒以上の余裕がある
+					// ので、フレームの区切りで数がずれない。間隔が少しでも違えば数が変わるよう、ちょうどの数を求める。
 					const double expected = std::floor(m_caseTime / current.Expected) + 1.0;
-					const bool countOk = std::abs(static_cast<double>(steps) - expected) <= 1.0;
+					const bool countOk = static_cast<double>(steps) == expected;
 					const bool muted = Engine::Manager::AudioManager::Instance().IsMuted();
 					FinishCase(countOk && requests == steps && played == 0 && muted,
 						Format("%.2f 秒で %.0f 歩（期待 %.0f 歩）", m_caseTime, static_cast<double>(steps), expected) +
@@ -755,7 +765,7 @@ namespace Game {
 				break;
 			case CaseKind::HideTooFar:
 				FinishCase(!m_toggleResult && !m_targets.Hiding->IsHidden(),
-					Format("正面から %.0f の位置（使える距離 %.0f）で", 100.0, current.Expected) +
+					Format("正面から %.0f の位置（使える距離 %.0f）で", current.Expected + HideDistanceMargin, current.Expected) +
 					(m_targets.Hiding->IsHidden() ? "隠れてしまった" : "隠れられなかった"));
 				break;
 			case CaseKind::HideExitSeen: {
@@ -1413,7 +1423,7 @@ namespace Game {
 						std::atan2(forward.x, forward.z) - std::atan2(toShooter.x, toShooter.z)));
 					const bool wakeOk = std::abs(m_shotTime - current.Expected) <= SleepTolerance;
 					const bool suspiciousOk = m_note.find("不審になった") != std::string::npos &&
-						m_maximumAwareness >= SpecWakeSuspicion - 0.05f;
+						m_maximumAwareness >= SpecWakeSuspicion - 0.05f && m_maximumAwareness <= SpecWakeSuspicion + 0.01f;
 					const bool facingOk = yawError <= WakeFacingTolerance;
 					FinishCase(wakeOk && suspiciousOk && facingOk,
 						m_note + Format("、%.1f 秒後に撃たれた方とのずれ %.1f 度", WakeTurnCheckSeconds,
@@ -1447,13 +1457,15 @@ namespace Game {
 					break;
 				}
 				const float sinceFirst = m_caseTime - m_shotTime;
-				if (m_phase == 1 && sinceFirst >= FireBlockedCheckSeconds) {
+				if (m_phase == 1 && sinceFirst >= current.Expected - CooldownMargin) {
 					m_targets.Tranquilizer->RequestFire();
 					m_phase = 2;
 				}
 				else if (m_phase == 2) {
-					// 0.5秒での発射の要求は、次のフレームで断られているはず。
-					m_note = shots == 1 ? "0.5 秒後は撃てない" : "0.5 秒後に撃ててしまった";
+					// 間隔の少し手前での発射の要求は、次のフレームで断られているはず。
+					m_note = shots == 1 ? Format("%.2f 秒後は撃てない", current.Expected - CooldownMargin)
+						: Format("%.2f 秒後に撃ててしまった", current.Expected - CooldownMargin);
+					m_isEarlyFireBlocked = shots == 1;
 					m_phase = 3;
 				}
 				else if (m_phase == 3 && sinceFirst >= SecondFireDelay) {
@@ -1475,7 +1487,7 @@ namespace Game {
 				}
 				else if (m_phase == 6) {
 					const int ammo = m_targets.Tranquilizer->GetAmmo();
-					FinishCase(m_note == "0.5 秒後は撃てない" && m_recordedDistance >= current.Expected &&
+					FinishCase(m_isEarlyFireBlocked && m_recordedDistance >= current.Expected &&
 						shots == 2 && ammo == 0,
 						m_note + Format("、2発目は %.2f 秒後、弾 0 で撃とうとして撃った回数 %.0f", m_recordedDistance,
 							static_cast<double>(shots)) + Format("、残弾 %.0f", static_cast<double>(ammo)));

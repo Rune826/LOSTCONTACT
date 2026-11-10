@@ -236,6 +236,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Game\Utility\AssetFile.cpp" />
     <ClCompile Include="Source\Game\Scene\DocumentScene.cpp" />
     <ClCompile Include="Source\Game\Scene\GameScene\GameSceneDiagnostics.cpp" />
+    <ClCompile Include="Source\Game\Utility\DiagnosticRun.cpp" />
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp" />
     <ClCompile Include="Source\Engine\Renderer\Renderer.cpp" />
     <ClCompile Include="Source\Engine\Resource\Material\MaterialResource.cpp" />
@@ -328,6 +329,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Game\Prefab\PrefabValues.h" />
     <ClInclude Include="Source\Game\Utility\AssetFile.h" />
     <ClInclude Include="Source\Game\Scene\DocumentScene.h" />
+    <ClInclude Include="Source\Game\Utility\DiagnosticRun.h" />
     <ClInclude Include="Source\Engine\Utility\DebugUI.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />

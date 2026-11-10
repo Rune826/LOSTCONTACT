@@ -22,6 +22,7 @@
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../Utility/DiagnosticRun.h"
 
 namespace Game {
 	namespace Component {
@@ -65,13 +66,13 @@ namespace Game {
 		{
 			if (m_targets.FloorCenters.empty() || m_targets.CellSize <= 0.0f ||
 				!m_targets.Player || !m_targets.PlayerControl || m_targets.Enemies.empty()) {
-				Engine::LogError("StageCheckに必要な床・主人公・鬼が揃っていません。");
+				Game::Utility::DiagnosticRun::Abort("ステージの検査に必要な床・主人公・鬼が揃っていません。");
 				SetActive(false);
 				return;
 			}
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
 				if (!enemy.Controller || !enemy.Vision) {
-					Engine::LogError("StageCheckの鬼の参照が欠けています。");
+					Game::Utility::DiagnosticRun::Abort("ステージの検査の鬼の参照が欠けています。");
 					SetActive(false);
 					return;
 				}

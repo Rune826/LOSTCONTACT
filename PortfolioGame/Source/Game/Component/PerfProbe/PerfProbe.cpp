@@ -10,6 +10,7 @@
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/CommonTypes.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../Utility/DiagnosticRun.h"
 #include "../../../Engine/Utility/FrameProfiler.h"
 
 namespace Game {
@@ -46,7 +47,7 @@ namespace Game {
 		void PerfProbe::Init()
 		{
 			if (!m_playerControl) {
-				Engine::LogError("PerfProbeには主人公の操作が必要です。");
+				Game::Utility::DiagnosticRun::Abort("性能の計測には主人公の操作が必要です。");
 				SetActive(false);
 				return;
 			}
