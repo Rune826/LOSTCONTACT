@@ -248,7 +248,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - **`Draw()` は物体を描かず行列を転送するだけ**（`CameraController.cpp:76-82`）。
     `GetRenderPass()` を上書きしていないので `Opaque` パスの中で他モデルと同じ順番に並ぶ。
     → **カメラの `GameObject` を他のモデルより先に生成する必要がある。**
-    `GameScene::Init()` はカメラを最初に作っているので成立している（→ [03](03_処理の流れ.md)）。
+    `CreatePlayer` がカメラを最初に作っているので成立している（→ [03](03_処理の流れ.md)）。
   - 定数: `VectorEpsilon = 1.0e-8f` / `ParallelThreshold = 0.999f`（`CameraController.cpp:14-15`）。
 
 ---

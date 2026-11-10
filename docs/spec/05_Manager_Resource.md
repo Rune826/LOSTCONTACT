@@ -11,13 +11,13 @@ Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ColliderManager` | `Engine::Manager` | `Instance()` / `final : NonCopyable` | 衝突判定・押し戻し・レイキャストの駆動 | **なし** | `std::vector<Collider*>`（非所有） | `Game::Update`（`Game.cpp:60`） | `Game::Uninit`（`Game.cpp:92`）で `Clear()` |
 | `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:95`）で `Clear()` |
-| `GameObjectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 全 `GameObject` の一括 Update / LateUpdate / Draw | **なし** | `std::vector<GameObject*>`（非所有） | `GameScene::Update` / `Draw`、`LateUpdate` は `Game::Update` から直接 | `GameScene::Uninit` で `ClearGameObjects()` |
+| `GameObjectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 全 `GameObject` の一括 Update / LateUpdate / Draw | **なし** | `std::vector<GameObject*>`（非所有） | `DocumentScene::Update` / `Draw`、`LateUpdate` は `Game::Update` から直接 | `DocumentScene::Uninit` で `ClearGameObjects()` |
 | `InputManager` | `Engine::Manager` | `Instance()` / 自前 `= delete` | 生入力を Pressed / Triggered / Released + 保持時間へ変換、端で中央へ戻すカーソル捕捉と ImGui 入力切替 | **なし** | `KeyInfo m_keys[256]` / `m_mouseButtons[8]`（固定長配列） | `Game::Update` 冒頭（`Game.cpp:51`） | 解放処理なし（`SetMouseLocked(false)` のみ） |
 | `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:98`）で `Clear()` |
 | `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:101`）で `Clear()` |
 | `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
 | `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
-| `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()`（`GameScene.cpp:427`） | `GameScene::Init` / `Uninit` で `Clear()` |
+| `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -388,7 +388,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **2 フレームだけ聞こえる**: `GameScene::Update` の冒頭の `BeginFrame()` で、今のフレームの物音を「1 つ前」へ移し、それより古いものを捨てる。
   `FindNearestAudible` は今と 1 つ前の両方を調べる。足音（`Update` で出す）は同じフレームの鬼の `Update` で聞こえ、
   `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
-- `GameScene::Init` / `Uninit` で `Clear()` し、前の Scene の物音を持ち越さない。
+- `GameScene::OnBuild` / `OnDestroyed` で `Clear()` し、前の Scene の物音を持ち越さない。
 
 ## Resource 一覧
 
