@@ -1,4 +1,5 @@
-// GameSceneの、自己検証（--selftest）・ステージの検査（--stagecheck）・性能の計測（--perf）の設置。
+// GameSceneの、自己検証（--selftest）・ステージの検査（--stagecheck）・性能の計測（--perf）・
+// キャラクターの確認（--charpreview）の設置。
 // 遊ぶための組み立て（GameScene.cpp）と分けておく。どれも組み立てた物を全て参照するので、OnBuildの最後に作る。
 #include "GameScene.h"
 
@@ -7,6 +8,7 @@
 
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../Component/CharacterFigure/CharacterFigure.h"
+#include "../../Component/CharacterPreview/CharacterPreview.h"
 #include "../../Component/EnemyController/EnemyController.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PerfProbe/PerfProbe.h"
@@ -18,18 +20,75 @@
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageCheck/StageCheck.h"
+#include "../../Prefab/CharacterPrefabs.h"
 #include "../../Prefab/PrefabKind.h"
 #include "../../Prefab/PrefabSettings.h"
 #include "../../Prefab/StagePrefabs.h"
 
 namespace Game {
 	namespace Scene {
+		namespace {
+			// キャラクターの確認（--charpreview）で並べる、モデルとモーション。主人公の開始位置の右前の空いた床に、カメラの方を向けて並べる。
+			constexpr const char* AlienSoldierModel = "Assets/Characters/AlienSoldier/AlienSoldier.fbx";
+			constexpr const char* GasMaskModel = "Assets/Characters/GasMask/GasMask.fbx";
+			constexpr float PreviewForward = 60.0f;		// 主人公の開始位置から前（+Z）への距離
+			constexpr float PreviewRight = 50.0f;		// 主人公の開始位置から右（+X）への、1体目までの距離
+			constexpr float PreviewSpacing = 55.0f;		// 並べる間隔
+			constexpr float PreviewSecondsPerClip = 3.0f;
+		}
+
 		void GameScene::InstallDiagnostics(const StageParts& parts)
 		{
 			using Engine::GameObject;
 			using Engine::Component::Transform;
 			auto* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
+
+			// --charpreview 付きで起動した時は、骨で動かすモデルを主人公の前に並べ、モーションを順に再生する。
+			// 見るだけの物で、ほかの診断とも同時に置ける。主人公・鬼の見た目は変えない。
+			if (Game::Component::CharacterPreview::IsRequested()) {
+				const Engine::Vector3 origin =
+					playerTransform->GetPosition() + Engine::Vector3(PreviewRight, -Prefab::PlayerStartHeight, PreviewForward);
+				Prefab::CharacterPreviewDesc alien;
+				alien.Position = origin;
+				alien.Yaw = Engine::PI;
+				alien.ModelPath = AlienSoldierModel;
+				alien.ClipPaths = {
+					"Assets/Characters/AlienSoldier/Idle.fbx",
+					"Assets/Characters/AlienSoldier/Walking.fbx",
+					"Assets/Characters/AlienSoldier/Running.fbx",
+					"Assets/Characters/AlienSoldier/Crouch Idle.fbx",
+					"Assets/Characters/AlienSoldier/Crouch Walking.fbx",
+				};
+				alien.SecondsPerClip = PreviewSecondsPerClip;
+
+				Prefab::CharacterPreviewDesc guard;
+				guard.Position = origin + Engine::Vector3(PreviewSpacing, 0.0f, 0.0f);
+				guard.Yaw = Engine::PI;
+				guard.ModelPath = GasMaskModel;
+				guard.ClipPaths = {
+					"Assets/Characters/GasMask/Rifle Idle.fbx",
+					"Assets/Characters/GasMask/Walk With Rifle.fbx",
+					"Assets/Characters/GasMask/Rifle Run (1).fbx",
+					"Assets/Characters/GasMask/Rifle Run (2).fbx",
+				};
+				guard.SecondsPerClip = PreviewSecondsPerClip;
+
+				// 下半身は歩き続け、上半身（背骨から先）だけを待機の構えで上書きする度合いを往復させる。
+				Prefab::CharacterPreviewDesc layered;
+				layered.Position = origin + Engine::Vector3(PreviewSpacing * 2.0f, 0.0f, 0.0f);
+				layered.Yaw = Engine::PI;
+				layered.ModelPath = GasMaskModel;
+				layered.ClipPaths = { "Assets/Characters/GasMask/Walk With Rifle.fbx" };
+				layered.UpperBone = "mixamorig:Spine";
+				layered.UpperClipPath = "Assets/Characters/GasMask/Rifle Idle.fbx";
+
+				for (const Prefab::CharacterPreviewDesc& desc : { alien, guard, layered }) {
+					if (auto preview = Prefab::CreateCharacterPreview(desc)) {
+						Own(std::move(preview));
+					}
+				}
+			}
 
 #ifdef _DEBUG
 			// Debugビルドを --selftest 付きで起動した時だけ、自己検証を置く。

@@ -1,0 +1,113 @@
+﻿#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../Component.h"
+#include "../../Utility/CommonTypes.h"
+
+namespace Engine {
+	namespace Resource {
+		class AnimationClipResource;
+		class SkinnedModelResource;
+	}
+
+	namespace Component {
+		class SkinnedModelRenderer;
+
+		// 同じGameObjectのSkinnedModelRendererへ、アニメーションクリップから作った姿勢を毎フレーム渡すコンポーネント。
+		//  - クリップの切り替えは、切り替える直前の姿勢から新しいクリップへ、指定の秒数で混ぜる（クロスフェード）。
+		//  - レイヤーを足すと、指定した骨から先だけを別のクリップで上書きできる（歩きながら上半身だけ構える、など）。
+		// 位置は動かさない（Transformはゲーム側が動かす）。押し戻し後の状態で決めた動きを映すためLateUpdateで動くので、
+		// どのクリップを再生するか決めるComponentは、このComponentより先に追加する。
+		class Animator : public Component {
+		public:
+			struct PlayOptions {
+				// 前の姿勢から混ぜて切り替える秒数。0なら即座に切り替える。
+				float FadeSeconds = 0.1f;
+				// 最後まで行ったら頭へ戻って繰り返すか。falseなら最後の姿勢で止まる。
+				bool Loop = true;
+				// 再生の速さ（1で元の速さ）。
+				float Speed = 1.0f;
+				// 前のクリップと同じ割合の位置（0〜1）から始める。歩き→走りの切り替えで、出ている足の左右を合わせる。
+				bool KeepPhase = false;
+				// 同じクリップを再生中でも、頭からやり直す。
+				bool Restart = false;
+			};
+
+			Animator() = default;
+
+			void Init() override;
+			void LateUpdate(float deltaTime) override;
+			void Uninit() override;
+
+			// レイヤーを足して番号を返す（最初からあるレイヤー0は全身）。maskRootBoneから先の骨だけを、このレイヤーが上書きする。
+			// 骨が見つからなければ-1。足した直後の重みは0（SetLayerWeightで上げる）。
+			int AddLayer(const std::string& maskRootBone);
+			// レイヤーが下のレイヤーを上書きする強さ（0〜1）。レイヤー0は常に1。
+			void SetLayerWeight(int layer, float weight) noexcept;
+			float GetLayerWeight(int layer) const noexcept;
+
+			// クリップを再生する。同じクリップを再生中なら、速さと繰り返しだけを更新して続ける（Restartを除く）。
+			// nullptr・未読み込みのクリップは無視する。
+			void Play(
+				std::shared_ptr<Resource::AnimationClipResource> clip,
+				const PlayOptions& options = {},
+				int layer = 0);
+			void SetSpeed(float speed, int layer = 0) noexcept;
+
+			const std::shared_ptr<Resource::AnimationClipResource>& GetClip(int layer = 0) const noexcept;
+			// 再生位置の割合（0〜1）。クリップが無ければ0。
+			float GetNormalizedTime(int layer = 0) const noexcept;
+			// 繰り返さないクリップが最後まで再生されたか。
+			bool IsFinished(int layer = 0) const noexcept;
+
+			// 骨の番号（無ければ-1）と、直前に作った姿勢でのその骨の行列（モデルの座標。SkinnedModelRendererの
+			// ModelOffsetとTransformを掛ける前）。手に物を持たせる・頭の高さを測る時に使う。番号が範囲外なら単位行列。
+			int FindBone(const std::string& name) const noexcept;
+			const Matrix4x4& GetBoneModelMatrix(int bone) const noexcept;
+
+			// 時間を進めずに、今の状態で姿勢を作り直してSkinnedModelRendererへ渡す。
+			// Playの直後、次のLateUpdateを待たずに姿勢を反映したい時に呼ぶ。
+			void Evaluate();
+
+		private:
+			// 骨ごとの、親から見た位置・回転・拡大率。
+			struct LocalPose {
+				std::vector<Vector3> Translations;
+				std::vector<Quaternion> Rotations;
+				std::vector<Vector3> Scales;
+			};
+
+			struct Layer {
+				std::shared_ptr<Resource::AnimationClipResource> Clip;
+				std::vector<int> TrackBones;	// クリップのトラックごとの、動かす骨の番号（骨が無ければ-1）
+				std::vector<float> Mask;		// 骨ごとの、このレイヤーが効く度合い（0か1）
+				LocalPose Pose;					// 直前に作った、このレイヤーの姿勢
+				LocalPose FadeFrom;				// 切り替える直前の姿勢。ここから今のクリップへ混ぜる
+				float Time = 0.0f;
+				float Speed = 1.0f;
+				float Weight = 1.0f;
+				float FadeSeconds = 0.0f;
+				float FadeElapsed = 0.0f;
+				bool Loop = true;
+				bool HasPose = false;
+				bool IsFinished = false;
+			};
+
+			bool IsValidLayer(int layer) const noexcept {
+				return layer >= 0 && static_cast<std::size_t>(layer) < m_layers.size();
+			}
+			void ResizePose(LocalPose& pose) const;
+			void EvaluateLayer(Layer& layer);
+
+			SkinnedModelRenderer* m_renderer = nullptr;	// 同じGameObjectが所有する非所有参照。
+			std::shared_ptr<Resource::SkinnedModelResource> m_model;
+			std::vector<Layer> m_layers;
+			LocalPose m_finalPose;
+			std::vector<Matrix4x4> m_modelMatrices;	// 骨ごとの、モデルの座標での行列
+			std::vector<Matrix4x4> m_skinMatrices;	// 骨ごとの、Offset × モデルの座標での行列
+		};
+	} // namespace Component
+} // namespace Engine

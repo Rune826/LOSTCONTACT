@@ -172,6 +172,8 @@ namespace Engine {
         static ComPtr<ID3D11Buffer> m_ProjectionBuffer;
         static ComPtr<ID3D11Buffer> m_MaterialBuffer;
         static ComPtr<ID3D11Buffer> m_LightBuffer;
+        // スキニング用のボーン行列（b5）。頂点シェーダーだけが読む。
+        static ComPtr<ID3D11Buffer> m_BoneBuffer;
 
         static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
         static ComPtr<ID3D11DepthStencilState> m_DepthStateReadOnly;
@@ -208,6 +210,10 @@ namespace Engine {
         static void SetProjectionMatrix(Matrix4x4* ProjectionMatrix);
         static void SetMaterial(const Resource::MaterialData& Material);
         static void SetLight(LIGHT Light);
+        // スキニング用シェーダー（ModelSkinned）のBoneBuffer(b5)へ、骨ごとのスキン行列を送る。
+        // countがMaxBoneMatricesを超えた分は送らない。matricesがnullptrなら何もしない。
+        static constexpr uint32_t MaxBoneMatrices = 128;
+        static void SetBoneMatrices(const Matrix4x4* matrices, uint32_t count);
         static ID3D11Device* GetDevice(void) { return m_Device.Get(); }
         static ID3D11DeviceContext* GetDeviceContext(void) { return m_DeviceContext.Get(); }
         static void SetBlendState(int nBlendState);

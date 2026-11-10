@@ -3,12 +3,17 @@
 #include <string>
 
 #include "PrefabSettings.h"
+#include "../../Engine/Component/Animator/Animator.h"
 #include "../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
 #include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
+#include "../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
+#include "../../Engine/Manager/AnimationManager/AnimationManager.h"
 #include "../../Engine/Manager/ModelManager/ModelManager.h"
+#include "../../Engine/Resource/Model/SkinnedModelResource.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../Component/CharacterFigure/CharacterFigure.h"
+#include "../Component/CharacterPreview/CharacterPreview.h"
 #include "../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../Component/EnemyController/EnemyController.h"
 #include "../Component/EnemyVision/EnemyVision.h"
@@ -245,6 +250,57 @@ namespace Game {
 			auto* figure = AddCharacterFigure(*enemy, "oni", Game::Utility::HumanFigure::CreateOniParts(), MakeOniPalette());
 			figure->SetEnemySource(controller);
 			return enemy;
+		}
+
+		std::unique_ptr<GameObject> CreateCharacterPreview(const CharacterPreviewDesc& desc)
+		{
+			if (!desc.ModelPath) {
+				return nullptr;
+			}
+			auto object = std::make_unique<GameObject>();
+			object->AddComponent<Transform>(
+				desc.Position,
+				Quaternion::CreateFromYawPitchRoll(desc.Yaw, 0.0f, 0.0f),
+				Vector3::One);
+
+			auto* renderer = object->AddComponent<SkinnedModelRenderer>(desc.ModelPath);
+			if (!renderer->IsReady()) {
+				Engine::LogError("確認用のキャラクターを読み込めませんでした: " + renderer->GetLastError());
+				return nullptr;
+			}
+			// モデルの背丈（バインド姿勢の頭の上）を主人公の背丈に合わせる。Mixamoのモデルは左手座標系へ直すと-Zを向くので、
+			// GameObjectの前（+Z）を向くよう半回転させる。TransformのScaleは1のままにする（当たり判定などへ影響させない）。
+			const float modelHeight = renderer->GetModel()->GetBounds().Max.y;
+			const float scale = modelHeight > 0.0f ? PlayerHeight / modelHeight : 1.0f;
+			renderer->SetModelOffset(
+				Matrix4x4::CreateScale(scale) * Matrix4x4::CreateRotationY(Engine::PI));
+
+			auto* animator = object->AddComponent<Animator>();
+			auto& animations = Engine::Manager::AnimationManager::Instance();
+			std::vector<std::shared_ptr<Engine::Resource::AnimationClipResource>> clips;
+			for (const char* clipPath : desc.ClipPaths) {
+				auto clip = animations.LoadClip(clipPath);
+				if (!clip) {
+					Engine::LogError("確認用のモーションを読み込めませんでした: " + animations.GetLastError());
+					continue;
+				}
+				clips.push_back(std::move(clip));
+			}
+
+			int upperLayer = -1;
+			std::shared_ptr<Engine::Resource::AnimationClipResource> upperClip;
+			if (desc.UpperBone && desc.UpperClipPath) {
+				upperClip = animations.LoadClip(desc.UpperClipPath);
+				if (!upperClip) {
+					Engine::LogError("確認用の上半身のモーションを読み込めませんでした: " + animations.GetLastError());
+				}
+				else {
+					upperLayer = animator->AddLayer(desc.UpperBone);
+				}
+			}
+			object->AddComponent<Game::Component::CharacterPreview>(
+				animator, std::move(clips), desc.SecondsPerClip, upperLayer, std::move(upperClip));
+			return object;
 		}
 	} // namespace Prefab
 } // namespace Game

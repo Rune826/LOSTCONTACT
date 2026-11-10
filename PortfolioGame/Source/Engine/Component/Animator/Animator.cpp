@@ -1,0 +1,326 @@
+﻿#include "Animator.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "../SkinnedModelRenderer/SkinnedModelRenderer.h"
+#include "../../GameObject/GameObject.h"
+#include "../../Resource/Animation/AnimationClipResource.h"
+#include "../../Resource/Model/SkinnedModelResource.h"
+#include "../../Utility/Debug.h"
+
+namespace Engine {
+	namespace Component {
+		namespace {
+			// 0〜1の割合を、出だしと終わりが緩やかな曲線にする（切り替えの始めと終わりで動きが急に変わらないように）。
+			float SmoothStep(float ratio) noexcept
+			{
+				const float clamped = std::clamp(ratio, 0.0f, 1.0f);
+				return clamped * clamped * (3.0f - 2.0f * clamped);
+			}
+		}
+
+		void Animator::Init()
+		{
+			m_renderer = m_owner ? m_owner->GetComponent<SkinnedModelRenderer>() : nullptr;
+			if (!m_renderer || !m_renderer->GetModel()) {
+				LogError("Animatorは、モデルを読み込めたSkinnedModelRendererの後に追加してください。");
+				return;
+			}
+			m_model = m_renderer->GetModel();
+
+			const std::size_t boneCount = m_model->GetBones().size();
+			m_modelMatrices.assign(boneCount, Matrix4x4::Identity);
+			m_skinMatrices.assign(boneCount, Matrix4x4::Identity);
+			ResizePose(m_finalPose);
+
+			// レイヤー0は全身。
+			Layer base;
+			base.Mask.assign(boneCount, 1.0f);
+			base.Weight = 1.0f;
+			ResizePose(base.Pose);
+			ResizePose(base.FadeFrom);
+			m_layers.push_back(std::move(base));
+		}
+
+		void Animator::Uninit()
+		{
+			m_renderer = nullptr;
+			m_model.reset();
+			m_layers.clear();
+			m_modelMatrices.clear();
+			m_skinMatrices.clear();
+		}
+
+		void Animator::ResizePose(LocalPose& pose) const
+		{
+			// バインド姿勢で埋める。クリップにキーが無い骨は、この値のまま使われる。
+			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
+			pose.Translations.resize(bones.size());
+			pose.Rotations.resize(bones.size());
+			pose.Scales.resize(bones.size());
+			for (std::size_t index = 0; index < bones.size(); ++index) {
+				pose.Translations[index] = bones[index].BindTranslation;
+				pose.Rotations[index] = bones[index].BindRotation;
+				pose.Scales[index] = bones[index].BindScale;
+			}
+		}
+
+		int Animator::AddLayer(const std::string& maskRootBone)
+		{
+			if (!m_model) {
+				return -1;
+			}
+			const int root = m_model->FindBone(maskRootBone);
+			if (root < 0) {
+				LogError("Animatorのレイヤーの基準にする骨がありません: " + maskRootBone);
+				return -1;
+			}
+
+			// 親は必ず前にあるので、前から順に「自分が基準の骨か、親がこのレイヤーに入っているか」で決められる。
+			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
+			Layer layer;
+			layer.Mask.assign(bones.size(), 0.0f);
+			for (std::size_t index = 0; index < bones.size(); ++index) {
+				const int parent = bones[index].Parent;
+				if (static_cast<int>(index) == root || (parent >= 0 && layer.Mask[parent] > 0.0f)) {
+					layer.Mask[index] = 1.0f;
+				}
+			}
+			layer.Weight = 0.0f;
+			ResizePose(layer.Pose);
+			ResizePose(layer.FadeFrom);
+			m_layers.push_back(std::move(layer));
+			return static_cast<int>(m_layers.size()) - 1;
+		}
+
+		void Animator::SetLayerWeight(int layer, float weight) noexcept
+		{
+			// レイヤー0は土台なので、重みを変えさせない。
+			if (layer <= 0 || !IsValidLayer(layer) || !std::isfinite(weight)) {
+				return;
+			}
+			m_layers[layer].Weight = std::clamp(weight, 0.0f, 1.0f);
+		}
+
+		float Animator::GetLayerWeight(int layer) const noexcept
+		{
+			return IsValidLayer(layer) ? m_layers[layer].Weight : 0.0f;
+		}
+
+		void Animator::Play(
+			std::shared_ptr<Resource::AnimationClipResource> clip,
+			const PlayOptions& options,
+			int layerIndex)
+		{
+			if (!m_model || !IsValidLayer(layerIndex) || !clip || !clip->IsLoaded()) {
+				return;
+			}
+			Layer& layer = m_layers[layerIndex];
+			const float speed = std::isfinite(options.Speed) ? options.Speed : 1.0f;
+
+			// 毎フレーム同じクリップをPlayし続ける使い方でも、頭へ戻らないようにする。
+			if (layer.Clip == clip && !options.Restart) {
+				layer.Speed = speed;
+				layer.Loop = options.Loop;
+				return;
+			}
+
+			// 切り替える直前の姿勢を覚え、そこから新しいクリップへ混ぜる。
+			// 途中で何度切り替えても、その時に見えている姿勢から始まるので、姿勢が飛ばない。
+			const bool canFade = layer.HasPose && options.FadeSeconds > 0.0f;
+			if (canFade) {
+				layer.FadeFrom = layer.Pose;
+				layer.FadeSeconds = options.FadeSeconds;
+				layer.FadeElapsed = 0.0f;
+			}
+			else {
+				layer.FadeSeconds = 0.0f;
+				layer.FadeElapsed = 0.0f;
+			}
+
+			float startTime = 0.0f;
+			if (options.KeepPhase && layer.Clip && layer.Clip->GetDuration() > 0.0f) {
+				startTime = (layer.Time / layer.Clip->GetDuration()) * clip->GetDuration();
+			}
+
+			// クリップのトラックを、名前でこのモデルの骨へ対応させる（再生のたびに名前を引かないよう、ここで1回だけ）。
+			const std::vector<Resource::AnimationTrack>& tracks = clip->GetTracks();
+			layer.TrackBones.resize(tracks.size());
+			for (std::size_t trackIndex = 0; trackIndex < tracks.size(); ++trackIndex) {
+				layer.TrackBones[trackIndex] = m_model->FindBone(tracks[trackIndex].BoneName);
+			}
+
+			layer.Clip = std::move(clip);
+			layer.Time = startTime;
+			layer.Speed = speed;
+			layer.Loop = options.Loop;
+			layer.IsFinished = false;
+		}
+
+		void Animator::SetSpeed(float speed, int layer) noexcept
+		{
+			if (IsValidLayer(layer) && std::isfinite(speed)) {
+				m_layers[layer].Speed = speed;
+			}
+		}
+
+		const std::shared_ptr<Resource::AnimationClipResource>& Animator::GetClip(int layer) const noexcept
+		{
+			static const std::shared_ptr<Resource::AnimationClipResource> noClip;
+			return IsValidLayer(layer) ? m_layers[layer].Clip : noClip;
+		}
+
+		float Animator::GetNormalizedTime(int layer) const noexcept
+		{
+			if (!IsValidLayer(layer) || !m_layers[layer].Clip) {
+				return 0.0f;
+			}
+			const float duration = m_layers[layer].Clip->GetDuration();
+			return duration > 0.0f ? std::clamp(m_layers[layer].Time / duration, 0.0f, 1.0f) : 0.0f;
+		}
+
+		bool Animator::IsFinished(int layer) const noexcept
+		{
+			return IsValidLayer(layer) && m_layers[layer].IsFinished;
+		}
+
+		int Animator::FindBone(const std::string& name) const noexcept
+		{
+			return m_model ? m_model->FindBone(name) : -1;
+		}
+
+		const Matrix4x4& Animator::GetBoneModelMatrix(int bone) const noexcept
+		{
+			if (bone < 0 || static_cast<std::size_t>(bone) >= m_modelMatrices.size()) {
+				return Matrix4x4::Identity;
+			}
+			return m_modelMatrices[bone];
+		}
+
+		void Animator::LateUpdate(float deltaTime)
+		{
+			if (!m_model) {
+				return;
+			}
+
+			// 各レイヤーの再生時刻と、切り替えの経過時間を進める。
+			for (Layer& layer : m_layers) {
+				if (!layer.Clip) {
+					continue;
+				}
+				const float duration = layer.Clip->GetDuration();
+				layer.Time += deltaTime * layer.Speed;
+				if (duration <= 0.0f) {
+					layer.Time = 0.0f;
+				}
+				else if (layer.Loop) {
+					// 逆再生（速さが負）でも0〜長さの中へ戻す。
+					layer.Time = std::fmod(layer.Time, duration);
+					if (layer.Time < 0.0f) {
+						layer.Time += duration;
+					}
+				}
+				else if (layer.Time >= duration) {
+					layer.Time = duration;
+					layer.IsFinished = true;
+				}
+				else if (layer.Time < 0.0f) {
+					layer.Time = 0.0f;
+				}
+
+				if (layer.FadeElapsed < layer.FadeSeconds) {
+					layer.FadeElapsed += deltaTime;
+				}
+			}
+
+			Evaluate();
+		}
+
+		void Animator::EvaluateLayer(Layer& layer)
+		{
+			// バインド姿勢から始め、クリップにキーがある骨だけを上書きする。
+			ResizePose(layer.Pose);
+			const std::size_t trackCount = layer.TrackBones.size();
+			for (std::size_t trackIndex = 0; trackIndex < trackCount; ++trackIndex) {
+				const int bone = layer.TrackBones[trackIndex];
+				if (bone < 0) {
+					continue;
+				}
+				layer.Clip->Sample(
+					trackIndex,
+					layer.Time,
+					layer.Pose.Translations[bone],
+					layer.Pose.Rotations[bone],
+					layer.Pose.Scales[bone]);
+			}
+
+			// 切り替えの途中なら、切り替える直前の姿勢から今のクリップの姿勢へ寄せる。
+			if (layer.FadeSeconds > 0.0f && layer.FadeElapsed < layer.FadeSeconds) {
+				const float ratio = SmoothStep(layer.FadeElapsed / layer.FadeSeconds);
+				const std::size_t boneCount = layer.Pose.Rotations.size();
+				for (std::size_t bone = 0; bone < boneCount; ++bone) {
+					layer.Pose.Translations[bone] =
+						Vector3::Lerp(layer.FadeFrom.Translations[bone], layer.Pose.Translations[bone], ratio);
+					layer.Pose.Rotations[bone] =
+						Quaternion::Slerp(layer.FadeFrom.Rotations[bone], layer.Pose.Rotations[bone], ratio);
+					layer.Pose.Scales[bone] =
+						Vector3::Lerp(layer.FadeFrom.Scales[bone], layer.Pose.Scales[bone], ratio);
+				}
+			}
+			layer.HasPose = true;
+		}
+
+		void Animator::Evaluate()
+		{
+			if (!m_model || !m_renderer || m_layers.empty()) {
+				return;
+			}
+			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
+			const std::size_t boneCount = bones.size();
+
+			// レイヤー0（全身）の姿勢を土台にし、上のレイヤーを、効く骨にだけ重みで重ねる。
+			ResizePose(m_finalPose);
+			for (std::size_t layerIndex = 0; layerIndex < m_layers.size(); ++layerIndex) {
+				Layer& layer = m_layers[layerIndex];
+				if (!layer.Clip) {
+					continue;
+				}
+				EvaluateLayer(layer);
+				if (layerIndex == 0) {
+					m_finalPose = layer.Pose;
+					continue;
+				}
+				if (layer.Weight <= 0.0f) {
+					continue;
+				}
+				for (std::size_t bone = 0; bone < boneCount; ++bone) {
+					const float weight = layer.Weight * layer.Mask[bone];
+					if (weight <= 0.0f) {
+						continue;
+					}
+					m_finalPose.Translations[bone] =
+						Vector3::Lerp(m_finalPose.Translations[bone], layer.Pose.Translations[bone], weight);
+					m_finalPose.Rotations[bone] =
+						Quaternion::Slerp(m_finalPose.Rotations[bone], layer.Pose.Rotations[bone], weight);
+					m_finalPose.Scales[bone] =
+						Vector3::Lerp(m_finalPose.Scales[bone], layer.Pose.Scales[bone], weight);
+				}
+			}
+
+			// 親から見た姿勢を、根から順に掛けてモデルの座標の行列にする（親は必ず前にあるので、1回の走査で済む）。
+			// 行ベクトルの流儀なので「自分 × 親」の順。スキン行列は、頂点を骨の座標へ移すOffsetを先に掛ける。
+			for (std::size_t bone = 0; bone < boneCount; ++bone) {
+				const Matrix4x4 local =
+					Matrix4x4::CreateScale(m_finalPose.Scales[bone]) *
+					Matrix4x4::CreateFromQuaternion(m_finalPose.Rotations[bone]) *
+					Matrix4x4::CreateTranslation(m_finalPose.Translations[bone]);
+				const int parent = bones[bone].Parent;
+				m_modelMatrices[bone] = parent >= 0 ? local * m_modelMatrices[parent] : local;
+				m_skinMatrices[bone] = bones[bone].Offset * m_modelMatrices[bone];
+			}
+			m_renderer->SetSkinMatrices(m_skinMatrices);
+		}
+	} // namespace Component
+} // namespace Engine

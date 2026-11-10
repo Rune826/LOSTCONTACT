@@ -1,0 +1,100 @@
+// 骨で動かすモデル（スキンメッシュ）の描画。頂点シェーダーで、頂点を最大4本の骨の行列で動かしてから描く。
+// 定数バッファb0～b4と色の決め方はModelLit.hlslと同じ。ボーン行列のb5だけが増える。
+#include "ModelLighting.hlsli"
+
+cbuffer WorldBuffer : register(b0)
+{
+    matrix WorldMatrix;
+}
+
+cbuffer ViewBuffer : register(b1)
+{
+    matrix ViewMatrix;
+}
+
+cbuffer ProjectionBuffer : register(b2)
+{
+    matrix ProjectionMatrix;
+}
+
+cbuffer MaterialBuffer : register(b3)
+{
+    float4 MaterialAmbient;
+    float4 MaterialDiffuse;
+    float4 MaterialSpecular;
+    float4 MaterialEmission;
+    float MaterialShininess;
+    int MaterialTextureEnable;
+    // ModelLitと同じ定数バッファ配置。ここでは使わない。
+    float2 EffectHeightBounds;
+    float4 EffectParameters;
+}
+
+// Renderer::SetBoneMatricesが送る、骨ごとのスキン行列（頂点をバインド姿勢の骨の座標へ移してから、今の姿勢の骨で戻す）。
+// 数はC++側のRenderer::MaxBoneMatricesと一致させる。
+#define MAX_BONE_MATRICES 128
+cbuffer BoneBuffer : register(b5)
+{
+    matrix BoneMatrices[MAX_BONE_MATRICES];
+}
+
+Texture2D DiffuseTexture : register(t0);
+SamplerState TextureSampler : register(s0);
+
+struct VSInput
+{
+    // SkinnedModelResource::SkinnedVertexと同じ並び。
+    float3 Position : POSITION;
+    float3 Normal : NORMAL;
+    float2 TexCoord : TEXCOORD0;
+    uint4 BoneIndices : BLENDINDICES;
+    float4 BoneWeights : BLENDWEIGHT;
+};
+
+struct VSOutput
+{
+    float4 Position : SV_POSITION;
+    float2 TexCoord : TEXCOORD0;
+    float3 WorldNormal : TEXCOORD1;
+};
+
+VSOutput VSMain(VSInput input)
+{
+    VSOutput output;
+
+    // 骨ごとに動かした結果を、重みで足し合わせる（重みの合計は1）。重み0の骨は足しても変わらない。
+    float4 localPosition = float4(input.Position, 1.0f);
+    float4 localNormal = float4(input.Normal, 0.0f);
+    float4 skinnedPosition = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float3 skinnedNormal = float3(0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 4; ++i)
+    {
+        matrix bone = BoneMatrices[input.BoneIndices[i]];
+        skinnedPosition += mul(localPosition, bone) * input.BoneWeights[i];
+        skinnedNormal += mul(localNormal, bone).xyz * input.BoneWeights[i];
+    }
+    skinnedPosition.w = 1.0f;
+
+    // 骨で動かした後は、静的モデルと同じくワールド、ビュー、画面座標の順で変換する。
+    float4 position = mul(skinnedPosition, WorldMatrix);
+    position = mul(position, ViewMatrix);
+    output.Position = mul(position, ProjectionMatrix);
+    output.TexCoord = input.TexCoord;
+    // 骨の行列は回転と一様な拡大だけなので、法線も同じ行列で回して正規化すれば向きが保たれる。
+    output.WorldNormal = normalize(mul(float4(skinnedNormal, 0.0f), WorldMatrix).xyz);
+    return output;
+}
+
+float4 PSMain(VSOutput input) : SV_TARGET
+{
+    float4 surfaceColor = MaterialDiffuse;
+    if (MaterialTextureEnable != 0)
+    {
+        surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
+    }
+
+    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal);
+    return float4(
+        saturate(litColor + MaterialEmission.rgb),
+        saturate(surfaceColor.a));
+}

@@ -24,6 +24,7 @@ namespace Engine {
     ComPtr<ID3D11Buffer> Renderer::m_ProjectionBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_MaterialBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_LightBuffer;
+    ComPtr<ID3D11Buffer> Renderer::m_BoneBuffer;
 
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateEnable;
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateReadOnly;
@@ -274,6 +275,14 @@ namespace Engine {
 
         bufferDesc.ByteWidth = sizeof(LIGHT);
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_LightBuffer.GetAddressOf()), "定数バッファ（Light）");
+
+        // ボーン行列は描画のたびに全体を書き換えるので、Mapで書くDYNAMICにする。
+        D3D11_BUFFER_DESC boneBufferDesc{};
+        boneBufferDesc.ByteWidth = sizeof(Matrix4x4) * MaxBoneMatrices;
+        boneBufferDesc.Usage = D3D11_USAGE_DYNAMIC;
+        boneBufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        boneBufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        check(m_Device->CreateBuffer(&boneBufferDesc, nullptr, m_BoneBuffer.GetAddressOf()), "定数バッファ（Bone）");
         if (!succeeded) {
             return false;
         }
@@ -322,6 +331,7 @@ namespace Engine {
         m_ViewBuffer.Reset();
         m_ProjectionBuffer.Reset();
         m_LightBuffer.Reset();
+        m_BoneBuffer.Reset();
         m_MaterialBuffer.Reset();
         m_DepthStencilView.Reset();
         m_RenderTargetView.Reset();
@@ -511,6 +521,31 @@ namespace Engine {
     {
 		// C++とHLSLで同じ配置にしたMaterialDataをb3へそのまま転送する。
         m_DeviceContext->UpdateSubresource(m_MaterialBuffer.Get(), 0, nullptr, &Material, 0, 0);
+    }
+
+    /**
+     * @brief スキニング用のボーン行列をセットします。
+     * @param matrices 骨ごとのスキン行列の先頭
+     * @param count 行列の数
+     */
+    void Renderer::SetBoneMatrices(const Matrix4x4* matrices, uint32_t count)
+    {
+        if (!matrices || !m_BoneBuffer) {
+            return;
+        }
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(m_DeviceContext->Map(m_BoneBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            return;
+        }
+        // ほかの行列と同じく、HLSL側の行列配置に合わせて転置して送る。使わない分は書かない（シェーダーも読まない）。
+        auto* destination = static_cast<Matrix4x4*>(mapped.pData);
+        const uint32_t sendCount = count < MaxBoneMatrices ? count : MaxBoneMatrices;
+        for (uint32_t index = 0; index < sendCount; ++index) {
+            destination[index] = matrices[index].Transpose();
+        }
+        m_DeviceContext->Unmap(m_BoneBuffer.Get(), 0);
+        m_DeviceContext->VSSetConstantBuffers(5, 1, m_BoneBuffer.GetAddressOf());
     }
 
     /**

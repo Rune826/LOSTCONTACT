@@ -12,6 +12,7 @@
 #include "../../Engine/Utility/FrameProfiler.h"
 #include "../Manager/SceneManager/SceneManager.h"
 #include "../Utility/DiagnosticRun.h"
+#include "../../Engine/Manager/AnimationManager/AnimationManager.h"
 #include "../../Engine/Manager/ModelManager/ModelManager.h"
 #include "../../Engine/Manager/ShaderManager/ShaderManager.h"
 #include "../../Engine/Manager/TextureManager/TextureManager.h"
@@ -196,6 +197,9 @@ namespace Game {
 
 		// EffectResourceが共有するGPU Textureを、TextureManagerより先に解放する。
 		EffectManager::Instance().Clear();
+
+		// スキンモデルが共有するGPU BufferとTextureを、TextureManagerより先に解放する。
+		AnimationManager::Instance().Clear();
 
 		// Rendererを破棄する前に、共有しているモデルのGPUリソースを解放する
 		ModelManager::Instance().Clear();

@@ -37,5 +37,21 @@ namespace Game {
 			Engine::Component::Transform* player,
 			const Game::Component::PlayerController* playerPosture,
 			const Game::Component::PlayerHiding* playerHiding);
+
+		// キャラクターのモデルとモーションの確認用（--charpreview）に置く、骨で動かすモデル1体。
+		// 当たり判定も操作も持たず、その場でClipPathsのモーションをSecondsPerClip秒ごとに順に再生する。
+		// Positionは足元の位置、Yawは体の向き（ラジアン。0で+Z向き）。背丈は主人公と同じ（PlayerHeight）に合わせる。
+		// UpperBoneとUpperClipPathを渡すと、その骨から先（上半身）だけをUpperClipPathのモーションで上書きし、重みを往復させる。
+		struct CharacterPreviewDesc {
+			Engine::Vector3 Position = Engine::Vector3::Zero;
+			float Yaw = 0.0f;
+			const char* ModelPath = nullptr;
+			std::vector<const char*> ClipPaths;
+			float SecondsPerClip = 3.0f;
+			const char* UpperBone = nullptr;
+			const char* UpperClipPath = nullptr;
+		};
+		// 読み込めなかった時はnullptr（理由はログへ出す）。
+		std::unique_ptr<Engine::GameObject> CreateCharacterPreview(const CharacterPreviewDesc& desc);
 	} // namespace Prefab
 } // namespace Game

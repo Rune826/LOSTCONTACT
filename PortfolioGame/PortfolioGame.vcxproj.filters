@@ -243,6 +243,24 @@
     <ClCompile Include="Source\Engine\Component\TextureRenderer\TextureRenderer.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Resource\Model\SkinnedModelResource.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Resource\Animation\AnimationClipResource.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Manager\AnimationManager\AnimationManager.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Component\SkinnedModelRenderer\SkinnedModelRenderer.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Component\Animator\Animator.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Component\CharacterPreview\CharacterPreview.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Resource\Model\ModelResource.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -500,6 +518,27 @@
     <ClInclude Include="Source\Engine\Component\TextureRenderer\TextureRenderer.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Resource\Model\SkinnedModelResource.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Resource\Model\AssimpConvert.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Resource\Animation\AnimationClipResource.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Manager\AnimationManager\AnimationManager.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Component\SkinnedModelRenderer\SkinnedModelRenderer.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Component\Animator\Animator.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\CharacterPreview\CharacterPreview.h">
+      <Filter>Game</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Resource\Model\ModelResource.h">
       <Filter>Engine</Filter>
     </ClInclude>
@@ -590,6 +629,9 @@
       <Filter>Assets</Filter>
     </None>
     <None Include="Assets\Texture\Ground.png">
+      <Filter>Assets</Filter>
+    </None>
+    <None Include="Shaders\Builtin\ModelSkinned.hlsl">
       <Filter>Assets</Filter>
     </None>
     <None Include="Shaders\Builtin\ModelLighting.hlsli">

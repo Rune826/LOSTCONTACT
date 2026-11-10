@@ -406,3 +406,6 @@ ThirdParty/directxtk/lib/x64/Release/*
 # ステージ構築用の3Dモデル
 # *.objは通常コンパイル生成物として除外されるため、このモデルだけ戻す
 !PortfolioGame/Assets/Models/SampleCube.obj
+
+# Mixamo などから落とした変換前の元データ（大きく、単体で配れないので入れない）。Tools/import_mixamo_character.py で Assets へ変換する。
+PortfolioGame/AssetSources/
