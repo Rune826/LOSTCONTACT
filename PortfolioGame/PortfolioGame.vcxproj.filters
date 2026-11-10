@@ -159,6 +159,18 @@
     <ClCompile Include="Source\Engine\Editor\Gizmos.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Editor\EditHistory.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Editor\EditorStyle.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Editor\EditorPanels.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Editor\EditorInspector.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Component\Transform\Transform.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -399,6 +411,12 @@
       <Filter>Library</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Editor\Gizmos.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Editor\EditHistory.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Editor\EditorStyle.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h">

@@ -1036,11 +1036,16 @@ namespace Game {
 
 #ifdef _DEBUG
 			// シーンエディタへ、このSceneを登録する。自己検証・ステージの検査・性能の計測の間は、
-			// 決まった配置と操作で測るので登録しない（F2を押しても編集モードに入らない）。
+			// 決まった配置と操作で測るので登録しない（F1を押しても編集モードに入らない）。
 			if (!m_selfTest) {
 				Engine::Editor::SceneEditor::Instance().SetHost(this);
 			}
 #endif
+			// カメラは追加した時（Init）に、追従の位置を読み込む前の値で行列を作っている。編集中はUpdateが走らないので、
+			// 壁などを置き終えたここで追従し直し、エディタのゲーム窓にも開始時の視点が映るようにする。
+			if (auto* playerCamera = m_camera->GetComponent<Game::Component::PlayerCamera>()) {
+				playerCamera->RefollowTarget();
+			}
 		}
 		void GameScene::Update(float deltaTime)
 		{

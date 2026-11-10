@@ -4,12 +4,18 @@
 #include <cfloat>
 #include <utility>
 
+#include "../Editor/EditorStyle.h"
 #include "../Editor/SceneEditor.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 	HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace Engine {
+	namespace {
+		// 既定Font（シーンエディタの文字）の大きさ。Unityの文字に近い大きさにする。
+		constexpr float DefaultFontSize = 15.0f;
+	}
+
 	// -----------------------------------------------------------------------------
 	// スタティックメンバ変数の初期化
 	// -----------------------------------------------------------------------------
@@ -29,9 +35,16 @@ namespace Engine {
 		io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // キーボード操作を有効化
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // ゲームパッド操作を有効化
 
+#ifdef _DEBUG
+		// シーンエディタの窓をドッキングでき、窓はタイトルバー（タブ）でだけ動かす（シーン窓の中のドラッグで窓が動かないように）。
+		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+		io.ConfigWindowsMoveFromTitleBarOnly = true;
+		// エディタはUnityのダークテーマに合わせた配色と寸法にする。
+		Editor::EditorStyle::Apply(ImGui::GetStyle());
+#else
 		// Imguiのスタイルを設定（ダークテーマ）
-        ImGui::StyleColorsDark();
-        //ImGui::StyleColorsLight();
+		ImGui::StyleColorsDark();
+#endif
 
         io.Fonts->Clear();
 
@@ -41,10 +54,10 @@ namespace Engine {
         cfg.OversampleV = 1;
         cfg.MergeMode = false;
 
-		// 通常のDebug Windowで使う日本語Fontを既定Fontとして登録する。
+		// シーンエディタの窓で使う日本語Fontを既定Fontとして登録する。
 		io.FontDefault = io.Fonts->AddFontFromFileTTF(
             "C:\\Windows\\Fonts\\meiryo.ttc",
-            18.0f,
+            DefaultFontSize,
             &cfg,
 			io.Fonts->GetGlyphRangesJapanese()  // 日本語フォントのグリフ範囲を指定
         );
