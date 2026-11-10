@@ -21,6 +21,12 @@ namespace Engine {
 		static uint32_t GetScreenHeight() { return m_height; }	// 画面高さ取得
 
 		static HWND GetWindowHandle() { return m_hWnd; }				// ウィンドウハンドル取得
+
+		// ウィンドウの大きさが変わっていれば、新しいクライアント領域の大きさを返して画面サイズを更新する。
+		// 描画の前に呼び、trueならRendererのBackBufferも同じ大きさへ作り直す。最小化中はfalse。
+		static bool ConsumeResize(uint32_t& width, uint32_t& height) noexcept;
+		// 最小化されているか（描画を飛ばす）。
+		static bool IsMinimized() noexcept { return m_isMinimized; }
 		static HINSTANCE GetInstanceHandle() { return m_hInstance; }	// インスタンスハンドル取得
 	private:
 		// デフォルトコンストラクタ
@@ -34,6 +40,10 @@ namespace Engine {
 		static uint32_t m_height;		// 画面高さ
 		static HWND m_hWnd;				// ウィンドウハンドル
 		static HINSTANCE m_hInstance;	// インスタンスハンドル
+		static uint32_t m_pendingWidth;		// WM_SIZEで届いた、まだ反映していない大きさ
+		static uint32_t m_pendingHeight;
+		static bool m_hasPendingResize;
+		static bool m_isMinimized;
 
 		// Win32 Window Classの登録・Window生成と、対応する登録解除を行う。
 		static bool InitApp();

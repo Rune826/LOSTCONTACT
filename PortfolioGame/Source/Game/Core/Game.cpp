@@ -188,7 +188,16 @@ namespace Game {
 
 		FrameProfiler::Instance().BeginFrame();
 		Update(deltaTime);	// ゲームの更新処理
-		Draw();				// ゲームの描画処理
+		// ウィンドウの大きさが変わっていれば、描く前にBackBufferを同じ大きさへ作り直す。
+		uint32_t width = 0;
+		uint32_t height = 0;
+		if (Application::ConsumeResize(width, height)) {
+			Renderer::ResizeBackBuffer(width, height);
+		}
+		// 最小化中は描画先が無いので描かない（更新は続ける）。
+		if (!Application::IsMinimized()) {
+			Draw();			// ゲームの描画処理
+		}
 		FrameProfiler::Instance().EndFrame();
 
 		// 規定時間までWAIT

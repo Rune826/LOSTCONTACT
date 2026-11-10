@@ -1,4 +1,5 @@
-﻿#include <stdexcept>
+﻿#include <algorithm>
+#include <stdexcept>
 #include "renderer.h"
 #include "../Application/Application.h"
 #include "../Resource/Material/MaterialResource.h"
@@ -35,6 +36,91 @@ namespace Engine {
     Matrix4x4 Renderer::m_OverrideViewMatrix = Matrix4x4::Identity;
     Matrix4x4 Renderer::m_OverrideProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_HasCameraOverride = false;
+    uint32_t Renderer::m_BackBufferWidth = 0;
+    uint32_t Renderer::m_BackBufferHeight = 0;
+
+    namespace {
+        // 描画先の左上を原点とし、全体を覆うビューポートを設定する。
+        void SetFullViewport(ID3D11DeviceContext* context, uint32_t width, uint32_t height)
+        {
+            D3D11_VIEWPORT viewport{};
+            viewport.Width = static_cast<FLOAT>(width);
+            viewport.Height = static_cast<FLOAT>(height);
+            viewport.MinDepth = 0.0f;
+            viewport.MaxDepth = 1.0f;
+            viewport.TopLeftX = 0.0f;
+            viewport.TopLeftY = 0.0f;
+            context->RSSetViewports(1, &viewport);
+        }
+
+        // 深度Buffer（D32_FLOAT）とそのViewを作る。
+        bool CreateDepthBuffer(ID3D11Device* device, uint32_t width, uint32_t height, ComPtr<ID3D11DepthStencilView>& view)
+        {
+            D3D11_TEXTURE2D_DESC textureDesc{};
+            textureDesc.Width = width;
+            textureDesc.Height = height;
+            textureDesc.MipLevels = 1;
+            textureDesc.ArraySize = 1;
+            textureDesc.Format = DXGI_FORMAT_D32_FLOAT;
+            textureDesc.SampleDesc.Count = 1;
+            textureDesc.Usage = D3D11_USAGE_DEFAULT;
+            textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+            ComPtr<ID3D11Texture2D> texture;
+            if (FAILED(device->CreateTexture2D(&textureDesc, nullptr, texture.GetAddressOf()))) {
+                return false;
+            }
+            D3D11_DEPTH_STENCIL_VIEW_DESC viewDesc{};
+            viewDesc.Format = textureDesc.Format;
+            viewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+            return SUCCEEDED(device->CreateDepthStencilView(texture.Get(), &viewDesc, view.ReleaseAndGetAddressOf()));
+        }
+    }
+
+    // -----------------------------------------------------------------------------
+    // RenderTarget（オフスクリーンの描画先）
+    // -----------------------------------------------------------------------------
+    bool RenderTarget::Resize(uint32_t width, uint32_t height)
+    {
+        width = (std::max)(width, 1u);
+        height = (std::max)(height, 1u);
+        if (m_RenderTargetView && width == m_Width && height == m_Height) {
+            return true;
+        }
+        Release();
+        ID3D11Device* device = Renderer::GetDevice();
+        if (!device) {
+            return false;
+        }
+        D3D11_TEXTURE2D_DESC textureDesc{};
+        textureDesc.Width = width;
+        textureDesc.Height = height;
+        textureDesc.MipLevels = 1;
+        textureDesc.ArraySize = 1;
+        textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        textureDesc.SampleDesc.Count = 1;
+        textureDesc.Usage = D3D11_USAGE_DEFAULT;
+        textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&textureDesc, nullptr, m_Texture.GetAddressOf())) ||
+            FAILED(device->CreateRenderTargetView(m_Texture.Get(), nullptr, m_RenderTargetView.GetAddressOf())) ||
+            FAILED(device->CreateShaderResourceView(m_Texture.Get(), nullptr, m_ShaderResourceView.GetAddressOf())) ||
+            !CreateDepthBuffer(device, width, height, m_DepthStencilView)) {
+            Release();
+            return false;
+        }
+        m_Width = width;
+        m_Height = height;
+        return true;
+    }
+
+    void RenderTarget::Release() noexcept
+    {
+        m_DepthStencilView.Reset();
+        m_ShaderResourceView.Reset();
+        m_RenderTargetView.Reset();
+        m_Texture.Reset();
+        m_Width = 0;
+        m_Height = 0;
+    }
 
     //------------------------------------------------------------------------------
     // Renderer クラスの各関数の実装
@@ -73,51 +159,15 @@ namespace Engine {
             &m_FeatureLevel,
             m_DeviceContext.GetAddressOf());
 
-		// BackBufferをRenderTargetViewへ変換し、GPUの描画先として利用できるようにする。
-        ComPtr<ID3D11Texture2D> renderTarget;
-        hr = m_SwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(renderTarget.GetAddressOf()));
-        if (SUCCEEDED(hr) && renderTarget) {
-            m_Device->CreateRenderTargetView(renderTarget.Get(), nullptr, m_RenderTargetView.GetAddressOf());
-        }
-        else {
-            throw std::runtime_error("Failed to retrieve render target buffer.");
+        if (FAILED(hr) || !m_SwapChain || !m_Device) {
+            throw std::runtime_error("Failed to create device and swap chain.");
         }
 
-		// 色とは別に各Pixelの奥行きを保存する、同じ画面サイズの深度Bufferを作る。
-        ComPtr<ID3D11Texture2D> depthStencil;
-        D3D11_TEXTURE2D_DESC textureDesc{};
-        textureDesc.Width = swapChainDesc.BufferDesc.Width;
-        textureDesc.Height = swapChainDesc.BufferDesc.Height;
-        textureDesc.MipLevels = 1;
-        textureDesc.ArraySize = 1;
-        //  textureDesc.Format = DXGI_FORMAT_D16_UNORM;
-        textureDesc.Format = DXGI_FORMAT_D32_FLOAT;
-        textureDesc.SampleDesc = swapChainDesc.SampleDesc;
-        textureDesc.Usage = D3D11_USAGE_DEFAULT;
-        textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-        hr = m_Device->CreateTexture2D(&textureDesc, nullptr, depthStencil.GetAddressOf());
-        if (FAILED(hr)) {
-            throw std::runtime_error("Failed to create depthStencil.");
+		// BackBufferの描画先と、同じ大きさの深度Bufferを作り、描画先とビューポートに設定する。
+        if (!CreateBackBufferViews(swapChainDesc.BufferDesc.Width, swapChainDesc.BufferDesc.Height)) {
+            throw std::runtime_error("Failed to create back buffer views.");
         }
-
-        D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc{};
-        depthStencilViewDesc.Format = textureDesc.Format;
-        depthStencilViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-        hr = m_Device->CreateDepthStencilView(depthStencil.Get(), &depthStencilViewDesc, m_DepthStencilView.GetAddressOf());
-        if (FAILED(hr)) {
-            throw std::runtime_error("Failed to create depthStencilView.");
-        }
-
-        m_DeviceContext->OMSetRenderTargets(1, m_RenderTargetView.GetAddressOf(), m_DepthStencilView.Get());
-
-        D3D11_VIEWPORT viewport;
-        viewport.Width = static_cast<FLOAT>(Application::GetScreenWidth());
-        viewport.Height = static_cast<FLOAT>(Application::GetScreenHeight());
-        viewport.MinDepth = 0.0f;
-        viewport.MaxDepth = 1.0f;
-        viewport.TopLeftX = 0;
-        viewport.TopLeftY = 0;
-        m_DeviceContext->RSSetViewports(1, &viewport);
+        BindBackBuffer();
 
 
         // --- ラスタライザステート設定 ---
@@ -263,6 +313,7 @@ namespace Engine {
         m_ProjectionBuffer.Reset();
         m_LightBuffer.Reset();
         m_MaterialBuffer.Reset();
+        m_DepthStencilView.Reset();
         m_RenderTargetView.Reset();
         m_SwapChain.Reset();
         m_DeviceContext.Reset();
@@ -280,10 +331,69 @@ namespace Engine {
      */
     void Renderer::Begin()
     {
-        float clearColor[4] = { 0.10f, 0.18f, 0.55f, 1.0f };
+		// オフスクリーンへ描いた後でもBackBufferへ描けるよう、毎フレーム描画先を戻してから消す。
+        BindBackBuffer();
+        m_DeviceContext->ClearRenderTargetView(m_RenderTargetView.Get(), SceneClearColor);
+        m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+    }
 
+    void Renderer::BeginBackBuffer(const float clearColor[4])
+    {
+        BindBackBuffer();
         m_DeviceContext->ClearRenderTargetView(m_RenderTargetView.Get(), clearColor);
         m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+    }
+
+    bool Renderer::BeginRenderTarget(RenderTarget& target)
+    {
+        if (!target.m_RenderTargetView || !target.m_DepthStencilView) {
+            return false;
+        }
+        m_DeviceContext->OMSetRenderTargets(1, target.m_RenderTargetView.GetAddressOf(), target.m_DepthStencilView.Get());
+        SetFullViewport(m_DeviceContext.Get(), target.m_Width, target.m_Height);
+        m_DeviceContext->ClearRenderTargetView(target.m_RenderTargetView.Get(), SceneClearColor);
+        m_DeviceContext->ClearDepthStencilView(target.m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+        return true;
+    }
+
+    void Renderer::BindBackBuffer()
+    {
+        m_DeviceContext->OMSetRenderTargets(1, m_RenderTargetView.GetAddressOf(), m_DepthStencilView.Get());
+        SetFullViewport(m_DeviceContext.Get(), m_BackBufferWidth, m_BackBufferHeight);
+    }
+
+    bool Renderer::CreateBackBufferViews(uint32_t width, uint32_t height)
+    {
+        ComPtr<ID3D11Texture2D> backBuffer;
+        if (FAILED(m_SwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(backBuffer.GetAddressOf()))) ||
+            FAILED(m_Device->CreateRenderTargetView(backBuffer.Get(), nullptr, m_RenderTargetView.ReleaseAndGetAddressOf())) ||
+            !CreateDepthBuffer(m_Device.Get(), width, height, m_DepthStencilView)) {
+            return false;
+        }
+        m_BackBufferWidth = width;
+        m_BackBufferHeight = height;
+        return true;
+    }
+
+    bool Renderer::ResizeBackBuffer(uint32_t width, uint32_t height)
+    {
+        if (!m_SwapChain || width == 0 || height == 0) {
+            return false;
+        }
+        if (width == m_BackBufferWidth && height == m_BackBufferHeight) {
+            return true;
+        }
+		// BackBufferを参照しているViewを全て手放してから、SwapChainのBufferを作り直す。
+        m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
+        m_RenderTargetView.Reset();
+        m_DepthStencilView.Reset();
+        m_DeviceContext->Flush();
+        if (FAILED(m_SwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)) ||
+            !CreateBackBufferViews(width, height)) {
+            return false;
+        }
+        BindBackBuffer();
+        return true;
     }
 
     /**

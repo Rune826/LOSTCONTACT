@@ -15,6 +15,34 @@ namespace Engine {
     HWND       Application::m_hWnd;				// ウィンドウハンドル
     uint32_t   Application::m_width;			// ウィンドウの横幅
     uint32_t   Application::m_height;			// ウィンドウの縦幅
+    uint32_t   Application::m_pendingWidth = 0;
+    uint32_t   Application::m_pendingHeight = 0;
+    bool       Application::m_hasPendingResize = false;
+    bool       Application::m_isMinimized = false;
+
+    namespace {
+		// これより小さくはできない（エディタの窓が並ぶ最低限の大きさ）。
+        constexpr LONG MinimumClientWidth = 640;
+        constexpr LONG MinimumClientHeight = 360;
+		// サイズ変更・最大化・最小化ができる、通常のウィンドウ。
+        constexpr DWORD WindowStyle = WS_OVERLAPPEDWINDOW;
+    }
+
+    bool Application::ConsumeResize(uint32_t& width, uint32_t& height) noexcept
+    {
+        if (!m_hasPendingResize || m_isMinimized || m_pendingWidth == 0 || m_pendingHeight == 0) {
+            return false;
+        }
+        m_hasPendingResize = false;
+        if (m_pendingWidth == m_width && m_pendingHeight == m_height) {
+            return false;
+        }
+        m_width = m_pendingWidth;
+        m_height = m_pendingHeight;
+        width = m_width;
+        height = m_height;
+        return true;
+    }
 
     Application::Application(uint32_t width, uint32_t height)
     {
@@ -106,7 +134,7 @@ namespace Engine {
         rc.bottom = static_cast<LONG>(m_height);
 
 		// 指定値をClient領域の大きさにするため、Captionと枠の分だけ外形を広げる。
-        auto style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        const DWORD style = WindowStyle;
         AdjustWindowRect(&rc, style, FALSE);
 
         // ウィンドウを生成.
@@ -167,6 +195,29 @@ namespace Engine {
 
         switch (msg)
         {
+        case WM_SIZE:
+        {
+			// 大きさの変更は保留にしておき、次のフレームの描画前にBackBufferを作り直す（GameのRunFrame）。
+            m_isMinimized = wp == SIZE_MINIMIZED;
+            if (!m_isMinimized) {
+                m_pendingWidth = LOWORD(lp);
+                m_pendingHeight = HIWORD(lp);
+                m_hasPendingResize = true;
+            }
+        }
+        break;
+
+        case WM_GETMINMAXINFO:
+        {
+			// クライアント領域が最低限の大きさを下回らないよう、窓の外形の最小値を決める。
+            RECT rect = { 0, 0, MinimumClientWidth, MinimumClientHeight };
+            AdjustWindowRect(&rect, WindowStyle, FALSE);
+            auto* info = reinterpret_cast<MINMAXINFO*>(lp);
+            info->ptMinTrackSize.x = rect.right - rect.left;
+            info->ptMinTrackSize.y = rect.bottom - rect.top;
+        }
+        break;
+
         case WM_DESTROY:
         {
 			// RunのLoopへ終了を伝えるWM_QUITをMessage Queueへ追加する。

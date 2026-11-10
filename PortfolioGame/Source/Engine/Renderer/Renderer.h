@@ -118,6 +118,36 @@ namespace Engine {
         DirectX::XMFLOAT4X4 BoneCombMtx[MAX_BONE];  ///< ボーンコンビネーション行列の配列
     };
 
+    class Renderer;
+
+	// オフスクリーンの描画先（色とその深度）。エディタのシーン・ゲーム窓が、3Dを画像として表示するために使う。
+	// 色はシェーダーから読める（ImGui::Imageへ渡せる）。Rendererより先に破棄するか、Releaseで手放す。
+    class RenderTarget : Engine::NonCopyable {
+    public:
+        RenderTarget() = default;
+        ~RenderTarget() = default;
+
+		// 大きさを変える。同じ大きさなら何もしない。作れなかった時はfalse（描画先は空のまま）。
+        bool Resize(uint32_t width, uint32_t height);
+        void Release() noexcept;
+
+        bool IsValid() const noexcept { return m_RenderTargetView != nullptr; }
+        uint32_t GetWidth() const noexcept { return m_Width; }
+        uint32_t GetHeight() const noexcept { return m_Height; }
+		// 色をシェーダーから読むためのView（ImGuiのテクスチャIDとして使う）。
+        ID3D11ShaderResourceView* GetShaderResourceView() const noexcept { return m_ShaderResourceView.Get(); }
+
+    private:
+        friend class Renderer;
+
+        ComPtr<ID3D11Texture2D> m_Texture;
+        ComPtr<ID3D11RenderTargetView> m_RenderTargetView;
+        ComPtr<ID3D11ShaderResourceView> m_ShaderResourceView;
+        ComPtr<ID3D11DepthStencilView> m_DepthStencilView;
+        uint32_t m_Width = 0;
+        uint32_t m_Height = 0;
+    };
+
     /**
      * @class Renderer
      * @brief DirectXレンダリング処理を管理するレンダラクラス
@@ -157,6 +187,17 @@ namespace Engine {
         static void Dispose();
         static void Begin();
         static void End();
+
+		// BackBufferの大きさを変える（ウィンドウのサイズ変更）。0×0（最小化）の時は何もしない。
+        static bool ResizeBackBuffer(uint32_t width, uint32_t height);
+        static uint32_t GetBackBufferWidth() noexcept { return m_BackBufferWidth; }
+        static uint32_t GetBackBufferHeight() noexcept { return m_BackBufferHeight; }
+		// 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。描画先が空ならfalse。
+        static bool BeginRenderTarget(RenderTarget& target);
+		// 描画先をBackBufferへ戻して、指定の色で消す（エディタの背景）。
+        static void BeginBackBuffer(const float clearColor[4]);
+		// 3Dシーンの背景色。
+        static constexpr float SceneClearColor[4] = { 0.10f, 0.18f, 0.55f, 1.0f };
         static void SetDepthMode(DepthMode mode);
         static void SetDepthEnable(bool Enable);
         static void SetDepthAllwaysWrite();
@@ -190,6 +231,12 @@ namespace Engine {
         static bool HasCameraOverride() noexcept { return m_HasCameraOverride; }
 
     private:
+        // BackBufferの描画先と深度Bufferを作る／描画先とビューポートへ設定する。
+        static bool CreateBackBufferViews(uint32_t width, uint32_t height);
+        static void BindBackBuffer();
+
+        static uint32_t m_BackBufferWidth;
+        static uint32_t m_BackBufferHeight;
         static Matrix4x4 m_CurrentViewMatrix;
         static Matrix4x4 m_CurrentProjectionMatrix;
         static Matrix4x4 m_OverrideViewMatrix;
