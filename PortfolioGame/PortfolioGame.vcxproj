@@ -227,6 +227,9 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Engine\Editor\EditorStyle.cpp" />
     <ClCompile Include="Source\Engine\Editor\EditorPanels.cpp" />
     <ClCompile Include="Source\Engine\Editor\EditorInspector.cpp" />
+    <ClCompile Include="Source\Game\Prefab\PrefabKind.cpp" />
+    <ClCompile Include="Source\Game\Prefab\StagePrefabs.cpp" />
+    <ClCompile Include="Source\Game\Prefab\CharacterPrefabs.cpp" />
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp" />
     <ClCompile Include="Source\Engine\Renderer\Renderer.cpp" />
     <ClCompile Include="Source\Engine\Resource\Material\MaterialResource.cpp" />
@@ -309,6 +312,10 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Engine\Editor\Gizmos.h" />
     <ClInclude Include="Source\Engine\Editor\EditHistory.h" />
     <ClInclude Include="Source\Engine\Editor\EditorStyle.h" />
+    <ClInclude Include="Source\Game\Prefab\PrefabSettings.h" />
+    <ClInclude Include="Source\Game\Prefab\PrefabKind.h" />
+    <ClInclude Include="Source\Game\Prefab\StagePrefabs.h" />
+    <ClInclude Include="Source\Game\Prefab\CharacterPrefabs.h" />
     <ClInclude Include="Source\Engine\Utility\DebugUI.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />

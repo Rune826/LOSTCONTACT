@@ -1,33 +1,18 @@
 ﻿#include "GameScene.h"
 
-#include <Windows.h>
-
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdio>
-#include <cwchar>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-#include "../../../Engine/Application/Application.h"
-#include "../../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
-#include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
-#include "../../../Engine/Component/DirectionalLight/DirectionalLight.h"
-#include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
-#include "../../../Engine/Component/TextureRenderer/TextureRenderer.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/JsonPropertyVisitor.h"
 #include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
-#include "../../../Engine/Manager/ModelManager/ModelManager.h"
-#include "../../../Engine/Renderer/Renderer.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
 #include "../../Component/CharacterFigure/CharacterFigure.h"
-#include "../../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../../Component/EnemyController/EnemyController.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
@@ -38,51 +23,26 @@
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/PerfProbe/PerfProbe.h"
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
-#include "../../Component/RetryController/RetryController.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageCheck/StageCheck.h"
 #include "../../Component/StageFlow/StageFlow.h"
-#include "../../Component/StageResultOverlay/StageResultOverlay.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/SceneManager/SceneManager.h"
-#include "../../Utility/HumanFigure.h"
+#include "../../Prefab/CharacterPrefabs.h"
+#include "../../Prefab/PrefabKind.h"
+#include "../../Prefab/PrefabSettings.h"
+#include "../../Prefab/StagePrefabs.h"
 #include "../SceneDocument.h"
 #include "../SceneType.h"
 
 using namespace Engine::Component;
 using namespace Engine::Manager;
+using namespace Game::Prefab;
 
 namespace {
 	using Game::Scene::Json;
 	using Game::Scene::SceneObjectRecord;
 	using Game::Scene::StageDocument;
-
-	// 部屋の固定物で当たり判定の設定がずれないよう、共通処理にまとめる。
-	// 壁・柱はプレイヤーと鬼の両方を押し戻す（鬼は壁を通り抜けない）。
-	void ConfigureStaticWall(BoxCollider* collider)
-	{
-		collider->SetTag(ObjectType::Wall);
-		collider->SetLayer(CollisionLayer::Wall);
-		collider->SetLayerMask(LayerMask::FromLayers(
-			{ CollisionLayer::Player, CollisionLayer::Enemy }));
-		collider->SetStatic(true);
-	}
-
-	void ConfigureStaticGround(BoxCollider* collider)
-	{
-		collider->SetTag(ObjectType::Ground);
-		collider->SetLayer(CollisionLayer::Ground);
-		collider->SetLayerMask(LayerMask::FromLayers(
-			{ CollisionLayer::Player, CollisionLayer::Enemy }));
-		collider->SetStatic(true);
-	}
-
-	// Building KitのFBXは幅200、高さ240。0.75倍で区画幅150、高さ180に揃える。
-	constexpr float KitScale = 0.75f;
-	constexpr float CellSize = 200.0f * KitScale;
-	constexpr float WallHeight = 240.0f * KitScale;
-	constexpr float FloorThickness = 10.0f * KitScale;
-	constexpr const char* KitTexture = "Assets/BuildingKit/FBX/Textures/colormap.png";
 
 	// 自己検証用の部屋は、配置表から組み立てる（自己検証の配置を決まった形に保つため、エディタでは変えない）。
 	// 配置表の書き方。奇数行・奇数列が区画の中心で、その間の文字が区画を隔てる壁になる。偶数行・偶数列は柱の交点。
@@ -134,145 +94,6 @@ namespace {
 	}
 	static_assert(IsValidLayout(TestRoomLayout), "自己検証用の部屋の配置表が正しくありません。");
 
-	// 仮プレイヤーはSampleCube（一辺20、原点中心）を見た目だけ縦長に伸ばし、人の背丈に見立てる。
-	// Transformは足元に置いてScaleを1のままにし、当たり判定は背丈と同じ明示サイズのCapsuleにする。
-	// （モデル自動フィットのCapsuleは縦Scaleを円柱部分にしか掛けないため、立方体を伸ばしても球になる）
-	constexpr const char* PlayerModelPath = "Assets/Models/SampleCube.obj";
-	constexpr float PlayerHeight = 90.0f;
-	// 企画書「走る・しゃがむ（初版の値）」のしゃがんだ時の背丈。見た目と鬼の視線の高さに使い、当たり判定は変えない。
-	constexpr float PlayerCrouchHeight = 55.0f;
-	constexpr float PlayerRadius = 15.0f;
-	constexpr float SampleCubeSize = 20.0f;
-	constexpr float PlayerStartHeight = 5.0f;
-	// 隠れ場所（ロッカー）。幅50・高さ110・奥行き40の暗い箱に、正面(+Z)へ明るい扉を付けて向きを示す。
-	// 企画書「隠れる（初版の値）」：正面から60以内でEを押すと入れる。主人公は正面の、体が触れない位置に立つ。
-	const Engine::Vector3 LockerSize(50.0f, 110.0f, 40.0f);
-	const Engine::Color LockerBodyColor(0.20f, 0.28f, 0.22f, 1.0f);
-	const Engine::Color LockerDoorColor(0.45f, 0.55f, 0.47f, 1.0f);
-	constexpr float LockerDoorInset = 5.0f;
-	constexpr float LockerDoorThickness = 2.0f;
-	constexpr float LockerUseDistance = 60.0f;
-	constexpr float LockerFrontGap = 5.0f;
-
-	// 目標地点（企画書「クリア条件（初版の値）」）。配置表のGの区画の中心に、幅60の光る床の印を置き、
-	// 遠くからも見えるよう、印の上に薄く光る柱を立てる。主人公の体が印に触れたらクリア。
-	constexpr float GoalHalfSize = 30.0f;
-	constexpr float GoalPlateHeight = 1.0f;
-	constexpr float GoalPillarWidth = 24.0f;
-	constexpr float GoalPillarHeight = 160.0f;
-	constexpr float GoalPillarOpacity = 0.35f;
-	const Engine::Color GoalColor(1.0f, 0.9f, 0.35f, 1.0f);
-
-	// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
-	constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
-
-	// 企画書「見た目（初版の値）」の人型の色。主人公は濃紺の潜入服（頭は同じ色の頭巾で顔だけ出す）に橙のゴーグル、手足の先は濃い灰色。
-	// 鬼は赤い体に白い角と黄色く光る目、脚は暗い赤。眠ると体が暗くなり目が消える（CharacterFigure）。
-	Game::Component::CharacterFigure::Palette MakePlayerPalette()
-	{
-		using Role = Game::Utility::HumanFigure::Role;
-		Game::Component::CharacterFigure::Palette palette;
-		palette.Set(Role::Skin, Engine::Color(0.14f, 0.18f, 0.28f, 1.0f));
-		palette.Set(Role::Face, Engine::Color(0.86f, 0.70f, 0.58f, 1.0f));
-		palette.Set(Role::Torso, Engine::Color(0.16f, 0.21f, 0.32f, 1.0f));
-		palette.Set(Role::Pelvis, Engine::Color(0.12f, 0.15f, 0.24f, 1.0f));
-		palette.Set(Role::Arm, Engine::Color(0.16f, 0.21f, 0.32f, 1.0f));
-		palette.Set(Role::Hand, Engine::Color(0.22f, 0.22f, 0.24f, 1.0f));
-		palette.Set(Role::Leg, Engine::Color(0.12f, 0.15f, 0.24f, 1.0f));
-		palette.Set(Role::Foot, Engine::Color(0.20f, 0.20f, 0.22f, 1.0f));
-		palette.Set(Role::Accent, Engine::Color(1.0f, 0.55f, 0.15f, 1.0f));
-		palette.Set(Role::Weapon, Engine::Color(0.28f, 0.28f, 0.30f, 1.0f));
-		return palette;
-	}
-
-	Game::Component::CharacterFigure::Palette MakeOniPalette()
-	{
-		using Role = Game::Utility::HumanFigure::Role;
-		Game::Component::CharacterFigure::Palette palette;
-		palette.Set(Role::Skin, Engine::Color(0.78f, 0.22f, 0.20f, 1.0f));
-		palette.Set(Role::Torso, Engine::Color(0.62f, 0.14f, 0.13f, 1.0f));
-		palette.Set(Role::Pelvis, Engine::Color(0.32f, 0.08f, 0.08f, 1.0f));
-		palette.Set(Role::Arm, Engine::Color(0.62f, 0.14f, 0.13f, 1.0f));
-		palette.Set(Role::Hand, Engine::Color(0.78f, 0.22f, 0.20f, 1.0f));
-		palette.Set(Role::Leg, Engine::Color(0.32f, 0.08f, 0.08f, 1.0f));
-		palette.Set(Role::Foot, Engine::Color(0.12f, 0.10f, 0.10f, 1.0f));
-		palette.Set(Role::Horn, Engine::Color(0.95f, 0.92f, 0.80f, 1.0f));
-		palette.Set(Role::Eyes, Engine::Color(1.0f, 0.85f, 0.2f, 1.0f));
-		return palette;
-	}
-	// 足元の丸い影。半径22の黒い円盤を、薄く（不透明度0.35）重ねる。
-	constexpr float ShadowRadius = 22.0f;
-	constexpr float ShadowOpacity = 0.35f;
-	// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
-	constexpr float EnemyEyeHeight = 80.0f;
-	// 気づきゲージは頭の少し上に出す。
-	constexpr float EnemyGaugeHeight = PlayerHeight + 20.0f;
-	// 追跡で止まる距離。主人公と鬼の体（半径15ずつ）が触れる手前。
-	constexpr float EnemyChaseStopDistance = PlayerRadius * 2.0f + 5.0f;
-
-	// 企画書「捕獲とリトライ（初版の値）」。追跡で止まる距離より大きくし、追いつけば必ず捕まるようにする。
-	constexpr float CaptureDistance = 40.0f;
-	static_assert(CaptureDistance >= EnemyChaseStopDistance, "捕獲距離は追跡で止まる距離以上にしてください。");
-	constexpr float ResultFadeSeconds = 0.5f;
-
-	// 企画書「カバー（初版の値）」。体の表面から12以内の壁へ、壁へ向かう向きから35°以内で0.2秒押し続けると入る。横移動は毎秒40。
-	constexpr float CoverReach = 12.0f;
-	constexpr float CoverPushSeconds = 0.2f;
-	constexpr float CoverMaxAngleDegrees = 35.0f;
-	constexpr float CoverSideSpeed = 40.0f;
-	// 壁の端で構えた時に体を出す距離（体の幅30と少し）と、出す・戻すのにかける秒数（構えの視点の切り替えと同じ）。
-	constexpr float CoverLeanDistance = 32.0f;
-	constexpr float CoverLeanSeconds = 0.15f;
-	// 角を回り込む時に動く速さ（企画書「カバー（初版の値）」の「角」。回り込む道は1面あたり約40〜70なので、0.2〜0.4秒で回る）。
-	constexpr float CoverCornerSpeed = 180.0f;
-
-	// 企画書「麻酔銃（初版の値）」。
-	constexpr int TranquilizerAmmo = 3;
-	constexpr float TranquilizerRange = 1000.0f;
-	constexpr float TranquilizerCooldownSeconds = 1.0f;
-	constexpr float TranquilizerSleepSeconds = 30.0f;
-	constexpr float TranquilizerShotNoiseRadius = 150.0f;
-	constexpr float TranquilizerImpactNoiseRadius = 300.0f;
-	constexpr float EnemyWakeSuspicion = 0.5f;
-	// 構えの肩越し視点。注視点から60まで寄り、注視点を右へ30ずらす。0.15秒で切り替える。
-	constexpr float AimCameraDistance = 60.0f;
-	constexpr float AimShoulderOffset = 30.0f;
-	constexpr float AimBlendSeconds = 0.15f;
-
-
-	// 種類の名前。シーンのJSONの "kind" と GameObject::GetKind で使い、どの組み立て方で作るかを決める。
-	// 変えると保存済みのJSONを読めなくなる。
-	namespace Kind {
-		constexpr const char* Camera = "Camera";
-		constexpr const char* Player = "Player";
-		constexpr const char* Floor = "Floor";
-		constexpr const char* Wall = "Wall";
-		constexpr const char* Pillar = "Pillar";
-		constexpr const char* Goal = "Goal";
-		constexpr const char* Crate = "Crate";
-		constexpr const char* Locker = "Locker";
-		constexpr const char* Light = "Light";
-		constexpr const char* Enemy = "Enemy";
-		constexpr const char* StageFlow = "StageFlow";
-	}
-
-	// エディタのヒエラルキーに出す、種類の表示名。
-	const char* GetKindDisplayLabel(std::string_view kind) noexcept
-	{
-		if (kind == Kind::Camera) { return "カメラ"; }
-		if (kind == Kind::Player) { return "主人公"; }
-		if (kind == Kind::Floor) { return "床"; }
-		if (kind == Kind::Wall) { return "壁"; }
-		if (kind == Kind::Pillar) { return "柱"; }
-		if (kind == Kind::Goal) { return "目標地点"; }
-		if (kind == Kind::Crate) { return "箱"; }
-		if (kind == Kind::Locker) { return "隠れ場所"; }
-		if (kind == Kind::Light) { return "平行光源"; }
-		if (kind == Kind::Enemy) { return "鬼"; }
-		if (kind == Kind::StageFlow) { return "進行"; }
-		return "その他";
-	}
-
 	Engine::Vector3 GridPosition(int column, int row)
 	{
 		// 左上の区画の中心が(0, 0, 0)となり、壁の境界は区画幅の半分ずつずれる。
@@ -280,134 +101,6 @@ namespace {
 			(column - 1) * CellSize * 0.5f,
 			0.0f,
 			(row - 1) * CellSize * 0.5f);
-	}
-
-	// ---------------------------------------------------------------------------------------------
-	// 種類ごとの組み立て。どれも原点に、その種類の初期の拡大率で作る。位置・向き・拡大率は、作った後に
-	// 保存データ（SceneObjectRecord）のTransformの値で決まる。
-	// ---------------------------------------------------------------------------------------------
-	const Engine::Vector3 KitPieceScale(KitScale, KitScale, KitScale);
-	const Engine::Vector3 PillarScale(0.2f, KitScale, 0.2f);
-
-	std::unique_ptr<Engine::GameObject> CreateKitPiece(
-		const char* fileName,
-		const Engine::Vector3& scale = KitPieceScale)
-	{
-		auto object = std::make_unique<Engine::GameObject>();
-		// 表示だけでなく当たり判定も同じ向きへ回すため、回転と拡大率はTransform側に持つ。
-		auto* transform = object->AddComponent<Transform>();
-		transform->SetScale(scale);
-		object->AddComponent<ModelRenderer>(
-			std::string("Assets/BuildingKit/FBX/") + fileName);
-		object->AddComponent<TextureRenderer>(KitTexture);
-		return object;
-	}
-
-	// 壁。wall.fbxはZ方向に長いので、横の辺ではY軸へ90度回して置く。
-	std::unique_ptr<Engine::GameObject> CreateWall(bool hasWindow)
-	{
-		auto wall = CreateKitPiece(hasWindow ? "wall-window-square.fbx" : "wall.fbx");
-		// 窓のある外壁も部屋の外へは通り抜けられない境界として扱う。
-		auto* collider = wall->AddComponent<BoxCollider>(wall->GetComponent<ModelRenderer>());
-		ConfigureStaticWall(collider);
-		return wall;
-	}
-
-	// 床。床モデルは原点から上へ10あるため、その厚み（FloorThickness）だけ下げて置くと上面がY=0に揃う。
-	std::unique_ptr<Engine::GameObject> CreateFloor()
-	{
-		auto floor = CreateKitPiece("floor.fbx");
-		auto* collider = floor->AddComponent<BoxCollider>(floor->GetComponent<ModelRenderer>());
-		ConfigureStaticGround(collider);
-		return floor;
-	}
-
-	// 壁の接合部を揃える細い柱。
-	std::unique_ptr<Engine::GameObject> CreatePillar()
-	{
-		auto pillar = CreateKitPiece("column-thin.fbx", PillarScale);
-		auto* collider = pillar->AddComponent<BoxCollider>(pillar->GetComponent<ModelRenderer>());
-		ConfigureStaticWall(collider);
-		return pillar;
-	}
-
-	// 隠れ場所（ロッカー）。正面は+Zで、向きはTransformの回転で決める。壁・柱と同じく、主人公も鬼も通り抜けない。
-	std::unique_ptr<Engine::GameObject> CreateHidingSpot()
-	{
-		auto locker = std::make_unique<Engine::GameObject>();
-		locker->AddComponent<Transform>();
-
-		auto* body = locker->AddComponent<ModelRenderer>(PlayerModelPath);
-		body->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(LockerSize / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, LockerSize.y * 0.5f, 0.0f));
-		body->SetDiffuseColorOverride(LockerBodyColor);
-		const Engine::Vector3 doorSize(
-			LockerSize.x - LockerDoorInset * 2.0f, LockerSize.y - LockerDoorInset * 2.0f, LockerDoorThickness);
-		auto* door = locker->AddComponent<ModelRenderer>(PlayerModelPath);
-		door->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(doorSize / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, LockerSize.y * 0.5f, LockerSize.z * 0.5f + LockerDoorThickness * 0.5f));
-		door->SetDiffuseColorOverride(LockerDoorColor);
-
-		auto* collider = locker->AddComponent<BoxCollider>(LockerSize, Engine::Vector3(0.0f, LockerSize.y * 0.5f, 0.0f));
-		ConfigureStaticWall(collider);
-		locker->AddComponent<Game::Component::HidingSpot>(
-			LockerSize.z * 0.5f + PlayerRadius + LockerFrontGap, LockerUseDistance);
-		return locker;
-	}
-
-	// 物陰の箱（企画書「ステージ（初版の値）」：腰の高さの箱、高さ60）。しゃがめば鬼の視線が通らない。
-	// 壁と同じく、主人公も鬼も通り抜けず、カメラと鬼の視線と麻酔銃の弾を遮る。
-	const Engine::Vector3 CrateSize(60.0f, 60.0f, 60.0f);
-	const Engine::Color CrateColor(0.55f, 0.42f, 0.28f, 1.0f);
-
-	std::unique_ptr<Engine::GameObject> CreateCrate()
-	{
-		auto crate = std::make_unique<Engine::GameObject>();
-		crate->AddComponent<Transform>();
-		auto* model = crate->AddComponent<ModelRenderer>(PlayerModelPath);
-		model->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(CrateSize / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, CrateSize.y * 0.5f, 0.0f));
-		model->SetDiffuseColorOverride(CrateColor);
-		auto* collider = crate->AddComponent<BoxCollider>(CrateSize, Engine::Vector3(0.0f, CrateSize.y * 0.5f, 0.0f));
-		ConfigureStaticWall(collider);
-		return crate;
-	}
-
-	// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
-	std::unique_ptr<Engine::GameObject> CreateGoalMarker()
-	{
-		auto goal = std::make_unique<Engine::GameObject>();
-		goal->AddComponent<Transform>();
-		auto* plate = goal->AddComponent<ModelRenderer>(PlayerModelPath);
-		// 床（上面Y=0）と重なってちらつかないよう、印は床から少しだけ浮かせる。
-		plate->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(GoalHalfSize * 2.0f / SampleCubeSize, GoalPlateHeight / SampleCubeSize, GoalHalfSize * 2.0f / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPlateHeight * 0.5f + 0.5f, 0.0f));
-		plate->SetDiffuseColorOverride(GoalColor);
-		auto* pillar = goal->AddComponent<ModelRenderer>(PlayerModelPath);
-		pillar->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(GoalPillarWidth / SampleCubeSize, GoalPillarHeight / SampleCubeSize, GoalPillarWidth / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPillarHeight * 0.5f, 0.0f));
-		pillar->SetDiffuseColorOverride(GoalColor);
-		pillar->SetOpacity(GoalPillarOpacity);
-		return goal;
-	}
-
-	// 平行光源。位置を持たず、Rendererの光を調整するだけ。
-	std::unique_ptr<Engine::GameObject> CreateLight()
-	{
-		auto light = std::make_unique<Engine::GameObject>();
-		light->AddComponent<DirectionalLight>();
-		return light;
-	}
-
-	// 区画(column, row)の中心（配置表の添字ではなく区画の番号）。区画(0, 0)が原点。
-	Engine::Vector3 CellCenter(int column, int row)
-	{
-		return Engine::Vector3(column * CellSize, 0.0f, row * CellSize);
 	}
 
 	// 配置表から文字cellのある区画の中心を探す。見つからなければ原点。
@@ -654,114 +347,6 @@ namespace {
 			FindSingleRecord(records, Kind::Goal) && FindSingleRecord(records, Kind::StageFlow);
 	}
 
-#ifdef _DEBUG
-	// 自己検証で使う灰色の箱。低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）と、
-	// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
-	// 自己検証が使う時だけ所定の位置へ動かし、それ以外は床の下へ退かしておく。
-	const Engine::Vector3 SelfTestLowCoverSize(80.0f, 60.0f, 10.0f);
-	const Engine::Vector3 SelfTestCornerBoxSize(60.0f, 110.0f, 60.0f);
-	std::unique_ptr<Engine::GameObject> CreateSelfTestBox(const Engine::Vector3& size)
-	{
-		auto cover = std::make_unique<Engine::GameObject>();
-		cover->AddComponent<Transform>(Engine::Vector3(0.0f, -1000.0f, 0.0f));
-		auto* model = cover->AddComponent<ModelRenderer>(PlayerModelPath);
-		model->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(size / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, size.y * 0.5f, 0.0f));
-		model->SetDiffuseColorOverride(Engine::Color(0.55f, 0.55f, 0.55f, 1.0f));
-		auto* collider = cover->AddComponent<BoxCollider>(size, Engine::Vector3(0.0f, size.y * 0.5f, 0.0f));
-		ConfigureStaticWall(collider);
-		return cover;
-	}
-#endif
-
-	// 人型の部位（作ったモデルはModelManagerへ名前で登録し、全員で共有する）をModelRendererとして足し、
-	// 関節で動かすCharacterFigureを最後に足す。extraPartsは主人公のゴーグルや鬼の角など。
-	Game::Component::CharacterFigure* AddCharacterFigure(
-		Engine::GameObject& object,
-		const char* modelPrefix,
-		std::vector<Game::Utility::HumanFigure::PartDefinition> extraParts,
-		const Game::Component::CharacterFigure::Palette& palette)
-	{
-		std::vector<Game::Component::CharacterFigure::PartRenderer> renderers;
-		const auto addParts = [&](const std::vector<Game::Utility::HumanFigure::PartDefinition>& parts, const std::string& prefix) {
-			for (std::size_t i = 0; i < parts.size(); ++i) {
-				const Game::Utility::HumanFigure::PartDefinition& part = parts[i];
-				auto model = Engine::Manager::ModelManager::Instance().CreateFromMeshData(
-					"Generated/HumanFigure/" + prefix + std::to_string(i), part.Vertices, part.Indices);
-				if (!model) {
-					Engine::LogError("人型の部位のモデルを作れませんでした: " + Engine::Manager::ModelManager::Instance().GetLastError());
-					continue;
-				}
-				auto* renderer = object.AddComponent<ModelRenderer>(model);
-				// 部位の色と姿勢はCharacterFigureが決めるので、インスペクターと保存データには出さない。
-				renderer->SetEditorHidden(true);
-				std::vector<Vector3> points;
-				points.reserve(part.Vertices.size());
-				for (const Engine::Resource::ModelVertex& vertex : part.Vertices) {
-					points.push_back(vertex.Position);
-				}
-				renderers.push_back({ renderer, part.Bone, part.ColorRole, std::move(points) });
-			}
-		};
-		addParts(Game::Utility::HumanFigure::CreateBodyParts(), "body_");
-		addParts(extraParts, std::string(modelPrefix) + "_");
-
-		auto shadowModel = Engine::Manager::ModelManager::Instance().CreateFromMeshData(
-			"Generated/HumanFigure/shadow", Game::Utility::HumanFigure::CreateShadowDisc(ShadowRadius).Vertices,
-			Game::Utility::HumanFigure::CreateShadowDisc(ShadowRadius).Indices);
-		ModelRenderer* shadow = nullptr;
-		if (shadowModel) {
-			shadow = object.AddComponent<ModelRenderer>(shadowModel);
-			shadow->SetEditorHidden(true);
-			shadow->SetDiffuseColorOverride(Engine::Color(0.0f, 0.0f, 0.0f, 1.0f));
-			shadow->SetOpacity(ShadowOpacity);
-		}
-		return object.AddComponent<Game::Component::CharacterFigure>(std::move(renderers), shadow, palette, PlayerHeight);
-	}
-
-	// 巡回路を歩く鬼。視界で主人公を探し、頭上に気づきゲージを出す。
-	// playerとplayerPostureは見る相手の非所有参照。鬼はプレイヤーより先に破棄する。
-	std::unique_ptr<Engine::GameObject> CreateEnemy(
-		const char* label,
-		std::vector<Engine::Vector3> waypoints,
-		Transform* player,
-		const Game::Component::PlayerController* playerPosture,
-		const Game::Component::PlayerHiding* playerHiding)
-	{
-		auto enemy = std::make_unique<Engine::GameObject>();
-		// 鬼の位置と向きは巡回路の最初の地点から決まる（EnemyController）。Transformは保存しない。
-		enemy->SetTransformDerived(true);
-		enemy->AddComponent<Transform>(waypoints.empty() ? Engine::Vector3::Zero : waypoints.front());
-
-		// 鬼は壁・柱に押し戻されて通り抜けず、プレイヤーとは押し合う。
-		// 床とは判定せず、高さはEnemyControllerが巡回路の高さに保つ（重力を持たない）。
-		auto* collider = enemy->AddComponent<CapsuleCollider>(
-			PlayerRadius, PlayerHeight, Engine::Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
-		collider->SetTag(ObjectType::Enemy);
-		collider->SetLayer(CollisionLayer::Enemy);
-		collider->SetLayerMask(LayerMask::FromLayers(
-			{ CollisionLayer::Player, CollisionLayer::Wall }));
-		collider->SetStatic(false);
-
-		// EnemyControllerとEnemyAwarenessHudがInitでEnemyVisionを参照するため、視界を先に追加する。
-		auto* vision = enemy->AddComponent<Game::Component::EnemyVision>(player);
-		vision->SetEyeHeight(EnemyEyeHeight);
-		// 頭は背丈の少し下、胴は背丈の半分へ視線を通す。しゃがむと両方が低くなる。
-		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
-		vision->SetTargetCrouchSightHeights(PlayerCrouchHeight - 5.0f, PlayerCrouchHeight * 0.5f);
-		vision->SetTargetPosture(playerPosture);
-		vision->SetTargetHiding(playerHiding);
-		auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
-		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
-		controller->SetChaseStopDistance(EnemyChaseStopDistance);
-		controller->SetWakeSuspicion(EnemyWakeSuspicion);
-		enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
-		// 見た目（角と光る目の付いた赤い人型）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
-		auto* figure = AddCharacterFigure(*enemy, "oni", Game::Utility::HumanFigure::CreateOniParts(), MakeOniPalette());
-		figure->SetEnemySource(controller);
-		return enemy;
-	}
 }
 
 namespace Game {
@@ -802,7 +387,7 @@ namespace Game {
 			};
 			// 知らない種類は作れない。保存データの書き間違いに気づけるよう知らせる。
 			for (const SceneObjectRecord& record : *records) {
-				if (std::string_view(GetKindDisplayLabel(record.Kind)) == "その他") {
+				if (!IsKnownKind(record.Kind)) {
 					Engine::LogError("知らない種類の物は作れません: " + record.Name + "（" + record.Kind + "）");
 				}
 			}
@@ -812,65 +397,10 @@ namespace Game {
 			const SceneObjectRecord& stageFlowRecord = *FindSingleRecord(*records, Kind::StageFlow);
 
 			{
-				// カメラオブジェクトを生成。
-				m_camera = std::make_unique<GameObject>();
-				// プレイヤーオブジェクトを生成。
-				m_player = std::make_unique<GameObject>();
-				// カメラにトランスフォームコンポーネントを追加
-				m_camera->AddComponent<Transform>();
-				// プレイヤーにトランスフォームコンポーネントを追加。開始位置は保存データの主人公の位置。
-				auto* pTransform = m_player->AddComponent<Transform>(ReadRecordPosition(playerRecord));
-				// カメラにプレイヤーカメラコンポーネントを追加（追従対象をプレイヤーに設定）
-				auto* playerCamera = m_camera->AddComponent<Game::Component::PlayerCamera>(pTransform);
-				// 背丈90の仮プレイヤーを、頭の少し上の後方から見下ろす。
-				playerCamera->SetFollowOffset(Vector3(0.0f, 110.0f, -120.0f));
-				playerCamera->SetLookAtOffset(Vector3(0.0f, 70.0f, 0.0f));
-				playerCamera->SetAimView(AimCameraDistance, AimShoulderOffset, AimBlendSeconds);
-				playerCamera->SetPerspective(
-					DirectX::XMConvertToRadians(60.0f),
-					0.1f,
-					2000.0f);
-				auto* playerCollider = m_player->AddComponent<CapsuleCollider>(
-					PlayerRadius, PlayerHeight, Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
-				playerCollider->SetTag(ObjectType::Player);
-				playerCollider->SetLayer(CollisionLayer::Player);
-				playerCollider->SetLayerMask(LayerMask::FromLayers(
-					{ CollisionLayer::Wall, CollisionLayer::Enemy,
-						CollisionLayer::Ground, CollisionLayer::Item,
-						CollisionLayer::Goal }));
-				playerCollider->SetStatic(false);
-				// Colliderを先に生成し、移動側が接触情報を安全に参照できるようにする。
-				auto* pController =
-					m_player->AddComponent<Game::Component::PlayerController>(
-						playerCamera,
-						playerCollider);
-				pController->SetTurnSpeed(DirectX::XMConvertToRadians(540.0f));	// 1秒あたり540度回転する。
-				// カバー。同じフレームのPlayerController::Updateが決めた入力の向きを読み、LateUpdateで壁の端に止めるため直後に追加する。
-				auto* cover = m_player->AddComponent<Game::Component::PlayerCover>(pController, PlayerRadius);
-				cover->SetEnterParameters(CoverReach, CoverPushSeconds, DirectX::XMConvertToRadians(CoverMaxAngleDegrees));
-				cover->SetSideSpeed(CoverSideSpeed);
-				cover->SetLeanParameters(CoverLeanDistance, CoverLeanSeconds);
-				cover->SetCornerSpeed(CoverCornerSpeed);
-				cover->SetCamera(playerCamera);
-				// 見た目（ゴーグルを付けた人型と、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
-				std::vector<Game::Utility::HumanFigure::PartDefinition> playerExtras =
-					Game::Utility::HumanFigure::CreateGoggleParts();
-				playerExtras.push_back(Game::Utility::HumanFigure::CreateTranquilizerPart());
-				auto* playerFigure = AddCharacterFigure(*m_player, "player", std::move(playerExtras), MakePlayerPalette());
-				playerFigure->SetPlayerSource(pController);
-				// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める。
-				cover->SetFigure(playerFigure);
-				// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
-				m_player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
-				// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
-				m_player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
-				// 麻酔銃。押し戻し後のカメラで撃つためLateUpdateで動き、鬼の視界（鬼のLateUpdate）より先に当たりを決める。
-				auto* tranquilizer = m_player->AddComponent<Game::Component::PlayerTranquilizer>(pController, playerCamera);
-				tranquilizer->SetMaxAmmo(TranquilizerAmmo);
-				tranquilizer->SetRange(TranquilizerRange);
-				tranquilizer->SetCooldownSeconds(TranquilizerCooldownSeconds);
-				tranquilizer->SetSleepSeconds(TranquilizerSleepSeconds);
-				tranquilizer->SetNoiseRadii(TranquilizerShotNoiseRadius, TranquilizerImpactNoiseRadius);
+				// 主人公とカメラ（カメラが先）。開始位置は保存データの主人公の位置。
+				PlayerParts parts = CreatePlayer(ReadRecordPosition(playerRecord));
+				m_camera = std::move(parts.Camera);
+				m_player = std::move(parts.Player);
 
 				// ここまでのコードの値が初期値。保存データの調整値と置き方を、その上から読み込む。
 				// カメラは主人公の向きを基準に追従の角度を決めるので、主人公を先に読む。カメラの位置は追従が決める。
@@ -932,8 +462,7 @@ namespace Game {
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			forEachOfKind(Kind::Enemy, [&](const SceneObjectRecord& record) {
-				auto enemy = CreateEnemy(record.Name.c_str(), ReadRecordWaypoints(record),
-					playerTransform, playerController, playerHiding);
+				auto enemy = CreateEnemy(ReadRecordWaypoints(record), playerTransform, playerController, playerHiding);
 				ApplyRecord(*enemy, record, kindValues);
 				m_enemies.push_back(std::move(enemy));
 			});
@@ -952,19 +481,12 @@ namespace Game {
 			}
 
 			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため最後に作る。
-			m_stageFlow = std::make_unique<GameObject>();
-			auto* stageFlow = m_stageFlow->AddComponent<Game::Component::StageFlow>(
-				playerTransform,
-				playerController);
-			stageFlow->SetCaptureDistance(CaptureDistance);
-			stageFlow->SetPlayerHiding(playerHiding);
-			stageFlow->SetGoal(goalCenter, GoalHalfSize, PlayerRadius);
+			std::vector<Game::Component::EnemyController*> enemyControllers;
 			for (const auto& enemy : m_enemies) {
-				stageFlow->AddEnemy(enemy->GetComponent<Game::Component::EnemyController>());
+				enemyControllers.push_back(enemy->GetComponent<Game::Component::EnemyController>());
 			}
-			// 表示とリトライはInitでStageFlowを参照するため、StageFlowの後に追加する。
-			m_stageFlow->AddComponent<Game::Component::StageResultOverlay>(ResultFadeSeconds);
-			m_stageFlow->AddComponent<Game::Component::RetryController>();
+			m_stageFlow = CreateStageFlow(playerTransform, playerController, playerHiding, goalCenter, enemyControllers);
+			auto* stageFlow = m_stageFlow->GetComponent<Game::Component::StageFlow>();
 			ApplyRecord(*m_stageFlow, stageFlowRecord, kindValues);
 
 			// 捕まる距離が追跡で止まる距離より小さいと、追いつかれても捕まらない。調整値はJSONで変えられるので、組み立てた後に確かめる。
@@ -978,8 +500,8 @@ namespace Game {
 #ifdef _DEBUG
 			// Debugビルドを --selftest 付きで起動した時だけ、自己検証を置く。全てを参照するので最後に作る。
 			if (Game::Component::SelfTest::IsRequested()) {
-				auto cover = CreateSelfTestBox(SelfTestLowCoverSize);
-				auto cornerBox = CreateSelfTestBox(SelfTestCornerBoxSize);
+				auto cover = CreateSelfTestLowCover();
+				auto cornerBox = CreateSelfTestCornerBox();
 				Game::Component::SelfTest::Targets targets;
 				targets.Player = playerTransform;
 				targets.PlayerControl = playerController;

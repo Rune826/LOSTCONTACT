@@ -1,0 +1,58 @@
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "../../Engine/GameObject/GameObject.h"
+#include "../../Engine/Utility/CommonTypes.h"
+
+namespace Engine {
+	namespace Component {
+		class Transform;
+	}
+}
+
+namespace Game {
+	namespace Component {
+		class EnemyController;
+		class PlayerController;
+		class PlayerHiding;
+	}
+
+	namespace Prefab {
+		// 部屋の物の組み立て方。どれも原点に、その種類の初期の拡大率で作る。
+		// 位置・向き・拡大率は、作った後にマップの値（Transform）で決まる。
+
+		// 床。上面がY=0になるのは、マップで厚みの分だけ下げて置くため。
+		std::unique_ptr<Engine::GameObject> CreateFloor();
+		// 壁。wall.fbxはZ方向に長いので、横の辺ではY軸へ90度回して置く。hasWindowなら窓のある壁。
+		std::unique_ptr<Engine::GameObject> CreateWall(bool hasWindow);
+		// 壁の接合部を揃える細い柱。
+		std::unique_ptr<Engine::GameObject> CreatePillar();
+		// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
+		std::unique_ptr<Engine::GameObject> CreateGoalMarker();
+		// 物陰の箱（企画書「ステージ（初版の値）」：腰の高さの箱、高さ60）。
+		std::unique_ptr<Engine::GameObject> CreateCrate();
+		// 隠れ場所（ロッカー）。正面は+Zで、向きはTransformの回転で決める。
+		std::unique_ptr<Engine::GameObject> CreateHidingSpot();
+		// 平行光源。位置を持たず、Rendererの光を調整するだけ。
+		std::unique_ptr<Engine::GameObject> CreateLight();
+
+		// ステージの決着（StageFlow）と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらより後に作る。
+		// 引数はどれも非所有参照で、作った物はこれらより先に破棄する。
+		std::unique_ptr<Engine::GameObject> CreateStageFlow(
+			Engine::Component::Transform* player,
+			Game::Component::PlayerController* playerController,
+			Game::Component::PlayerHiding* playerHiding,
+			const Engine::Vector3& goalCenter,
+			const std::vector<Game::Component::EnemyController*>& enemies);
+
+#ifdef _DEBUG
+		// 自己検証で使う灰色の箱。床の下へ退かして作り、自己検証が使う時だけ所定の位置へ動かす。名前と種類は付けない。
+		// 低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）。
+		std::unique_ptr<Engine::GameObject> CreateSelfTestLowCover();
+		// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
+		std::unique_ptr<Engine::GameObject> CreateSelfTestCornerBox();
+#endif
+	} // namespace Prefab
+} // namespace Game
