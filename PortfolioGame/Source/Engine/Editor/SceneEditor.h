@@ -61,6 +61,10 @@ namespace Engine {
 
 			bool IsEditMode() const noexcept { return m_isEditMode; }
 
+			// 窓を閉じてよいか。保存していない変更があれば、保存するか尋ねる
+			// （はい：保存して閉じる / いいえ：捨てて閉じる / キャンセル・保存の失敗：閉じない）。
+			bool ConfirmClose();
+
 			// 編集モード中の3D描画（Game::Drawから、Renderer::Beginの後で呼ぶ）。
 			// 「シーン」の窓が見えていれば、その画像へ自由カメラでdrawSceneを描き、
 			// 最後にBackBufferへ戻してエディタの背景色で消す。

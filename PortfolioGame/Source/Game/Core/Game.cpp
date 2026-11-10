@@ -182,6 +182,15 @@ namespace Game {
 		Renderer::Dispose();
 	}
 
+	bool Game::CanClose()
+	{
+#ifdef _DEBUG
+		return Editor::SceneEditor::Instance().ConfirmClose();
+#else
+		return true;
+#endif
+	}
+
 	void Game::RunFrame()
 	{
 		// 前フレームの実測時間を使い、60FPSを目標に1フレームを進める。

@@ -19,11 +19,19 @@ namespace Game {
 				return instance;
 			}
 
-			// まだ読んでいなければファイルから読む。無い・読めない時は空のまま続ける（コードの初期値を使う）。
+			// まだ読んでいなければファイルから読む。無い時は空（コードの初期値）で続ける。
+			// 読めない時も空で続けるが、その間は保存しない（初期値で上書きしないため）。
 			void EnsureLoaded();
-			// 編集中の内容を捨てて、ファイルから読み直す。ファイルが無い時もtrue（空になる）。読めない時はfalse。
+			// ファイルを読み、読めた時だけ今の値と差し替える。
 			bool Reload();
-			// ファイルへ書く（→ AssetFile::WriteText）。
+			// ファイルを読むだけ（今の値は変えない）。ファイルが無い時は空でtrue。読めない・知らない版ならfalse。
+			bool ReadFile(Engine::Editor::Json& kindValues);
+			// 読んだ値へ差し替え、未保存の印を消す。
+			void Replace(Engine::Editor::Json&& kindValues);
+
+			// 保存してよいか。一度も正しく読めていない（壊れている・知らない版の）ファイルは上書きしない。
+			bool CanSave(std::string& reason) const;
+			// ファイルへ書く（→ AssetFile::WriteText）。CanSaveがfalseなら書かない。
 			bool Save();
 
 			Engine::Editor::Json& GetKindValues() noexcept { return m_kindValues; }
@@ -39,10 +47,9 @@ namespace Game {
 		private:
 			PrefabValues() = default;
 
-			bool Load();
-
 			Engine::Editor::Json m_kindValues = Engine::Editor::Json::object();
 			bool m_isLoaded = false;
+			bool m_hasValidContents = false;	// 一度でも正しく読めたか（ファイルが無い時も、空として正しい）
 			bool m_isDirty = false;
 		};
 	} // namespace Prefab

@@ -85,6 +85,11 @@ namespace Game {
 			if (isReadOnly) {
 				const auto readOnly = root.find("readOnly");
 				*isReadOnly = readOnly != root.end() && readOnly->is_boolean() && readOnly->get<bool>();
+				// 知らない版のファイルは、今の形で書き直すと中身を失うかもしれないので、保存しない。
+				const auto version = root.find("version");
+				if (version != root.end() && !(version->is_number_integer() && version->get<int>() == FileVersion)) {
+					*isReadOnly = true;
+				}
 			}
 			return true;
 		}
@@ -92,25 +97,24 @@ namespace Game {
 		bool GameMap::EnsureLoaded()
 		{
 			if (!m_isLoaded) {
-				m_isLoaded = true;
-				Load();
+				Reload();
 			}
 			return !m_objects.empty();
 		}
 
 		bool GameMap::Reload()
 		{
-			m_isLoaded = true;
-			return Load();
+			Contents contents;
+			if (!ReadFile(contents)) {
+				return false;
+			}
+			Replace(std::move(contents));
+			return true;
 		}
 
-		bool GameMap::Load()
+		bool GameMap::ReadFile(Contents& contents)
 		{
-			m_objects.clear();
-			m_isReadOnly = false;
-			m_isDirty = false;
-			m_lastError.clear();
-
+			m_isLoaded = true;
 			std::string text;
 			if (!Utility::AssetFile::ReadText(m_path, text)) {
 				m_lastError = m_path + " がありません。";
@@ -118,10 +122,31 @@ namespace Game {
 				return false;
 			}
 			std::string error;
-			if (!ParseObjects(text, m_objects, error, &m_isReadOnly)) {
+			if (!ParseObjects(text, contents.Objects, error, &contents.IsReadOnly)) {
 				m_lastError = m_path + " を読めません: " + error;
 				Engine::LogError(m_lastError);
-				m_objects.clear();
+				return false;
+			}
+			m_lastError.clear();
+			return true;
+		}
+
+		void GameMap::Replace(Contents&& contents)
+		{
+			m_objects = std::move(contents.Objects);
+			m_isReadOnly = contents.IsReadOnly;
+			m_hasValidContents = true;
+			m_isDirty = false;
+		}
+
+		bool GameMap::CanSave(std::string& reason) const
+		{
+			if (m_isReadOnly) {
+				reason = m_path + " は読み取り専用なので保存しません。";
+				return false;
+			}
+			if (!m_hasValidContents) {
+				reason = m_path + " を読めていないので、空の内容で上書きしないよう保存しません。";
 				return false;
 			}
 			return true;
@@ -129,8 +154,7 @@ namespace Game {
 
 		bool GameMap::Save()
 		{
-			if (m_isReadOnly) {
-				m_lastError = m_path + " は読み取り専用です。";
+			if (!CanSave(m_lastError)) {
 				Engine::LogError(m_lastError);
 				return false;
 			}

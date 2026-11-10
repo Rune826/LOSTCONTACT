@@ -17,5 +17,8 @@ namespace Engine
 
 		// アプリケーション終了時に一度だけ呼ばれる終了処理。
 		virtual void Uninit() = 0;
+
+		// 窓を閉じようとした時（WM_CLOSE）に呼ばれる。falseなら閉じない（保存していない変更の確認など）。
+		virtual bool CanClose() { return true; }
 	};
 } // namespace Engine

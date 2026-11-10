@@ -21,6 +21,9 @@ namespace Game {
 
 		// Applicationのメッセージループから呼ばれる1フレーム処理。
 		void RunFrame() override;
+
+		// 窓を閉じる前に、シーンエディタの保存していない変更を確かめる（Debugビルドだけ）。
+		bool CanClose() override;
 	private:
 		// デフォルトコンストラクタ
 		Game() = default;

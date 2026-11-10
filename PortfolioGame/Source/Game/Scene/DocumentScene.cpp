@@ -120,8 +120,11 @@ namespace Game {
 			if (!CanEdit()) {
 				return;
 			}
-			Json& kindValues = Prefab::PrefabValues::Instance().GetKindValues();
+			Prefab::PrefabValues& prefabValues = Prefab::PrefabValues::Instance();
+			Json& kindValues = prefabValues.GetKindValues();
 			std::set<std::string> capturedKinds;
+			bool hasKindChanged = false;
+			bool hasInstanceChanged = false;
 			ForEachOwnedObject([&](Engine::GameObject& object) {
 				// 名前と種類の無い物（自己検証用の箱など）は保存しない。
 				if (object.GetName().empty() || object.GetKind().empty()) {
@@ -131,7 +134,11 @@ namespace Game {
 				if (capturedKinds.insert(object.GetKind()).second) {
 					Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
 					if (!values.empty()) {
-						kindValues[object.GetKind()] = std::move(values);
+						Json& stored = kindValues[object.GetKind()];
+						if (stored != values) {
+							stored = std::move(values);
+							hasKindChanged = true;
+						}
 					}
 				}
 				if (!includeInstanceValues) {
@@ -139,11 +146,22 @@ namespace Game {
 				}
 				for (MapObjectRecord& record : m_map->GetObjects()) {
 					if (record.Name == object.GetName()) {
-						record.Values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+						Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+						if (record.Values != values) {
+							record.Values = std::move(values);
+							hasInstanceChanged = true;
+						}
 						break;
 					}
 				}
 			});
+			// 写して中身が変わった時は、ファイルと違うので未保存の印を付ける（黙って書き換えない）。
+			if (hasKindChanged) {
+				prefabValues.MarkDirty();
+			}
+			if (hasInstanceChanged) {
+				m_map->MarkDirty();
+			}
 		}
 
 		void DocumentScene::RequestRebuild()
@@ -157,9 +175,16 @@ namespace Game {
 			if (!m_map) {
 				return false;
 			}
-			// 片方が失敗しても、もう片方は書く。
+			// どちらかを保存できない（読み取り専用・読めていない）時は、片方だけ書いて食い違わないよう両方とも書かない。
+			Prefab::PrefabValues& prefabValues = Prefab::PrefabValues::Instance();
+			std::string reason;
+			if (!m_map->CanSave(reason) || !prefabValues.CanSave(reason)) {
+				Engine::LogError(reason);
+				return false;
+			}
+			// 書き込みの途中で片方が失敗しても、もう片方は書く。
 			const bool isMapSaved = m_map->Save();
-			const bool isPrefabSaved = Prefab::PrefabValues::Instance().Save();
+			const bool isPrefabSaved = prefabValues.Save();
 			return isMapSaved && isPrefabSaved;
 		}
 
@@ -168,9 +193,16 @@ namespace Game {
 			if (!m_map) {
 				return false;
 			}
-			const bool isMapLoaded = m_map->Reload();
-			const bool isPrefabLoaded = Prefab::PrefabValues::Instance().Reload();
-			return isMapLoaded && isPrefabLoaded;
+			// 両方を読めた時だけ、両方を差し替える（片方だけ戻ると、画面とデータと未保存の印が食い違う）。
+			Prefab::PrefabValues& prefabValues = Prefab::PrefabValues::Instance();
+			Map::GameMap::Contents contents;
+			Json kindValues;
+			if (!m_map->ReadFile(contents) || !prefabValues.ReadFile(kindValues)) {
+				return false;
+			}
+			m_map->Replace(std::move(contents));
+			prefabValues.Replace(std::move(kindValues));
+			return true;
 		}
 
 		bool DocumentScene::HasUnsavedChanges() const

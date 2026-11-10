@@ -12,6 +12,7 @@ namespace Engine {
     constexpr auto WindowName = TEXT("バージョン：0.1.1");       // ウィンドウ名
 
     HINSTANCE  Application::m_hInstance;        // インスタンスハンドル
+    IApplicationClient* Application::m_client = nullptr;
     HWND       Application::m_hWnd;				// ウィンドウハンドル
     uint32_t   Application::m_width;			// ウィンドウの横幅
     uint32_t   Application::m_height;			// ウィンドウの縦幅
@@ -64,6 +65,7 @@ namespace Engine {
             MSG msg = {};
 
 			// Window生成後に、実行対象の初期化処理を一度だけ呼ぶ。
+			m_client = &client;
 			client.Init();
 
 			// OSイベントを先に空になるまで処理し、その後でゲームを1フレーム進める。
@@ -91,6 +93,7 @@ namespace Engine {
 
 			// Windowを破棄する前に、Clientの終了処理を呼ぶ。
 			client.Uninit();
+			m_client = nullptr;
         }
 
         // アプリケーションの終了処理
@@ -215,6 +218,15 @@ namespace Engine {
             auto* info = reinterpret_cast<MINMAXINFO*>(lp);
             info->ptMinTrackSize.x = rect.right - rect.left;
             info->ptMinTrackSize.y = rect.bottom - rect.top;
+        }
+        break;
+
+        case WM_CLOSE:
+        {
+			// Clientが断ったら閉じない（DefWindowProcへ渡すとDestroyWindowされる）。
+            if (m_client && !m_client->CanClose()) {
+                return 0;
+            }
         }
         break;
 

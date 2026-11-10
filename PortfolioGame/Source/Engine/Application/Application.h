@@ -36,6 +36,7 @@ namespace Engine {
 		Application(const Application&) = delete;
 		Application& operator=(const Application&) = delete;
 
+		static IApplicationClient* m_client;	// Run の間だけ参照するClient（窓を閉じる前の確認に使う）
 		static uint32_t m_width;		// 画面幅
 		static uint32_t m_height;		// 画面高さ
 		static HWND m_hWnd;				// ウィンドウハンドル

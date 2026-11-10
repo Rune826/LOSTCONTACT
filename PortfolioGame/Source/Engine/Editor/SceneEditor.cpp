@@ -279,6 +279,30 @@ namespace Engine {
 			}
 		}
 
+		bool SceneEditor::ConfirmClose()
+		{
+			if (!m_host || !m_host->CanEdit()) {
+				return true;
+			}
+			CommitPendingEdit();
+			// 編集モード中の置き方も含めて写してから確かめる（プレイ中は種類ごとの調整値だけ）。
+			m_host->CaptureScene(m_isEditMode);
+			if (!m_host->HasUnsavedChanges()) {
+				return true;
+			}
+			const int answer = MessageBoxW(Application::GetWindowHandle(),
+				L"保存していない変更があります。保存してから閉じますか？",
+				L"シーンエディタ", MB_YESNOCANCEL | MB_ICONWARNING);
+			if (answer == IDCANCEL) {
+				return false;
+			}
+			if (answer == IDYES && !m_host->SaveScene()) {
+				Engine::LogError("シーンを保存できなかったので、閉じるのをやめました。");
+				return false;
+			}
+			return true;
+		}
+
 		void SceneEditor::Revert()
 		{
 			CommitPendingEdit();

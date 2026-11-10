@@ -84,7 +84,10 @@ namespace Game {
 							return false;
 						}
 						file.write(text.data(), static_cast<std::streamsize>(text.size()));
-						if (!file) {
+						// 閉じる時の書き出しの失敗（ディスクが満杯など）も見て、欠けたファイルで本体を置き換えない。
+						file.close();
+						if (file.fail()) {
+							std::filesystem::remove(temporary, error);
 							return false;
 						}
 					}
