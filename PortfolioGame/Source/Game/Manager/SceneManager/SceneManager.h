@@ -22,6 +22,9 @@ namespace Game {
 
 			// 次のUpdate開始時に切り替えるSceneを予約する。呼び出した場では破棄しない。
 			void ChangeScene(Scene::SceneType newSceneType);
+			// 予約があれば、今のSceneを終了して次のSceneを作る。Updateの冒頭と同じ処理で、
+			// Sceneの更新を止めている間（エディタの編集モード）にも切り替えだけを行うために分けてある。
+			void ApplyPendingSceneChange();
 
 			// 現在のシーンを取得するメソッド
 			Engine::Scene::SceneBase* GetCurrentScene() const {

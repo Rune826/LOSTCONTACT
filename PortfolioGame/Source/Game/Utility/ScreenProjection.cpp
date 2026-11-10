@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "../Component/PlayerCamera/PlayerCamera.h"
+#include "../../Engine/Renderer/Renderer.h"
 
 namespace Game {
 	namespace Utility {
@@ -30,10 +31,12 @@ namespace Game {
 				viewport->Pos.y,
 				viewport->Size.x,
 				viewport->Size.y);
+			// エディタの自由カメラで描いている間は、その行列で投影する（頭上のゲージや視界の扇形がずれない）。
+			const bool isOverridden = Engine::Renderer::HasCameraOverride();
 			const Engine::Vector3 projected = projectionViewport.Project(
 				worldPosition,
-				camera->GetProjectionMatrix(),
-				camera->GetViewMatrix(),
+				isOverridden ? Engine::Renderer::GetCurrentProjectionMatrix() : camera->GetProjectionMatrix(),
+				isOverridden ? Engine::Renderer::GetCurrentViewMatrix() : camera->GetViewMatrix(),
 				Engine::Matrix4x4::Identity);
 			// 奥行きが0～1の外側なら、カメラの後ろか描画距離の外にある。
 			if (!std::isfinite(projected.x) || !std::isfinite(projected.y) ||

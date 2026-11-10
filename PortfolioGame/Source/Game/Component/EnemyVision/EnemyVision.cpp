@@ -11,6 +11,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/DebugUI.h"
@@ -367,7 +368,7 @@ namespace Game {
 
 		void EnemyVision::DrawDebugUI()
 		{
-			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
+			// 実行中の状態を表示するだけ。視界の広さなどの調整値は、シーンエディタのインスペクターから変える（Reflect）。
 			// EnemyControllerと同じグループ（鬼の名前）のタブへ、1体ぶんの情報をまとめる。
 			if (Engine::DebugUI::BeginDebugPanel(m_debugLabel.c_str(), "視界")) {
 				ImGui::Text("気づき: %.2f", m_awareness);
@@ -375,27 +376,6 @@ namespace Game {
 				ImGui::Text("最後に見えた距離: %.1f", m_lastDistance);
 				ImGui::Text("主人公の姿勢の倍率: %.2f", GetPostureFillMultiplier());
 				ImGui::Checkbox("視界の扇形を表示", &m_isFanVisible);
-
-				ImGui::Separator();
-				float viewDistance = m_viewDistance;
-				if (ImGui::SliderFloat("見える距離", &viewDistance, 50.0f, 1500.0f, "%.0f")) {
-					SetViewDistance(viewDistance);
-				}
-				float halfAngleDegrees = DirectX::XMConvertToDegrees(m_halfAngle);
-				if (ImGui::SliderFloat("左右の角度", &halfAngleDegrees, 5.0f, 90.0f, "%.0f°")) {
-					SetHalfAngle(DirectX::XMConvertToRadians(halfAngleDegrees));
-				}
-				float nearFill = m_nearFillSeconds;
-				float farFill = m_farFillSeconds;
-				bool fillChanged = ImGui::SliderFloat("近距離の満タン秒", &nearFill, 0.1f, 5.0f, "%.2f");
-				fillChanged |= ImGui::SliderFloat("最遠の満タン秒", &farFill, 0.1f, 10.0f, "%.2f");
-				if (fillChanged) {
-					SetFillSeconds(m_nearDistance, nearFill, farFill);
-				}
-				float drain = m_drainSeconds;
-				if (ImGui::SliderFloat("空になる秒", &drain, 0.1f, 10.0f, "%.2f")) {
-					SetDrainSeconds(drain);
-				}
 				Engine::DebugUI::EndDebugPanel();
 			}
 
@@ -443,6 +423,46 @@ namespace Game {
 				previous = current;
 			}
 			drawSegment(previous, center);
+		}
+
+		void EnemyVision::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			using Engine::Editor::ReflectFloat;
+			ReflectFloat(visitor, "viewDistance", "見える距離", m_viewDistance, { 10.0f, 1500.0f, "%.0f" }, [this](float value) { SetViewDistance(value); });
+			Engine::Editor::ReflectAngle(visitor, "halfAngle", "正面から左右の角度", m_halfAngle, 1.0f, 179.0f, [this](float value) { SetHalfAngle(value); });
+			ReflectFloat(visitor, "eyeHeight", "目の高さ", m_eyeHeight, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetEyeHeight(value); });
+			float head = m_targetHeadHeight;
+			float chest = m_targetChestHeight;
+			bool changed = visitor.Float("targetHeadHeight", "視線を通す頭の高さ（立ち）", head, { 0.0f, 200.0f, "%.1f" });
+			changed |= visitor.Float("targetChestHeight", "視線を通す胴の高さ（立ち）", chest, { 0.0f, 200.0f, "%.1f" });
+			if (changed) {
+				SetTargetSightHeights(head, chest);
+			}
+			head = m_targetCrouchHeadHeight;
+			chest = m_targetCrouchChestHeight;
+			changed = visitor.Float("targetCrouchHeadHeight", "視線を通す頭の高さ（しゃがみ）", head, { 0.0f, 200.0f, "%.1f" });
+			changed |= visitor.Float("targetCrouchChestHeight", "視線を通す胴の高さ（しゃがみ）", chest, { 0.0f, 200.0f, "%.1f" });
+			if (changed) {
+				SetTargetCrouchSightHeights(head, chest);
+			}
+			float crouching = m_crouchingFillMultiplier;
+			float running = m_runningFillMultiplier;
+			changed = visitor.Float("crouchingFillMultiplier", "ゲージの速さの倍率（しゃがみ）", crouching, { 0.0f, 3.0f, "%.2f" });
+			changed |= visitor.Float("runningFillMultiplier", "ゲージの速さの倍率（走り）", running, { 0.0f, 3.0f, "%.2f" });
+			if (changed) {
+				SetPostureFillMultipliers(crouching, running);
+			}
+			float nearDistance = m_nearDistance;
+			float nearFillSeconds = m_nearFillSeconds;
+			float farFillSeconds = m_farFillSeconds;
+			changed = visitor.Float("nearDistance", "近いとみなす距離", nearDistance, { 0.0f, 1500.0f, "%.0f" });
+			changed |= visitor.Float("nearFillSeconds", "近い時に満タンになる秒数", nearFillSeconds, { 0.05f, 10.0f, "%.2f" });
+			changed |= visitor.Float("farFillSeconds", "遠い時に満タンになる秒数", farFillSeconds, { 0.05f, 10.0f, "%.2f" });
+			if (changed) {
+				SetFillSeconds(nearDistance, nearFillSeconds, farFillSeconds);
+			}
+			ReflectFloat(visitor, "drainSeconds", "満タンから空になる秒数", m_drainSeconds, { 0.05f, 10.0f, "%.2f" }, [this](float value) { SetDrainSeconds(value); });
 		}
 	} // namespace Component
 } // namespace Game

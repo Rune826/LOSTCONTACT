@@ -12,6 +12,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -705,14 +706,6 @@ namespace Game {
 					ImGui::Text("捜索: %.1f / %.1f秒  地点 %zu / %zu",
 						m_searchTimer, m_searchDuration, m_searchIndex, m_searchPoints.size());
 				}
-				float chaseSpeed = m_chaseSpeed;
-				if (ImGui::SliderFloat("追跡の速さ", &chaseSpeed, 0.0f, 200.0f, "%.0f")) {
-					SetChaseSpeed(chaseSpeed);
-				}
-				float searchDuration = m_searchDuration;
-				if (ImGui::SliderFloat("捜索の秒数", &searchDuration, 1.0f, 30.0f, "%.1f")) {
-					SetSearchParameters(m_searchRadius, m_searchLookSeconds, searchDuration);
-				}
 				Engine::DebugUI::EndDebugPanel();
 			}
 
@@ -734,6 +727,51 @@ namespace Game {
 				}
 			}
 			drawMarker(m_moveTarget, MoveTargetColor);
+		}
+
+		void EnemyController::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			using Engine::Editor::ReflectFloat;
+			ReflectFloat(visitor, "patrolSpeed", "巡回の速さ", m_patrolSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetPatrolSpeed(value); });
+			ReflectFloat(visitor, "chaseSpeed", "追跡の速さ", m_chaseSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetChaseSpeed(value); });
+			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
+			ReflectFloat(visitor, "chaseStopDistance", "追跡で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
+			float searchRadius = m_searchRadius;
+			float searchLookSeconds = m_searchLookSeconds;
+			float searchDuration = m_searchDuration;
+			bool changed = visitor.Float("searchRadius", "捜索で見て回る範囲", searchRadius, { 0.0f, 600.0f, "%.0f" });
+			changed |= visitor.Float("searchLookSeconds", "捜索で見回す秒数", searchLookSeconds, { 0.0f, 10.0f, "%.2f" });
+			changed |= visitor.Float("searchDuration", "捜索をあきらめる秒数", searchDuration, { 0.0f, 60.0f, "%.1f" });
+			if (changed) {
+				SetSearchParameters(searchRadius, searchLookSeconds, searchDuration);
+			}
+			ReflectFloat(visitor, "hearingReactSeconds", "物音で立ち止まる秒数", m_hearingReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetHearingReactSeconds(value); });
+			ReflectFloat(visitor, "wakeSuspicion", "起きた時の気づきゲージ", m_wakeSuspicion, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetWakeSuspicion(value); });
+
+			visitor.SetScope(Engine::Editor::PropertyScope::Instance);
+			std::vector<Engine::Vector3> waypoints = m_waypoints;
+			if (visitor.WorldPoints("waypoints", "巡回路", waypoints)) {
+				SetWaypoints(std::move(waypoints));
+			}
+		}
+
+		void EnemyController::SetWaypoints(std::vector<Engine::Vector3> waypoints)
+		{
+			m_waypoints = std::move(waypoints);
+			// Initと同じく、最初の地点に立ち、次の地点を向いた状態から巡回をやり直す。
+			if (m_transform && !m_waypoints.empty()) {
+				m_transform->SetPosition(m_waypoints[0]);
+				if (m_waypoints.size() >= 2) {
+					FaceDirectionImmediately(m_waypoints[1] - m_waypoints[0]);
+				}
+				m_baseHeight = m_transform->GetPosition().y;
+			}
+			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
+			m_waitTimer = 0.0f;
+			m_state = State::Patrol;
+			ResetProgress();
 		}
 	} // namespace Component
 } // namespace Game

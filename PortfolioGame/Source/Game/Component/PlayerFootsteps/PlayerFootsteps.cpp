@@ -7,6 +7,7 @@
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -144,6 +145,32 @@ namespace Game {
 				}
 				previous = current;
 				hasPrevious = isValid;
+			}
+		}
+
+		void PlayerFootsteps::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			float walking = m_walkNoiseRadius;
+			float running = m_runNoiseRadius;
+			bool changed = visitor.Float("walkNoiseRadius", "歩きの物音の半径", walking, { 0.0f, 600.0f, "%.0f" });
+			changed |= visitor.Float("runNoiseRadius", "走りの物音の半径", running, { 0.0f, 600.0f, "%.0f" });
+			if (changed) {
+				SetNoiseRadii(walking, running);
+			}
+			walking = m_walkStepInterval;
+			running = m_runStepInterval;
+			changed = visitor.Float("walkStepInterval", "歩きの足音の間隔（秒）", walking, { 0.05f, 2.0f, "%.2f" });
+			changed |= visitor.Float("runStepInterval", "走りの足音の間隔（秒）", running, { 0.05f, 2.0f, "%.2f" });
+			if (changed) {
+				SetStepIntervals(walking, running);
+			}
+			walking = m_walkStepVolume;
+			running = m_runStepVolume;
+			changed = visitor.Float("walkStepVolume", "歩きの足音の音量", walking, { 0.0f, 1.0f, "%.2f" });
+			changed |= visitor.Float("runStepVolume", "走りの足音の音量", running, { 0.0f, 1.0f, "%.2f" });
+			if (changed) {
+				SetStepVolumes(walking, running);
 			}
 		}
 	} // namespace Component

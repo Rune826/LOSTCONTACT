@@ -6,6 +6,7 @@
 #include "../../../Engine/Component/CameraController/CameraController.h"
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/DebugUI.h"
@@ -412,7 +413,7 @@ namespace Game {
 
 		void PlayerController::DrawDebugUI()
 		{
-			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
+			// 実行中の状態を表示するだけ。速さなどの調整値は、シーンエディタのインスペクターから変える（Reflect）。
 			if (Engine::DebugUI::BeginDebugPanel("主人公", "移動")) {
 				ImGui::Text("状態: %s", m_isGrounded ? "Grounded" : "Falling");
 				ImGui::Text("姿勢: %s%s",
@@ -437,65 +438,6 @@ namespace Game {
 					m_ceilingNormal.x,
 					m_ceilingNormal.y,
 					m_ceilingNormal.z);
-
-				ImGui::Separator();
-				float moveSpeed = m_moveSpeed;
-				if (ImGui::SliderFloat(
-					"移動速度",
-					&moveSpeed,
-					0.0f,
-					300.0f,
-					"%.1f")) {
-					SetMoveSpeed(moveSpeed);
-				}
-				float runSpeed = m_runSpeed;
-				if (ImGui::SliderFloat("走る速さ", &runSpeed, 0.0f, 300.0f, "%.1f")) {
-					SetRunSpeed(runSpeed);
-				}
-				float crouchSpeed = m_crouchSpeed;
-				if (ImGui::SliderFloat("しゃがみの速さ", &crouchSpeed, 0.0f, 300.0f, "%.1f")) {
-					SetCrouchSpeed(crouchSpeed);
-				}
-
-				float gravity = m_gravityAcceleration;
-				if (ImGui::SliderFloat(
-					"重力",
-					&gravity,
-					0.0f,
-					500.0f,
-					"%.1f")) {
-					SetGravityAcceleration(gravity);
-				}
-
-				float maxFallSpeed = m_maxFallSpeed;
-				if (ImGui::SliderFloat(
-					"最大落下速度",
-					&maxFallSpeed,
-					0.0f,
-					200.0f,
-					"%.1f")) {
-					SetMaxFallSpeed(maxFallSpeed);
-				}
-
-				float normalThreshold = m_surfaceNormalThreshold;
-				if (ImGui::SliderFloat(
-					"面法線Yしきい値",
-					&normalThreshold,
-					0.01f,
-					1.0f,
-					"%.2f")) {
-					SetSurfaceNormalThreshold(normalThreshold);
-				}
-
-				float maxDeltaTime = m_maxVerticalDeltaTime;
-				if (ImGui::SliderFloat(
-					"上下最大deltaTime",
-					&maxDeltaTime,
-					0.001f,
-					0.1f,
-					"%.4f")) {
-					SetMaxVerticalDeltaTime(maxDeltaTime);
-				}
 				Engine::DebugUI::EndDebugPanel();
 			}
 		}
@@ -506,6 +448,20 @@ namespace Game {
 			m_transform = owner
 				? owner->GetComponent<Engine::Component::Transform>()
 				: nullptr;
+		}
+
+		void PlayerController::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			using Engine::Editor::ReflectFloat;
+			ReflectFloat(visitor, "moveSpeed", "歩く速さ", m_moveSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetMoveSpeed(value); });
+			ReflectFloat(visitor, "runSpeed", "走る速さ", m_runSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetRunSpeed(value); });
+			ReflectFloat(visitor, "crouchSpeed", "しゃがみ歩きの速さ", m_crouchSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCrouchSpeed(value); });
+			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			ReflectFloat(visitor, "gravityAcceleration", "重力の加速度", m_gravityAcceleration, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetGravityAcceleration(value); });
+			ReflectFloat(visitor, "maxFallSpeed", "落ちる速さの上限", m_maxFallSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetMaxFallSpeed(value); });
+			ReflectFloat(visitor, "surfaceNormalThreshold", "床・天井とみなす法線のY", m_surfaceNormalThreshold, { 0.1f, 1.0f, "%.2f" }, [this](float value) { SetSurfaceNormalThreshold(value); });
+			ReflectFloat(visitor, "maxVerticalDeltaTime", "上下運動の1フレームの上限秒", m_maxVerticalDeltaTime, { 0.005f, 0.1f, "%.3f" }, [this](float value) { SetMaxVerticalDeltaTime(value); });
 		}
 	} // namespace Component
 } // namespace Game

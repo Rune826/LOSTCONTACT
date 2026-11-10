@@ -1,18 +1,26 @@
 ﻿#include "GameScene.h"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cwchar>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
 #include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
+#include "../../../Engine/Component/DirectionalLight/DirectionalLight.h"
 #include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../../Engine/Component/TextureRenderer/TextureRenderer.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/JsonPropertyVisitor.h"
 #include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 #include "../../../Engine/Manager/ModelManager/ModelManager.h"
 #include "../../../Engine/Renderer/Renderer.h"
@@ -36,12 +44,19 @@
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
+#include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Utility/HumanFigure.h"
+#include "../SceneDocument.h"
+#include "../SceneType.h"
 
 using namespace Engine::Component;
 using namespace Engine::Manager;
 
 namespace {
+	using Game::Scene::Json;
+	using Game::Scene::SceneObjectRecord;
+	using Game::Scene::StageDocument;
+
 	// 部屋の固定物で当たり判定の設定がずれないよう、共通処理にまとめる。
 	// 壁・柱はプレイヤーと鬼の両方を押し戻す（鬼は壁を通り抜けない）。
 	void ConfigureStaticWall(BoxCollider* collider)
@@ -62,49 +77,6 @@ namespace {
 		collider->SetStatic(true);
 	}
 
-	// 平行光源をゲーム中に試すための調整ウィンドウ。値は試行用で、正式値はRenderer.cppの初期値。
-	// Rendererは光の進む向きを持つため、光源のある方位と高さへ変換して操作させる。
-	void DrawDirectionalLightDebugUI()
-	{
-		if (Engine::DebugUI::BeginDebugPanel("全体", "平行光源")) {
-			Engine::LIGHT light = Engine::Renderer::GetLight();
-			Vector3 toLight(-light.Direction.x, -light.Direction.y, -light.Direction.z);
-			toLight.Normalize();
-			bool enabled = light.Enable != FALSE;
-			float azimuth = std::atan2(toLight.x, toLight.z) * 180.0f / PI;
-			if (azimuth < 0.0f) {
-				azimuth += 360.0f;
-			}
-			float elevation = std::asin(std::clamp(toLight.y, -1.0f, 1.0f)) * 180.0f / PI;
-			float ambient = light.Ambient.x;
-			float diffuse = light.Diffuse.x;
-
-			bool changed = ImGui::Checkbox("有効", &enabled);
-			changed |= ImGui::SliderFloat("方位", &azimuth, 0.0f, 360.0f, "%.0f°");
-			changed |= ImGui::SliderFloat("高さ", &elevation, 5.0f, 90.0f, "%.0f°");
-			changed |= ImGui::SliderFloat("環境光", &ambient, 0.0f, 1.0f, "%.2f");
-			changed |= ImGui::SliderFloat("拡散光", &diffuse, 0.0f, 2.0f, "%.2f");
-			if (changed) {
-				const float azimuthRadian = azimuth * PI / 180.0f;
-				const float elevationRadian = elevation * PI / 180.0f;
-				const float horizontal = std::cos(elevationRadian);
-				light.Enable = enabled ? TRUE : FALSE;
-				light.Direction = Vector4(
-					-horizontal * std::sin(azimuthRadian),
-					-std::sin(elevationRadian),
-					-horizontal * std::cos(azimuthRadian),
-					0.0f);
-				light.Ambient = Color(ambient, ambient, ambient, 1.0f);
-				light.Diffuse = Color(diffuse, diffuse, diffuse, 1.0f);
-				Engine::Renderer::SetLight(light);
-			}
-			ImGui::Text("光の進む向き: (%.2f, %.2f, %.2f)",
-				light.Direction.x, light.Direction.y, light.Direction.z);
-			ImGui::Text("光に正対する面: %.2f / 裏側の面: %.2f", ambient + diffuse, ambient);
-			Engine::DebugUI::EndDebugPanel();
-		}
-	}
-
 	// Building KitのFBXは幅200、高さ240。0.75倍で区画幅150、高さ180に揃える。
 	constexpr float KitScale = 0.75f;
 	constexpr float CellSize = 200.0f * KitScale;
@@ -112,6 +84,7 @@ namespace {
 	constexpr float FloorThickness = 10.0f * KitScale;
 	constexpr const char* KitTexture = "Assets/BuildingKit/FBX/Textures/colormap.png";
 
+	// 自己検証用の部屋は、配置表から組み立てる（自己検証の配置を決まった形に保つため、エディタでは変えない）。
 	// 配置表の書き方。奇数行・奇数列が区画の中心で、その間の文字が区画を隔てる壁になる。偶数行・偶数列は柱の交点。
 	// #=壁、.=通路、S=開始区画、G=目標地点の区画。**1行目（添字0）が南の端**で、下の行ほど北（+Z）になる。
 	// 区画(0, 0)の中心が原点で、区画は東（+X）と北（+Z）へCellSizeずつ並ぶ。
@@ -132,26 +105,9 @@ namespace {
 		"###########",
 	};
 
-	// 企画書「ステージ（初版の値）」。施設の1フロア（9×7区画）。南西の入口から北東の保管庫を目指す。
+	// 企画書「ステージ（初版の値）」のステージ（施設の1フロア、9×7区画）は、Assets/Scenes/Stage.json に1体ずつ置いてある。
 	// 区画の割り当て（列i・行j）: 入口 i0-2,j0-1 / 倉庫 i3-8,j0-1 / 廊下 j2 / 事務室 i0-2,j3-6 /
 	// 北の通路 i3,j3-6 / 研究室 i4-5,j3-6 / 前室 i6-8,j3 / 保管庫 i6-8,j4-6。部屋の間の壁に出入口を空けてある。
-	constexpr std::array<std::string_view, 15> StageLayout = {
-		".#.#.#.#.#.#.#.#.#.",
-		"#.................#",
-		"...................",
-		"#S....#...........#",
-		".#...#.#...#.#...#.",
-		"#.................#",
-		".#...#...#...#...#.",
-		"#.....#.#.........#",
-		".............#...#.",
-		"#.......#...#.....#",
-		"...................",
-		"#.....#.....#.....#",
-		"...................",
-		"#.....#.#...#....G#",
-		".#.#.#.#.#.#.#.#.#.",
-	};
 
 	// 配置表の形を確かめる。各行が同じ長さの奇数で、外周がすべて壁、SとGが1つずつあること。
 	template <std::size_t Rows>
@@ -177,7 +133,6 @@ namespace {
 		return starts == 1 && goals == 1;
 	}
 	static_assert(IsValidLayout(TestRoomLayout), "自己検証用の部屋の配置表が正しくありません。");
-	static_assert(IsValidLayout(StageLayout), "ステージの配置表が正しくありません。");
 
 	// 仮プレイヤーはSampleCube（一辺20、原点中心）を見た目だけ縦長に伸ばし、人の背丈に見立てる。
 	// Transformは足元に置いてScaleを1のままにし、当たり判定は背丈と同じ明示サイズのCapsuleにする。
@@ -284,6 +239,40 @@ namespace {
 	constexpr float AimShoulderOffset = 30.0f;
 	constexpr float AimBlendSeconds = 0.15f;
 
+
+	// 種類の名前。シーンのJSONの "kind" と GameObject::GetKind で使い、どの組み立て方で作るかを決める。
+	// 変えると保存済みのJSONを読めなくなる。
+	namespace Kind {
+		constexpr const char* Camera = "Camera";
+		constexpr const char* Player = "Player";
+		constexpr const char* Floor = "Floor";
+		constexpr const char* Wall = "Wall";
+		constexpr const char* Pillar = "Pillar";
+		constexpr const char* Goal = "Goal";
+		constexpr const char* Crate = "Crate";
+		constexpr const char* Locker = "Locker";
+		constexpr const char* Light = "Light";
+		constexpr const char* Enemy = "Enemy";
+		constexpr const char* StageFlow = "StageFlow";
+	}
+
+	// エディタのヒエラルキーに出す、種類の表示名。
+	const char* GetKindDisplayLabel(std::string_view kind) noexcept
+	{
+		if (kind == Kind::Camera) { return "カメラ"; }
+		if (kind == Kind::Player) { return "主人公"; }
+		if (kind == Kind::Floor) { return "床"; }
+		if (kind == Kind::Wall) { return "壁"; }
+		if (kind == Kind::Pillar) { return "柱"; }
+		if (kind == Kind::Goal) { return "目標地点"; }
+		if (kind == Kind::Crate) { return "箱"; }
+		if (kind == Kind::Locker) { return "隠れ場所"; }
+		if (kind == Kind::Light) { return "平行光源"; }
+		if (kind == Kind::Enemy) { return "鬼"; }
+		if (kind == Kind::StageFlow) { return "進行"; }
+		return "その他";
+	}
+
 	Engine::Vector3 GridPosition(int column, int row)
 	{
 		// 左上の区画の中心が(0, 0, 0)となり、壁の境界は区画幅の半分ずつずれる。
@@ -293,70 +282,60 @@ namespace {
 			(row - 1) * CellSize * 0.5f);
 	}
 
+	// ---------------------------------------------------------------------------------------------
+	// 種類ごとの組み立て。どれも原点に、その種類の初期の拡大率で作る。位置・向き・拡大率は、作った後に
+	// 保存データ（SceneObjectRecord）のTransformの値で決まる。
+	// ---------------------------------------------------------------------------------------------
+	const Engine::Vector3 KitPieceScale(KitScale, KitScale, KitScale);
+	const Engine::Vector3 PillarScale(0.2f, KitScale, 0.2f);
+
 	std::unique_ptr<Engine::GameObject> CreateKitPiece(
 		const char* fileName,
-		const Engine::Vector3& position,
-		float yaw = 0.0f,
-		const Engine::Vector3& scale = Engine::Vector3(KitScale, KitScale, KitScale))
+		const Engine::Vector3& scale = KitPieceScale)
 	{
 		auto object = std::make_unique<Engine::GameObject>();
-		auto* transform = object->AddComponent<Transform>(position);
+		// 表示だけでなく当たり判定も同じ向きへ回すため、回転と拡大率はTransform側に持つ。
+		auto* transform = object->AddComponent<Transform>();
 		transform->SetScale(scale);
-		// 表示だけでなく当たり判定も同じ向きへ回すため、Transform側へ回転を設定する。
-		transform->SetEulerAngles(0.0f, yaw, 0.0f);
 		object->AddComponent<ModelRenderer>(
 			std::string("Assets/BuildingKit/FBX/") + fileName);
 		object->AddComponent<TextureRenderer>(KitTexture);
 		return object;
 	}
 
-	std::unique_ptr<Engine::GameObject> CreateWall(
-		const Engine::Vector3& position, float yaw, bool hasWindow = false)
+	// 壁。wall.fbxはZ方向に長いので、横の辺ではY軸へ90度回して置く。
+	std::unique_ptr<Engine::GameObject> CreateWall(bool hasWindow)
 	{
-		auto wall = CreateKitPiece(
-			hasWindow ? "wall-window-square.fbx" : "wall.fbx", position, yaw);
+		auto wall = CreateKitPiece(hasWindow ? "wall-window-square.fbx" : "wall.fbx");
 		// 窓のある外壁も部屋の外へは通り抜けられない境界として扱う。
 		auto* collider = wall->AddComponent<BoxCollider>(wall->GetComponent<ModelRenderer>());
 		ConfigureStaticWall(collider);
 		return wall;
 	}
 
-	std::unique_ptr<Engine::GameObject> CreateFloor(float x, float z)
+	// 床。床モデルは原点から上へ10あるため、その厚み（FloorThickness）だけ下げて置くと上面がY=0に揃う。
+	std::unique_ptr<Engine::GameObject> CreateFloor()
 	{
-		// 床モデルは原点から上へ10あるため、その厚みだけ下げて上面をY=0に揃える。
-		auto floor = CreateKitPiece("floor.fbx", Engine::Vector3(x, -FloorThickness, z));
+		auto floor = CreateKitPiece("floor.fbx");
 		auto* collider = floor->AddComponent<BoxCollider>(floor->GetComponent<ModelRenderer>());
 		ConfigureStaticGround(collider);
 		return floor;
 	}
 
-#ifdef _DEBUG
-	// 自己検証で使う灰色の箱。低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）と、
-	// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
-	// 自己検証が使う時だけ所定の位置へ動かし、それ以外は床の下へ退かしておく。
-	const Engine::Vector3 SelfTestLowCoverSize(80.0f, 60.0f, 10.0f);
-	const Engine::Vector3 SelfTestCornerBoxSize(60.0f, 110.0f, 60.0f);
-	std::unique_ptr<Engine::GameObject> CreateSelfTestBox(const Engine::Vector3& size)
+	// 壁の接合部を揃える細い柱。
+	std::unique_ptr<Engine::GameObject> CreatePillar()
 	{
-		auto cover = std::make_unique<Engine::GameObject>();
-		cover->AddComponent<Transform>(Engine::Vector3(0.0f, -1000.0f, 0.0f));
-		auto* model = cover->AddComponent<ModelRenderer>(PlayerModelPath);
-		model->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(size / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, size.y * 0.5f, 0.0f));
-		model->SetDiffuseColorOverride(Engine::Color(0.55f, 0.55f, 0.55f, 1.0f));
-		auto* collider = cover->AddComponent<BoxCollider>(size, Engine::Vector3(0.0f, size.y * 0.5f, 0.0f));
+		auto pillar = CreateKitPiece("column-thin.fbx", PillarScale);
+		auto* collider = pillar->AddComponent<BoxCollider>(pillar->GetComponent<ModelRenderer>());
 		ConfigureStaticWall(collider);
-		return cover;
+		return pillar;
 	}
-#endif
 
-	// 隠れ場所（ロッカー）を置く。yawは正面の向き（+Zを0としたラジアン）。壁・柱と同じく、主人公も鬼も通り抜けない。
-	std::unique_ptr<Engine::GameObject> CreateHidingSpot(const Engine::Vector3& position, float yaw)
+	// 隠れ場所（ロッカー）。正面は+Zで、向きはTransformの回転で決める。壁・柱と同じく、主人公も鬼も通り抜けない。
+	std::unique_ptr<Engine::GameObject> CreateHidingSpot()
 	{
 		auto locker = std::make_unique<Engine::GameObject>();
-		auto* transform = locker->AddComponent<Transform>(position);
-		transform->SetEulerAngles(0.0f, yaw, 0.0f);
+		locker->AddComponent<Transform>();
 
 		auto* body = locker->AddComponent<ModelRenderer>(PlayerModelPath);
 		body->SetPoseOffset(
@@ -383,10 +362,10 @@ namespace {
 	const Engine::Vector3 CrateSize(60.0f, 60.0f, 60.0f);
 	const Engine::Color CrateColor(0.55f, 0.42f, 0.28f, 1.0f);
 
-	std::unique_ptr<Engine::GameObject> CreateCrate(const Engine::Vector3& position)
+	std::unique_ptr<Engine::GameObject> CreateCrate()
 	{
 		auto crate = std::make_unique<Engine::GameObject>();
-		crate->AddComponent<Transform>(position);
+		crate->AddComponent<Transform>();
 		auto* model = crate->AddComponent<ModelRenderer>(PlayerModelPath);
 		model->SetPoseOffset(
 			Engine::Matrix4x4::CreateScale(CrateSize / SampleCubeSize) *
@@ -395,6 +374,34 @@ namespace {
 		auto* collider = crate->AddComponent<BoxCollider>(CrateSize, Engine::Vector3(0.0f, CrateSize.y * 0.5f, 0.0f));
 		ConfigureStaticWall(collider);
 		return crate;
+	}
+
+	// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
+	std::unique_ptr<Engine::GameObject> CreateGoalMarker()
+	{
+		auto goal = std::make_unique<Engine::GameObject>();
+		goal->AddComponent<Transform>();
+		auto* plate = goal->AddComponent<ModelRenderer>(PlayerModelPath);
+		// 床（上面Y=0）と重なってちらつかないよう、印は床から少しだけ浮かせる。
+		plate->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(GoalHalfSize * 2.0f / SampleCubeSize, GoalPlateHeight / SampleCubeSize, GoalHalfSize * 2.0f / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPlateHeight * 0.5f + 0.5f, 0.0f));
+		plate->SetDiffuseColorOverride(GoalColor);
+		auto* pillar = goal->AddComponent<ModelRenderer>(PlayerModelPath);
+		pillar->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(GoalPillarWidth / SampleCubeSize, GoalPillarHeight / SampleCubeSize, GoalPillarWidth / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPillarHeight * 0.5f, 0.0f));
+		pillar->SetDiffuseColorOverride(GoalColor);
+		pillar->SetOpacity(GoalPillarOpacity);
+		return goal;
+	}
+
+	// 平行光源。位置を持たず、Rendererの光を調整するだけ。
+	std::unique_ptr<Engine::GameObject> CreateLight()
+	{
+		auto light = std::make_unique<Engine::GameObject>();
+		light->AddComponent<DirectionalLight>();
+		return light;
 	}
 
 	// 区画(column, row)の中心（配置表の添字ではなく区画の番号）。区画(0, 0)が原点。
@@ -415,7 +422,8 @@ namespace {
 		return Engine::Vector3::Zero;
 	}
 
-	// 1つの遊び場（部屋やステージ）の中身。配置表と、隠れ場所・箱・鬼の巡回路。
+	// 配置表で書いた1つの遊び場の中身。配置表と、隠れ場所・箱・鬼の巡回路。
+	// 今は自己検証用の部屋だけが使う（ステージは Assets/Scenes/Stage.json が正本）。
 	struct LockerPlacement {
 		Engine::Vector3 Position;
 		float Yaw = 0.0f;	// 正面の向き（+Zを0としたラジアン）。
@@ -447,52 +455,225 @@ namespace {
 		return room;
 	}
 
-	// 企画書「ステージ（初版の値）」。ロッカーは壁の線から30だけ内側に、背を壁へ付けて置く。
-	// 箱と隠れ場所は、鬼の巡回路（鬼の体の半径15を含む）に掛からない位置にしてある（--stagecheckで確かめる）。
-	StageDefinition MakeStage()
+
+	// ---------------------------------------------------------------------------------------------
+	// 保存データ（SceneObjectRecord）の作成と読み取り
+	// ---------------------------------------------------------------------------------------------
+
+	// Transformの1体ごとの値。yawは+Zを0としたY軸の回転（ラジアン）。
+	Json MakeTransformValues(
+		const Engine::Vector3& position,
+		float yaw = 0.0f,
+		const Engine::Vector3& scale = Engine::Vector3::One)
 	{
-		StageDefinition stage;
-		stage.Layout = StageLayout;
-		stage.Lockers = {
-			{ Engine::Vector3(900.0f, 0.0f, 255.0f), 0.0f },		// 廊下の南の壁の前（北向き）
-			{ Engine::Vector3(-45.0f, 0.0f, 750.0f), PI * 0.5f },	// 事務室の西の外壁の前（東向き）
-			{ Engine::Vector3(600.0f, 0.0f, 945.0f), PI },			// 研究室の北の外壁の前（南向き）
-			{ Engine::Vector3(1245.0f, 0.0f, 450.0f), -PI * 0.5f } };	// 保管庫の前室の東の外壁の前（西向き）
-		stage.Crates = {
-			Engine::Vector3(675.0f, 0.0f, 75.0f),	// 倉庫
-			Engine::Vector3(975.0f, 0.0f, 75.0f),	// 倉庫
-			Engine::Vector3(225.0f, 0.0f, 675.0f),	// 事務室
-			Engine::Vector3(600.0f, 0.0f, 525.0f),	// 研究室
-			Engine::Vector3(900.0f, 0.0f, 600.0f) };	// 保管庫
-		stage.Enemies = {
-			// 廊下を東の端から西の端まで往復する。
-			{ "鬼A", { CellCenter(8, 2), CellCenter(0, 2) } },
-			// 事務室から北の通路を通って研究室まで行き、同じ道を戻る。
-			{ "鬼B", { CellCenter(0, 4), CellCenter(3, 4), CellCenter(3, 5), CellCenter(5, 5), CellCenter(3, 5), CellCenter(3, 4) } },
-			// 保管庫の真ん中を東西に往復して見張る。前室からの出入口（南）は扇形の外になる。
-			{ "鬼C", { CellCenter(6, 5), CellCenter(8, 5) } } };
-		return stage;
+		const Engine::Quaternion rotation = Engine::Quaternion::CreateFromYawPitchRoll(yaw, 0.0f, 0.0f);
+		Json transform = Json::object();
+		transform["position"] = Engine::Editor::ToJsonArray(position);
+		transform["rotation"] = Json::array({
+			Engine::Editor::ToJsonNumber(rotation.x), Engine::Editor::ToJsonNumber(rotation.y),
+			Engine::Editor::ToJsonNumber(rotation.z), Engine::Editor::ToJsonNumber(rotation.w) });
+		transform["scale"] = Engine::Editor::ToJsonArray(scale);
+		return transform;
 	}
 
-	// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
-	std::unique_ptr<Engine::GameObject> CreateGoalMarker(const Engine::Vector3& center)
+	SceneObjectRecord MakeRecord(std::string name, const char* kind)
 	{
-		auto goal = std::make_unique<Engine::GameObject>();
-		goal->AddComponent<Transform>(center);
-		auto* plate = goal->AddComponent<ModelRenderer>(PlayerModelPath);
-		// 床（上面Y=0）と重なってちらつかないよう、印は床から少しだけ浮かせる。
-		plate->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(GoalHalfSize * 2.0f / SampleCubeSize, GoalPlateHeight / SampleCubeSize, GoalHalfSize * 2.0f / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPlateHeight * 0.5f + 0.5f, 0.0f));
-		plate->SetDiffuseColorOverride(GoalColor);
-		auto* pillar = goal->AddComponent<ModelRenderer>(PlayerModelPath);
-		pillar->SetPoseOffset(
-			Engine::Matrix4x4::CreateScale(GoalPillarWidth / SampleCubeSize, GoalPillarHeight / SampleCubeSize, GoalPillarWidth / SampleCubeSize) *
-			Engine::Matrix4x4::CreateTranslation(0.0f, GoalPillarHeight * 0.5f, 0.0f));
-		pillar->SetDiffuseColorOverride(GoalColor);
-		pillar->SetOpacity(GoalPillarOpacity);
-		return goal;
+		SceneObjectRecord record;
+		record.Name = std::move(name);
+		record.Kind = kind;
+		return record;
 	}
+
+	SceneObjectRecord MakeRecord(std::string name, const char* kind, Json transformValues)
+	{
+		SceneObjectRecord record = MakeRecord(std::move(name), kind);
+		record.Values["Transform"] = std::move(transformValues);
+		return record;
+	}
+
+	// 「壁_012」のような、種類ごとの通し番号の名前。
+	std::string NumberedName(const char* prefix, int number)
+	{
+		char buffer[16];
+		std::snprintf(buffer, sizeof(buffer), "_%03d", number);
+		return std::string(prefix) + buffer;
+	}
+
+	// 配置表で書いた遊び場を、置いてある物の一覧（Stage.jsonと同じ形）にする。生成する順は、カメラ→主人公→床→壁→柱→目標地点→箱→隠れ場所→平行光源→鬼→進行。
+	std::vector<SceneObjectRecord> MakeRecordsFromLayout(const StageDefinition& stage)
+	{
+		std::vector<SceneObjectRecord> records;
+		const int layoutRows = static_cast<int>(stage.Layout.size());
+		const int layoutColumns = static_cast<int>(stage.Layout[0].size());
+
+		records.push_back(MakeRecord("カメラ", Kind::Camera));
+		records.push_back(MakeRecord("主人公", Kind::Player, MakeTransformValues(
+			FindLayoutCell(stage.Layout, 'S') + Engine::Vector3(0.0f, PlayerStartHeight, 0.0f))));
+
+		// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
+		int number = 0;
+		for (int row = 0; row < layoutRows / 2; ++row) {
+			for (int column = 0; column < layoutColumns / 2; ++column) {
+				records.push_back(MakeRecord(NumberedName("床", ++number), Kind::Floor, MakeTransformValues(
+					Engine::Vector3(column * CellSize, -FloorThickness, row * CellSize), 0.0f, KitPieceScale)));
+			}
+		}
+
+		number = 0;
+		for (int row = 0; row < layoutRows; ++row) {
+			for (int column = 0; column < layoutColumns; ++column) {
+				// 区画の中心と柱の交点を除き、壁のある辺だけを生成する。
+				if ((row % 2) == (column % 2)) { continue; }
+				if (stage.Layout[row][column] != '#') { continue; }
+				const bool isBoundary = row == 0 || column == 0 ||
+					row == layoutRows - 1 || column == layoutColumns - 1;
+				// wall.fbxはZ方向に長い。横の辺ではY軸へ90度回して配置する。
+				const float yaw = (row % 2 == 0) ? PI * 0.5f : 0.0f;
+				SceneObjectRecord wall = MakeRecord(NumberedName("壁", ++number), Kind::Wall,
+					MakeTransformValues(GridPosition(column, row), yaw, KitPieceScale));
+				if (isBoundary && (row + column) % 4 == 1) {
+					wall.Params["window"] = true;
+				}
+				records.push_back(std::move(wall));
+			}
+		}
+
+		// 壁の接合部を細い柱で揃える。壁のない交点には柱を置かない。
+		number = 0;
+		for (int row = 0; row < layoutRows; row += 2) {
+			for (int column = 0; column < layoutColumns; column += 2) {
+				const auto hasWall = [&](int x, int z) {
+					if (x < 0 || z < 0 || x >= layoutColumns || z >= layoutRows) { return false; }
+					return stage.Layout[z][x] == '#';
+				};
+				if (!hasWall(column - 1, row) && !hasWall(column + 1, row) &&
+					!hasWall(column, row - 1) && !hasWall(column, row + 1)) { continue; }
+				records.push_back(MakeRecord(NumberedName("柱", ++number), Kind::Pillar,
+					MakeTransformValues(GridPosition(column, row), 0.0f, PillarScale)));
+			}
+		}
+
+		// 目標地点の見た目と、物陰の箱。
+		records.push_back(MakeRecord("目標地点", Kind::Goal, MakeTransformValues(FindLayoutCell(stage.Layout, 'G'))));
+		number = 0;
+		for (const Engine::Vector3& position : stage.Crates) {
+			records.push_back(MakeRecord(NumberedName("箱", ++number), Kind::Crate, MakeTransformValues(position)));
+		}
+		number = 0;
+		for (const LockerPlacement& placement : stage.Lockers) {
+			records.push_back(MakeRecord(NumberedName("ロッカー", ++number), Kind::Locker,
+				MakeTransformValues(placement.Position, placement.Yaw)));
+		}
+		records.push_back(MakeRecord("平行光源", Kind::Light));
+
+		for (const EnemyPlacement& enemy : stage.Enemies) {
+			SceneObjectRecord record = MakeRecord(enemy.Label, Kind::Enemy);
+			Json waypoints = Json::array();
+			for (const Engine::Vector3& point : enemy.Waypoints) {
+				waypoints.push_back(Engine::Editor::ToJsonArray(point));
+			}
+			record.Values["EnemyController"]["waypoints"] = std::move(waypoints);
+			records.push_back(std::move(record));
+		}
+		records.push_back(MakeRecord("進行", Kind::StageFlow));
+		return records;
+	}
+
+	// 保存データのTransformの位置。無ければ原点。
+	Engine::Vector3 ReadRecordPosition(const SceneObjectRecord& record)
+	{
+		Engine::Vector3 position = Engine::Vector3::Zero;
+		const auto transform = record.Values.find("Transform");
+		if (transform != record.Values.end() && transform->is_object()) {
+			const auto found = transform->find("position");
+			if (found != transform->end()) {
+				Engine::Editor::FromJsonArray(*found, position);
+			}
+		}
+		return position;
+	}
+
+	// 保存データの鬼の巡回路。読めない地点は飛ばす。
+	std::vector<Engine::Vector3> ReadRecordWaypoints(const SceneObjectRecord& record)
+	{
+		std::vector<Engine::Vector3> waypoints;
+		const auto controller = record.Values.find("EnemyController");
+		if (controller == record.Values.end() || !controller->is_object()) {
+			return waypoints;
+		}
+		const auto found = controller->find("waypoints");
+		if (found == controller->end() || !found->is_array()) {
+			return waypoints;
+		}
+		for (const Json& element : *found) {
+			Engine::Vector3 point;
+			if (Engine::Editor::FromJsonArray(element, point)) {
+				waypoints.push_back(point);
+			}
+		}
+		return waypoints;
+	}
+
+	bool ReadRecordFlag(const SceneObjectRecord& record, const char* key)
+	{
+		const auto found = record.Params.find(key);
+		return found != record.Params.end() && found->is_boolean() && found->get<bool>();
+	}
+
+	// 作ったGameObjectへ名前と種類を付け、種類ごとの調整値、1体ごとの値の順に読み込む。
+	void ApplyRecord(Engine::GameObject& object, const SceneObjectRecord& record, const Json& kindValues)
+	{
+		object.SetName(record.Name);
+		object.SetKind(record.Kind);
+		const auto kind = kindValues.find(record.Kind);
+		if (kind != kindValues.end()) {
+			Engine::Editor::ReadObjectValues(object, *kind, Engine::Editor::PropertyScopeFilter::KindOnly);
+		}
+		Engine::Editor::ReadObjectValues(object, record.Values, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+	}
+
+	const SceneObjectRecord* FindSingleRecord(const std::vector<SceneObjectRecord>& records, const char* kind)
+	{
+		const SceneObjectRecord* found = nullptr;
+		for (const SceneObjectRecord& record : records) {
+			if (record.Kind != kind) {
+				continue;
+			}
+			if (found) {
+				return nullptr;	// 2つ以上ある。
+			}
+			found = &record;
+		}
+		return found;
+	}
+
+	// 遊べる形に必要な物（カメラ・主人公・目標地点・進行が1つずつ）が揃っているか。
+	bool HasRequiredObjects(const std::vector<SceneObjectRecord>& records)
+	{
+		return FindSingleRecord(records, Kind::Camera) && FindSingleRecord(records, Kind::Player) &&
+			FindSingleRecord(records, Kind::Goal) && FindSingleRecord(records, Kind::StageFlow);
+	}
+
+#ifdef _DEBUG
+	// 自己検証で使う灰色の箱。低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）と、
+	// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
+	// 自己検証が使う時だけ所定の位置へ動かし、それ以外は床の下へ退かしておく。
+	const Engine::Vector3 SelfTestLowCoverSize(80.0f, 60.0f, 10.0f);
+	const Engine::Vector3 SelfTestCornerBoxSize(60.0f, 110.0f, 60.0f);
+	std::unique_ptr<Engine::GameObject> CreateSelfTestBox(const Engine::Vector3& size)
+	{
+		auto cover = std::make_unique<Engine::GameObject>();
+		cover->AddComponent<Transform>(Engine::Vector3(0.0f, -1000.0f, 0.0f));
+		auto* model = cover->AddComponent<ModelRenderer>(PlayerModelPath);
+		model->SetPoseOffset(
+			Engine::Matrix4x4::CreateScale(size / SampleCubeSize) *
+			Engine::Matrix4x4::CreateTranslation(0.0f, size.y * 0.5f, 0.0f));
+		model->SetDiffuseColorOverride(Engine::Color(0.55f, 0.55f, 0.55f, 1.0f));
+		auto* collider = cover->AddComponent<BoxCollider>(size, Engine::Vector3(0.0f, size.y * 0.5f, 0.0f));
+		ConfigureStaticWall(collider);
+		return cover;
+	}
+#endif
 
 	// 人型の部位（作ったモデルはModelManagerへ名前で登録し、全員で共有する）をModelRendererとして足し、
 	// 関節で動かすCharacterFigureを最後に足す。extraPartsは主人公のゴーグルや鬼の角など。
@@ -513,6 +694,8 @@ namespace {
 					continue;
 				}
 				auto* renderer = object.AddComponent<ModelRenderer>(model);
+				// 部位の色と姿勢はCharacterFigureが決めるので、インスペクターと保存データには出さない。
+				renderer->SetEditorHidden(true);
 				std::vector<Vector3> points;
 				points.reserve(part.Vertices.size());
 				for (const Engine::Resource::ModelVertex& vertex : part.Vertices) {
@@ -530,6 +713,7 @@ namespace {
 		ModelRenderer* shadow = nullptr;
 		if (shadowModel) {
 			shadow = object.AddComponent<ModelRenderer>(shadowModel);
+			shadow->SetEditorHidden(true);
 			shadow->SetDiffuseColorOverride(Engine::Color(0.0f, 0.0f, 0.0f, 1.0f));
 			shadow->SetOpacity(ShadowOpacity);
 		}
@@ -546,6 +730,8 @@ namespace {
 		const Game::Component::PlayerHiding* playerHiding)
 	{
 		auto enemy = std::make_unique<Engine::GameObject>();
+		// 鬼の位置と向きは巡回路の最初の地点から決まる（EnemyController）。Transformは保存しない。
+		enemy->SetTransformDerived(true);
 		enemy->AddComponent<Transform>(waypoints.empty() ? Engine::Vector3::Zero : waypoints.front());
 
 		// 鬼は壁・柱に押し戻されて通り抜けず、プレイヤーとは押し合う。
@@ -585,21 +771,48 @@ namespace Game {
 	namespace Scene {
 		void GameScene::Init()
 		{
-			m_lightDebugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				DrawDirectionalLightDebugUI);
 			// 前のSceneの物音を持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
 
-			// 自己検証は、配置を決めてある検証用の部屋で行う。それ以外は企画書のステージで遊ぶ。
+			// 自己検証は、配置を決めてある検証用の部屋で行う。それ以外は保存データ（Assets/Scenes/Stage.json）のステージで遊ぶ。
+			// 種類ごとの調整値（Assets/Scenes/Prefabs.json）は、どちらの時も同じ物を使う。
 #ifdef _DEBUG
 			const bool useTestRoom = Game::Component::SelfTest::IsRequested();
 #else
 			const bool useTestRoom = false;
 #endif
-			const StageDefinition stage = useTestRoom ? MakeTestRoom() : MakeStage();
-			const int layoutRows = static_cast<int>(stage.Layout.size());
-			const int layoutColumns = static_cast<int>(stage.Layout[0].size());
-			const Vector3 goalCenter = FindLayoutCell(stage.Layout, 'G');
+			StageDocument& document = StageDocument::Instance();
+			const bool hasStage = document.EnsureLoaded();
+			std::vector<SceneObjectRecord> generatedRecords;
+			const std::vector<SceneObjectRecord>* records = &document.GetObjects();
+			m_isBuiltFromDocument = !useTestRoom && HasRequiredObjects(document.GetObjects());
+			if (!m_isBuiltFromDocument) {
+				if (!useTestRoom) {
+					Engine::LogError(hasStage
+						? "ステージの保存データに、カメラ・主人公・目標地点・進行が1つずつ揃っていません。検証用の部屋で起動します。"
+						: "ステージの保存データを読めません。検証用の部屋で起動します。");
+				}
+				generatedRecords = MakeRecordsFromLayout(MakeTestRoom());
+				records = &generatedRecords;
+			}
+			const Json& kindValues = document.GetKindValues();
+			const auto forEachOfKind = [&](const char* kind, const auto& function) {
+				for (const SceneObjectRecord& record : *records) {
+					if (record.Kind == kind) {
+						function(record);
+					}
+				}
+			};
+			// 知らない種類は作れない。保存データの書き間違いに気づけるよう知らせる。
+			for (const SceneObjectRecord& record : *records) {
+				if (std::string_view(GetKindDisplayLabel(record.Kind)) == "その他") {
+					Engine::LogError("知らない種類の物は作れません: " + record.Name + "（" + record.Kind + "）");
+				}
+			}
+			const SceneObjectRecord& cameraRecord = *FindSingleRecord(*records, Kind::Camera);
+			const SceneObjectRecord& playerRecord = *FindSingleRecord(*records, Kind::Player);
+			const SceneObjectRecord& goalRecord = *FindSingleRecord(*records, Kind::Goal);
+			const SceneObjectRecord& stageFlowRecord = *FindSingleRecord(*records, Kind::StageFlow);
 
 			{
 				// カメラオブジェクトを生成。
@@ -608,9 +821,8 @@ namespace Game {
 				m_player = std::make_unique<GameObject>();
 				// カメラにトランスフォームコンポーネントを追加
 				m_camera->AddComponent<Transform>();
-				// プレイヤーにトランスフォームコンポーネントを追加
-				auto* pTransform = m_player->AddComponent<Transform>(
-					FindLayoutCell(stage.Layout, 'S') + Vector3(0.0f, PlayerStartHeight, 0.0f));
+				// プレイヤーにトランスフォームコンポーネントを追加。開始位置は保存データの主人公の位置。
+				auto* pTransform = m_player->AddComponent<Transform>(ReadRecordPosition(playerRecord));
 				// カメラにプレイヤーカメラコンポーネントを追加（追従対象をプレイヤーに設定）
 				auto* playerCamera = m_camera->AddComponent<Game::Component::PlayerCamera>(pTransform);
 				// 背丈90の仮プレイヤーを、頭の少し上の後方から見下ろす。
@@ -663,70 +875,72 @@ namespace Game {
 				tranquilizer->SetCooldownSeconds(TranquilizerCooldownSeconds);
 				tranquilizer->SetSleepSeconds(TranquilizerSleepSeconds);
 				tranquilizer->SetNoiseRadii(TranquilizerShotNoiseRadius, TranquilizerImpactNoiseRadius);
+
+				// ここまでのコードの値が初期値。保存データの調整値と置き方を、その上から読み込む。
+				// カメラは主人公の向きを基準に追従の角度を決めるので、主人公を先に読む。カメラの位置は追従が決める。
+				ApplyRecord(*m_player, playerRecord, kindValues);
+				m_camera->SetTransformDerived(true);
+				ApplyRecord(*m_camera, cameraRecord, kindValues);
 			}
 
-			// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
-			for (int row = 0; row < layoutRows / 2; ++row) {
-				for (int column = 0; column < layoutColumns / 2; ++column) {
-					m_grounds.push_back(CreateFloor(column * CellSize, row * CellSize));
-				}
-			}
+			// 床・壁・柱。
+			forEachOfKind(Kind::Floor, [&](const SceneObjectRecord& record) {
+				auto floor = CreateFloor();
+				ApplyRecord(*floor, record, kindValues);
+				m_grounds.push_back(std::move(floor));
+			});
+			forEachOfKind(Kind::Wall, [&](const SceneObjectRecord& record) {
+				auto wall = CreateWall(ReadRecordFlag(record, "window"));
+				ApplyRecord(*wall, record, kindValues);
+				m_stageObjects.push_back(std::move(wall));
+			});
+			forEachOfKind(Kind::Pillar, [&](const SceneObjectRecord& record) {
+				auto pillar = CreatePillar();
+				ApplyRecord(*pillar, record, kindValues);
+				m_stageObjects.push_back(std::move(pillar));
+			});
 
-			for (int row = 0; row < layoutRows; ++row) {
-				for (int column = 0; column < layoutColumns; ++column) {
-					// 区画の中心と柱の交点を除き、壁のある辺だけを生成する。
-					if ((row % 2) == (column % 2)) { continue; }
-					if (stage.Layout[row][column] != '#') { continue; }
-					const bool isBoundary = row == 0 || column == 0 ||
-						row == layoutRows - 1 || column == layoutColumns - 1;
-					// wall.fbxはZ方向に長い。横の辺ではY軸へ90度回して配置する。
-					const float yaw = (row % 2 == 0) ? PI * 0.5f : 0.0f;
-					m_stageObjects.push_back(CreateWall(GridPosition(column, row), yaw,
-						isBoundary && (row + column) % 4 == 1));
-				}
+			// 目標地点の見た目と、物陰の箱。クリアの判定に使う目標地点の中心は、置いた位置から決める。
+			Vector3 goalCenter = Vector3::Zero;
+			{
+				auto goal = CreateGoalMarker();
+				ApplyRecord(*goal, goalRecord, kindValues);
+				goalCenter = goal->GetComponent<Transform>()->GetPosition();
+				m_stageObjects.push_back(std::move(goal));
 			}
-
-			// 壁の接合部を細い柱で揃える。壁のない交点には柱を置かない。
-			for (int row = 0; row < layoutRows; row += 2) {
-				for (int column = 0; column < layoutColumns; column += 2) {
-					const auto hasWall = [&](int x, int z) {
-						if (x < 0 || z < 0 || x >= layoutColumns || z >= layoutRows) { return false; }
-						return stage.Layout[z][x] == '#';
-					};
-					if (!hasWall(column - 1, row) && !hasWall(column + 1, row) &&
-						!hasWall(column, row - 1) && !hasWall(column, row + 1)) { continue; }
-					auto pillar = CreateKitPiece("column-thin.fbx", GridPosition(column, row),
-						0.0f, Vector3(0.2f, KitScale, 0.2f));
-					auto* collider = pillar->AddComponent<BoxCollider>(pillar->GetComponent<ModelRenderer>());
-					ConfigureStaticWall(collider);
-					m_stageObjects.push_back(std::move(pillar));
-				}
-			}
-
-			// 目標地点の見た目と、物陰の箱。
-			m_stageObjects.push_back(CreateGoalMarker(goalCenter));
-			for (const Vector3& position : stage.Crates) {
-				m_stageObjects.push_back(CreateCrate(position));
-			}
+			forEachOfKind(Kind::Crate, [&](const SceneObjectRecord& record) {
+				auto crate = CreateCrate();
+				ApplyRecord(*crate, record, kindValues);
+				m_stageObjects.push_back(std::move(crate));
+			});
 
 			// 隠れ場所を置き、主人公が出入りできるよう登録する。
 			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
 			std::vector<const Game::Component::HidingSpot*> hidingSpots;
-			for (const LockerPlacement& placement : stage.Lockers) {
-				auto locker = CreateHidingSpot(placement.Position, placement.Yaw);
+			forEachOfKind(Kind::Locker, [&](const SceneObjectRecord& record) {
+				auto locker = CreateHidingSpot();
+				ApplyRecord(*locker, record, kindValues);
 				auto* spot = locker->GetComponent<Game::Component::HidingSpot>();
 				playerHiding->AddHidingSpot(spot);
 				hidingSpots.push_back(spot);
 				m_stageObjects.push_back(std::move(locker));
-			}
+			});
 
-			// 鬼を置く。巡回路は配置表の壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す。
+			forEachOfKind(Kind::Light, [&](const SceneObjectRecord& record) {
+				auto light = CreateLight();
+				ApplyRecord(*light, record, kindValues);
+				m_stageObjects.push_back(std::move(light));
+			});
+
+			// 鬼を置く。巡回路は壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す（--stagecheckで確かめる）。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
-			for (std::size_t i = 0; i < stage.Enemies.size(); ++i) {
-				m_enemies.push_back(CreateEnemy(stage.Enemies[i].Label, stage.Enemies[i].Waypoints,
-					playerTransform, playerController, playerHiding));
-			}
+			forEachOfKind(Kind::Enemy, [&](const SceneObjectRecord& record) {
+				auto enemy = CreateEnemy(record.Name.c_str(), ReadRecordWaypoints(record),
+					playerTransform, playerController, playerHiding);
+				ApplyRecord(*enemy, record, kindValues);
+				m_enemies.push_back(std::move(enemy));
+			});
 			// 隠れる瞬間を見ているかを、鬼ごとの視界で調べる。
 			for (const auto& enemy : m_enemies) {
 				playerHiding->AddWatcher(enemy->GetComponent<Game::Component::EnemyVision>());
@@ -755,6 +969,15 @@ namespace Game {
 			// 表示とリトライはInitでStageFlowを参照するため、StageFlowの後に追加する。
 			m_stageFlow->AddComponent<Game::Component::StageResultOverlay>(ResultFadeSeconds);
 			m_stageFlow->AddComponent<Game::Component::RetryController>();
+			ApplyRecord(*m_stageFlow, stageFlowRecord, kindValues);
+
+			// 捕まる距離が追跡で止まる距離より小さいと、追いつかれても捕まらない。調整値はJSONで変えられるので、組み立てた後に確かめる。
+			for (const auto& enemy : m_enemies) {
+				const float stopDistance = enemy->GetComponent<Game::Component::EnemyController>()->GetChaseStopDistance();
+				if (stageFlow->GetCaptureDistance() < stopDistance) {
+					Engine::LogError("捕まる距離が、" + enemy->GetName() + "の追跡で止まる距離より小さくなっています。追いつかれても捕まりません。");
+				}
+			}
 
 #ifdef _DEBUG
 			// Debugビルドを --selftest 付きで起動した時だけ、自己検証を置く。全てを参照するので最後に作る。
@@ -787,17 +1010,24 @@ namespace Game {
 			// Debugビルドを --stagecheck 付きで起動した時だけ、ステージの検査を置く（自己検証とは別に起動する）。
 			else if (Game::Component::StageCheck::IsRequested()) {
 				Game::Component::StageCheck::Targets targets;
-				targets.Layout.assign(stage.Layout.begin(), stage.Layout.end());
+				for (const auto& ground : m_grounds) {
+					targets.FloorCenters.push_back(ground->GetComponent<Transform>()->GetPosition());
+				}
+				targets.CellSize = CellSize;
+				targets.WallKind = Kind::Wall;
+				targets.GoalCenter = goalCenter;
 				targets.Player = playerTransform;
 				targets.PlayerControl = playerController;
-				for (std::size_t i = 0; i < m_enemies.size(); ++i) {
+				for (const auto& enemy : m_enemies) {
+					auto* controller = enemy->GetComponent<Game::Component::EnemyController>();
 					targets.Enemies.push_back({
-						stage.Enemies[i].Label,
-						m_enemies[i]->GetComponent<Game::Component::EnemyController>(),
-						m_enemies[i]->GetComponent<Game::Component::EnemyVision>(),
-						stage.Enemies[i].Waypoints });
+						enemy->GetName(),
+						controller,
+						enemy->GetComponent<Game::Component::EnemyVision>(),
+						controller->GetWaypoints() });
 				}
 				targets.HidingSpots = std::move(hidingSpots);
+				targets.CheckSavedScene = [this](std::string& detail) { return CheckSavedScene(detail); };
 				m_selfTest = std::make_unique<GameObject>();
 				m_selfTest->AddComponent<Game::Component::StageCheck>(std::move(targets));
 			}
@@ -807,6 +1037,14 @@ namespace Game {
 				m_selfTest = std::make_unique<GameObject>();
 				m_selfTest->AddComponent<Game::Component::PerfProbe>(m_player->GetComponent<Game::Component::PlayerController>());
 			}
+
+#ifdef _DEBUG
+			// シーンエディタへ、このSceneを登録する。自己検証・ステージの検査・性能の計測の間は、
+			// 決まった配置と操作で測るので登録しない（F2を押しても編集モードに入らない）。
+			if (!m_selfTest) {
+				Engine::Editor::SceneEditor::Instance().SetHost(this);
+			}
+#endif
 		}
 		void GameScene::Update(float deltaTime)
 		{
@@ -822,8 +1060,8 @@ namespace Game {
 		}
 		void GameScene::Uninit()
 		{
-			Engine::DebugUI::UnregisterDebugFunction(m_lightDebugFunctionId);
-			m_lightDebugFunctionId = 0;
+			// 破棄するGameObjectをエディタが触らないよう、先に登録を外す。
+			Engine::Editor::SceneEditor::Instance().SetHost(nullptr);
 
 			// Colliderを含む全GameObjectを破棄し、各Managerへの登録も解除する。
 			// 主人公と鬼を参照するステージ進行を最初に、Playerへの参照を持つカメラと鬼をPlayerより先に破棄する。
@@ -834,10 +1072,159 @@ namespace Game {
 			m_player.reset();
 			m_stageObjects.clear();
 			m_grounds.clear();
+			m_isBuiltFromDocument = false;
 
 			// 所有Object破棄後、Manager側に残る非所有一覧も空にする。
 			GameObjectManager::Instance().ClearGameObjects();
 			Game::Manager::NoiseManager::Instance().Clear();
+		}
+
+		const char* GameScene::GetKindLabel(std::string_view kind) const
+		{
+			return GetKindDisplayLabel(kind);
+		}
+
+		void GameScene::RequestRebuild()
+		{
+			// リトライと同じ経路。次のフレームの冒頭で、このSceneを終了して保存データから作り直す。
+			Game::Manager::SceneManager::Instance().ChangeScene(SceneType::Game);
+		}
+
+		bool GameScene::SaveScene()
+		{
+			return StageDocument::Instance().Save();
+		}
+
+		bool GameScene::RevertScene()
+		{
+			return StageDocument::Instance().Reload();
+		}
+
+		bool GameScene::HasUnsavedChanges() const
+		{
+			return StageDocument::Instance().IsDirty();
+		}
+
+		void GameScene::MarkChanged()
+		{
+			StageDocument::Instance().MarkDirty();
+		}
+
+		void GameScene::ForEachOwnedObject(const std::function<void(GameObject&)>& function)
+		{
+			// 生成した順（カメラ→主人公→床→壁など→鬼→進行）で回る。
+			if (m_camera) { function(*m_camera); }
+			if (m_player) { function(*m_player); }
+			for (const auto& object : m_grounds) { function(*object); }
+			for (const auto& object : m_stageObjects) { function(*object); }
+			for (const auto& object : m_enemies) { function(*object); }
+			if (m_stageFlow) { function(*m_stageFlow); }
+		}
+
+		void GameScene::CaptureToDocument(bool includeInstanceValues)
+		{
+			// 検証用の部屋は保存データから作っていないので、書き戻さない。
+			if (!m_isBuiltFromDocument) {
+				return;
+			}
+			StageDocument& document = StageDocument::Instance();
+			Json& kindValues = document.GetKindValues();
+			std::set<std::string> capturedKinds;
+			ForEachOwnedObject([&](GameObject& object) {
+				// 名前と種類の無い物（自己検証用の箱など）は保存しない。
+				if (object.GetName().empty() || object.GetKind().empty()) {
+					return;
+				}
+				// 種類ごとの調整値は全個体で同じなので、最初の1体から取る。
+				if (capturedKinds.insert(object.GetKind()).second) {
+					Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
+					if (!values.empty()) {
+						kindValues[object.GetKind()] = std::move(values);
+					}
+				}
+				if (!includeInstanceValues) {
+					return;
+				}
+				for (SceneObjectRecord& record : document.GetObjects()) {
+					if (record.Name == object.GetName()) {
+						record.Values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+						break;
+					}
+				}
+			});
+		}
+
+		bool GameScene::CheckSavedScene(std::string& detail)
+		{
+			if (!m_isBuiltFromDocument) {
+				detail = "保存データから組み立てていない";
+				return false;
+			}
+			const StageDocument& document = StageDocument::Instance();
+			// 今のシーンから書き出した一覧が、読み込んだ一覧と1文字も違わないこと（保存するたびに値が揺れない）。
+			std::vector<SceneObjectRecord> captured = document.GetObjects();
+			int missing = 0;
+			for (SceneObjectRecord& record : captured) {
+				bool found = false;
+				ForEachOwnedObject([&](GameObject& object) {
+					if (!found && object.GetName() == record.Name) {
+						record.Values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+						found = true;
+					}
+				});
+				missing += found ? 0 : 1;
+			}
+			const std::string loadedText = StageDocument::DumpObjects(document.GetObjects());
+			const std::string capturedText = StageDocument::DumpObjects(captured);
+			// 書き出した文字列を読み直して、もう一度書き出しても同じになること。
+			std::vector<SceneObjectRecord> reparsed;
+			std::string error;
+			const bool canReparse = StageDocument::ParseObjects(capturedText, reparsed, error) &&
+				StageDocument::DumpObjects(reparsed) == capturedText;
+
+			// 保存してある調整値が、読み込んだ後のComponentの値と同じこと。
+			int changedKindValues = 0;
+			std::string firstChanged;
+			std::set<std::string> checkedKinds;
+			ForEachOwnedObject([&](GameObject& object) {
+				const auto saved = document.GetKindValues().find(object.GetKind());
+				if (object.GetKind().empty() || saved == document.GetKindValues().end() ||
+					!checkedKinds.insert(object.GetKind()).second) {
+					return;
+				}
+				const Json live = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
+				for (auto component = saved->begin(); component != saved->end(); ++component) {
+					if (!component.value().is_object()) {
+						continue;
+					}
+					for (auto item = component.value().begin(); item != component.value().end(); ++item) {
+						const auto liveComponent = live.find(component.key());
+						if (liveComponent == live.end() || !liveComponent->contains(item.key()) ||
+							(*liveComponent)[item.key()] != item.value()) {
+							if (changedKindValues == 0) {
+								firstChanged = object.GetKind() + "." + component.key() + "." + item.key();
+							}
+							++changedKindValues;
+						}
+					}
+				}
+			});
+
+			const bool passed = missing == 0 && loadedText == capturedText && canReparse && changedKindValues == 0;
+			detail = "置いてある物 " + std::to_string(captured.size()) + " 個";
+			if (missing > 0) {
+				detail += "、シーンに無い物 " + std::to_string(missing) + " 個";
+			}
+			if (loadedText != capturedText) {
+				detail += "、書き出すと一覧が変わる";
+			}
+			if (!canReparse) {
+				detail += "、書き出した一覧を読み直せない";
+			}
+			if (changedKindValues > 0) {
+				detail += "、読み込み後に変わった調整値 " + std::to_string(changedKindValues) + " 個（" + firstChanged + "）";
+			}
+			return passed;
 		}
 	} // namespace Scene
 } // namespace Game

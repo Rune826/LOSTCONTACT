@@ -48,6 +48,9 @@ namespace Engine {
 			}
 
 			const OrientedBoundingBox& GetWorldBounds() const noexcept { return m_obb; }
+
+			const char* GetTypeName() const noexcept override { return "BoxCollider"; }
+			void Reflect(Editor::PropertyVisitor& visitor) override;
 			bool HasValidBounds() const noexcept { return m_hasValidBounds; }
 
 		private:

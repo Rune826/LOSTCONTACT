@@ -6,6 +6,7 @@
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 
@@ -150,6 +151,15 @@ namespace Game {
 				}
 			}
 			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" : "鬼に捕まりました。");
+		}
+
+		void StageFlow::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			Engine::Editor::ReflectFloat(visitor, "captureDistance", "捕まる距離", m_captureDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCaptureDistance(value); });
+			if (m_hasGoal) {
+				visitor.Text("目標地点", Engine::Editor::FormatVector(m_goalCenter));
+			}
 		}
 	} // namespace Component
 } // namespace Game

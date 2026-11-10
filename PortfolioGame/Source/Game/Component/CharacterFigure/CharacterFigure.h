@@ -35,7 +35,8 @@ namespace Game {
 				std::vector<Engine::Vector3> Points;	// 部位の形の頂点（モデル単位）。体の広がりを測る時に使う
 			};
 
-			// 姿勢を決める値（角度はラジアン）。初期値が正式な値で、デバッグ窓から実行中だけ変えて試せる。
+			// 姿勢を決める値（角度はラジアン）。ここの初期値の上から、保存データ（Assets/Scenes/Prefabs.json）の値を読み込む。
+			// シーンエディタのインスペクターから変えられる（Reflect）。
 			struct MotionTuning {
 				// 企画書「見た目（初版の値）」：姿勢は約0.1秒で滑らかに混ぜる。
 				float BlendSeconds = 0.1f;
@@ -125,6 +126,10 @@ namespace Game {
 
 			void SetDebugLabel(std::string label) { m_debugLabel = std::move(label); }
 
+			// 姿勢を決める値と色分けを、主人公・鬼それぞれの調整値として出す。
+			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			struct MotionTargets {
 				float Move = 0.0f;		// 歩いている度合い（0＝止まっている）
@@ -155,7 +160,6 @@ namespace Game {
 			void BuildPose(const PoseInputs& inputs, Utility::HumanFigure::Pose& pose) const noexcept;
 			void ApplyPose(const Utility::HumanFigure::Pose& pose);
 			void UpdateCoverExtents();
-			void DrawTuningUI();
 			void ApplyColors();
 			void DrawDebugUI();
 
@@ -187,6 +191,7 @@ namespace Game {
 			// カバーで落ち着いた姿勢の広がり（[壁が右か + しゃがみか*2]）。姿勢の値を変えた時だけ測り直す。
 			std::array<CoverExtent, 4> m_coverExtents{};
 			bool m_isCoverExtentDirty = true;
+			bool m_isPaletteDirty = false;	// 色分けの色を変えた。次のApplyColorsで全部位へ塗り直す
 			std::string m_debugLabel;
 			std::uint64_t m_debugFunctionId = 0;
 		};

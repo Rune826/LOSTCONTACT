@@ -3,11 +3,15 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../../Editor/PropertyVisitor.h"
+
 namespace Engine {
 	namespace Component {
 		namespace {
 			// 長さがほぼ0のクォータニオンを正規化すると不正な値になるため、判定に使う。
 			constexpr float RotationEpsilon = 1.0e-8f;
+			// 保存データから読んだ回転を、長さ1とみなす誤差。
+			constexpr float UnitRotationTolerance = 1.0e-5f;
 		}
 
 		Transform::Transform(const Vector3& position) noexcept
@@ -132,6 +136,30 @@ namespace Engine {
 			m_scale = scale;
 			m_matrix = matrix;
 			return true;
+		}
+
+		void Transform::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Editor::PropertyScope::Instance);
+			Vector3 position = m_position;
+			if (visitor.Vec3("position", "位置", position)) {
+				SetPosition(position);
+			}
+			Quaternion rotation = m_rotation;
+			if (visitor.Rotation("rotation", "回転", rotation)) {
+				// 長さがほぼ1なら正規化し直さない。保存と読み込みを繰り返しても、値が1ビットも動かないようにする。
+				if (std::abs(rotation.LengthSquared() - 1.0f) <= UnitRotationTolerance) {
+					m_rotation = rotation;
+					RebuildMatrix();
+				}
+				else {
+					SetRotation(rotation);
+				}
+			}
+			Vector3 scale = m_scale;
+			if (visitor.Vec3("scale", "拡大率", scale, { 0.0f, 0.0f, "%.3f", 0.01f })) {
+				SetScale(scale);
+			}
 		}
 
 		void Transform::Reset() noexcept

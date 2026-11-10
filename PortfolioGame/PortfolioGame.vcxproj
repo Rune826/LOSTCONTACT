@@ -215,6 +215,13 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Engine\Resource\Sound\SoundResource.cpp" />
     <ClCompile Include="Source\Engine\Manager\TextureManager\TextureManager.cpp" />
     <ClCompile Include="Source\Game\Scene\GameScene\GameScene.cpp" />
+    <ClCompile Include="Source\Engine\Editor\JsonPropertyVisitor.cpp" />
+    <ClCompile Include="Source\Engine\Component\DirectionalLight\DirectionalLight.cpp" />
+    <ClCompile Include="Source\Game\Scene\SceneDocument.cpp" />
+    <ClCompile Include="Source\Engine\Editor\SceneEditor.cpp" />
+    <ClCompile Include="Source\Library\ImGuizmo\ImGuizmo.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)Source\Library\Imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp" />
     <ClCompile Include="Source\Engine\Renderer\Renderer.cpp" />
     <ClCompile Include="Source\Engine\Resource\Material\MaterialResource.cpp" />
@@ -288,6 +295,12 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Game\Scene\GameScene\GameScene.h" />
     <ClInclude Include="Source\Engine\Scene\SceneBase.h" />
     <ClInclude Include="Source\Game\Scene\SceneType.h" />
+    <ClInclude Include="Source\Engine\Editor\PropertyVisitor.h" />
+    <ClInclude Include="Source\Engine\Editor\JsonPropertyVisitor.h" />
+    <ClInclude Include="Source\Engine\Component\DirectionalLight\DirectionalLight.h" />
+    <ClInclude Include="Source\Game\Scene\SceneDocument.h" />
+    <ClInclude Include="Source\Engine\Editor\SceneEditor.h" />
+    <ClInclude Include="Source\Library\ImGuizmo\ImGuizmo.h" />
     <ClInclude Include="Source\Engine\Utility\DebugUI.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />
@@ -336,6 +349,8 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Engine\Utility\NonCopyable.h" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="Assets\Scenes\Stage.json" />
+    <None Include="Assets\Scenes\Prefabs.json" />
     <None Include="Assets\Sounds\Footstep.wav" />
     <None Include="Assets\Effects\SampleBurst.json" />
     <None Include="Assets\Effects\Textures\SoftDot.png" />

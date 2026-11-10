@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "../../Transform/Transform.h"
+#include "../../../Editor/PropertyVisitor.h"
 
 namespace Engine {
 		namespace Component {
@@ -71,6 +72,13 @@ namespace Engine {
 			m_aabb.Max = m_sphere.Center + radiusVector;
 			m_hasValidBounds = true;
 			return true;
+		}
+
+		void SphereCollider::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.Text("半径", Editor::FormatFloat(m_radius));
+			visitor.Text("中心", Editor::FormatVector(m_center));
+			Collider::Reflect(visitor);
 		}
 	} // namespace Component
 } // namespace Engine

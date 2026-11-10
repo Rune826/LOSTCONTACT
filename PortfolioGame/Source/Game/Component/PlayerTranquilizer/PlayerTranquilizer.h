@@ -65,6 +65,10 @@ namespace Game {
 			// 次に撃てるまでの残りを0にする（自己検証で条件をそろえる時に使う）。
 			void ResetCooldown() noexcept { m_cooldownTimer = 0.0f; }
 
+			// 弾数・射程・間隔・眠らせる秒数・物音の半径を、主人公の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "PlayerTranquilizer"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			void Fire();
 			void DrawOverlay();

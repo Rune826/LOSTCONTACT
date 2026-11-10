@@ -6,6 +6,7 @@
 #include "../EnemyVision/EnemyVision.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/DebugUI.h"
@@ -146,6 +147,12 @@ namespace Game {
 				ImVec2(minCorner.x + halfWidth * 2.0f * awareness, maxCorner.y),
 				fillColor);
 			drawList->AddRect(minCorner, maxCorner, OutlineColor, 0.0f, 0, OutlineThickness * scale);
+		}
+
+		void EnemyAwarenessHud::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.Float("gaugeHeight", "ゲージの高さ", m_gaugeHeight, { 0.0f, 300.0f, "%.1f" });
 		}
 	} // namespace Component
 } // namespace Game

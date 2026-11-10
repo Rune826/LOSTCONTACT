@@ -181,8 +181,19 @@ namespace Engine {
         static LIGHT GetLight();
         // 半透明粒子の描画順を決めるため、現在のビュー行列を返す。
         static const Matrix4x4& GetCurrentViewMatrix() noexcept { return m_CurrentViewMatrix; }
+        static const Matrix4x4& GetCurrentProjectionMatrix() noexcept { return m_CurrentProjectionMatrix; }
+
+        // エディタの自由カメラ用。上書き中は、SetViewMatrix・SetProjectionMatrixへ何を渡されても、
+        // ここで渡した行列をシェーダーへ送る（Scene側のカメラのDrawを変えずに視点だけ差し替える）。
+        static void SetCameraOverride(const Matrix4x4& view, const Matrix4x4& projection);
+        static void ClearCameraOverride() noexcept { m_HasCameraOverride = false; }
+        static bool HasCameraOverride() noexcept { return m_HasCameraOverride; }
 
     private:
         static Matrix4x4 m_CurrentViewMatrix;
+        static Matrix4x4 m_CurrentProjectionMatrix;
+        static Matrix4x4 m_OverrideViewMatrix;
+        static Matrix4x4 m_OverrideProjectionMatrix;
+        static bool m_HasCameraOverride;
     };
 } // namespace Engine

@@ -88,6 +88,10 @@ namespace Game {
 			// デバッグウィンドウの見出しに使う名前。EnemyControllerと同じ名前にすると同じウィンドウへまとまる。
 			void SetDebugLabel(std::string label);
 
+			// 視界の広さ・視線の高さ・気づきゲージの速さを、鬼の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "EnemyVision"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			void ResolveTransform() noexcept;
 			// 扇形の範囲と視線の両方を満たすか。見えていれば水平距離を返す。

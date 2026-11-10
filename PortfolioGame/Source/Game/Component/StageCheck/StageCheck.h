@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "../../../Engine/Component/Component.h"
@@ -25,10 +25,11 @@ namespace Game {
 		// 企画書「ステージ（初版の値）」のステージが遊べる形になっているかを、実際のゲームの中で確かめる検査。
 		// 起動引数に --stagecheck を付けたDebugビルドだけで動く（消音）。結果は実行フォルダの stagecheck_result.txt と
 		// コンソールへ出し、全項目が終わるとゲームを閉じる。
-		// 1. 配置表の上で、開始区画から目標地点の区画まで歩いて行けるか（出入口をたどる）。
+		// 1. 置いてある床の区画を、開始区画から目標地点の区画まで歩いて行けるか（区画の間に壁が無い所をたどる）。
 		// 2. 鬼の巡回路と隠れ場所の正面に、壁・柱・箱・隠れ場所が掛かっていないか（体の幅でレイを飛ばす）。
 		// 3. 開始直後、止まっている主人公がどの鬼にも気づかれないか。
 		// 4. 鬼が実際に巡回路を一周でき、途中で壁に阻まれないか。
+		// 5. 今のシーンを書き出すと、読み込んだ保存データと同じになるか（保存するたびに値が揺れない）。
 		// 主人公・鬼・隠れ場所は別GameObjectの非所有参照。Sceneはこれを最初に破棄する。
 		class StageCheck final : public Engine::Component::Component {
 		public:
@@ -40,7 +41,12 @@ namespace Game {
 			};
 
 			struct Targets {
-				std::vector<std::string_view> Layout;	// 配置表（1行目が南の端）。静的な文字列を指す。
+				std::vector<Engine::Vector3> FloorCenters;	// 床1枚ずつの位置。XとZを区画の中心として使う。
+				float CellSize = 0.0f;						// 区画の幅。隣の区画はこの距離だけ離れている。
+				std::string WallKind;						// 区画を隔てる壁の、GameObjectの種類。
+				Engine::Vector3 GoalCenter = Engine::Vector3::Zero;	// 目標地点の中心。
+				// 今のシーンを書き出した内容が、読み込んだ保存データと同じかを確かめる。違いはdetailへ書く。
+				std::function<bool(std::string& detail)> CheckSavedScene;
 				Engine::Component::Transform* Player = nullptr;
 				PlayerController* PlayerControl = nullptr;
 				std::vector<EnemyRefs> Enemies;
@@ -65,6 +71,7 @@ namespace Game {
 			};
 
 			void CheckReachability();
+			void CheckSavedScene();
 			void CheckGeometry();
 			void UpdateStartSafety(float deltaTime);
 			void BeginPatrolLap();

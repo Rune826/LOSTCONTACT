@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 
@@ -64,6 +65,13 @@ namespace Game {
 		bool HidingSpot::IsWithinUseDistance(const Engine::Vector3& position) const noexcept
 		{
 			return IsActive() && m_transform && GetDistanceToFront(position) <= m_useDistance;
+		}
+
+		void HidingSpot::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.Float("frontDistance", "正面に立つ位置までの距離", m_frontDistance, { 0.0f, 200.0f, "%.1f" });
+			visitor.Float("useDistance", "使える距離", m_useDistance, { 0.0f, 300.0f, "%.1f" });
 		}
 	} // namespace Component
 } // namespace Game

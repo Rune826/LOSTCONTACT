@@ -3,6 +3,9 @@
 namespace Engine {
 	// 前方宣言
 	class GameObject;
+	namespace Editor {
+		class PropertyVisitor;
+	}
 	namespace Component {
 		// 前方宣言
 		class Collider;
@@ -48,9 +51,21 @@ namespace Engine {
 			// 非アクティブ中はUpdate・LateUpdate・Draw・衝突通知の対象から外れる。
 			void SetActive(bool _isActive) { m_isActive = _isActive; }
 			bool IsActive() const { return m_isActive; }
+
+			// エディタとシーンのJSONで使う型名。nullptrを返すComponentは、インスペクターにもJSONにも出ない。
+			// 同じ型名はJSONのキーになるので、付けた後は変えない。
+			virtual const char* GetTypeName() const noexcept { return nullptr; }
+			// 持っている値を1つずつvisitorへ渡す。インスペクターの表示、JSONへの書き出し、JSONからの読み込みを
+			// この1つの関数で兼ねる（→ Editor/PropertyVisitor.h）。値を変えられた時の後始末もこの中で行う。
+			virtual void Reflect(Editor::PropertyVisitor& visitor) { (void)visitor; }
+
+			// trueにすると、型名があってもインスペクターとJSONから外す（人型の部位のModelRendererなど、他のComponentが動かす物）。
+			void SetEditorHidden(bool hidden) noexcept { m_isEditorHidden = hidden; }
+			bool IsEditorHidden() const noexcept { return m_isEditorHidden; }
 		protected:
 			GameObject* m_owner = nullptr; // 所有元GameObjectへの非所有ポインター。
 			bool		m_isActive = true; // コンポーネントのアクティブ状態
+			bool		m_isEditorHidden = false; // エディタとJSONから外すか
 		};
 	} // namespace Component
 } // namespace Engine

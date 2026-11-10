@@ -17,6 +17,14 @@ namespace Game {
 
 		void SceneManager::Update(float deltaTime)
 		{
+			ApplyPendingSceneChange();
+
+			// 現在のシーンの更新処理
+			if (m_currentScene) m_currentScene->Update(deltaTime);
+		}
+
+		void SceneManager::ApplyPendingSceneChange()
+		{
 			// 現在SceneのUpdate中に自分自身を破棄しないよう、次フレーム冒頭で切り替える。
 			if (m_nextScene != Scene::SceneType::None)
 			{
@@ -32,9 +40,6 @@ namespace Game {
 				// シーン切り替えリクエストをリセット
 				m_nextScene = Scene::SceneType::None;
 			}
-
-			// 現在のシーンの更新処理
-			if (m_currentScene) m_currentScene->Update(deltaTime);
 		}
 
 		void SceneManager::Draw()

@@ -1,0 +1,78 @@
+#include "DirectionalLight.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../../Editor/PropertyVisitor.h"
+
+namespace Engine {
+	namespace Component {
+		void DirectionalLight::Init()
+		{
+			// Rendererの今の光を覚え、そこから方位・高さ・明るさを読み取る。
+			m_originalLight = Renderer::GetLight();
+			m_hasOriginalLight = true;
+
+			Vector3 toLight(
+				-m_originalLight.Direction.x,
+				-m_originalLight.Direction.y,
+				-m_originalLight.Direction.z);
+			if (toLight.LengthSquared() > 0.0f) {
+				toLight.Normalize();
+			}
+			else {
+				toLight = Vector3::UnitY;
+			}
+			m_isEnabled = m_originalLight.Enable != FALSE;
+			m_azimuth = std::atan2(toLight.x, toLight.z);
+			if (m_azimuth < 0.0f) {
+				m_azimuth += PI * 2.0f;
+			}
+			m_elevation = std::asin(std::clamp(toLight.y, -1.0f, 1.0f));
+			m_ambient = m_originalLight.Ambient.x;
+			m_diffuse = m_originalLight.Diffuse.x;
+		}
+
+		void DirectionalLight::Uninit()
+		{
+			if (m_hasOriginalLight) {
+				Renderer::SetLight(m_originalLight);
+				m_hasOriginalLight = false;
+			}
+		}
+
+		void DirectionalLight::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Editor::PropertyScope::Kind);
+			bool changed = visitor.Bool("enabled", "有効", m_isEnabled);
+			changed |= visitor.Angle("azimuth", "光源の方位", m_azimuth, 0.0f, 360.0f);
+			changed |= visitor.Angle("elevation", "光源の高さ", m_elevation, 5.0f, 90.0f);
+			changed |= visitor.Float("ambient", "環境光", m_ambient, { 0.0f, 1.0f, "%.2f" });
+			changed |= visitor.Float("diffuse", "拡散光", m_diffuse, { 0.0f, 2.0f, "%.2f" });
+			if (changed) {
+				Apply();
+			}
+			const LIGHT light = Renderer::GetLight();
+			visitor.Text("光の進む向き", Editor::FormatVector(Vector3(light.Direction.x, light.Direction.y, light.Direction.z)));
+			visitor.Text("光に正対する面の明るさ", Editor::FormatFloat(m_ambient + m_diffuse));
+		}
+
+		void DirectionalLight::Apply()
+		{
+			if (!m_hasOriginalLight) {
+				return;
+			}
+			const float horizontal = std::cos(m_elevation);
+			LIGHT light = Renderer::GetLight();
+			light.Enable = m_isEnabled ? TRUE : FALSE;
+			light.Direction = Vector4(
+				-horizontal * std::sin(m_azimuth),
+				-std::sin(m_elevation),
+				-horizontal * std::cos(m_azimuth),
+				0.0f);
+			light.Ambient = Color(m_ambient, m_ambient, m_ambient, 1.0f);
+			light.Diffuse = Color(m_diffuse, m_diffuse, m_diffuse, 1.0f);
+			Renderer::SetLight(light);
+		}
+	} // namespace Component
+} // namespace Engine

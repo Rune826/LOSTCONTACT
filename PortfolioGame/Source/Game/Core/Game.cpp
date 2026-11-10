@@ -3,6 +3,7 @@
 #include <cwchar>
 #include "Game.h"
 #include "../../Engine/Application/Application.h"
+#include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/Renderer/Renderer.h"
 #include "../../Engine/Utility/DirectInput.h"
 #include "../../Engine/Utility/DebugUI.h"
@@ -71,6 +72,16 @@ namespace Game {
 			InputManager::Instance().Update();
 		}
 
+#ifdef _DEBUG
+		// エディタの編集モード中は、ゲームの進行（Sceneの更新・衝突・LateUpdate）を止める。
+		// 編集モードの出入りで予約されたSceneの作り直しだけは、ここで行う。
+		if (Editor::SceneEditor::Instance().IsEditMode()) {
+			SceneManager::Instance().ApplyPendingSceneChange();
+			AudioManager::Instance().Update();
+			return;
+		}
+#endif
+
 		// シーンマネージャー更新
 		{
 			ScopedProfileSection section(Section::SceneUpdate);
@@ -110,6 +121,11 @@ namespace Game {
 			ScopedProfileSection section(Section::SceneDraw);
 			// レンダリング前処理
 			Renderer::Begin();
+
+#ifdef _DEBUG
+			// 編集モード中は、Scene側のカメラの代わりにエディタの自由カメラで描く。
+			Editor::SceneEditor::Instance().ApplyCamera();
+#endif
 
 			// シーンマネージャー描画
 			SceneManager::Instance().Draw();

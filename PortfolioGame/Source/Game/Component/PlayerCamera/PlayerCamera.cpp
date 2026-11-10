@@ -5,6 +5,7 @@
 
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -554,12 +555,43 @@ namespace Game {
 				else {
 					ImGui::Text("遮蔽: なし");
 				}
-
-				bool isAvoidanceEnabled = m_isOcclusionAvoidanceEnabled;
-				if (ImGui::Checkbox("壁回避を有効", &isAvoidanceEnabled)) {
-					SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
-				}
+				ImGui::Text("壁回避: %s", m_isOcclusionAvoidanceEnabled ? "有効" : "無効");
 				Engine::DebugUI::EndDebugPanel();
+			}
+		}
+
+		void PlayerCamera::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			Engine::Component::CameraController::Reflect(visitor);
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			Engine::Vector3 followOffset = m_followOffset;
+			if (visitor.Vec3("followOffset", "カメラの位置（主人公から）", followOffset)) {
+				SetFollowOffset(followOffset);
+			}
+			Engine::Vector3 lookAtOffset = m_lookAtOffset;
+			if (visitor.Vec3("lookAtOffset", "見る位置（主人公から）", lookAtOffset)) {
+				SetLookAtOffset(lookAtOffset);
+			}
+			Engine::Editor::ReflectAngle(visitor, "mouseSensitivity", "マウス感度（度/カウント）", m_mouseSensitivity, 0.01f, 1.0f, [this](float value) { SetMouseSensitivity(value); });
+			float minPitch = m_minPitch;
+			float maxPitch = m_maxPitch;
+			bool pitchChanged = visitor.Angle("minPitch", "上下角の下限", minPitch, -89.0f, 0.0f);
+			pitchChanged |= visitor.Angle("maxPitch", "上下角の上限", maxPitch, 0.0f, 89.0f);
+			if (pitchChanged) {
+				SetPitchLimits(minPitch, maxPitch);
+			}
+			bool isAvoidanceEnabled = m_isOcclusionAvoidanceEnabled;
+			if (visitor.Bool("occlusionAvoidance", "壁回避を有効", isAvoidanceEnabled)) {
+				SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
+			}
+			float aimDistance = m_aimDistance;
+			float aimShoulderOffset = m_aimShoulderOffset;
+			float aimBlendSeconds = m_aimBlendSeconds;
+			bool aimChanged = visitor.Float("aimDistance", "構えの距離", aimDistance, { 10.0f, 200.0f, "%.1f" });
+			aimChanged |= visitor.Float("aimShoulderOffset", "構えで右へずらす量", aimShoulderOffset, { 0.0f, 100.0f, "%.1f" });
+			aimChanged |= visitor.Float("aimBlendSeconds", "構えの切り替え秒数", aimBlendSeconds, { 0.0f, 1.0f, "%.2f" });
+			if (aimChanged) {
+				SetAimView(aimDistance, aimShoulderOffset, aimBlendSeconds);
 			}
 		}
 	} // namespace Component

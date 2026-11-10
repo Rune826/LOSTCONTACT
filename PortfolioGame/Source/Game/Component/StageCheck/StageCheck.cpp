@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <fstream>
+#include <map>
 #include <queue>
 #include <utility>
 
@@ -17,6 +18,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -61,8 +63,9 @@ namespace Game {
 
 		void StageCheck::Init()
 		{
-			if (m_targets.Layout.empty() || !m_targets.Player || !m_targets.PlayerControl || m_targets.Enemies.empty()) {
-				Engine::LogError("StageCheckに必要な配置表・主人公・鬼が揃っていません。");
+			if (m_targets.FloorCenters.empty() || m_targets.CellSize <= 0.0f ||
+				!m_targets.Player || !m_targets.PlayerControl || m_targets.Enemies.empty()) {
+				Engine::LogError("StageCheckに必要な床・主人公・鬼が揃っていません。");
 				SetActive(false);
 				return;
 			}
@@ -77,6 +80,7 @@ namespace Game {
 			m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			Engine::LogInfo("ステージの検査を開始します。");
+			CheckSavedScene();
 			CheckReachability();
 		}
 
@@ -113,55 +117,76 @@ namespace Game {
 			m_targets = {};
 		}
 
+		void StageCheck::CheckSavedScene()
+		{
+			if (!m_targets.CheckSavedScene) {
+				return;
+			}
+			std::string detail;
+			const bool passed = m_targets.CheckSavedScene(detail);
+			Report(passed, "今のシーンを書き出すと、読み込んだ保存データと同じになる", detail);
+		}
+
 		void StageCheck::CheckReachability()
 		{
-			// 区画（奇数行・奇数列）を、間の文字が壁でない時だけ隣へたどる。
-			const std::vector<std::string_view>& layout = m_targets.Layout;
-			const int rows = static_cast<int>(layout.size());
-			const int columns = static_cast<int>(layout[0].size());
-			std::vector<int> steps(static_cast<std::size_t>(rows * columns), -1);
-			std::queue<std::pair<int, int>> open;
-			int goalRow = -1;
-			int goalColumn = -1;
-			for (int row = 0; row < rows; ++row) {
-				for (int column = 0; column < columns; ++column) {
-					if (layout[row][column] == 'S') {
-						steps[static_cast<std::size_t>(row * columns + column)] = 0;
-						open.push({ row, column });
-					}
-					if (layout[row][column] == 'G') {
-						goalRow = row;
-						goalColumn = column;
-					}
-				}
+			// 床1枚を1区画として、区画の番号（位置を区画の幅で割って丸めた値）から床を引けるようにする。
+			const float cellSize = m_targets.CellSize;
+			const auto toCell = [cellSize](const Engine::Vector3& position) {
+				return std::pair<int, int>{
+					static_cast<int>(std::lround(position.x / cellSize)),
+					static_cast<int>(std::lround(position.z / cellSize)) };
+			};
+			std::map<std::pair<int, int>, std::size_t> cells;
+			for (std::size_t index = 0; index < m_targets.FloorCenters.size(); ++index) {
+				cells.emplace(toCell(m_targets.FloorCenters[index]), index);
 			}
+			const int totalCells = static_cast<int>(cells.size());
+			const auto startCell = cells.find(toCell(m_targets.Player->GetPosition()));
+			const auto goalCell = cells.find(toCell(m_targets.GoalCenter));
+			if (startCell == cells.end() || goalCell == cells.end()) {
+				Report(false, "開始区画から目標地点の区画まで歩いて行ける",
+					startCell == cells.end() ? "主人公の足元に床が無い" : "目標地点の下に床が無い");
+				Report(false, "閉じ込められた区画がない", "調べられない");
+				return;
+			}
+
+			// 隣の区画の中心へ胴の高さでレイを飛ばし、種類が壁の物に当たらない時だけ隣へたどる（箱や隠れ場所は区画を隔てない）。
+			auto& colliders = Engine::Manager::ColliderManager::Instance();
+			const std::string& wallKind = m_targets.WallKind;
+			const auto isWall = [&wallKind](const Engine::Component::Collider& collider) {
+				const Engine::GameObject* owner = collider.GetOwner();
+				return owner && owner->GetKind() == wallKind;
+			};
+			std::map<std::pair<int, int>, int> steps;
+			std::queue<std::pair<int, int>> open;
+			steps[startCell->first] = 0;
+			open.push(startCell->first);
 			constexpr std::array<std::pair<int, int>, 4> Directions = {
 				std::pair{ 0, 1 }, std::pair{ 0, -1 }, std::pair{ 1, 0 }, std::pair{ -1, 0 } };
 			int reachedCells = 0;
 			while (!open.empty()) {
-				const auto [row, column] = open.front();
+				const std::pair<int, int> cell = open.front();
 				open.pop();
 				++reachedCells;
-				for (const auto& [dRow, dColumn] : Directions) {
-					const int edgeRow = row + dRow;
-					const int edgeColumn = column + dColumn;
-					const int nextRow = row + dRow * 2;
-					const int nextColumn = column + dColumn * 2;
-					if (nextRow < 0 || nextColumn < 0 || nextRow >= rows || nextColumn >= columns ||
-						layout[edgeRow][edgeColumn] == '#') {
+				const Engine::Vector3 center(cell.first * cellSize, RayHeights[1], cell.second * cellSize);
+				for (const auto& [dColumn, dRow] : Directions) {
+					const std::pair<int, int> next{ cell.first + dColumn, cell.second + dRow };
+					if (!cells.contains(next) || steps.contains(next)) {
 						continue;
 					}
-					int& next = steps[static_cast<std::size_t>(nextRow * columns + nextColumn)];
-					if (next < 0) {
-						next = steps[static_cast<std::size_t>(row * columns + column)] + 1;
-						open.push({ nextRow, nextColumn });
+					Engine::Collision::RaycastHit hit;
+					const Engine::Vector3 direction(static_cast<float>(dColumn), 0.0f, static_cast<float>(dRow));
+					if (colliders.Raycast(center, direction, cellSize, BlockingMask, hit, nullptr, isWall)) {
+						continue;
 					}
+					steps[next] = steps[cell] + 1;
+					open.push(next);
 				}
 			}
-			const int totalCells = (rows / 2) * (columns / 2);
-			const int goalSteps = goalRow >= 0 ? steps[static_cast<std::size_t>(goalRow * columns + goalColumn)] : -1;
-			Report(goalSteps > 0, "開始区画から目標地点の区画まで歩いて行ける",
-				(goalSteps > 0 ? Format("最短 %.0f 区画", goalSteps) : std::string("たどり着けない")) +
+			const auto goalSteps = steps.find(goalCell->first);
+			const bool isGoalReached = goalSteps != steps.end() && goalSteps->second > 0;
+			Report(isGoalReached, "開始区画から目標地点の区画まで歩いて行ける",
+				(isGoalReached ? Format("最短 %.0f 区画", goalSteps->second) : std::string("たどり着けない")) +
 				Format("、行ける区画 %.0f / %.0f", reachedCells, totalCells));
 			Report(reachedCells == totalCells, "閉じ込められた区画がない",
 				Format("行ける区画 %.0f / %.0f", reachedCells, totalCells));

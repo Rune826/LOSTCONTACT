@@ -4,6 +4,8 @@
 #include <cfloat>
 #include <utility>
 
+#include "../Editor/SceneEditor.h"
+
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 	HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -193,6 +195,9 @@ namespace Engine {
 		m_isDebugHostOpen = false;
 		// 次のフレームのタブは、このフレームに見出しを描こうとしたグループ（登録の順）から作る。
 		m_debugGroups = m_frameDebugGroups;
+
+		// シーンエディタ（ヒエラルキー・インスペクター・ギズモ）。F2で編集モード、F3で窓を出し入れする。
+		Editor::SceneEditor::Instance().Draw();
 #endif
 
         // フレームのレンダリングを完了

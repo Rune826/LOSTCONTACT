@@ -56,6 +56,10 @@ namespace Game {
 			// 1回の自己検証の中で、クリアと捕獲の両方を確かめるために使う。
 			void ResetResult() noexcept;
 
+			// 捕まる距離を、ステージ進行の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "StageFlow"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			bool IsCaughtBy(const EnemyController& enemy) const noexcept;
 			bool IsTouchingGoal() const noexcept;

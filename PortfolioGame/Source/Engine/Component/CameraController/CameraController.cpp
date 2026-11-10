@@ -4,6 +4,7 @@
 
 #include "../Transform/Transform.h"
 #include "../../Application/Application.h"
+#include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Renderer/Renderer.h"
 
@@ -119,6 +120,21 @@ namespace Engine {
 			m_farPlane = farPlane;
 			RebuildProjectionMatrix();
 			return true;
+		}
+
+		void CameraController::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Editor::PropertyScope::Kind);
+			float fieldOfView = m_fieldOfView;
+			float nearPlane = m_nearPlane;
+			float farPlane = m_farPlane;
+			bool changed = visitor.Angle("fieldOfView", "画角", fieldOfView, 20.0f, 120.0f);
+			changed |= visitor.Float("nearPlane", "近くの描画距離", nearPlane, { 0.01f, 10.0f, "%.2f" });
+			changed |= visitor.Float("farPlane", "遠くの描画距離", farPlane, { 100.0f, 10000.0f, "%.0f" });
+			if (changed) {
+				// 正しくない組み合わせ（near >= far など）は、SetPerspectiveが断って今の値を残す。
+				SetPerspective(fieldOfView, nearPlane, farPlane);
+			}
 		}
 
 		void CameraController::Apply2D() const

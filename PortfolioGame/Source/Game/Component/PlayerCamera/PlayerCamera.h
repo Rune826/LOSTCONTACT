@@ -86,6 +86,10 @@ namespace Game {
 			// カメラの位置（直前の追従後）。
 			Engine::Vector3 GetViewPosition() const noexcept;
 
+			// 追従の位置・マウス感度・上下角・構えの視点を、カメラの調整値として出す（画角と描画距離は基底が出す）。
+			const char* GetTypeName() const noexcept override { return "PlayerCamera"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			void ResolveCameraTransform();
 			void RecalculateOrbitFromOffsets() noexcept;

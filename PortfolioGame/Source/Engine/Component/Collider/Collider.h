@@ -93,6 +93,10 @@ namespace Engine {
 			// CollisionDetectorが詳細判定を振り分けるため、形状の種類を返す。
 			virtual ColliderShapeType GetShapeType() const noexcept = 0;
 
+			// インスペクターへ設定を表示する（変更はできない。大きさはTransformの拡大率で変える）。
+			// 派生クラスは形の値を足してから、この基底の実装を呼ぶ。
+			void Reflect(Editor::PropertyVisitor& visitor) override;
+
 		protected:
 			// Transformコンポーネントを自動的に取得し、m_transformへ保持する。
 			void ResolveTransform();

@@ -70,6 +70,7 @@ namespace Game {
 			void SetWaitSeconds(float seconds) noexcept;
 			// 主人公が見えている追跡中に、これ以上は近づかない水平距離。
 			void SetChaseStopDistance(float distance) noexcept;
+			float GetChaseStopDistance() const noexcept { return m_chaseStopDistance; }
 			// 捜索で見て回る範囲、各地点で見回す秒数、捜索をあきらめるまでの秒数。
 			void SetSearchParameters(float radius, float lookSeconds, float durationSeconds) noexcept;
 			// 物音を聞いてから、立ち止まって音の方を向いている秒数。
@@ -96,6 +97,14 @@ namespace Game {
 
 			// デバッグウィンドウの見出しに使う名前。EnemyVisionと同じ名前にすると同じウィンドウへまとまる。
 			void SetDebugLabel(std::string label);
+
+			// 巡回路を差し替え、最初の地点に立って次の地点を向いた状態から巡回をやり直す（エディタで巡回路を変えた時）。
+			void SetWaypoints(std::vector<Engine::Vector3> waypoints);
+			const std::vector<Engine::Vector3>& GetWaypoints() const noexcept { return m_waypoints; }
+
+			// 速さ・待ち時間・捜索の値を鬼の調整値として、巡回路を1体ごとの置き方として出す。
+			const char* GetTypeName() const noexcept override { return "EnemyController"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
 
 		private:
 			enum class MoveResult {

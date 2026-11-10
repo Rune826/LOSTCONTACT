@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -62,6 +63,24 @@ namespace Engine {
 			}
 		}
 
+		// 追加順に並んだ全Component。エディタとシーンのJSONが値を読み書きするために使う。
+		const std::vector<std::unique_ptr<Component::Component>>& GetComponents() const noexcept {
+			return m_components;
+		}
+
+		// エディタのヒエラルキーとシーンのJSONで使う名前と種類。
+		// 名前は1体ごと（「鬼A」「壁_012」）、種類はどの組み立て方で作ったか（"Enemy"、"Wall"）。
+		// どちらも空なら、エディタとJSONの対象にならない（自己検証用の箱など）。
+		void SetName(std::string name) { m_name = std::move(name); }
+		const std::string& GetName() const noexcept { return m_name; }
+		void SetKind(std::string kind) { m_kind = std::move(kind); }
+		const std::string& GetKind() const noexcept { return m_kind; }
+
+		// trueなら、Transformを他の値が決める（鬼は巡回路の最初の地点、カメラは主人公への追従）。
+		// エディタはTransformを直接動かさせず、JSONにもTransformを書かない。
+		void SetTransformDerived(bool derived) noexcept { m_isTransformDerived = derived; }
+		bool IsTransformDerived() const noexcept { return m_isTransformDerived; }
+
 		// 各処理はComponentの追加順、Uninitだけは依存関係を戻すため逆順で呼ぶ。
 		void Init() {};
 		void Update(float deltaTime);
@@ -109,5 +128,8 @@ namespace Engine {
 	private:
 		// unique_ptrの並びが更新順・描画順・逆順破棄の基準になる。
 		std::vector<std::unique_ptr<Component::Component>> m_components;
+		std::string m_name;
+		std::string m_kind;
+		bool m_isTransformDerived = false;
 	};
 } // namespace Engine

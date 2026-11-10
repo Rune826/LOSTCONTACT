@@ -13,6 +13,7 @@
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -261,6 +262,27 @@ namespace Game {
 					OutlineColor, text.c_str());
 			}
 			drawList->AddText(font, fontSize, position, m_ammo > 0 ? AmmoColor : EmptyAmmoColor, text.c_str());
+		}
+
+		void PlayerTranquilizer::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			int maxAmmo = m_maxAmmo;
+			if (visitor.Int("maxAmmo", "弾数", maxAmmo, 0, 20)) {
+				// 弾数を変えたら、残りの弾も同じ数へそろえる。
+				SetMaxAmmo(maxAmmo);
+			}
+			using Engine::Editor::ReflectFloat;
+			ReflectFloat(visitor, "range", "射程", m_range, { 100.0f, 3000.0f, "%.0f" }, [this](float value) { SetRange(value); });
+			ReflectFloat(visitor, "cooldownSeconds", "次に撃てるまでの秒数", m_cooldownSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetCooldownSeconds(value); });
+			ReflectFloat(visitor, "sleepSeconds", "眠らせる秒数", m_sleepSeconds, { 1.0f, 120.0f, "%.0f" }, [this](float value) { SetSleepSeconds(value); });
+			float shotRadius = m_shotNoiseRadius;
+			float impactRadius = m_impactNoiseRadius;
+			bool changed = visitor.Float("shotNoiseRadius", "発射音の半径", shotRadius, { 0.0f, 1000.0f, "%.0f" });
+			changed |= visitor.Float("impactNoiseRadius", "着弾音の半径", impactRadius, { 0.0f, 1000.0f, "%.0f" });
+			if (changed) {
+				SetNoiseRadii(shotRadius, impactRadius);
+			}
 		}
 	} // namespace Component
 } // namespace Game

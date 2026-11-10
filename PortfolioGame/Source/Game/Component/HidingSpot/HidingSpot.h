@@ -33,6 +33,10 @@ namespace Game {
 			float GetDistanceToFront(const Engine::Vector3& position) const noexcept;
 			float GetUseDistance() const noexcept { return m_useDistance; }
 
+			// 主人公が立つ位置と使える距離を、隠れ場所の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "HidingSpot"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			float m_frontDistance = 0.0f;

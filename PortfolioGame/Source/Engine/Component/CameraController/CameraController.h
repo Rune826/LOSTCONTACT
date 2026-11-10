@@ -57,6 +57,10 @@ namespace Engine {
 			// UIなどを2D描画するときの行列をRendererへ設定する。
 			void Apply2D() const;
 
+			// 画角と描画距離を、同じ種類のGameObjectで共通の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "CameraController"; }
+			void Reflect(Editor::PropertyVisitor& visitor) override;
+
 		private:
 			// 所有GameObjectからTransformを取得する。なければ自動で追加する。
 			void ResolveTransform();

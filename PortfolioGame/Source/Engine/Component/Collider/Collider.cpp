@@ -3,11 +3,35 @@
 #include <algorithm>
 
 #include "../Transform/Transform.h"
+#include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/ColliderManager/ColliderManager.h"
 
 namespace Engine {
 	namespace Component {
+		namespace {
+			const char* GetLayerName(CollisionLayer layer) noexcept
+			{
+				switch (layer) {
+				case CollisionLayer::Default: return "Default";
+				case CollisionLayer::Player: return "Player";
+				case CollisionLayer::Enemy: return "Enemy";
+				case CollisionLayer::Wall: return "Wall";
+				case CollisionLayer::Ground: return "Ground";
+				case CollisionLayer::Item: return "Item";
+				case CollisionLayer::Goal: return "Goal";
+				}
+				return "Unknown";
+			}
+		}
+
+		void Collider::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.Text("レイヤー", GetLayerName(m_layer));
+			visitor.Text("固定", m_isStatic ? "はい" : "いいえ");
+			visitor.Text("Trigger", m_isTrigger ? "はい" : "いいえ");
+		}
+
 		void Collider::Init()
 		{
 			// Managerの最初の境界同期から位置を取得できるよう、登録前にTransformを解決する。

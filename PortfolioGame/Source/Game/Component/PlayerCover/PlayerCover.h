@@ -70,6 +70,10 @@ namespace Game {
 			// （当たり判定の半径と、見た目のカバーで落ち着いた姿勢の広がりの大きい方）。
 			void GetBodyExtents(const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float& outFront, float& outBack) const noexcept;
 
+			// カバーに入る条件・動く速さ・体を出す距離を、主人公の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "PlayerCover"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			// 位置positionから向きdirectionへ、高さheightで壁を探す。見つかれば壁の外向きの水平な法線と距離を返す。
 			bool FindWall(

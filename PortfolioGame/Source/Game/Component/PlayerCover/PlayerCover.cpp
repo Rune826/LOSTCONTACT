@@ -9,6 +9,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -638,7 +639,7 @@ namespace Game {
 
 		void PlayerCover::DrawDebugUI()
 		{
-			// 実行中の状態確認と仮調整だけを行い、企画書の正式値は変更しない。
+			// 実行中の状態を表示するだけ。カバーの調整値は、シーンエディタのインスペクターから変える（Reflect）。
 			if (!Engine::DebugUI::BeginDebugPanel("主人公", "カバー")) {
 				return;
 			}
@@ -659,15 +660,30 @@ namespace Game {
 				GetBodyExtents(m_controller->GetCoverNormal(), m_controller->GetCoverFacing(), front, back);
 				ImGui::Text("体の前 %.1f / 後ろ %.1f（当たり判定の半径 %.1f）", front, back, m_playerRadius);
 			}
-			ImGui::Separator();
-			ImGui::SliderFloat("壁に沿う速さ", &m_sideSpeed, 0.0f, 200.0f, "%.1f");
-			ImGui::SliderFloat("端から出す距離", &m_leanDistance, 0.0f, 80.0f, "%.1f");
-			ImGui::SliderFloat("出す・戻す秒数", &m_leanSeconds, 0.02f, 1.0f, "%.2f");
-			ImGui::SliderFloat("壁へ届く距離", &m_reach, 0.0f, 60.0f, "%.1f");
-			ImGui::SliderFloat("押し続ける秒数", &m_pushSeconds, 0.0f, 1.0f, "%.2f");
-			ImGui::SliderAngle("壁へ向かう向きのずれ", &m_maxAngle, 1.0f, 89.0f);
-			ImGui::SliderFloat("角を回り込む速さ", &m_cornerSpeed, 20.0f, 600.0f, "%.0f");
 			Engine::DebugUI::EndDebugPanel();
+		}
+
+		void PlayerCover::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			float reach = m_reach;
+			float pushSeconds = m_pushSeconds;
+			float maxAngle = m_maxAngle;
+			bool enterChanged = visitor.Float("reach", "壁へ届く距離", reach, { 0.0f, 60.0f, "%.1f" });
+			enterChanged |= visitor.Float("pushSeconds", "押し続ける秒数", pushSeconds, { 0.0f, 1.0f, "%.2f" });
+			enterChanged |= visitor.Angle("maxAngle", "壁へ向かう向きのずれ", maxAngle, 1.0f, 89.0f);
+			if (enterChanged) {
+				SetEnterParameters(reach, pushSeconds, maxAngle);
+			}
+			Engine::Editor::ReflectFloat(visitor, "sideSpeed", "壁に沿う速さ", m_sideSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSideSpeed(value); });
+			float leanDistance = m_leanDistance;
+			float leanSeconds = m_leanSeconds;
+			bool leanChanged = visitor.Float("leanDistance", "端から出す距離", leanDistance, { 0.0f, 80.0f, "%.1f" });
+			leanChanged |= visitor.Float("leanSeconds", "出す・戻す秒数", leanSeconds, { 0.02f, 1.0f, "%.2f" });
+			if (leanChanged) {
+				SetLeanParameters(leanDistance, leanSeconds);
+			}
+			Engine::Editor::ReflectFloat(visitor, "cornerSpeed", "角を回り込む速さ", m_cornerSpeed, { 20.0f, 600.0f, "%.0f" }, [this](float value) { SetCornerSpeed(value); });
 		}
 	} // namespace Component
 } // namespace Game

@@ -6,6 +6,7 @@
 
 #include "../TextureRenderer/TextureRenderer.h"
 #include "../Transform/Transform.h"
+#include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/ModelManager/ModelManager.h"
 #include "../../Manager/ShaderManager/ShaderManager.h"
@@ -256,6 +257,19 @@ namespace Engine {
 			}
 
 			m_opacity = std::clamp(opacity, 0.0f, 1.0f);
+		}
+
+		void ModelRenderer::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Editor::PropertyScope::Kind);
+			const std::u8string modelPath = GetModelFilePath().generic_u8string();
+			visitor.Text("モデル", std::string(modelPath.begin(), modelPath.end()));
+			float opacity = m_opacity;
+			if (visitor.Float("opacity", "透明度", opacity, { 0.0f, 1.0f, "%.2f" })) {
+				SetOpacity(opacity);
+			}
+			visitor.Bool("hasDiffuseColorOverride", "色を置き換える", m_hasDiffuseColorOverride);
+			visitor.ColorValue("diffuseColorOverride", "置き換える色", m_diffuseColorOverride);
 		}
 
 		bool ModelRenderer::SetShaderOverride(

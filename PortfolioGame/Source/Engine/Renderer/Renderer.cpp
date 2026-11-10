@@ -31,6 +31,10 @@ namespace Engine {
 
     LIGHT Renderer::m_Light;
     Matrix4x4 Renderer::m_CurrentViewMatrix = Matrix4x4::Identity;
+    Matrix4x4 Renderer::m_CurrentProjectionMatrix = Matrix4x4::Identity;
+    Matrix4x4 Renderer::m_OverrideViewMatrix = Matrix4x4::Identity;
+    Matrix4x4 Renderer::m_OverrideProjectionMatrix = Matrix4x4::Identity;
+    bool Renderer::m_HasCameraOverride = false;
 
     //------------------------------------------------------------------------------
     // Renderer クラスの各関数の実装
@@ -382,8 +386,9 @@ namespace Engine {
     void Renderer::SetViewMatrix(Matrix4x4* ViewMatrix)
     {
 		// Cameraが作った行列をHLSLのViewBuffer(b1)へ渡す。
-        m_CurrentViewMatrix = *ViewMatrix;
-        Matrix4x4 mat = ViewMatrix->Transpose();
+        // エディタの自由カメラが上書きしている間は、渡された行列の代わりに上書きの行列を使う。
+        m_CurrentViewMatrix = m_HasCameraOverride ? m_OverrideViewMatrix : *ViewMatrix;
+        Matrix4x4 mat = m_CurrentViewMatrix.Transpose();
         m_DeviceContext->UpdateSubresource(m_ViewBuffer.Get(), 0, nullptr, &mat, 0, 0);
     }
 
@@ -391,10 +396,21 @@ namespace Engine {
      * @brief 任意のプロジェクション行列をシェーダーにセットします。
      * @param ProjectionMatrix 射影行列へのポインタ
      */
+    void Renderer::SetCameraOverride(const Matrix4x4& view, const Matrix4x4& projection)
+    {
+        m_OverrideViewMatrix = view;
+        m_OverrideProjectionMatrix = projection;
+        m_HasCameraOverride = true;
+        // Scene側にカメラが無くても描けるよう、その場でシェーダーへ送っておく。
+        SetViewMatrix(&m_OverrideViewMatrix);
+        SetProjectionMatrix(&m_OverrideProjectionMatrix);
+    }
+
     void Renderer::SetProjectionMatrix(Matrix4x4* ProjectionMatrix)
     {
 		// Cameraが作った行列をHLSLのProjectionBuffer(b2)へ渡す。
-        Matrix4x4 mat = ProjectionMatrix->Transpose();
+        m_CurrentProjectionMatrix = m_HasCameraOverride ? m_OverrideProjectionMatrix : *ProjectionMatrix;
+        Matrix4x4 mat = m_CurrentProjectionMatrix.Transpose();
         m_DeviceContext->UpdateSubresource(m_ProjectionBuffer.Get(), 0, nullptr, &mat, 0, 0);
     }
 

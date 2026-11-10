@@ -23,6 +23,10 @@ namespace Game {
 			// 暗転が終わり、リトライの案内を出しているか。RetryControllerの受付条件にも使う。
 			bool IsFadeComplete() const noexcept { return m_isVisible && m_opacity >= 1.0f; }
 
+			// 結果の表示が出るまでの秒数を、ステージ進行の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "StageResultOverlay"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			void DrawOverlay();
 

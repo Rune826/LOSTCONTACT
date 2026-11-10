@@ -2,7 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+#include <iterator>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -10,6 +11,7 @@
 #include "../PlayerController/PlayerController.h"
 #include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/DebugUI.h"
@@ -358,7 +360,7 @@ namespace Game {
 					shown = shown && weaponShown;
 				}
 				part.Renderer->SetActive(shown);
-				if (sleepColored != m_isSleepColored || !part.Renderer->HasDiffuseColorOverride()) {
+				if (sleepColored != m_isSleepColored || m_isPaletteDirty || !part.Renderer->HasDiffuseColorOverride()) {
 					Engine::Color color = m_palette.Get(part.ColorRole);
 					if (sleepColored) {
 						color = Engine::Color(color.x * SleepingColorScale, color.y * SleepingColorScale, color.z * SleepingColorScale, color.w);
@@ -371,6 +373,84 @@ namespace Game {
 			}
 			m_isSleepColored = sleepColored;
 			m_isWeaponShown = weaponShown;
+			m_isPaletteDirty = false;
+		}
+
+		void CharacterFigure::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			MotionTuning& t = m_tuning;
+			bool changed = visitor.Float("blendSeconds", "姿勢を混ぜる秒数", t.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
+			if (visitor.BeginGroup("カバー")) {
+				changed |= visitor.Float("coverCrouchDepth", "腰の深さ", t.CoverCrouchDepth, { 0.0f, 1.0f, "%.2f" });
+				changed |= visitor.Float("coverSpineForward", "体の前かがみ", t.CoverSpineForward, { -0.5f, 1.0f, "%.2f" });
+				changed |= visitor.Float("coverSpineSide", "壁への寄りかかり", t.CoverSpineSide, { -0.5f, 0.6f, "%.2f" });
+				changed |= visitor.Float("coverHeadDown", "頭を起こす", t.CoverHeadDown, { -0.5f, 0.8f, "%.2f" });
+				changed |= visitor.Float("coverHeadSide", "頭の傾き", t.CoverHeadSide, { -0.5f, 0.5f, "%.2f" });
+				changed |= visitor.Vec3("coverWallShoulder", "壁側の肩", t.CoverWallShoulder, { -2.5f, 2.5f, "%.2f" });
+				changed |= visitor.Float("coverWallElbow", "壁側のひじ", t.CoverWallElbow, { -2.5f, 0.0f, "%.2f" });
+				changed |= visitor.Vec3("coverFreeShoulder", "反対側の肩", t.CoverFreeShoulder, { -2.5f, 2.5f, "%.2f" });
+				changed |= visitor.Float("coverFreeElbow", "反対側のひじ", t.CoverFreeElbow, { -2.5f, 0.0f, "%.2f" });
+				visitor.EndGroup();
+			}
+			if (visitor.BeginGroup("しゃがみ")) {
+				changed |= visitor.Float("crouchThigh", "もも", t.CrouchThigh, { -2.0f, 0.0f, "%.2f" });
+				changed |= visitor.Float("crouchKnee", "ひざ", t.CrouchKnee, { 0.0f, 2.8f, "%.2f" });
+				changed |= visitor.Float("crouchSpine", "体の前かがみ", t.CrouchSpine, { -0.5f, 1.5f, "%.2f" });
+				changed |= visitor.Float("crouchHead", "頭", t.CrouchHead, { -1.0f, 0.5f, "%.2f" });
+				changed |= visitor.Float("crouchShoulder", "肩", t.CrouchShoulder, { -1.5f, 0.5f, "%.2f" });
+				changed |= visitor.Float("crouchElbow", "ひじ", t.CrouchElbow, { -1.5f, 0.5f, "%.2f" });
+				visitor.EndGroup();
+			}
+			if (visitor.BeginGroup("歩き・走り")) {
+				changed |= visitor.Float("standSpine", "立ちの前傾", t.StandSpine, { -0.3f, 0.5f, "%.2f" });
+				changed |= visitor.Float("runLean", "走りの前傾", t.RunLean, { 0.0f, 0.8f, "%.2f" });
+				changed |= visitor.Float("walkCycleLength", "歩きの周期の距離", t.WalkCycleLength, { 10.0f, 200.0f, "%.0f" });
+				changed |= visitor.Float("runCycleLength", "走りの周期の距離", t.RunCycleLength, { 10.0f, 300.0f, "%.0f" });
+				changed |= visitor.Float("crouchCycleLength", "しゃがみの周期の距離", t.CrouchCycleLength, { 10.0f, 200.0f, "%.0f" });
+				changed |= visitor.Float("walkThighSwing", "ももの振り（歩き）", t.WalkThighSwing, { 0.0f, 1.5f, "%.2f" });
+				changed |= visitor.Float("runThighSwing", "ももの振り（走り）", t.RunThighSwing, { 0.0f, 1.5f, "%.2f" });
+				changed |= visitor.Float("crouchThighSwing", "ももの振り（しゃがみ）", t.CrouchThighSwing, { 0.0f, 1.5f, "%.2f" });
+				changed |= visitor.Float("walkKneeSwing", "ひざの振り（歩き）", t.WalkKneeSwing, { 0.0f, 2.5f, "%.2f" });
+				changed |= visitor.Float("runKneeSwing", "ひざの振り（走り）", t.RunKneeSwing, { 0.0f, 2.5f, "%.2f" });
+				changed |= visitor.Float("crouchKneeSwing", "ひざの振り（しゃがみ）", t.CrouchKneeSwing, { 0.0f, 2.5f, "%.2f" });
+				changed |= visitor.Float("walkArmSwing", "腕の振り（歩き）", t.WalkArmSwing, { 0.0f, 1.5f, "%.2f" });
+				changed |= visitor.Float("runArmSwing", "腕の振り（走り）", t.RunArmSwing, { 0.0f, 1.5f, "%.2f" });
+				changed |= visitor.Float("crouchArmSwing", "腕の振り（しゃがみ）", t.CrouchArmSwing, { 0.0f, 1.5f, "%.2f" });
+				visitor.EndGroup();
+			}
+			if (changed) {
+				// 姿勢の値が変わったら、カバーで体が壁の陰に入る広がりを測り直す。
+				m_isCoverExtentDirty = true;
+			}
+
+			if (visitor.BeginGroup("色")) {
+				// 色分けの名前（JSONのキー）と表示名。並びはHumanFigure::Roleと同じ。
+				struct RoleName {
+					const char* Key;
+					const char* Label;
+				};
+				static constexpr RoleName RoleNames[] = {
+					{ "colorSkin", "頭" }, { "colorTorso", "胴" }, { "colorPelvis", "腰" }, { "colorArm", "腕" },
+					{ "colorHand", "手" }, { "colorLeg", "脚" }, { "colorFoot", "靴" }, { "colorAccent", "ゴーグル" },
+					{ "colorHorn", "角" }, { "colorEyes", "目" }, { "colorWeapon", "麻酔銃" }, { "colorFace", "顔" } };
+				static_assert(std::size(RoleNames) == std::tuple_size_v<decltype(Palette::Colors)>);
+				bool paletteChanged = false;
+				for (std::size_t role = 0; role < std::size(RoleNames); ++role) {
+					// この人型が持つ部位の色だけを出す（主人公に角の色は出さない）。
+					const bool isUsed = std::any_of(m_parts.begin(), m_parts.end(), [role](const PartRenderer& part) {
+						return static_cast<std::size_t>(part.ColorRole) == role;
+					});
+					if (isUsed) {
+						paletteChanged |= visitor.ColorValue(RoleNames[role].Key, RoleNames[role].Label, m_palette.Colors[role]);
+					}
+				}
+				visitor.EndGroup();
+				if (paletteChanged) {
+					m_isPaletteDirty = true;
+					ApplyColors();
+				}
+			}
 		}
 
 		void CharacterFigure::DrawDebugUI()
@@ -387,68 +467,9 @@ namespace Game {
 					const CoverExtent low = GetCoverExtent(true, true);
 					ImGui::Text("カバーの体の広がり 前 %.1f・後ろ %.1f（しゃがみ 前 %.1f・後ろ %.1f）", high.Front, high.Back, low.Front, low.Back);
 				}
-				DrawTuningUI();
 				Engine::DebugUI::EndDebugPanel();
 			}
 		}
 
-		void CharacterFigure::DrawTuningUI()
-		{
-			// 実行中の仮調整だけを行う（終了すると初期値に戻る）。採用する値は企画書・コードへ反映する。
-			if (!ImGui::TreeNode("動きの調整")) {
-				return;
-			}
-			MotionTuning& t = m_tuning;
-			// 値が変わった時だけ、カバーの体の広がりを測り直す。スライダー・「初期値に戻す」のどれで変えても拾えるよう、
-			// 窓を描く前後の値を丸ごと比べる（MotionTuningはfloatだけを並べた型）。
-			static_assert(std::is_trivially_copyable_v<MotionTuning>);
-			const MotionTuning before = t;
-			if (ImGui::Button("初期値に戻す")) {
-				t = MotionTuning{};
-			}
-			ImGui::SliderFloat("姿勢を混ぜる秒数", &t.BlendSeconds, 0.01f, 0.5f, "%.2f");
-			if (ImGui::TreeNode("カバー")) {
-				ImGui::SliderFloat("腰の深さ", &t.CoverCrouchDepth, 0.0f, 1.0f, "%.2f");
-				ImGui::SliderFloat("体の前かがみ", &t.CoverSpineForward, -0.5f, 1.0f, "%.2f");
-				ImGui::SliderFloat("壁への寄りかかり", &t.CoverSpineSide, -0.5f, 0.6f, "%.2f");
-				ImGui::SliderFloat("頭を起こす", &t.CoverHeadDown, -0.5f, 0.8f, "%.2f");
-				ImGui::SliderFloat("頭の傾き", &t.CoverHeadSide, -0.5f, 0.5f, "%.2f");
-				ImGui::SliderFloat3("壁側の肩", &t.CoverWallShoulder.x, -2.5f, 2.5f, "%.2f");
-				ImGui::SliderFloat("壁側のひじ", &t.CoverWallElbow, -2.5f, 0.0f, "%.2f");
-				ImGui::SliderFloat3("反対側の肩", &t.CoverFreeShoulder.x, -2.5f, 2.5f, "%.2f");
-				ImGui::SliderFloat("反対側のひじ", &t.CoverFreeElbow, -2.5f, 0.0f, "%.2f");
-				ImGui::TreePop();
-			}
-			if (ImGui::TreeNode("しゃがみ")) {
-				ImGui::SliderFloat("もも", &t.CrouchThigh, -2.0f, 0.0f, "%.2f");
-				ImGui::SliderFloat("ひざ", &t.CrouchKnee, 0.0f, 2.8f, "%.2f");
-				ImGui::SliderFloat("体の前かがみ##crouch", &t.CrouchSpine, -0.5f, 1.5f, "%.2f");
-				ImGui::SliderFloat("頭", &t.CrouchHead, -1.0f, 0.5f, "%.2f");
-				ImGui::SliderFloat("肩", &t.CrouchShoulder, -1.5f, 0.5f, "%.2f");
-				ImGui::SliderFloat("ひじ", &t.CrouchElbow, -1.5f, 0.5f, "%.2f");
-				ImGui::TreePop();
-			}
-			if (ImGui::TreeNode("歩き・走り")) {
-				ImGui::SliderFloat("立ちの前傾", &t.StandSpine, -0.3f, 0.5f, "%.2f");
-				ImGui::SliderFloat("走りの前傾", &t.RunLean, 0.0f, 0.8f, "%.2f");
-				ImGui::SliderFloat("歩きの周期の距離", &t.WalkCycleLength, 10.0f, 200.0f, "%.0f");
-				ImGui::SliderFloat("走りの周期の距離", &t.RunCycleLength, 10.0f, 300.0f, "%.0f");
-				ImGui::SliderFloat("しゃがみの周期の距離", &t.CrouchCycleLength, 10.0f, 200.0f, "%.0f");
-				ImGui::SliderFloat("ももの振り（歩き）", &t.WalkThighSwing, 0.0f, 1.5f, "%.2f");
-				ImGui::SliderFloat("ももの振り（走り）", &t.RunThighSwing, 0.0f, 1.5f, "%.2f");
-				ImGui::SliderFloat("ももの振り（しゃがみ）", &t.CrouchThighSwing, 0.0f, 1.5f, "%.2f");
-				ImGui::SliderFloat("ひざの振り（歩き）", &t.WalkKneeSwing, 0.0f, 2.5f, "%.2f");
-				ImGui::SliderFloat("ひざの振り（走り）", &t.RunKneeSwing, 0.0f, 2.5f, "%.2f");
-				ImGui::SliderFloat("ひざの振り（しゃがみ）", &t.CrouchKneeSwing, 0.0f, 2.5f, "%.2f");
-				ImGui::SliderFloat("腕の振り（歩き）", &t.WalkArmSwing, 0.0f, 1.5f, "%.2f");
-				ImGui::SliderFloat("腕の振り（走り）", &t.RunArmSwing, 0.0f, 1.5f, "%.2f");
-				ImGui::SliderFloat("腕の振り（しゃがみ）", &t.CrouchArmSwing, 0.0f, 1.5f, "%.2f");
-				ImGui::TreePop();
-			}
-			if (std::memcmp(&before, &t, sizeof(MotionTuning)) != 0) {
-				m_isCoverExtentDirty = true;
-			}
-			ImGui::TreePop();
-		}
 	} // namespace Component
 } // namespace Game

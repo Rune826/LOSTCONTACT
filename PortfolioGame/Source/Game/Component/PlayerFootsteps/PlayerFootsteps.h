@@ -42,6 +42,10 @@ namespace Game {
 			// 足音を鳴らそうとした回数（消音中も数える）。自己検証で間隔を確かめるのに使う。
 			std::uint64_t GetStepCount() const noexcept { return m_stepCount; }
 
+			// 足音の届く半径・間隔・音量を、主人公の調整値として出す。
+			const char* GetTypeName() const noexcept override { return "PlayerFootsteps"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
 		private:
 			void DrawDebugUI();
 

@@ -37,6 +37,11 @@ namespace Engine {
 				);
 			}
 
+			// 生成順に並んだ全GameObject（非所有）。エディタのヒエラルキーが一覧を作るために使う。
+			const std::vector<GameObject*>& GetGameObjects() const noexcept {
+				return m_gameObjects;
+			}
+
 			// GameObject一覧を全て削除
 			void ClearGameObjects() {
 				m_gameObjects.clear();

@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "../StageFlow/StageFlow.h"
+#include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/DebugUI.h"
@@ -152,6 +153,12 @@ namespace Game {
 
 			ImGui::PopStyleColor();
 			ImGui::PopStyleVar(3);
+		}
+
+		void StageResultOverlay::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.Float("fadeDuration", "結果が出るまでの秒数", m_fadeDuration, { 0.0f, 3.0f, "%.2f" });
 		}
 	} // namespace Component
 } // namespace Game
