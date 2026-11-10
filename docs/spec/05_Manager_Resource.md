@@ -227,10 +227,11 @@ flowchart LR
   ```
 
   キー型は **`std::wstring`**（`std::string` ではない）。
-  `CreateKey()`（`ModelManager.cpp:94-105`）が `ResolvePathForKey()` の結果を `wstring` にし、
-  全文字を `std::towlower` で小文字化する。
+  `CreateKey()` は共通の `Engine::MakeResourceKey`（`Utility/ResourcePath`）を呼ぶ。下のパス解決の結果を `wstring` にし、
+  全文字を `std::towlower` で小文字化する。モデル・テクスチャ・エフェクト・音の 4 つの Manager が同じ関数を使う
+  （以前は 3 つの Manager に同じ関数が複写され、音だけ実在確認と読み替えをしていなかった）。
 
-- **パス解決の 3 段フォールバック**（`ResolvePathForKey`、`ModelManager.cpp:12-33`）
+- **パス解決の 3 段フォールバック**（`ResourcePath.cpp` の `ResolvePathForKey`）
   1. `exists(filePath)` なら `weakly_canonical(filePath)`
   2. 相対パスなら `current_path() / "PortfolioGame" / filePath` を試す
      （**ソリューション直下から起動した場合の救済**）
@@ -627,4 +628,4 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - 個体ごとに変えたい描画パラメータは、共有 `MaterialResource` を書き換えず
   `MaterialData` のコピーへ差し込む（`ModelRenderer::Draw` の方式に合わせる）。
 - Resource 層のエラーは例外を投げず `bool` + `GetLastError()` を返す。
-  `Renderer` だけ `throw std::runtime_error` なので混ぜない。
+  `Renderer::Init` も `bool` を返す（以前は例外を投げていた）。

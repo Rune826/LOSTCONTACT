@@ -218,7 +218,6 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - `bool SetPerspective(float fov, float nearPlane, float farPlane)` /
     `GetFieldOfView()` / `GetNearPlane()` / `GetFarPlane()`
   - `const Matrix4x4& GetViewMatrix()` / `GetProjectionMatrix()`
-  - `void Apply2D() const`
 - **既定値**（`CameraController.h:72-75`）
 
   | パラメータ | 既定値 |
