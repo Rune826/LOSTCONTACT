@@ -17,6 +17,12 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `CameraController` | 78 / 194 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
+| `DirectionalLight` | 33 / 78 | `Renderer` の平行光源を、インスペクターと保存データから調整する（→ [13](13_シーンエディタと保存データ.md#directionallightsourceenginecomponentdirectionallight--33--78-行)） | − |
+
+`Transform` / `ModelRenderer` / `CameraController` / `DirectionalLight` と Collider 3 種は、`GetTypeName` と `Reflect` を持ち、
+シーンエディタのインスペクターと保存データ（JSON）に出る（→ [13 Reflect](13_シーンエディタと保存データ.md)）。
+`Transform` の位置・回転・拡大率は 1 体ごとの置き方、`ModelRenderer` の透明度・色の置き換えと `CameraController` の画角・描画距離は種類ごとの調整値。
+Collider は表示だけ（大きさは `Transform` の拡大率で変える）。行数は対象コミット時点のもの。
 
 ---
 
