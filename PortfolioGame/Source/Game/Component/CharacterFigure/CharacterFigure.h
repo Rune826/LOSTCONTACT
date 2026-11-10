@@ -64,15 +64,15 @@ namespace Game {
 				float CrouchShoulder = -0.35f;
 				float CrouchElbow = -0.5f;
 				// カバー中に腰を落とす深さ（しゃがみを1とした割合）と、体・頭の前かがみ、壁の側への寄りかかり。
-				float CoverCrouchDepth = 0.6f;
-				float CoverSpineForward = 0.15f;
-				float CoverSpineSide = 0.18f;
-				float CoverHeadDown = 0.12f;
+				float CoverCrouchDepth = 0.3f;
+				float CoverSpineForward = 0.1f;
+				float CoverSpineSide = 0.1f;
+				float CoverHeadDown = 0.1f;
 				float CoverHeadSide = 0.1f;
 				// 壁に手を付ける腕と、前へ下ろす腕の肩・ひじ（右腕の値。左腕は左右を反転して使う）。
-				Engine::Vector3 CoverWallShoulder = Engine::Vector3(-0.95f, 0.0f, 0.3f);
-				float CoverWallElbow = -1.3f;
-				Engine::Vector3 CoverFreeShoulder = Engine::Vector3(-0.35f, 0.0f, -0.05f);
+				Engine::Vector3 CoverWallShoulder = Engine::Vector3(-0.5f, -1.5f, 0.75f);
+				float CoverWallElbow = -0.09f;
+				Engine::Vector3 CoverFreeShoulder = Engine::Vector3(-0.25f, 0.0f, -0.05f);
 				float CoverFreeElbow = -0.7f;
 			};
 

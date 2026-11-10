@@ -98,7 +98,8 @@ namespace Game {
 			constexpr float CornerPositionTolerance = 1.5f;
 			constexpr float CoverLeanCheckSeconds = 0.4f;
 			// 企画書「カバー（初版の値）」：カバー中は腰を落とす（見た目の背丈が立ちの90より低い）。
-			constexpr float CoverMaxFigureHeight = 80.0f;
+			// 立ちの背丈の許容（90 ± 2）より確かに低いことを見る（腰の深さ0.3で約85）。
+			constexpr float CoverMaxFigureHeight = 87.0f;
 			constexpr float CoverMinFigureHeight = 55.0f;
 			// 向きを変える間に、壁の方（北）を向いてよい上限（正面と北の内積）。
 			constexpr float CoverTurnMaxWallFacing = 0.1f;
