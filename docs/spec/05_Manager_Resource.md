@@ -215,7 +215,7 @@ flowchart LR
   `Clear()` / `GetModelCount()` / `GetClipCount()`
 - **キャッシュ**: `m_models` と `m_clips` の 2 つの `unordered_map<wstring, shared_ptr<...>>`。キーは `MakeResourceKey`（ほかの Manager と同じ）。
 - **依存**: `SkinnedModelResource` / `AnimationClipResource` / `Utility/ResourcePath`
-- **被参照**: `SkinnedModelRenderer::Init`（`LoadModel`）、`Prefab::CreateCharacterPreview`（`LoadClip`）、`Game::Uninit`（`Clear`）
+- **被参照**: `SkinnedModelRenderer::Init`（`LoadModel`）、`CharacterPrefabs.cpp` の `LoadMotion` と `CreateCharacterPreview`（`LoadClip`）、`Game::Uninit`（`Clear`）
 - **設計意図 / 注意点**: スキンモデルは材質の画像を `TextureManager` 経由で共有するので、`Game::Uninit` では `TextureManager` より先に `Clear()` する。
   重複回避は読み込み前のキーの 1 段だけ（`TextureManager` と同じ）。
 
@@ -229,7 +229,7 @@ flowchart LR
   - `std::shared_ptr<Resource::ModelResource> Get(const std::filesystem::path&) const`
   - `std::shared_ptr<Resource::ModelResource> CreateFromMeshData(name, vertices, indices)`:
     プログラムで作った頂点・インデックスからモデルを作り、`name` を管理キーにして共有する（同じ名前が既にあればそれを返す）。
-    名前はファイルでなくてよい（人型の部位は `Generated/HumanFigure/...`）。`Clear()` でファイルのモデルと一緒に解放される
+    名前はファイルでなくてよい（人型の足元の影は `Generated/CharacterShadow`）。`Clear()` でファイルのモデルと一緒に解放される
   - `bool Contains(const std::filesystem::path&) const`
   - `void Unload(const std::filesystem::path&)` / `void Clear() noexcept`
   - `std::size_t GetCount() const noexcept` / `const std::string& GetLastError() const noexcept`
@@ -256,10 +256,10 @@ flowchart LR
      `resolvedKey` を作り直して再検索。ヒットすれば新規 Resource を捨てて既存を返す
 - **`Unload` は `erase` のみ。** 利用側が `shared_ptr` を持っていれば GPU リソースは延命される
   （`ModelManager.cpp:83` のコメント）。
-- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）、`GameScene` の `AddCharacterFigure`（`CreateFromMeshData`）
+- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）、`CharacterPrefabs.cpp` の `GetShadowDiscModel`（`CreateFromMeshData`）
 - **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
   - `Assets/Models/SampleCube.obj`（隠れ場所・物陰の箱・目標地点、`GameScene.cpp` の `PlayerModelPath`）
-  - 人型の部位と影（`CreateFromMeshData`、名前 `Generated/HumanFigure/body_0`〜`body_14`・`player_*`・`oni_*`・`shadow`）
+  - 人型の足元の影の円盤（`CreateFromMeshData`、名前 `Generated/CharacterShadow`。全員で共有）
   - `Assets/BuildingKit/FBX/` + ファイル名（`CreateKitPiece`）。
     実値は `wall.fbx` / `wall-window-square.fbx` / `floor.fbx` / `column-thin.fbx` の **4 種のみ**
 

@@ -116,7 +116,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    `m_poseOffset` は補正回転で向きをそろえた後の GameObject ローカル空間（+Z = 前）で掛かるため、
    前傾・旋回傾き・伸縮・上下の揺れをモデルの元の向きを気にせず書ける。
    Transform・Collider・カメラには影響せず、`Uninit()` で Identity に戻る。
-   主人公と鬼の人型は、部位ごとの `ModelRenderer` へ `CharacterFigure` が毎フレーム「関節の行列 × 縮尺」を設定して動かしている
+   人型が構えた時に持つ麻酔銃は、`CharacterFigure` が毎フレーム「銃の形 × 持ち方 × 右手の骨の行列 × 縮尺」を設定して手に付けている
    （Transform の Scale は 1 のまま）。1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、人型は 1 体で 17〜19 個を持つ。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
 3. **毎 Draw で `m_owner->GetComponent<TextureRenderer>()` を取り直す**（`ModelRenderer.cpp:89-91`）。
@@ -179,7 +179,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   `Renderer::SetBoneMatrices` でスキン行列を b5 へ → メッシュごとに、材質の画像を t0 へ Bind（無ければ `Unbind`）、
   `MaterialData` へ色と透明度を差し込んで b3 へ、`DrawIndexed`。
 - **依存**: `AnimationManager`（モデル）/ `ShaderManager` / `Renderer` / `Transform` / `TextureResource`
-- **被参照**: `Animator`（`SetSkinMatrices`）、`Prefab::CreateCharacterPreview`
+- **被参照**: `Animator`（`SetSkinMatrices`）、`Game::Component::CharacterFigure`（縮尺・表示・暗くする色）、`CharacterPrefabs.cpp`
 - **設計意図 / 注意点**:
   - 材質の画像はモデルが材質ごとに持つので、`ModelRenderer` と違って `TextureRenderer` は要らない（1 体に画像が 2〜3 枚ある）。
   - `GetTypeName` を持たないので、インスペクターと保存データには出ない。
@@ -207,10 +207,12 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **レイヤー**: `AddLayer("mixamorig:Spine")` のように骨を渡すと、その骨から先（子孫）だけを別のクリップで上書きできる
   （歩きながら上半身だけ構える、など）。足した直後の重みは 0。レイヤー 0 の重みは常に 1。
 - **依存**: `SkinnedModelRenderer` / `SkinnedModelResource` / `AnimationClipResource`
-- **被参照**: `Game::Component::CharacterPreview`、`Prefab::CreateCharacterPreview`
+- **被参照**: `Game::Component::CharacterFigure`（プレイヤーと警備兵）、`Game::Component::CharacterPreview`
 - **設計意図 / 注意点**:
-  - **`SkinnedModelRenderer` の後に追加する**（`Init` でモデルを受け取る）。押し戻し後の状態で決めた動きを映すため `LateUpdate` で動くので、
-    どのクリップを再生するか `LateUpdate` で決める Component は、`Animator` より先に追加する。
+  - **`SkinnedModelRenderer` の後に追加する**（`Init` でモデルを受け取る）。押し戻し後の状態で決めた動きを映すため `LateUpdate` で動く。
+    どのクリップを再生するか `LateUpdate` で決める Component を `Animator` より先に追加すれば、同じフレームに反映される。
+    `CharacterFigure` は骨の位置（頭の高さ・右手）を読むので `Animator` の**後**に追加している。クリップの切り替えが 1 フレーム遅れる代わりに、
+    そのフレームの骨の行列を読めるので、手に持たせた物が手とずれない。
   - 切り替えは「直前の姿勢の 1 枚」から混ぜる方式で、前のクリップは切り替え中に進まない。0.1〜0.3 秒の切り替えでは気にならないが、
     長い切り替えでは前の動きが止まって見える。途中で何度切り替えても、その時に見えている姿勢から始まるので姿勢は飛ばない。
   - `GetBoneModelMatrix` はモデルの座標（`ModelOffset` と `Transform` を掛ける前）。手に物を持たせる時は
