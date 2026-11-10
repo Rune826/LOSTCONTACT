@@ -48,7 +48,7 @@ namespace Game {
 			constexpr float CoverReach = 12.0f;
 			constexpr float CoverPushSeconds = 0.2f;
 			constexpr float CoverMaxAngleDegrees = 35.0f;
-			constexpr float CoverSideSpeed = 40.0f;
+			constexpr float CoverSideSpeed = 60.0f;
 			// 壁の端で構えた時に体を出す距離（体の幅30と少し）と、出す・戻すのにかける秒数（構えの視点の切り替えと同じ）。
 			constexpr float CoverLeanDistance = 32.0f;
 			constexpr float CoverLeanSeconds = 0.15f;

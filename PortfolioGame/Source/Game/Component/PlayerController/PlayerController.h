@@ -134,9 +134,9 @@ namespace Game {
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;
 			Engine::Component::Collider* m_playerCollider = nullptr;
-			float m_moveSpeed = 60.0f;
-			float m_runSpeed = 110.0f;
-			float m_crouchSpeed = 30.0f;
+			float m_moveSpeed = 90.0f;
+			float m_runSpeed = 240.0f;
+			float m_crouchSpeed = 60.0f;
 			float m_turnSpeed = Engine::PI * 3.0f; // 1秒あたり540度。
 			float m_surfaceNormalThreshold = 0.7f;
 			float m_gravityAcceleration = 70.0f;
@@ -155,7 +155,7 @@ namespace Game {
 			Engine::Vector3 m_coverNormal = Engine::Vector3::Zero;
 			Engine::Vector3 m_coverFacing = Engine::Vector3::Zero;
 			bool m_isCoverMovementLocked = false;
-			float m_coverSideSpeed = 40.0f;
+			float m_coverSideSpeed = 60.0f;
 			Engine::Vector3 m_moveInputDirection = Engine::Vector3::Zero;
 			// キーボードの代わりに使う移動入力。
 			bool m_hasScriptedInput = false;

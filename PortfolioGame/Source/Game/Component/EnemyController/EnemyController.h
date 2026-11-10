@@ -155,8 +155,8 @@ namespace Game {
 			std::uint32_t m_patrolBlockedCount = 0;
 			float m_baseHeight = 0.0f;		// 足元の高さ。押し合いで上下へずれないよう毎フレーム戻す。
 
-			float m_patrolSpeed = 40.0f;
-			float m_chaseSpeed = 70.0f;
+			float m_patrolSpeed = 65.0f;
+			float m_chaseSpeed = 120.0f;
 			float m_turnSpeed = DirectX::XMConvertToRadians(270.0f);
 			float m_waitSeconds = 1.0f;
 			float m_chaseStopDistance = 35.0f;

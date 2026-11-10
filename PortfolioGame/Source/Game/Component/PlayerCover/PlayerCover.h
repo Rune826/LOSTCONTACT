@@ -110,7 +110,7 @@ namespace Game {
 			float m_reach = 12.0f;
 			float m_pushSeconds = 0.2f;
 			float m_maxAngle = DirectX::XMConvertToRadians(35.0f);
-			float m_sideSpeed = 40.0f;
+			float m_sideSpeed = 60.0f;
 			float m_leanDistance = 32.0f;
 			float m_leanSeconds = 0.15f;
 

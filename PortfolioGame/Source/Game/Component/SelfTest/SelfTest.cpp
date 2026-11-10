@@ -47,9 +47,9 @@ namespace Game {
 			constexpr float SpecFarFillSeconds = 2.0f;
 			constexpr float SpecCrouchMultiplier = 0.5f;
 			constexpr float SpecRunMultiplier = 1.5f;
-			constexpr float SpecWalkSpeed = 60.0f;
-			constexpr float SpecRunSpeed = 110.0f;
-			constexpr float SpecCrouchSpeed = 30.0f;
+			constexpr float SpecWalkSpeed = 90.0f;
+			constexpr float SpecRunSpeed = 240.0f;
+			constexpr float SpecCrouchSpeed = 60.0f;
 			constexpr float SpecWalkNoiseRadius = 100.0f;
 			constexpr float SpecRunNoiseRadius = 250.0f;
 			constexpr float SpecWalkStepInterval = 0.5f;
@@ -74,7 +74,7 @@ namespace Game {
 			// 背中と壁の隙間は、胴の高さから北へ飛ばしたレイで壁の面を測って確かめる。
 			const Engine::Vector3 CoverStartPosition(150.0f, 0.0f, 195.0f);
 			constexpr float SpecCoverPushSeconds = 0.2f;
-			constexpr float SpecCoverSideSpeed = 40.0f;
+			constexpr float SpecCoverSideSpeed = 60.0f;
 			constexpr float CoverEarlyCheckSeconds = 0.1f;
 			constexpr float CoverEnteredCheckSeconds = 0.7f;
 			constexpr float CoverGapTolerance = 2.0f;
@@ -319,12 +319,12 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
 			} });
 			// 速さは、鬼を部屋の隅で壁へ向けて止め、主人公をX=300の列で北へ1秒動かして測る。
-			m_cases.push_back({ "歩く速さ60", CaseKind::Speed, [this]() {
+			m_cases.push_back({ "歩く速さ90", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecWalkSpeed, SpecWalkSpeed * 0.05f });
-			m_cases.push_back({ "走る速さ110", CaseKind::Speed, [this]() {
+			m_cases.push_back({ "走る速さ240", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
@@ -344,7 +344,7 @@ namespace Game {
 				PlacePlayer(CoverNearEdgeStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, CoverNearEdgeLateralInput, false, true);
 			} });
-			m_cases.push_back({ "カバー中は壁に沿って毎秒40で進む向きを向いて動き、足音を出さず、体が全部隠れる所で止まる", CaseKind::CoverSlide, [this]() {
+			m_cases.push_back({ "カバー中は壁に沿って毎秒60で進む向きを向いて動き、足音を出さず、体が全部隠れる所で止まる", CaseKind::CoverSlide, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecCoverSideSpeed, SpecCoverSideSpeed * 0.05f });
@@ -383,7 +383,7 @@ namespace Game {
 				PlacePlayer(CornerOuterStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.3f, false, true);
 			} });
-			m_cases.push_back({ "しゃがみの速さ30", CaseKind::Speed, [this]() {
+			m_cases.push_back({ "しゃがみの速さ60", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
