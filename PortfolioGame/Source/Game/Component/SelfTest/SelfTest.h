@@ -62,6 +62,8 @@ namespace Game {
 			explicit SelfTest(Targets targets) noexcept;
 
 			void Init() override;
+			// Eキーで隠れるのと同じ時（Updateの中、主人公のLateUpdateより前）に頼まれた操作をする。
+			void Update(float deltaTime) override;
 			void LateUpdate(float deltaTime) override;
 			void Uninit() override;
 
@@ -91,6 +93,7 @@ namespace Game {
 				SoundAsset,		// 足音のWAVを読み込め、音声の出力先も作れていることを確かめる（鳴らさない）。
 				HideEnter,		// 隠れ場所の正面で隠れられることを確かめる。
 				HideTooFar,		// 隠れ場所から遠いと隠れられないことを確かめる。
+				HideFromCover,	// 隠れ場所にカバーしたまま隠れても、正面に立って隠れる（カバーの位置へ戻されない）ことを確かめる。
 				HideExitSeen,	// 隠れ場所から出ると正面に姿が戻り、また鬼に見つかることを確かめる。
 				HideSeenEntering,	// 隠れる瞬間を見ていた鬼には、すぐ見つかることを確かめる。
 				HideEnterMoment,	// 見られたかは、前のフレームではなく隠れるその瞬間の視線で決まることを確かめる。
@@ -162,6 +165,7 @@ namespace Game {
 			int m_investigateRetargets = 0;
 			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
 			bool m_toggleResult = false;
+			bool m_isToggleInUpdateRequested = false;	// 次のUpdateで隠れ場所に出入りする（Eキーと同じ時）
 			bool m_isEarlyFireBlocked = false;	// 発射の間隔の少し手前で、撃てなかったか
 			bool m_sawChase = false;
 			// 麻酔銃の項目。カメラの向き、撃つ前の発射回数と時刻、眠りの記録。

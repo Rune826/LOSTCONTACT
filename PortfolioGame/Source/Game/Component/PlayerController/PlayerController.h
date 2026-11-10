@@ -109,6 +109,13 @@ namespace Game {
 			const Engine::Vector3& GetCoverFacing() const noexcept { return m_coverFacing; }
 			// trueの間はカバー中でも動かない（端から体を出して構えている間など）。
 			void SetCoverMovementLocked(bool locked) noexcept { m_isCoverMovementLocked = locked; }
+			// カバー中に、壁に沿う速さだけを変える（0以上の有限値だけ受け付ける）。
+			void SetCoverSideSpeed(float speed) noexcept
+			{
+				if (std::isfinite(speed) && speed >= 0.0f) {
+					m_coverSideSpeed = speed;
+				}
+			}
 			// 直前のUpdateで入力された移動の向き（世界の水平で長さ1）。入力が無ければ0。カバーの出入りの判定に使う。
 			const Engine::Vector3& GetMoveInputDirection() const noexcept { return m_moveInputDirection; }
 

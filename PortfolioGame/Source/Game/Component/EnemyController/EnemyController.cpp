@@ -16,6 +16,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../Prefab/PrefabSettings.h"
 
 namespace Game {
 	namespace Component {
@@ -36,13 +37,13 @@ namespace Game {
 			constexpr float SearchWallMargin = 30.0f;
 			constexpr float SearchMinDistance = 30.0f;
 			// 壁を調べるレイの高さ（足元から）。主人公の胴と同じくらいの高さで通れるかを見る。
-			constexpr float SearchRayHeight = 45.0f;
+			constexpr float SearchRayHeight = Prefab::PlayerChestHeight;
 			constexpr Engine::LayerMask SearchBlockMask =
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
 			// 見回しでは、立ち止まった時の正面から左右へこの角度まで首を振る。
 			constexpr float LookSweepAngle = Engine::PI / 3.0f;	// 60度
 			// 眠った仲間へ視線を通す高さ（足元から）。体の真ん中あたり。
-			constexpr float SleepingAllySightHeight = 45.0f;
+			constexpr float SleepingAllySightHeight = Prefab::PlayerChestHeight;
 			// 眠った仲間を調べに行く時は、体に触れる手前（自分の側へこの距離）を目指す。
 			constexpr float SleepingAllyInspectOffset = 40.0f;
 
@@ -82,6 +83,8 @@ namespace Game {
 			ResolveComponents();
 			if (!m_transform || !m_vision) {
 				Engine::LogError("EnemyControllerにはTransformと、先に追加したEnemyVisionが必要です。");
+				SetActive(false);
+				return;
 			}
 			// 開始時は最初の地点に立ち、次の地点を向いた状態から歩き出す。
 			if (m_transform && m_waypoints.size() >= 2) {
@@ -178,7 +181,7 @@ namespace Game {
 
 		void EnemyController::SetTurnSpeed(float radiansPerSecond) noexcept
 		{
-			if (std::isfinite(radiansPerSecond) && radiansPerSecond >= 0.0f) {
+			if (std::isfinite(radiansPerSecond) && radiansPerSecond > 0.0f) {
 				m_turnSpeed = radiansPerSecond;
 			}
 		}
@@ -688,7 +691,7 @@ namespace Game {
 			using Engine::Editor::ReflectFloat;
 			ReflectFloat(visitor, "patrolSpeed", "巡回の速さ", m_patrolSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetPatrolSpeed(value); });
 			ReflectFloat(visitor, "chaseSpeed", "追跡の速さ", m_chaseSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetChaseSpeed(value); });
-			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 10.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "追跡で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
 			float searchRadius = m_searchRadius;
@@ -712,6 +715,8 @@ namespace Game {
 
 		void EnemyController::SetWaypoints(std::vector<Engine::Vector3> waypoints)
 		{
+			// 眠っていたら起こしてから巡回をやり直す（視界を塞いだまま歩き出さない）。
+			ResetSleep();
 			m_waypoints = std::move(waypoints);
 			// Initと同じく、最初の地点に立ち、次の地点を向いた状態から巡回をやり直す。
 			if (m_transform && !m_waypoints.empty()) {

@@ -9,6 +9,7 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
+#include "../../../Engine/Utility/Debug.h"
 
 namespace Game {
 		namespace Component {
@@ -30,6 +31,10 @@ namespace Game {
 		void PlayerController::Init()
 		{
 			ResolveTransform();
+			if (!m_transform) {
+				Engine::LogError("PlayerControllerには、先に追加したTransformが必要です。");
+				SetActive(false);
+			}
 		}
 
 		void PlayerController::Update(float deltaTime)

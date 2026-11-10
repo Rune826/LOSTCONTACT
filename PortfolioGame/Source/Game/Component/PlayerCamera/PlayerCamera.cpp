@@ -16,6 +16,7 @@ namespace Game {
 	namespace Component {
 		// 現在のシーンで有効なPlayerCamera。複数同時に有効化できない。
 		PlayerCamera* PlayerCamera::s_activeCamera = nullptr;
+		bool PlayerCamera::s_shouldRelockMouse = false;
 
 		namespace {
 			constexpr float OrbitDistanceEpsilon = 1.0e-6f;
@@ -88,6 +89,11 @@ namespace Game {
 
 			s_activeCamera = this;
 			m_isRegistered = true;
+			// 作り直しの前にマウスを捕まえていたら（リトライ）、クリックし直さなくても視点を回せるよう捕まえ直す。
+			if (s_shouldRelockMouse) {
+				s_shouldRelockMouse = false;
+				Engine::Manager::InputManager::Instance().SetMouseLocked(true);
+			}
 
 			// 初期オフセットを、現在のPlayerの向きに合わせた世界軌道角へ変換する。
 			RecalculateOrbitFromOffsets();
@@ -216,6 +222,8 @@ namespace Game {
 			}
 
 			// シーン遷移やアプリ終了後にカーソルが閉じ込められないよう解除する。
+			// 捕まえていたかは覚えておき、次に作られたカメラが捕まえ直す（エディタへ入る時は先に解除されているので捕まえない）。
+			s_shouldRelockMouse = Engine::Manager::InputManager::Instance().IsMouseLocked();
 			Engine::Manager::InputManager::Instance().SetMouseLocked(false);
 			s_activeCamera = nullptr;
 			m_isRegistered = false;

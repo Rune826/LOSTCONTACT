@@ -71,6 +71,8 @@ namespace Game {
 			void SetSuspicion(float level, const Engine::Vector3& lookPosition) noexcept;
 			// trueの間は何も見ず、ゲージを空のままにする。鬼が麻酔銃で眠っている間に使う。
 			void SetBlinded(bool blinded) noexcept;
+			// 止める（決着した後）。止めている間は見ず、ゲージも今の値のまま動かさない。
+			void SetPaused(bool paused) noexcept { m_isPaused = paused; }
 			bool IsBlinded() const noexcept { return m_isBlinded; }
 			// 主人公以外の点（眠っている鬼など）が、扇形の範囲内で視線も通るか。眠っている間は見えない。
 			bool CanSeePoint(const Engine::Vector3& point);
@@ -115,7 +117,7 @@ namespace Game {
 			float m_targetHeadHeight = 80.0f;
 			float m_targetChestHeight = 45.0f;
 			float m_targetCrouchHeadHeight = 50.0f;
-			float m_targetCrouchChestHeight = 28.0f;
+			float m_targetCrouchChestHeight = 27.5f;	// しゃがんだ背丈55の半分（組み立てと Prefabs.json も同じ）
 			float m_crouchingFillMultiplier = 0.5f;
 			float m_runningFillMultiplier = 1.5f;
 			float m_nearDistance = 150.0f;
@@ -128,6 +130,7 @@ namespace Game {
 			bool m_canSeeTarget = false;
 			bool m_hasLastSeenPosition = false;
 			bool m_isBlinded = false;
+			bool m_isPaused = false;	// 決着して止めているか
 
 		};
 	} // namespace Component

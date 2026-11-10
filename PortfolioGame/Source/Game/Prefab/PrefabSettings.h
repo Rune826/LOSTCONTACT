@@ -21,6 +21,8 @@ namespace Game {
 		constexpr float PlayerHeight = 90.0f;
 		constexpr float PlayerCrouchHeight = 55.0f;
 		constexpr float PlayerRadius = 15.0f;
+		// 胴の高さ（足元から、背丈の半分）。鬼が主人公や眠った仲間へ視線を通す高さ、壁を探すレイの高さに使う。
+		constexpr float PlayerChestHeight = PlayerHeight * 0.5f;
 		// 主人公を置く時に、床から浮かせる高さ（落ちて着地する）。
 		constexpr float PlayerStartHeight = 5.0f;
 

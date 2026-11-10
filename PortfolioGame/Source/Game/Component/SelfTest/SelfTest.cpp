@@ -234,6 +234,15 @@ namespace Game {
 			Engine::LogInfo("自己検証を開始します。");
 		}
 
+		void SelfTest::Update(float deltaTime)
+		{
+			(void)deltaTime;
+			if (m_isToggleInUpdateRequested) {
+				m_isToggleInUpdateRequested = false;
+				m_toggleResult = m_targets.Hiding->RequestToggle();
+			}
+		}
+
 		void SelfTest::LateUpdate(float deltaTime)
 		{
 			if (m_isFinished || !IsActive() || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -424,6 +433,11 @@ namespace Game {
 				PlacePlayer(LockerFront, false);
 				m_toggleResult = m_targets.Hiding->RequestToggle();
 			} });
+			// 隠れ場所の正面（扉）へ西向きに押してカバーしてから隠れる。カバーの位置は扉から約4.5手前。
+			m_cases.push_back({ "隠れ場所にカバーしたまま隠れても、正面に立って隠れる", CaseKind::HideFromCover, [this]() {
+				PlacePlayer(LockerFront + Engine::Vector3(5.0f, 0.0f, 0.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, -1.0f, false, true);
+			} });
 			m_cases.push_back({ "隠れ場所の正面から使える距離（60）の5内側では隠れられる", CaseKind::HideEnter, [this]() {
 				PlacePlayer(LockerFront + Engine::Vector3(SpecUseDistance - HideDistanceMargin, 0.0f, 0.0f), false);
 				m_toggleResult = m_targets.Hiding->RequestToggle();
@@ -588,6 +602,7 @@ namespace Game {
 			m_caseTime = 0.0f;
 			m_phase = 0;
 			m_phaseTime = 0.0f;
+			m_isToggleInUpdateRequested = false;
 			m_recordedDistance = 0.0f;
 			m_isCaseStarted = true;
 		}
@@ -763,6 +778,31 @@ namespace Game {
 						(m_targets.Hiding->IsExposed() ? "、見られていた" : "、見られていない"));
 				}
 				break;
+			case CaseKind::HideFromCover: {
+				if (m_phase == 0) {
+					if (m_targets.PlayerControl->IsInCover()) {
+						// 次のフレームのUpdateで隠れる（PlayerHidingがEキーで隠れるのと同じ時）。
+						// そのフレームの主人公のLateUpdate（カバー）が、隠れ場所の正面へ置いた位置を戻さないことを見る。
+						m_isToggleInUpdateRequested = true;
+						m_phase = 1;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds + 0.5f) {
+						FinishCase(false, "隠れ場所にカバーできない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phaseTime >= HideCheckDelay) {
+					const float frontError = HorizontalDistance(m_targets.Player->GetPosition(), LockerFront);
+					const bool hidden = m_targets.Hiding->IsHidden();
+					const bool outOfCover = !m_targets.PlayerControl->IsInCover();
+					FinishCase(m_toggleResult && hidden && outOfCover && frontError <= 0.5f,
+						std::string(hidden ? "隠れた" : "隠れていない") +
+						(outOfCover ? "、カバーを抜けた" : "、カバーのまま") +
+						Format("、正面の立ち位置からのずれ %.2f", frontError));
+				}
+				break;
+			}
 			case CaseKind::HideTooFar:
 				FinishCase(!m_toggleResult && !m_targets.Hiding->IsHidden(),
 					Format("正面から %.0f の位置（使える距離 %.0f）で", current.Expected + HideDistanceMargin, current.Expected) +

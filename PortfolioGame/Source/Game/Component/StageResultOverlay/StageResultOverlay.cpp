@@ -67,7 +67,8 @@ namespace Game {
 				return;
 			}
 			m_elapsedTime = (std::min)(m_elapsedTime + deltaTime, m_fadeDuration);
-			m_opacity = std::clamp(m_elapsedTime / m_fadeDuration, 0.0f, 1.0f);
+			// 秒数が0以下なら（手で書いたJSONなど）、すぐに出し切る（0で割って不透明度をNaNにしない）。
+			m_opacity = m_fadeDuration > 0.0f ? std::clamp(m_elapsedTime / m_fadeDuration, 0.0f, 1.0f) : 1.0f;
 		}
 
 		void StageResultOverlay::Uninit()
@@ -158,7 +159,7 @@ namespace Game {
 		void StageResultOverlay::Reflect(Engine::Editor::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
-			visitor.Float("fadeDuration", "結果が出るまでの秒数", m_fadeDuration, { 0.0f, 3.0f, "%.2f" });
+			visitor.Float("fadeDuration", "結果が出るまでの秒数", m_fadeDuration, { 0.05f, 3.0f, "%.2f" });
 		}
 	} // namespace Component
 } // namespace Game

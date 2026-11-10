@@ -14,6 +14,7 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
+#include "../../../Engine/Utility/Debug.h"
 
 namespace Game {
 	namespace Component {
@@ -47,6 +48,10 @@ namespace Game {
 		void EnemyVision::Init()
 		{
 			ResolveTransform();
+			if (!m_transform) {
+				Engine::LogError("EnemyVisionには、先に追加したTransformが必要です。");
+				SetActive(false);
+			}
 		}
 
 		void EnemyVision::LateUpdate(float deltaTime)
@@ -58,6 +63,11 @@ namespace Game {
 				return;
 			}
 
+			// 決着して止めている間は、見ずにゲージもそのままにする。
+			if (m_isPaused) {
+				m_canSeeTarget = false;
+				return;
+			}
 			// 眠っている間は何も見ず、ゲージは空のまま。
 			if (m_isBlinded) {
 				m_canSeeTarget = false;

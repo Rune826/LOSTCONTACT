@@ -139,6 +139,8 @@ namespace Game {
 
 			// InputとRendererへ接続するPlayerCameraを1つに限定する非所有参照。
 			static PlayerCamera* s_activeCamera;
+			// 前のカメラが破棄される時にマウスを捕まえていたか（Sceneの作り直しで捕まえたままにするため）。
+			static bool s_shouldRelockMouse;
 			bool m_isRegistered = false;	// 現在のシーンで有効なPlayerCameraとして登録済みかどうか。
 
 		public:

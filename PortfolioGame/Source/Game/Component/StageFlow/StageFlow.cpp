@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "../EnemyController/EnemyController.h"
+#include "../EnemyVision/EnemyVision.h"
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../../../Engine/Component/Transform/Transform.h"
@@ -68,6 +69,20 @@ namespace Game {
 			}
 			if (m_playerHiding) {
 				m_playerHiding->SetLocked(false);
+			}
+			for (EnemyController* enemy : m_enemies) {
+				if (enemy) {
+					SetVisionPaused(*enemy, false);
+				}
+			}
+		}
+
+		void StageFlow::SetVisionPaused(EnemyController& enemy, bool paused) noexcept
+		{
+			if (Engine::GameObject* owner = enemy.GetOwner()) {
+				if (EnemyVision* vision = owner->GetComponent<EnemyVision>()) {
+					vision->SetPaused(paused);
+				}
 			}
 		}
 
@@ -148,6 +163,7 @@ namespace Game {
 			for (EnemyController* enemy : m_enemies) {
 				if (enemy) {
 					enemy->SetHalted(true);
+					SetVisionPaused(*enemy, true);
 				}
 			}
 			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" : "鬼に捕まりました。");

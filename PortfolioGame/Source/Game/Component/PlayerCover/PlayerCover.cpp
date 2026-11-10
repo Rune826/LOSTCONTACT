@@ -11,6 +11,7 @@
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
+#include "../../Prefab/PrefabSettings.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
 
@@ -21,7 +22,7 @@ namespace Game {
 			constexpr Engine::LayerMask CoverMask =
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
 			// 壁を探すレイの高さ（足元から）。胴の高さで探し、低い物陰は腰の高さで追い、目の少し下で低いかを確かめる。
-			constexpr float ChestRayHeight = 45.0f;
+			constexpr float ChestRayHeight = Prefab::PlayerChestHeight;
 			constexpr float LowRayHeight = 30.0f;
 			constexpr float LowCoverCheckHeight = 75.0f;
 			// 壁の面とみなす法線の傾き（上下成分の大きさ）の上限。
@@ -162,6 +163,12 @@ namespace Game {
 
 		void PlayerCover::LateUpdate(float deltaTime)
 		{
+			// 操作が止まった（隠れた・決着した）フレームは、そのままカバーを解く。
+			// Updateの後でPlayerHidingが隠れ場所の正面へ置いた位置を、カバーの位置へ戻さないため。
+			if (IsInCover() && !m_controller->IsControlEnabled()) {
+				Exit();
+				return;
+			}
 			// 端から体を出している間・立ち上がっている間・角を回り込んでいる間は、位置を戻さない。
 			if (!IsInCover() || m_aimState != AimState::None || m_isTurningCorner) {
 				return;
@@ -232,6 +239,10 @@ namespace Game {
 		{
 			if (std::isfinite(speed) && speed >= 0.0f) {
 				m_sideSpeed = speed;
+				// カバー中なら、入る時に写した速さも変える（入り直すまで古い値のままにしない）。
+				if (m_controller && IsInCover()) {
+					m_controller->SetCoverSideSpeed(speed);
+				}
 			}
 		}
 
@@ -411,9 +422,9 @@ namespace Game {
 		void PlayerCover::Exit()
 		{
 			m_controller->ExitCover();
-			// 低い物陰で自動でしゃがんだ場合は、入る前の姿勢へ戻す。
-			if (m_isLowCover && !m_wasCrouching) {
-				m_controller->SetCrouching(false);
+			// 低い物陰では、自動でしゃがんだ・構えて立ち上がった姿勢を、入る前の姿勢へ戻す。
+			if (m_isLowCover) {
+				m_controller->SetCrouching(m_wasCrouching);
 			}
 			m_isLowCover = false;
 			m_aimState = AimState::None;

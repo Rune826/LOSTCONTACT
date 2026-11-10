@@ -61,6 +61,8 @@ namespace Game {
 			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
 
 		private:
+			// 鬼の視界を止める・戻す（決着の後ろでゲージが動かないように）。
+			static void SetVisionPaused(EnemyController& enemy, bool paused) noexcept;
 			bool IsCaughtBy(const EnemyController& enemy) const noexcept;
 			bool IsTouchingGoal() const noexcept;
 			// 結果を確定し、主人公の操作・隠れ場所の出入り・すべての鬼を止める。
