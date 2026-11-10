@@ -1,67 +1,51 @@
 #pragma once
 
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <string>
 #include <vector>
 
-#include "../../../Engine/Editor/SceneEditor.h"
-#include "../../../Engine/GameObject/GameObject.h"
-#include "../../../Engine/Scene/SceneBase.h"
+#include "../DocumentScene.h"
+#include "../../../Engine/Utility/CommonTypes.h"
 
 namespace Game {
-	namespace Map {
-		class GameMap;
+	namespace Component {
+		class HidingSpot;
+		class StageFlow;
 	}
-}
 
-using namespace Engine;
-
-namespace Game {
 	namespace Scene {
 		// Building Kitで組んだステージ（企画書「ステージ（初版の値）」）で遊ぶプレイScene。自己検証の時は検証用の部屋のマップを使う。
-		// 生成したGameObjectを所有し、別Object間の非所有参照が先に切れる破棄順も管理する。
-		// Debugビルドでは、シーンエディタ（Engine::Editor::SceneEditor）からの保存・作り直しの頼みも受け持つ。
-		class GameScene : public Engine::Scene::SceneBase, public Engine::Editor::ISceneEditorHost {
+		// マップの読み込み・物の所有と破棄・エディタとのやり取りは土台（DocumentScene）が受け持ち、
+		// ここには、どの種類をどの順に作り、どうつなぐか（隠れ場所・見張り・仲間・ステージ進行）だけを書く。
+		class GameScene final : public DocumentScene {
 		public:
-			GameScene() = default;
-			virtual ~GameScene() = default;
-			void Init() override;
+			GameScene() noexcept;
+
+			// 物音を、出たフレームと次のフレームだけ聞こえるよう片付けてから、全GameObjectを更新する。
 			void Update(float deltaTime) override;
-			void Draw() override;
-			void Uninit() override;
 
-			// 今のシーンの値を、マップ（GameMap）と調整値（PrefabValues）へ写す。種類ごとの調整値は必ず写し、
-			// includeInstanceValuesがtrueなら1体ごとの置き方（Transform・巡回路）も写す。
-			// プレイ中の位置は実行中の状態なので、置き方を写すのは編集モードの時だけにする。
-			void CaptureToDocument(bool includeInstanceValues);
-			// 読み込んだマップと、今のシーンから書き出した内容が同じかを確かめる（--stagecheck用）。違いはdetailへ書く。
-			bool CheckSavedScene(std::string& detail);
+		protected:
+			const char* SelectMap() const override;
+			void OnBuild() override;
+			void OnDestroyed() override;
+			bool ShouldRegisterEditor() const override;
 
-			// シーンエディタから頼まれる処理（ISceneEditorHost）。
-			const char* GetKindLabel(std::string_view kind) const override;
-			bool CanEdit() const override;
-			void CaptureScene(bool includeInstanceValues) override { CaptureToDocument(includeInstanceValues); }
-			void RequestRebuild() override;
-			bool SaveScene() override;
-			bool RevertScene() override;
-			bool HasUnsavedChanges() const override;
-			void MarkChanged() override;
 		private:
-			// このSceneが所有する全GameObjectを、生成した順に回る。
-			void ForEachOwnedObject(const std::function<void(GameObject&)>& function);
+			// 自己検証・ステージの検査・性能の計測へ渡す、組み立てた物。
+			struct StageParts {
+				std::vector<Engine::GameObject*> Floors;
+				std::vector<Engine::GameObject*> Enemies;
+				std::vector<const Game::Component::HidingSpot*> HidingSpots;
+				Game::Component::StageFlow* Flow = nullptr;
+				Engine::Vector3 GoalCenter = Engine::Vector3::Zero;
+			};
 
-			std::unique_ptr<GameObject> m_camera;	// カメラオブジェクト
-			std::unique_ptr<GameObject> m_player;	// プレイヤーオブジェクト
-			std::unique_ptr<GameObject> m_selfTest;	// Debugの自己検証（--selftest）・ステージの検査（--stagecheck）か、性能の計測（--perf）。全てを参照するため最初に破棄する
-			std::unique_ptr<GameObject> m_stageFlow;	// 勝敗・結果表示・リトライ。Playerと鬼を参照するため最初に破棄する
-			std::vector<std::unique_ptr<GameObject>> m_enemies;	// 鬼。Playerを見るため、Playerより先に破棄する
-			std::vector<std::unique_ptr<GameObject>> m_stageObjects;	// 部屋の壁・柱・目標地点・箱・隠れ場所・平行光源
-			std::vector<std::unique_ptr<GameObject>> m_grounds;	// 地面オブジェクトの配列
+			// 起動引数に応じて、自己検証（--selftest）・ステージの検査（--stagecheck）・性能の計測（--perf）のどれかを
+			// 最後に作る（GameSceneDiagnostics.cpp）。全てを参照するので、逆順の破棄で最初に消える。
+			void InstallDiagnostics(const StageParts& parts);
 
-			// 組み立てに使ったマップ（GameMapStoreが持つ。所有しない）。読み取り専用なら、エディタで編集できず書き戻さない。
-			Game::Map::GameMap* m_map = nullptr;
+			// 配線と診断に使う、所有しない参照（所有はDocumentScene）。
+			Engine::GameObject* m_camera = nullptr;
+			Engine::GameObject* m_player = nullptr;
+			Engine::GameObject* m_diagnostics = nullptr;	// 自己検証・ステージの検査・性能の計測のどれか
 		};
 	} // namespace Scene
 } // namespace Game
