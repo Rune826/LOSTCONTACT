@@ -149,6 +149,10 @@ namespace Engine {
 		if (!isEditing) {
 			RenderFunctions(m_overlayFunctions);
 		}
+		else {
+			// 描かない間も、Sceneの作り直しで解除された登録を溜めない。
+			RemoveInactiveFunctions(m_overlayFunctions);
+		}
 
 #ifdef _DEBUG
 		// シーンエディタ（F1で出し入れする。メニュー・ツールバー・ドッキングした窓・ギズモ）。
@@ -244,7 +248,11 @@ namespace Engine {
 			std::function<void()> function = entries[index].Function;
 			function();
 		}
+		RemoveInactiveFunctions(entries);
+	}
 
+	void DebugUI::RemoveInactiveFunctions(std::vector<DebugFunctionEntry>& entries)
+	{
 		entries.erase(
 			std::remove_if(
 				entries.begin(),

@@ -5,6 +5,7 @@
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/Renderer/Renderer.h"
+#include "../../Engine/Utility/Debug.h"
 #include "../../Engine/Utility/DirectInput.h"
 #include "../../Engine/Utility/DebugUI.h"
 #include "../../Engine/Utility/FpsController.h"
@@ -41,14 +42,21 @@ namespace Game {
 	void Game::Init()
 	{
 		// GPU、入力、UI、Sceneの順に、後段が必要とする基盤から初期化する。
-		// レンダラーの初期化
-		Renderer::Init();
+		// レンダラーの初期化。作れなければ描けないので、知らせて閉じる（理由はコンソールへ出ている）。
+		if (!Renderer::Init()) {
+			MessageBoxW(Application::GetWindowHandle(),
+				L"Direct3D 11 の初期化に失敗したので、終了します。", L"初期化の失敗", MB_OK | MB_ICONERROR);
+			PostMessage(Application::GetWindowHandle(), WM_CLOSE, 0, 0);
+			return;
+		}
 
-		// DirectInputの初期化
-		DirectInput::Instance().Init(Application::GetInstanceHandle(),
+		// DirectInputの初期化。作れなかった入力は、押されていない扱いで続ける。
+		if (!DirectInput::Instance().Init(Application::GetInstanceHandle(),
 			Application::GetWindowHandle(),
 			Application::GetScreenWidth(),
-			Application::GetScreenHeight());
+			Application::GetScreenHeight())) {
+			LogError("DirectInputを初期化できませんでした。キーボード・マウスの入力が効かないことがあります。");
+		}
 
 		// デバッグUIの初期化
 		DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
@@ -70,6 +78,7 @@ namespace Game {
 
 		// シーンマネージャー初期化
 		SceneManager::Instance().Init();
+		m_isInitialized = true;
 	}
 
 	void Game::Update(float deltaTime)
@@ -163,7 +172,16 @@ namespace Game {
 
 	void Game::Uninit()
 	{
+		// 初期化の途中で止めた時は、作れた物（Renderer）だけを片付ける。
+		if (!m_isInitialized) {
+			Renderer::Dispose();
+			return;
+		}
 		// 登録元とGPUリソースをRendererより先に破棄し、残存参照を防ぐ。
+#ifdef _DEBUG
+		// シーンエディタはシングルトンで最後まで残るので、持っている描画先（GPUの物）をここで手放す。
+		Editor::SceneEditor::Instance().ReleaseResources();
+#endif
 		// デバッグUIの終了処理
 		DebugUI::UninitUI();
 
@@ -188,6 +206,9 @@ namespace Game {
 		// Rendererを破棄する前に、共有しているテクスチャのGPUリソースを解放する
 		TextureManager::Instance().Clear();
 
+		// DirectInputのデバイスを解放する（静的オブジェクトの破棄に任せず、窓を壊す前に手放す）。
+		DirectInput::Instance().Uninit();
+
 		// レンダラーの終了処理
 		Renderer::Dispose();
 	}
@@ -208,20 +229,41 @@ namespace Game {
 
 		// FpsControllerのマイクロ秒を、ゲーム内で扱いやすい秒へ一度だけ変換する。
 		// 長く止まった分はゲーム内では遅れとして捨て、全システムへ上限内の時間だけを渡す。
-		const float deltaTime = (std::min)(
+		float deltaTime = (std::min)(
 			static_cast<float>(fpsrate.StartFrame()) / 1'000'000.0f,
 			MaxDeltaTime);
+		// 起動直後の1フレーム目は、前回の時刻が無いのでほぼ0になる。0で割る処理へ渡さないよう、1フレーム分とする。
+		if (!(deltaTime > 0.0f)) {
+			deltaTime = 1.0f / 60.0f;
+		}
+		if (!m_isInitialized) {
+			fpsrate.EndFrame();
+			return;
+		}
 
 		FrameProfiler::Instance().BeginFrame();
-		Update(deltaTime);	// ゲームの更新処理
-		// ウィンドウの大きさが変わっていれば、描く前にBackBufferを同じ大きさへ作り直す。
+		// ウィンドウの大きさが変わっていれば、更新の前にBackBufferを同じ大きさへ作り直す
+		// （カメラの投影がUpdateの中で新しい縦横比を使えるように）。作り直しに失敗したら、次のフレームで再試行する。
+		static uint32_t s_pendingWidth = 0;
+		static uint32_t s_pendingHeight = 0;
 		uint32_t width = 0;
 		uint32_t height = 0;
 		if (Application::ConsumeResize(width, height)) {
-			Renderer::ResizeBackBuffer(width, height);
+			s_pendingWidth = width;
+			s_pendingHeight = height;
 		}
-		// 最小化中は描画先が無いので描かない（更新は続ける）。
-		if (!Application::IsMinimized()) {
+		if (s_pendingWidth > 0 && s_pendingHeight > 0) {
+			if (Renderer::ResizeBackBuffer(s_pendingWidth, s_pendingHeight)) {
+				s_pendingWidth = 0;
+				s_pendingHeight = 0;
+			}
+			else {
+				LogError("BackBufferを作り直せませんでした。次のフレームでもう一度作ります。");
+			}
+		}
+		Update(deltaTime);	// ゲームの更新処理
+		// 最小化中と、描画先を作り直せていない間は描かない（更新は続ける）。
+		if (!Application::IsMinimized() && Renderer::IsBackBufferReady()) {
 			Draw();			// ゲームの描画処理
 		}
 		FrameProfiler::Instance().EndFrame();

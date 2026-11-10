@@ -201,6 +201,9 @@
     <ClCompile Include="Source\Game\Utility\DiagnosticRun.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Utility\ResourcePath.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Component\Transform\Transform.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -481,6 +484,9 @@
     </ClInclude>
     <ClInclude Include="Source\Game\Utility\DiagnosticRun.h">
       <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\ResourcePath.h">
+      <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h">
       <Filter>Engine</Filter>

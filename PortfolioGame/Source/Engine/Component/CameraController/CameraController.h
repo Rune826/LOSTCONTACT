@@ -54,9 +54,6 @@ namespace Engine {
 			const Matrix4x4& GetViewMatrix() const noexcept { return m_viewMatrix; }
 			const Matrix4x4& GetProjectionMatrix() const noexcept { return m_projectionMatrix; }
 
-			// UIなどを2D描画するときの行列をRendererへ設定する。
-			void Apply2D() const;
-
 			// 画角と描画距離を、同じ種類のGameObjectで共通の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CameraController"; }
 			void Reflect(Editor::PropertyVisitor& visitor) override;

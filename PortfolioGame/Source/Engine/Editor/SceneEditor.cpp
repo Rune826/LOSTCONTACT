@@ -872,7 +872,7 @@ namespace Engine {
 				return IsNamed(collider.GetOwner());
 			};
 			if (Manager::ColliderManager::Instance().Raycast(
-				nearPoint, direction, length, LayerMask::Everything(), hit, nullptr, isSelectable) &&
+				nearPoint, direction, length, LayerMask::Everything(), hit, nullptr, isSelectable, true) &&
 				hit.HitCollider && hit.HitCollider->GetOwner()) {
 				Select(hit.HitCollider->GetOwner()->GetName(), true);
 			}

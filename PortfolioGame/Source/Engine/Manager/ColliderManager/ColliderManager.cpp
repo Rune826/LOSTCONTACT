@@ -19,6 +19,13 @@ namespace Engine {
 				constexpr float RayDirectionEpsilon = 1.0e-6f;
 			constexpr float RayDistanceTolerance = 1.0e-5f;
 
+			bool IsFiniteVector(const Vector3& value) noexcept;
+
+			bool IsFiniteBounds(const Component::AxisAlignedBoundingBox& bounds) noexcept
+			{
+				return IsFiniteVector(bounds.Min) && IsFiniteVector(bounds.Max);
+			}
+
 			bool IsFiniteVector(const Vector3& value) noexcept
 			{
 				return std::isfinite(value.x) &&
@@ -38,7 +45,7 @@ namespace Engine {
 				}
 
 				collider->ClearContacts();
-				if (collider->IsActive() && collider->SyncBounds()) {
+				if (collider->IsActive() && collider->SyncBounds() && IsFiniteBounds(collider->GetBroadPhaseBounds())) {
 					activeColliders.push_back(collider);
 				}
 			}
@@ -105,11 +112,16 @@ namespace Engine {
 				}
 			}
 
+			// 前フレームにだけ存在するペアは、接触が終了したためExitとして通知する。
+			// 通知の中でColliderが外れるとm_previousPairsから消えるので、先に通知する組を写してから回す。
+			std::vector<Collision::CollisionPair> exitedPairs;
 			for (const Collision::CollisionPair& pair : m_previousPairs) {
-				// 前フレームにだけ存在するペアは、接触が終了したためExitとして通知する。
 				if (!currentPairs.contains(pair)) {
-					NotifyExit(pair);
+					exitedPairs.push_back(pair);
 				}
+			}
+			for (const Collision::CollisionPair& pair : exitedPairs) {
+				NotifyExit(pair);
 			}
 
 			// 通知の中でColliderが削除される可能性があるため、現存する組だけを保存する。
@@ -204,7 +216,8 @@ namespace Engine {
 			LayerMask queryMask,
 			Collision::RaycastHit& hit,
 			const Component::Collider* ignoredCollider,
-			const RaycastFilter& filter)
+			const RaycastFilter& filter,
+			bool includeTriggers)
 		{
 			// 失敗時に呼び出し側が前回結果を誤用しないよう、最初に必ず初期化する。
 			hit = {};
@@ -239,6 +252,7 @@ namespace Engine {
 				if (!collider ||
 					collider == ignoredCollider ||
 					!collider->IsActive() ||
+					(!includeTriggers && collider->IsTrigger()) ||
 					!queryMask.Contains(collider->GetLayer())) {
 					continue;
 				}

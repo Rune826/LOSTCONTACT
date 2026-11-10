@@ -43,6 +43,7 @@ namespace Engine {
 			// 指定レイヤーのColliderから、レイが最初に当たる1件だけを返す。
 			// queryMaskはColliderの所属Layerにだけ使い、物理衝突用LayerMaskは参照しない。
 			// filterを渡すと、条件を満たさないColliderを飛ばして次の候補を調べる。
+			// Trigger（通り抜けられる判定）は、押し戻しや接地と同じく既定では対象にしない。includeTriggersで含める。
 			bool Raycast(
 				const Vector3& origin,
 				const Vector3& direction,
@@ -50,7 +51,8 @@ namespace Engine {
 				LayerMask queryMask,
 				Collision::RaycastHit& hit,
 				const Component::Collider* ignoredCollider = nullptr,
-				const RaycastFilter& filter = nullptr);
+				const RaycastFilter& filter = nullptr,
+				bool includeTriggers = false);
 
 			// 現在管理しているColliderの数を返す。
 			size_t GetColliderCount() const noexcept { return m_colliders.size(); }

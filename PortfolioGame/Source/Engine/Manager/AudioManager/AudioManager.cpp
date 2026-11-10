@@ -1,4 +1,5 @@
 #include "AudioManager.h"
+#include "../../Utility/ResourcePath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -142,15 +143,8 @@ namespace Engine {
 
 		std::wstring AudioManager::CreateKey(const std::filesystem::path& filePath)
 		{
-			// TextureManagerと同じく、絶対パス化と小文字化で表記の違う同一パスをそろえる。
-			std::error_code error;
-			std::wstring key = std::filesystem::absolute(filePath, error).lexically_normal().wstring();
-			if (error) {
-				key = filePath.lexically_normal().wstring();
-			}
-			std::transform(key.begin(), key.end(), key.begin(),
-				[](wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
-			return key;
+			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。
+			return MakeResourceKey(filePath);
 		}
 	} // namespace Manager
 } // namespace Engine

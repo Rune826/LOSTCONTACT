@@ -116,6 +116,16 @@ namespace Engine {
 				// Alt+Tabなどでフォーカスを失ったら、OS操作を妨げないよう即座に解除する。
 				SetMouseLocked(false);
 			}
+			// 固定中に窓が動いたり大きさが変わったりしても、固定する範囲を今のクライアント領域に合わせ直す。
+			if (m_isMouseLocked && windowHandle) {
+				RECT clientScreenRect{};
+				if (TryGetClientScreenRect(windowHandle, clientScreenRect)) {
+					RECT currentClip{};
+					if (!GetClipCursor(&currentClip) || !EqualRect(&currentClip, &clientScreenRect)) {
+						ClipCursor(&clientScreenRect);
+					}
+				}
+			}
 
 			DirectInput& directInput = DirectInput::Instance();
 

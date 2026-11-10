@@ -31,5 +31,7 @@ namespace Game {
 		// コピーコンストラクタ・コピー代入演算子を削除
 		Game(const Game&) = delete;
 		Game& operator=(const Game&) = delete;
+
+		bool m_isInitialized = false;	// Rendererを作れて、全Managerを初期化できたか（できなければ何も動かさずに閉じる）
 	};
 } // namespace Game

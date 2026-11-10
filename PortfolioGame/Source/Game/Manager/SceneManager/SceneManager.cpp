@@ -2,6 +2,7 @@
 
 // 各シーンのヘッダーファイルをインクルード
 #include "../../Scene/GameScene/GameScene.h"
+#include "../../../Engine/Utility/Debug.h"
 
 namespace Game {
 	namespace Manager {
@@ -28,17 +29,20 @@ namespace Game {
 			// 現在SceneのUpdate中に自分自身を破棄しないよう、次フレーム冒頭で切り替える。
 			if (m_nextScene != Scene::SceneType::None)
 			{
-				// 新しくシーンを作る前に現在のシーンの終了処理を実行
-				if (m_currentScene) m_currentScene->Uninit();
-
-				// 新たにシーンを作成
-				CreateScene(m_nextScene, m_currentScene);
-
-				// 新しく作成したシーンの初期化処理を実行
-				if (m_currentScene) m_currentScene->Init();
-
-				// シーン切り替えリクエストをリセット
+				// 先に新しいシーンを作る。作れない種類（未実装）なら、今のシーンを終わらせずに切り替えをやめる
+				// （先に終わらせると、終わったシーンをもう一度初期化することになる）。
+				std::unique_ptr<Engine::Scene::SceneBase> nextScene;
+				CreateScene(m_nextScene, nextScene);
 				m_nextScene = Scene::SceneType::None;
+				if (!nextScene) {
+					Engine::LogError("まだ作れない種類のシーンへ切り替えようとしたので、切り替えをやめました。");
+					return;
+				}
+
+				// 今のシーンを終わらせてから、新しいシーンへ差し替えて初期化する。
+				if (m_currentScene) m_currentScene->Uninit();
+				m_currentScene = std::move(nextScene);
+				m_currentScene->Init();
 			}
 		}
 

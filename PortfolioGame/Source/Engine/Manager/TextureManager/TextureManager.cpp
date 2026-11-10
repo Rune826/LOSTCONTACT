@@ -1,4 +1,5 @@
 #include "TextureManager.h"
+#include "../../Utility/ResourcePath.h"
 
 #include <algorithm>
 #include <cwctype>
@@ -8,29 +9,6 @@
 namespace Engine {
 		namespace Manager {
 			namespace {
-			// 実在Pathの表記を統一し、同じ画像を別名で二重登録しないための前処理。
-			std::filesystem::path ResolvePathForKey(const std::filesystem::path& filePath)
-			{
-				if (filePath.empty()) {
-					return {};
-				}
-
-				std::error_code error;
-				if (std::filesystem::exists(filePath, error)) {
-					return std::filesystem::weakly_canonical(filePath, error);
-				}
-
-				if (filePath.is_relative()) {
-					const std::filesystem::path projectRelativePath =
-						std::filesystem::current_path() / "PortfolioGame" / filePath;
-					if (std::filesystem::exists(projectRelativePath, error)) {
-						return std::filesystem::weakly_canonical(projectRelativePath, error);
-					}
-				}
-
-				// 存在しない場合もGet・Unloadで同じキーを作れるよう、絶対パスへそろえる。
-				return std::filesystem::absolute(filePath, error).lexically_normal();
-			}
 		}
 
 		std::shared_ptr<Resource::TextureResource> TextureManager::Load(
@@ -87,15 +65,8 @@ namespace Engine {
 
 		std::wstring TextureManager::CreateKey(const std::filesystem::path& filePath)
 		{
-			std::wstring key = ResolvePathForKey(filePath).wstring();
-			std::transform(
-				key.begin(),
-				key.end(),
-				key.begin(),
-				[](wchar_t character) {
-					return static_cast<wchar_t>(std::towlower(character));
-				});
-			return key;
+			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。
+			return MakeResourceKey(filePath);
 		}
 	} // namespace Manager
 } // namespace Engine

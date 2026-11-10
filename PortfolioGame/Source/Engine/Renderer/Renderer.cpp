@@ -1,6 +1,8 @@
 ﻿#include <algorithm>
-#include <stdexcept>
+#include <cstdio>
+#include <string>
 #include "renderer.h"
+#include "../Utility/Debug.h"
 #include "../Application/Application.h"
 #include "../Resource/Material/MaterialResource.h"
 
@@ -28,7 +30,6 @@ namespace Engine {
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateDisable;
 
     ComPtr<ID3D11BlendState> Renderer::m_BlendState[MAX_BLENDSTATE];
-    ComPtr<ID3D11BlendState> Renderer::m_BlendStateATC;
 
     LIGHT Renderer::m_Light;
     Matrix4x4 Renderer::m_CurrentViewMatrix = Matrix4x4::Identity;
@@ -133,9 +134,17 @@ namespace Engine {
      * ビューポート、ラスタライザ、ブレンドステート、深度ステンシルステート、サンプラーステート、
      * 定数バッファの生成、初期ライトおよびマテリアルの設定などを実施します。
      */
-    void Renderer::Init()
+    bool Renderer::Init()
     {
         HRESULT hr = S_OK;
+		// 作成に失敗したら、どれが作れなかったかをログに出して止める（nullのStateのまま描画へ進まない）。
+        bool succeeded = true;
+        const auto check = [&succeeded](HRESULT result, const char* name) {
+            if (FAILED(result)) {
+                LogError(std::string("Rendererの初期化で作れませんでした: ") + name);
+                succeeded = false;
+            }
+        };
 
 		// SwapChainはWindowへ表示するBackBufferと、GPUのDevice／Contextをまとめて作る。
         DXGI_SWAP_CHAIN_DESC swapChainDesc{};
@@ -160,12 +169,14 @@ namespace Engine {
             m_DeviceContext.GetAddressOf());
 
         if (FAILED(hr) || !m_SwapChain || !m_Device) {
-            throw std::runtime_error("Failed to create device and swap chain.");
+            LogError("Direct3D 11 のデバイスとスワップチェーンを作れませんでした。");
+            return false;
         }
 
 		// BackBufferの描画先と、同じ大きさの深度Bufferを作り、描画先とビューポートに設定する。
         if (!CreateBackBufferViews(swapChainDesc.BufferDesc.Width, swapChainDesc.BufferDesc.Height)) {
-            throw std::runtime_error("Failed to create back buffer views.");
+            LogError("BackBufferの描画先を作れませんでした。");
+            return false;
         }
         BindBackBuffer();
 
@@ -177,7 +188,7 @@ namespace Engine {
         rasterizerDesc.DepthClipEnable = TRUE;
 
         ComPtr<ID3D11RasterizerState> rs;
-        m_Device->CreateRasterizerState(&rasterizerDesc, rs.GetAddressOf());
+        check(m_Device->CreateRasterizerState(&rasterizerDesc, rs.GetAddressOf()), "RasterizerState");
         m_DeviceContext->RSSetState(rs.Get());
 
 		// 不透明・Alpha・加算・減算を切り替えられるBlend Stateを事前生成する。
@@ -193,16 +204,15 @@ namespace Engine {
         BlendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
         BlendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
 
-        m_Device->CreateBlendState(&BlendDesc, m_BlendState[0].GetAddressOf());
+        check(m_Device->CreateBlendState(&BlendDesc, m_BlendState[0].GetAddressOf()), "BlendState（不透明）");
         BlendDesc.RenderTarget[0].BlendEnable = TRUE;
-        m_Device->CreateBlendState(&BlendDesc, m_BlendState[1].GetAddressOf());
-        m_Device->CreateBlendState(&BlendDesc, m_BlendStateATC.GetAddressOf());
+        check(m_Device->CreateBlendState(&BlendDesc, m_BlendState[1].GetAddressOf()), "BlendState（Alpha）");
 
         BlendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
-        m_Device->CreateBlendState(&BlendDesc, m_BlendState[2].GetAddressOf());
+        check(m_Device->CreateBlendState(&BlendDesc, m_BlendState[2].GetAddressOf()), "BlendState（加算）");
 
         BlendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_REV_SUBTRACT;
-        m_Device->CreateBlendState(&BlendDesc, m_BlendState[3].GetAddressOf());
+        check(m_Device->CreateBlendState(&BlendDesc, m_BlendState[3].GetAddressOf()), "BlendState（減算）");
 
         SetBlendState(BS_ALPHABLEND);
 
@@ -213,17 +223,15 @@ namespace Engine {
         depthStencilDesc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
         depthStencilDesc.StencilEnable = FALSE;
 
-        m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateEnable.GetAddressOf());
+        check(m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateEnable.GetAddressOf()), "DepthStencilState（書く）");
 
 		// 半透明物は手前・奥の判定だけ行い、後続の描画へ深度を書き込まない。
 		depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-		m_Device->CreateDepthStencilState(
-			&depthStencilDesc,
-			m_DepthStateReadOnly.GetAddressOf());
+		check(m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateReadOnly.GetAddressOf()), "DepthStencilState（読むだけ）");
 
         depthStencilDesc.DepthEnable = FALSE;
         depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-        m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateDisable.GetAddressOf());
+        check(m_Device->CreateDepthStencilState(&depthStencilDesc, m_DepthStateDisable.GetAddressOf()), "DepthStencilState（使わない）");
 
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
 
@@ -240,7 +248,7 @@ namespace Engine {
         samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
 
         ComPtr<ID3D11SamplerState> samplerState;
-        m_Device->CreateSamplerState(&samplerDesc, samplerState.GetAddressOf());
+        check(m_Device->CreateSamplerState(&samplerDesc, samplerState.GetAddressOf()), "SamplerState");
         m_DeviceContext->PSSetSamplers(0, 1, samplerState.GetAddressOf());
 
 		// HLSLのregister(b0～b4)と同じSlotへ、行列・Material・LightのBufferを登録する。
@@ -252,20 +260,23 @@ namespace Engine {
         bufferDesc.MiscFlags = 0;
         bufferDesc.StructureByteStride = sizeof(float);
 
-        m_Device->CreateBuffer(&bufferDesc, nullptr, m_WorldBuffer.GetAddressOf());
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_WorldBuffer.GetAddressOf()), "定数バッファ（World）");
         m_DeviceContext->VSSetConstantBuffers(0, 1, m_WorldBuffer.GetAddressOf());
 
-        m_Device->CreateBuffer(&bufferDesc, nullptr, m_ViewBuffer.GetAddressOf());
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ViewBuffer.GetAddressOf()), "定数バッファ（View）");
         m_DeviceContext->VSSetConstantBuffers(1, 1, m_ViewBuffer.GetAddressOf());
 
-        m_Device->CreateBuffer(&bufferDesc, nullptr, m_ProjectionBuffer.GetAddressOf());
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ProjectionBuffer.GetAddressOf()), "定数バッファ（Projection）");
         m_DeviceContext->VSSetConstantBuffers(2, 1, m_ProjectionBuffer.GetAddressOf());
 
         bufferDesc.ByteWidth = sizeof(Resource::MaterialData);
-        m_Device->CreateBuffer(&bufferDesc, nullptr, m_MaterialBuffer.GetAddressOf());
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_MaterialBuffer.GetAddressOf()), "定数バッファ（Material）");
 
         bufferDesc.ByteWidth = sizeof(LIGHT);
-        m_Device->CreateBuffer(&bufferDesc, nullptr, m_LightBuffer.GetAddressOf());
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_LightBuffer.GetAddressOf()), "定数バッファ（Light）");
+        if (!succeeded) {
+            return false;
+        }
 
         // --- ライト初期化 ---
         LIGHT light{};
@@ -288,7 +299,7 @@ namespace Engine {
 
         m_DeviceContext->VSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
         m_DeviceContext->PSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
-
+        return true;
     }
 
     /**
@@ -304,7 +315,6 @@ namespace Engine {
         for (auto& bs : m_BlendState) {
             bs.Reset();
         }
-        m_BlendStateATC.Reset();
         m_DepthStateEnable.Reset();
         m_DepthStateReadOnly.Reset();
         m_DepthStateDisable.Reset();
@@ -404,7 +414,17 @@ namespace Engine {
      */
     void Renderer::End()
     {
-        m_SwapChain->Present(1, 0);
+        const HRESULT result = m_SwapChain->Present(1, 0);
+        // デバイスが失われた時などは画面が更新されない。毎フレーム出さないよう、最初の1回だけ知らせる。
+        static bool hasReportedFailure = false;
+        if (FAILED(result) && !hasReportedFailure) {
+            hasReportedFailure = true;
+            const HRESULT reason = m_Device ? m_Device->GetDeviceRemovedReason() : result;
+            char text[96];
+            std::snprintf(text, sizeof(text), "画面へ表示できませんでした（Present 0x%08X、理由 0x%08X）。",
+                static_cast<unsigned int>(result), static_cast<unsigned int>(reason));
+            LogError(text);
+        }
     }
 
     /**
@@ -435,47 +455,6 @@ namespace Engine {
     void Renderer::SetDepthEnable(bool Enable)
     {
 		SetDepthMode(Enable ? DepthMode::ReadWrite : DepthMode::Disabled);
-    }
-
-    /**
-     * @brief Alpha To Coverage（半透明表現用）のON/OFFを切り替えます。
-     * @param Enable trueならATC有効、falseなら無効
-     * @details
-     * マルチサンプリング＋アルファブレンドの高度な合成を行う機能です。
-     */
-    void Renderer::SetATCEnable(bool Enable)
-    {
-        float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        m_DeviceContext->OMSetBlendState(
-            Enable ? m_BlendStateATC.Get() : m_BlendState[0].Get(),
-            blendFactor, 0xffffffff);
-    }
-
-    /**
-     * @brief 2D描画用に、単純なワールド・ビュー・プロジェクション行列をセットします。
-     *
-     * @details
-     * 画面左上を原点とする2D直交投影行列を生成し、各行列バッファに設定します。
-     */
-    void Renderer::SetWorldViewProjection2D()
-    {
-		// 3Dカメラの状態を上書きし、左上原点のScreen座標をそのまま使える行列へ切り替える。
-        Matrix4x4 world = Matrix4x4::Identity.Transpose();
-        m_DeviceContext->UpdateSubresource(m_WorldBuffer.Get(), 0, nullptr, &world, 0, 0);
-
-        Matrix4x4 view = Matrix4x4::Identity.Transpose();
-        m_DeviceContext->UpdateSubresource(m_ViewBuffer.Get(), 0, nullptr, &view, 0, 0);
-
-        Matrix4x4 projection =
-            DirectX::XMMatrixOrthographicOffCenterLH(
-                0.0f,
-                static_cast<float>(Application::GetScreenWidth()),
-                static_cast<float>(Application::GetScreenHeight()),
-                0.0f,
-                0.0f,
-                1.0f);
-        projection = projection.Transpose();
-        m_DeviceContext->UpdateSubresource(m_ProjectionBuffer.Get(), 0, nullptr, &projection, 0, 0);
     }
 
     /**
@@ -567,70 +546,4 @@ namespace Engine {
         }
     }
 
-    /**
-     * @brief 面の除外（カリング）を無効または有効にします。
-     * @param cullflag trueでカリングON（通常）、falseでカリングOFF（両面描画）
-     */
-    void Renderer::DisableCulling(bool cullflag)
-    {
-        D3D11_RASTERIZER_DESC rasterizerDesc{};
-        rasterizerDesc.FillMode = D3D11_FILL_SOLID;
-        rasterizerDesc.CullMode = cullflag ? D3D11_CULL_BACK : D3D11_CULL_NONE;
-        rasterizerDesc.FrontCounterClockwise = FALSE;
-        rasterizerDesc.DepthBias = 0;
-        rasterizerDesc.SlopeScaledDepthBias = 0.0f;
-        rasterizerDesc.DepthClipEnable = TRUE;
-        rasterizerDesc.ScissorEnable = FALSE;
-        rasterizerDesc.MultisampleEnable = FALSE;
-        rasterizerDesc.AntialiasedLineEnable = FALSE;
-
-        ComPtr<ID3D11RasterizerState> pRasterizerState;
-        HRESULT hr = m_Device->CreateRasterizerState(&rasterizerDesc, pRasterizerState.GetAddressOf());
-        if (FAILED(hr))
-            return;
-
-        m_DeviceContext->RSSetState(pRasterizerState.Get());
-    }
-
-
-    /**
-     * @brief ラスタライザステートのフィルモード（塗りつぶし/ワイヤーフレーム）を設定します。
-     * @param FillMode D3D11_FILL_SOLID または D3D11_FILL_WIREFRAME
-     */
-    void Renderer::SetFillMode(D3D11_FILL_MODE FillMode)
-    {
-        D3D11_RASTERIZER_DESC rasterizerDesc{};
-        rasterizerDesc.FillMode = FillMode;
-        rasterizerDesc.CullMode = D3D11_CULL_BACK;
-        rasterizerDesc.DepthClipEnable = TRUE;
-        rasterizerDesc.MultisampleEnable = FALSE;
-
-        ComPtr<ID3D11RasterizerState> rs;
-        m_Device->CreateRasterizerState(&rasterizerDesc, rs.GetAddressOf());
-        m_DeviceContext->RSSetState(rs.Get());
-    }
-
-    /**
-     * @brief 深度テストを常にパスさせる設定に変更します。
-     *
-     * @details
-     * - 深度テストは有効（DepthEnable = TRUE）
-     * - ただし、常に「描画OK」（DepthFunc = D3D11_COMPARISON_ALWAYS）
-     * - 深度バッファにも書き込む（DepthWriteMask = ALL）
-     */
-    void Renderer::SetDepthAllwaysWrite()
-    {
-        D3D11_DEPTH_STENCIL_DESC depthStencilDesc{};
-        depthStencilDesc.DepthEnable = TRUE;
-        depthStencilDesc.DepthFunc = D3D11_COMPARISON_ALWAYS; // 常に深度テスト成功
-        depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-        depthStencilDesc.StencilEnable = FALSE; // ステンシルテストは無効
-
-        ComPtr<ID3D11DepthStencilState> pDepthStencilState;
-        HRESULT hr = m_Device->CreateDepthStencilState(&depthStencilDesc, pDepthStencilState.GetAddressOf());
-        if (SUCCEEDED(hr))
-        {
-            m_DeviceContext->OMSetDepthStencilState(pDepthStencilState.Get(), 0);
-        }
-    }
 } // namespace Engine

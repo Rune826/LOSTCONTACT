@@ -38,6 +38,8 @@ namespace Engine {
 		static void UnregisterFunction(
 			std::vector<DebugFunctionEntry>& entries,
 			DebugFunctionId id) noexcept;
+		// 解除の印が付いた登録を消す。
+		static void RemoveInactiveFunctions(std::vector<DebugFunctionEntry>& entries);
 		static void RenderFunctions(
 			std::vector<DebugFunctionEntry>& entries);
     public:

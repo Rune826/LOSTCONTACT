@@ -137,11 +137,6 @@ namespace Engine {
 			}
 		}
 
-		void CameraController::Apply2D() const
-		{
-			Renderer::SetWorldViewProjection2D();
-		}
-
 		void CameraController::ResolveTransform()
 		{
 			if (!m_owner) {

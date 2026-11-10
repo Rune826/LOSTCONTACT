@@ -1,4 +1,5 @@
 #include "EffectManager.h"
+#include "../../Utility/ResourcePath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,27 +31,6 @@ namespace Engine {
 				DirectX::XMFLOAT4 Color;
 				float Size;
 			};
-
-			std::filesystem::path ResolvePathForKey(const std::filesystem::path& filePath)
-			{
-				if (filePath.empty()) {
-					return {};
-				}
-
-				std::error_code error;
-				if (std::filesystem::exists(filePath, error)) {
-					return std::filesystem::weakly_canonical(filePath, error);
-				}
-
-				if (filePath.is_relative()) {
-					const auto projectPath = std::filesystem::current_path() / "PortfolioGame" / filePath;
-					if (std::filesystem::exists(projectPath, error)) {
-						return std::filesystem::weakly_canonical(projectPath, error);
-					}
-				}
-
-				return std::filesystem::absolute(filePath, error).lexically_normal();
-			}
 
 			float RandomRange(std::mt19937& random, float minimum, float maximum)
 			{
@@ -535,11 +515,8 @@ namespace Engine {
 
 		std::wstring EffectManager::CreateKey(const std::filesystem::path& filePath)
 		{
-			std::wstring key = ResolvePathForKey(filePath).wstring();
-			std::transform(key.begin(), key.end(), key.begin(), [](wchar_t character) {
-				return static_cast<wchar_t>(std::towlower(character));
-			});
-			return key;
+			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。
+			return MakeResourceKey(filePath);
 		}
 	} // namespace Manager
 } // namespace Engine

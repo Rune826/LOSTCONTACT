@@ -262,6 +262,12 @@ namespace Engine {
 		// キーボードバッファ取得処理
 		//----------------------------------
 		void GetKeyBuffer() {
+			// キーボードを作れなかった環境では、全キーを離した扱いにする（マウスと同じ）。
+			if (!m_dikeyboard) {
+				memcpy(&m_oldkeybuffer, m_keybuffer, sizeof(m_keybuffer));
+				memset(m_keybuffer, 0, sizeof(m_keybuffer));
+				return;
+			}
 			HRESULT	hr;
 			// デバイスの認識
 			hr = m_dikeyboard->Acquire();
@@ -316,14 +322,20 @@ namespace Engine {
 		//----------------------------------
 		void Uninit() {
 			// Deviceを先に解放し、最後にそれらを生成したDirectInput本体を解放する。
+			// 解放した物はnullにして、Game::Uninitとデストラクタの両方から呼ばれても二重に解放しない。
 			if (m_dikeyboard != nullptr) {
+				m_dikeyboard->Unacquire();
 				m_dikeyboard->Release();
+				m_dikeyboard = nullptr;
 			}
 			if (m_dimouse != nullptr) {
+				m_dimouse->Unacquire();
 				m_dimouse->Release();
+				m_dimouse = nullptr;
 			}
 			if (m_dinput != nullptr) {
 				m_dinput->Release();
+				m_dinput = nullptr;
 			}
 		}
 

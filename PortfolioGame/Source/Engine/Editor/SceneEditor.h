@@ -61,6 +61,9 @@ namespace Engine {
 
 			bool IsEditMode() const noexcept { return m_isEditMode; }
 
+			// 持っている描画先（GPUの物）を手放す。Game::UninitでRendererを破棄する前に呼ぶ。
+			void ReleaseResources() noexcept { m_sceneView.Target.Release(); }
+
 			// 窓を閉じてよいか。保存していない変更があれば、保存するか尋ねる
 			// （はい：保存して閉じる / いいえ：捨てて閉じる / キャンセル・保存の失敗：閉じない）。
 			bool ConfirmClose();

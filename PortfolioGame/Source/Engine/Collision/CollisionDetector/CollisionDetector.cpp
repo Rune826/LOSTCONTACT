@@ -1141,7 +1141,8 @@ namespace Engine {
 
 				const float distance =
 					std::sqrt(distanceSquared);
-				normal = sphereToBox / distance;
+				// 箱の面に極めて近く距離が0になった時は、割らずに代わりの法線（+X）を使う。
+				normal = NormalizeOrFallback(sphereToBox, Vector3::UnitX);
 				penetrationDepth =
 					(std::max)(0.0f, sphere.Radius - distance);
 				sphereSurface =

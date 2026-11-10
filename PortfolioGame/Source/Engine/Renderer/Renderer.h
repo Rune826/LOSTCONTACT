@@ -178,18 +178,20 @@ namespace Engine {
         static ComPtr<ID3D11DepthStencilState> m_DepthStateDisable;
 
         static ComPtr<ID3D11BlendState> m_BlendState[MAX_BLENDSTATE];
-        static ComPtr<ID3D11BlendState> m_BlendStateATC;
 
         static LIGHT m_Light;
     public:
         // Init／DisposeはGPU基盤全体、Begin／Endは1フレームの開始と画面表示を担当する。
-        static void Init();
+        // 作れなかった時はfalse（理由はログへ出す）。その時は描画しないこと。
+        static bool Init();
         static void Dispose();
         static void Begin();
         static void End();
 
 		// BackBufferの大きさを変える（ウィンドウのサイズ変更）。0×0（最小化）の時は何もしない。
         static bool ResizeBackBuffer(uint32_t width, uint32_t height);
+        // BackBufferへ描けるか（作り直しに失敗している間はfalse。描画を飛ばして作り直しを再試行する）。
+        static bool IsBackBufferReady() noexcept { return m_RenderTargetView && m_DepthStencilView; }
         static uint32_t GetBackBufferWidth() noexcept { return m_BackBufferWidth; }
         static uint32_t GetBackBufferHeight() noexcept { return m_BackBufferHeight; }
 		// 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。描画先が空ならfalse。
@@ -200,9 +202,6 @@ namespace Engine {
         static constexpr float SceneClearColor[4] = { 0.10f, 0.18f, 0.55f, 1.0f };
         static void SetDepthMode(DepthMode mode);
         static void SetDepthEnable(bool Enable);
-        static void SetDepthAllwaysWrite();
-        static void SetATCEnable(bool Enable);
-        static void SetWorldViewProjection2D();
         // 各Set関数は対応するHLSL定数バッファへ値を転送する。
         static void SetWorldMatrix(Matrix4x4* WorldMatrix);
         static void SetViewMatrix(Matrix4x4* ViewMatrix);
@@ -216,8 +215,6 @@ namespace Engine {
         static void ClearDepthBuffer() {
             m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
         }
-        static void DisableCulling(bool cullflag = false);
-        static void SetFillMode(D3D11_FILL_MODE FillMode);
 
         static LIGHT GetLight();
         // 半透明粒子の描画順を決めるため、現在のビュー行列を返す。

@@ -1,4 +1,5 @@
 #include "ModelManager.h"
+#include "../../Utility/ResourcePath.h"
 
 #include <algorithm>
 #include <cwctype>
@@ -7,32 +8,6 @@
 
 namespace Engine {
 	namespace Manager {
-		namespace {
-			// 相対パス・絶対パス・大文字小文字の違いを同じ管理キーへそろえる。
-			std::filesystem::path ResolvePathForKey(const std::filesystem::path& filePath)
-			{
-				if (filePath.empty()) {
-					return {};
-				}
-
-				std::error_code error;
-				if (std::filesystem::exists(filePath, error)) {
-					return std::filesystem::weakly_canonical(filePath, error);
-				}
-
-				if (filePath.is_relative()) {
-					const std::filesystem::path projectRelativePath =
-						std::filesystem::current_path() / "PortfolioGame" / filePath;
-					if (std::filesystem::exists(projectRelativePath, error)) {
-						return std::filesystem::weakly_canonical(projectRelativePath, error);
-					}
-				}
-
-				// 存在しないパスもGet・Unloadで同じキーになるよう絶対パスへそろえる。
-				return std::filesystem::absolute(filePath, error).lexically_normal();
-			}
-		}
-
 		std::shared_ptr<Resource::ModelResource> ModelManager::Load(
 			const std::filesystem::path& filePath)
 		{
@@ -118,15 +93,8 @@ namespace Engine {
 
 		std::wstring ModelManager::CreateKey(const std::filesystem::path& filePath)
 		{
-			std::wstring key = ResolvePathForKey(filePath).wstring();
-			std::transform(
-				key.begin(),
-				key.end(),
-				key.begin(),
-				[](wchar_t character) {
-					return static_cast<wchar_t>(std::towlower(character));
-				});
-			return key;
+			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。
+			return MakeResourceKey(filePath);
 		}
 	} // namespace Manager
 } // namespace Engine
