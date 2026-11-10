@@ -370,7 +370,7 @@ namespace Engine {
 				ImGui::EndGroup();
 			}
 			if (!m_host->CanEdit()) {
-				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "保存データから作っていないので、変えても保存されません。");
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "読み取り専用のマップなので、変えても保存されません。");
 			}
 			ImGui::Spacing();
 

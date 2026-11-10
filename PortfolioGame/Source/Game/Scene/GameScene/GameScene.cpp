@@ -1,9 +1,6 @@
 ﻿#include "GameScene.h"
 
-#include <array>
-#include <cstdio>
 #include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,293 +25,27 @@
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/SceneManager/SceneManager.h"
+#include "../../Map/GameMap.h"
+#include "../../Map/GameMapStore.h"
+#include "../../Map/MapList.h"
 #include "../../Prefab/CharacterPrefabs.h"
 #include "../../Prefab/PrefabKind.h"
 #include "../../Prefab/PrefabSettings.h"
+#include "../../Prefab/PrefabValues.h"
 #include "../../Prefab/StagePrefabs.h"
-#include "../SceneDocument.h"
 #include "../SceneType.h"
 
 using namespace Engine::Component;
 using namespace Engine::Manager;
+using namespace Game::Map;
 using namespace Game::Prefab;
 
 namespace {
-	using Game::Scene::Json;
-	using Game::Scene::SceneObjectRecord;
-	using Game::Scene::StageDocument;
-
-	// 自己検証用の部屋は、配置表から組み立てる（自己検証の配置を決まった形に保つため、エディタでは変えない）。
-	// 配置表の書き方。奇数行・奇数列が区画の中心で、その間の文字が区画を隔てる壁になる。偶数行・偶数列は柱の交点。
-	// #=壁、.=通路、S=開始区画、G=目標地点の区画。**1行目（添字0）が南の端**で、下の行ほど北（+Z）になる。
-	// 区画(0, 0)の中心が原点で、区画は東（+X）と北（+Z）へCellSizeずつ並ぶ。
-
-	// 自己検証用の部屋（5×5区画）。企画書の数値を決まった配置で測るためのもので、自己検証の配置はこの部屋に合わせてある。
-	// 部屋の中の壁は、物陰に隠れる・カメラが壁を避ける確認用の遮蔽物。
-	constexpr std::array<std::string_view, 11> TestRoomLayout = {
-		"###########",
-		"#.........#",
-		"#.........#",
-		"#.....#...#",
-		"#..#......#",
-		"#....S....#",
-		"#......#..#",
-		"#.#.......#",
-		"#.........#",
-		"#........G#",
-		"###########",
-	};
-
-	// 企画書「ステージ（初版の値）」のステージ（施設の1フロア、9×7区画）は、Assets/Scenes/Stage.json に1体ずつ置いてある。
-	// 区画の割り当て（列i・行j）: 入口 i0-2,j0-1 / 倉庫 i3-8,j0-1 / 廊下 j2 / 事務室 i0-2,j3-6 /
-	// 北の通路 i3,j3-6 / 研究室 i4-5,j3-6 / 前室 i6-8,j3 / 保管庫 i6-8,j4-6。部屋の間の壁に出入口を空けてある。
-
-	// 配置表の形を確かめる。各行が同じ長さの奇数で、外周がすべて壁、SとGが1つずつあること。
-	template <std::size_t Rows>
-	constexpr bool IsValidLayout(const std::array<std::string_view, Rows>& layout)
-	{
-		if (Rows < 3 || Rows % 2 == 0) { return false; }
-		const std::size_t columns = layout[0].size();
-		if (columns < 3 || columns % 2 == 0) { return false; }
-		int starts = 0;
-		int goals = 0;
-		for (std::size_t row = 0; row < Rows; ++row) {
-			if (layout[row].size() != columns) { return false; }
-			for (std::size_t column = 0; column < columns; ++column) {
-				const char cell = layout[row][column];
-				const bool isEdge = (row % 2) != (column % 2);
-				const bool isBoundary = row == 0 || column == 0 || row == Rows - 1 || column == columns - 1;
-				if (isEdge && isBoundary && cell != '#') { return false; }
-				starts += cell == 'S' ? 1 : 0;
-				goals += cell == 'G' ? 1 : 0;
-				if ((cell == 'S' || cell == 'G') && (row % 2 == 0 || column % 2 == 0)) { return false; }
-			}
-		}
-		return starts == 1 && goals == 1;
-	}
-	static_assert(IsValidLayout(TestRoomLayout), "自己検証用の部屋の配置表が正しくありません。");
-
-	Engine::Vector3 GridPosition(int column, int row)
-	{
-		// 左上の区画の中心が(0, 0, 0)となり、壁の境界は区画幅の半分ずつずれる。
-		return Engine::Vector3(
-			(column - 1) * CellSize * 0.5f,
-			0.0f,
-			(row - 1) * CellSize * 0.5f);
-	}
-
-	// 配置表から文字cellのある区画の中心を探す。見つからなければ原点。
-	Engine::Vector3 FindLayoutCell(std::span<const std::string_view> layout, char cell)
-	{
-		for (std::size_t row = 0; row < layout.size(); ++row) {
-			const std::size_t column = layout[row].find(cell);
-			if (column != std::string_view::npos) {
-				return GridPosition(static_cast<int>(column), static_cast<int>(row));
-			}
-		}
-		return Engine::Vector3::Zero;
-	}
-
-	// 配置表で書いた1つの遊び場の中身。配置表と、隠れ場所・箱・鬼の巡回路。
-	// 今は自己検証用の部屋だけが使う（ステージは Assets/Scenes/Stage.json が正本）。
-	struct LockerPlacement {
-		Engine::Vector3 Position;
-		float Yaw = 0.0f;	// 正面の向き（+Zを0としたラジアン）。
-	};
-	struct EnemyPlacement {
-		const char* Label = "鬼";
-		std::vector<Engine::Vector3> Waypoints;	// 先頭の地点から2番目の地点へ向かって歩き始め、最後の次は先頭へ戻る。
-	};
-	struct StageDefinition {
-		std::span<const std::string_view> Layout;
-		std::vector<LockerPlacement> Lockers;
-		std::vector<Engine::Vector3> Crates;
-		std::vector<EnemyPlacement> Enemies;
-	};
-
-	// 自己検証用の部屋。隠れ場所2か所、鬼2体（自己検証は[0]を端へ退かし、[1]を検証に使う）。
-	StageDefinition MakeTestRoom()
-	{
-		StageDefinition room;
-		room.Layout = TestRoomLayout;
-		// 西の外壁の前で東を向くものと、北の外壁の前で南を向くもの。どちらも鬼の巡回路（X=0・Z=600の列）とは重ならない。
-		room.Lockers = {
-			{ Engine::Vector3(-45.0f, 0.0f, 300.0f), PI * 0.5f },
-			{ Engine::Vector3(450.0f, 0.0f, 645.0f), PI } };
-		// 鬼Aは外周を回り、鬼Bは奥の通路（区画の境目）を往復する。開始直後に主人公が視界へ入らない向きから歩き出す。
-		room.Enemies = {
-			{ "鬼A", { GridPosition(5, 1), GridPosition(9, 1), GridPosition(9, 9), GridPosition(1, 9), GridPosition(1, 1) } },
-			{ "鬼B", { GridPosition(3, 8), GridPosition(8, 8) } } };
-		return room;
-	}
-
-
-	// ---------------------------------------------------------------------------------------------
-	// 保存データ（SceneObjectRecord）の作成と読み取り
-	// ---------------------------------------------------------------------------------------------
-
-	// Transformの1体ごとの値。yawは+Zを0としたY軸の回転（ラジアン）。
-	Json MakeTransformValues(
-		const Engine::Vector3& position,
-		float yaw = 0.0f,
-		const Engine::Vector3& scale = Engine::Vector3::One)
-	{
-		const Engine::Quaternion rotation = Engine::Quaternion::CreateFromYawPitchRoll(yaw, 0.0f, 0.0f);
-		Json transform = Json::object();
-		transform["position"] = Engine::Editor::ToJsonArray(position);
-		transform["rotation"] = Json::array({
-			Engine::Editor::ToJsonNumber(rotation.x), Engine::Editor::ToJsonNumber(rotation.y),
-			Engine::Editor::ToJsonNumber(rotation.z), Engine::Editor::ToJsonNumber(rotation.w) });
-		transform["scale"] = Engine::Editor::ToJsonArray(scale);
-		return transform;
-	}
-
-	SceneObjectRecord MakeRecord(std::string name, const char* kind)
-	{
-		SceneObjectRecord record;
-		record.Name = std::move(name);
-		record.Kind = kind;
-		return record;
-	}
-
-	SceneObjectRecord MakeRecord(std::string name, const char* kind, Json transformValues)
-	{
-		SceneObjectRecord record = MakeRecord(std::move(name), kind);
-		record.Values["Transform"] = std::move(transformValues);
-		return record;
-	}
-
-	// 「壁_012」のような、種類ごとの通し番号の名前。
-	std::string NumberedName(const char* prefix, int number)
-	{
-		char buffer[16];
-		std::snprintf(buffer, sizeof(buffer), "_%03d", number);
-		return std::string(prefix) + buffer;
-	}
-
-	// 配置表で書いた遊び場を、置いてある物の一覧（Stage.jsonと同じ形）にする。生成する順は、カメラ→主人公→床→壁→柱→目標地点→箱→隠れ場所→平行光源→鬼→進行。
-	std::vector<SceneObjectRecord> MakeRecordsFromLayout(const StageDefinition& stage)
-	{
-		std::vector<SceneObjectRecord> records;
-		const int layoutRows = static_cast<int>(stage.Layout.size());
-		const int layoutColumns = static_cast<int>(stage.Layout[0].size());
-
-		records.push_back(MakeRecord("カメラ", Kind::Camera));
-		records.push_back(MakeRecord("主人公", Kind::Player, MakeTransformValues(
-			FindLayoutCell(stage.Layout, 'S') + Engine::Vector3(0.0f, PlayerStartHeight, 0.0f))));
-
-		// 床を1区画ずつ敷く。床の継ぎ目と壁の配置間隔を同じCellSizeへ揃える。
-		int number = 0;
-		for (int row = 0; row < layoutRows / 2; ++row) {
-			for (int column = 0; column < layoutColumns / 2; ++column) {
-				records.push_back(MakeRecord(NumberedName("床", ++number), Kind::Floor, MakeTransformValues(
-					Engine::Vector3(column * CellSize, -FloorThickness, row * CellSize), 0.0f, KitPieceScale)));
-			}
-		}
-
-		number = 0;
-		for (int row = 0; row < layoutRows; ++row) {
-			for (int column = 0; column < layoutColumns; ++column) {
-				// 区画の中心と柱の交点を除き、壁のある辺だけを生成する。
-				if ((row % 2) == (column % 2)) { continue; }
-				if (stage.Layout[row][column] != '#') { continue; }
-				const bool isBoundary = row == 0 || column == 0 ||
-					row == layoutRows - 1 || column == layoutColumns - 1;
-				// wall.fbxはZ方向に長い。横の辺ではY軸へ90度回して配置する。
-				const float yaw = (row % 2 == 0) ? PI * 0.5f : 0.0f;
-				SceneObjectRecord wall = MakeRecord(NumberedName("壁", ++number), Kind::Wall,
-					MakeTransformValues(GridPosition(column, row), yaw, KitPieceScale));
-				if (isBoundary && (row + column) % 4 == 1) {
-					wall.Params["window"] = true;
-				}
-				records.push_back(std::move(wall));
-			}
-		}
-
-		// 壁の接合部を細い柱で揃える。壁のない交点には柱を置かない。
-		number = 0;
-		for (int row = 0; row < layoutRows; row += 2) {
-			for (int column = 0; column < layoutColumns; column += 2) {
-				const auto hasWall = [&](int x, int z) {
-					if (x < 0 || z < 0 || x >= layoutColumns || z >= layoutRows) { return false; }
-					return stage.Layout[z][x] == '#';
-				};
-				if (!hasWall(column - 1, row) && !hasWall(column + 1, row) &&
-					!hasWall(column, row - 1) && !hasWall(column, row + 1)) { continue; }
-				records.push_back(MakeRecord(NumberedName("柱", ++number), Kind::Pillar,
-					MakeTransformValues(GridPosition(column, row), 0.0f, PillarScale)));
-			}
-		}
-
-		// 目標地点の見た目と、物陰の箱。
-		records.push_back(MakeRecord("目標地点", Kind::Goal, MakeTransformValues(FindLayoutCell(stage.Layout, 'G'))));
-		number = 0;
-		for (const Engine::Vector3& position : stage.Crates) {
-			records.push_back(MakeRecord(NumberedName("箱", ++number), Kind::Crate, MakeTransformValues(position)));
-		}
-		number = 0;
-		for (const LockerPlacement& placement : stage.Lockers) {
-			records.push_back(MakeRecord(NumberedName("ロッカー", ++number), Kind::Locker,
-				MakeTransformValues(placement.Position, placement.Yaw)));
-		}
-		records.push_back(MakeRecord("平行光源", Kind::Light));
-
-		for (const EnemyPlacement& enemy : stage.Enemies) {
-			SceneObjectRecord record = MakeRecord(enemy.Label, Kind::Enemy);
-			Json waypoints = Json::array();
-			for (const Engine::Vector3& point : enemy.Waypoints) {
-				waypoints.push_back(Engine::Editor::ToJsonArray(point));
-			}
-			record.Values["EnemyController"]["waypoints"] = std::move(waypoints);
-			records.push_back(std::move(record));
-		}
-		records.push_back(MakeRecord("進行", Kind::StageFlow));
-		return records;
-	}
-
-	// 保存データのTransformの位置。無ければ原点。
-	Engine::Vector3 ReadRecordPosition(const SceneObjectRecord& record)
-	{
-		Engine::Vector3 position = Engine::Vector3::Zero;
-		const auto transform = record.Values.find("Transform");
-		if (transform != record.Values.end() && transform->is_object()) {
-			const auto found = transform->find("position");
-			if (found != transform->end()) {
-				Engine::Editor::FromJsonArray(*found, position);
-			}
-		}
-		return position;
-	}
-
-	// 保存データの鬼の巡回路。読めない地点は飛ばす。
-	std::vector<Engine::Vector3> ReadRecordWaypoints(const SceneObjectRecord& record)
-	{
-		std::vector<Engine::Vector3> waypoints;
-		const auto controller = record.Values.find("EnemyController");
-		if (controller == record.Values.end() || !controller->is_object()) {
-			return waypoints;
-		}
-		const auto found = controller->find("waypoints");
-		if (found == controller->end() || !found->is_array()) {
-			return waypoints;
-		}
-		for (const Json& element : *found) {
-			Engine::Vector3 point;
-			if (Engine::Editor::FromJsonArray(element, point)) {
-				waypoints.push_back(point);
-			}
-		}
-		return waypoints;
-	}
-
-	bool ReadRecordFlag(const SceneObjectRecord& record, const char* key)
-	{
-		const auto found = record.Params.find(key);
-		return found != record.Params.end() && found->is_boolean() && found->get<bool>();
-	}
+	using Game::Map::MapObjectRecord;
+	using Json = Engine::Editor::Json;
 
 	// 作ったGameObjectへ名前と種類を付け、種類ごとの調整値、1体ごとの値の順に読み込む。
-	void ApplyRecord(Engine::GameObject& object, const SceneObjectRecord& record, const Json& kindValues)
+	void ApplyRecord(Engine::GameObject& object, const MapObjectRecord& record, const Json& kindValues)
 	{
 		object.SetName(record.Name);
 		object.SetKind(record.Kind);
@@ -325,28 +56,12 @@ namespace {
 		Engine::Editor::ReadObjectValues(object, record.Values, Engine::Editor::PropertyScopeFilter::InstanceOnly);
 	}
 
-	const SceneObjectRecord* FindSingleRecord(const std::vector<SceneObjectRecord>& records, const char* kind)
-	{
-		const SceneObjectRecord* found = nullptr;
-		for (const SceneObjectRecord& record : records) {
-			if (record.Kind != kind) {
-				continue;
-			}
-			if (found) {
-				return nullptr;	// 2つ以上ある。
-			}
-			found = &record;
-		}
-		return found;
-	}
-
 	// 遊べる形に必要な物（カメラ・主人公・目標地点・進行が1つずつ）が揃っているか。
-	bool HasRequiredObjects(const std::vector<SceneObjectRecord>& records)
+	bool HasRequiredObjects(const std::vector<MapObjectRecord>& records)
 	{
 		return FindSingleRecord(records, Kind::Camera) && FindSingleRecord(records, Kind::Player) &&
 			FindSingleRecord(records, Kind::Goal) && FindSingleRecord(records, Kind::StageFlow);
 	}
-
 }
 
 namespace Game {
@@ -356,45 +71,39 @@ namespace Game {
 			// 前のSceneの物音を持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
 
-			// 自己検証は、配置を決めてある検証用の部屋で行う。それ以外は保存データ（Assets/Scenes/Stage.json）のステージで遊ぶ。
-			// 種類ごとの調整値（Assets/Scenes/Prefabs.json）は、どちらの時も同じ物を使う。
+			// 自己検証は、配置を決めてある検証用の部屋（読み取り専用）で行う。それ以外はステージのマップで遊ぶ。
+			// 種類ごとの調整値（Assets/Prefabs/Prefabs.json）は、どちらの時も同じ物を使う。
 #ifdef _DEBUG
-			const bool useTestRoom = Game::Component::SelfTest::IsRequested();
+			const char* mapPath = Game::Component::SelfTest::IsRequested() ? MapList::TestRoom : MapList::Stage01;
 #else
-			const bool useTestRoom = false;
+			const char* mapPath = MapList::Stage01;
 #endif
-			StageDocument& document = StageDocument::Instance();
-			const bool hasStage = document.EnsureLoaded();
-			std::vector<SceneObjectRecord> generatedRecords;
-			const std::vector<SceneObjectRecord>* records = &document.GetObjects();
-			m_isBuiltFromDocument = !useTestRoom && HasRequiredObjects(document.GetObjects());
-			if (!m_isBuiltFromDocument) {
-				if (!useTestRoom) {
-					Engine::LogError(hasStage
-						? "ステージの保存データに、カメラ・主人公・目標地点・進行が1つずつ揃っていません。検証用の部屋で起動します。"
-						: "ステージの保存データを読めません。検証用の部屋で起動します。");
-				}
-				generatedRecords = MakeRecordsFromLayout(MakeTestRoom());
-				records = &generatedRecords;
+			m_map = &GameMapStore::Instance().Get(mapPath);
+			m_map->EnsureLoaded();
+			PrefabValues::Instance().EnsureLoaded();
+			const std::vector<MapObjectRecord>& records = m_map->GetObjects();
+			if (!HasRequiredObjects(records)) {
+				Engine::LogError(std::string(mapPath) + " に、カメラ・主人公・目標地点・進行が1つずつ揃っていません。何も置きません。");
+				return;
 			}
-			const Json& kindValues = document.GetKindValues();
+			const Json& kindValues = PrefabValues::Instance().GetKindValues();
 			const auto forEachOfKind = [&](const char* kind, const auto& function) {
-				for (const SceneObjectRecord& record : *records) {
+				for (const MapObjectRecord& record : records) {
 					if (record.Kind == kind) {
 						function(record);
 					}
 				}
 			};
-			// 知らない種類は作れない。保存データの書き間違いに気づけるよう知らせる。
-			for (const SceneObjectRecord& record : *records) {
+			// 知らない種類は作れない。マップの書き間違いに気づけるよう知らせる。
+			for (const MapObjectRecord& record : records) {
 				if (!IsKnownKind(record.Kind)) {
 					Engine::LogError("知らない種類の物は作れません: " + record.Name + "（" + record.Kind + "）");
 				}
 			}
-			const SceneObjectRecord& cameraRecord = *FindSingleRecord(*records, Kind::Camera);
-			const SceneObjectRecord& playerRecord = *FindSingleRecord(*records, Kind::Player);
-			const SceneObjectRecord& goalRecord = *FindSingleRecord(*records, Kind::Goal);
-			const SceneObjectRecord& stageFlowRecord = *FindSingleRecord(*records, Kind::StageFlow);
+			const MapObjectRecord& cameraRecord = *FindSingleRecord(records, Kind::Camera);
+			const MapObjectRecord& playerRecord = *FindSingleRecord(records, Kind::Player);
+			const MapObjectRecord& goalRecord = *FindSingleRecord(records, Kind::Goal);
+			const MapObjectRecord& stageFlowRecord = *FindSingleRecord(records, Kind::StageFlow);
 
 			{
 				// 主人公とカメラ（カメラが先）。開始位置は保存データの主人公の位置。
@@ -410,17 +119,17 @@ namespace Game {
 			}
 
 			// 床・壁・柱。
-			forEachOfKind(Kind::Floor, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Floor, [&](const MapObjectRecord& record) {
 				auto floor = CreateFloor();
 				ApplyRecord(*floor, record, kindValues);
 				m_grounds.push_back(std::move(floor));
 			});
-			forEachOfKind(Kind::Wall, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Wall, [&](const MapObjectRecord& record) {
 				auto wall = CreateWall(ReadRecordFlag(record, "window"));
 				ApplyRecord(*wall, record, kindValues);
 				m_stageObjects.push_back(std::move(wall));
 			});
-			forEachOfKind(Kind::Pillar, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Pillar, [&](const MapObjectRecord& record) {
 				auto pillar = CreatePillar();
 				ApplyRecord(*pillar, record, kindValues);
 				m_stageObjects.push_back(std::move(pillar));
@@ -434,7 +143,7 @@ namespace Game {
 				goalCenter = goal->GetComponent<Transform>()->GetPosition();
 				m_stageObjects.push_back(std::move(goal));
 			}
-			forEachOfKind(Kind::Crate, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Crate, [&](const MapObjectRecord& record) {
 				auto crate = CreateCrate();
 				ApplyRecord(*crate, record, kindValues);
 				m_stageObjects.push_back(std::move(crate));
@@ -443,7 +152,7 @@ namespace Game {
 			// 隠れ場所を置き、主人公が出入りできるよう登録する。
 			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
 			std::vector<const Game::Component::HidingSpot*> hidingSpots;
-			forEachOfKind(Kind::Locker, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Locker, [&](const MapObjectRecord& record) {
 				auto locker = CreateHidingSpot();
 				ApplyRecord(*locker, record, kindValues);
 				auto* spot = locker->GetComponent<Game::Component::HidingSpot>();
@@ -452,7 +161,7 @@ namespace Game {
 				m_stageObjects.push_back(std::move(locker));
 			});
 
-			forEachOfKind(Kind::Light, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Light, [&](const MapObjectRecord& record) {
 				auto light = CreateLight();
 				ApplyRecord(*light, record, kindValues);
 				m_stageObjects.push_back(std::move(light));
@@ -461,7 +170,7 @@ namespace Game {
 			// 鬼を置く。巡回路は壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す（--stagecheckで確かめる）。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
-			forEachOfKind(Kind::Enemy, [&](const SceneObjectRecord& record) {
+			forEachOfKind(Kind::Enemy, [&](const MapObjectRecord& record) {
 				auto enemy = CreateEnemy(ReadRecordWaypoints(record), playerTransform, playerController, playerHiding);
 				ApplyRecord(*enemy, record, kindValues);
 				m_enemies.push_back(std::move(enemy));
@@ -590,7 +299,7 @@ namespace Game {
 			m_player.reset();
 			m_stageObjects.clear();
 			m_grounds.clear();
-			m_isBuiltFromDocument = false;
+			m_map = nullptr;
 
 			// 所有Object破棄後、Manager側に残る非所有一覧も空にする。
 			GameObjectManager::Instance().ClearGameObjects();
@@ -608,24 +317,36 @@ namespace Game {
 			Game::Manager::SceneManager::Instance().ChangeScene(SceneType::Game);
 		}
 
+		bool GameScene::CanEdit() const
+		{
+			return m_map && !m_map->IsReadOnly();
+		}
+
 		bool GameScene::SaveScene()
 		{
-			return StageDocument::Instance().Save();
+			// 片方が失敗しても、もう片方は書く。
+			const bool isMapSaved = m_map->Save();
+			const bool isPrefabSaved = PrefabValues::Instance().Save();
+			return isMapSaved && isPrefabSaved;
 		}
 
 		bool GameScene::RevertScene()
 		{
-			return StageDocument::Instance().Reload();
+			const bool isMapLoaded = m_map->Reload();
+			const bool isPrefabLoaded = PrefabValues::Instance().Reload();
+			return isMapLoaded && isPrefabLoaded;
 		}
 
 		bool GameScene::HasUnsavedChanges() const
 		{
-			return StageDocument::Instance().IsDirty();
+			return (m_map && m_map->IsDirty()) || PrefabValues::Instance().IsDirty();
 		}
 
 		void GameScene::MarkChanged()
 		{
-			StageDocument::Instance().MarkDirty();
+			// どちらの値が変わったかはエディタから分からないので、両方に印を付ける（保存すると両方を書く）。
+			m_map->MarkDirty();
+			PrefabValues::Instance().MarkDirty();
 		}
 
 		void GameScene::ForEachOwnedObject(const std::function<void(GameObject&)>& function)
@@ -641,12 +362,11 @@ namespace Game {
 
 		void GameScene::CaptureToDocument(bool includeInstanceValues)
 		{
-			// 検証用の部屋は保存データから作っていないので、書き戻さない。
-			if (!m_isBuiltFromDocument) {
+			// 読み取り専用のマップ（検証用の部屋）は、書き戻さない。
+			if (!CanEdit()) {
 				return;
 			}
-			StageDocument& document = StageDocument::Instance();
-			Json& kindValues = document.GetKindValues();
+			Json& kindValues = PrefabValues::Instance().GetKindValues();
 			std::set<std::string> capturedKinds;
 			ForEachOwnedObject([&](GameObject& object) {
 				// 名前と種類の無い物（自己検証用の箱など）は保存しない。
@@ -663,7 +383,7 @@ namespace Game {
 				if (!includeInstanceValues) {
 					return;
 				}
-				for (SceneObjectRecord& record : document.GetObjects()) {
+				for (MapObjectRecord& record : m_map->GetObjects()) {
 					if (record.Name == object.GetName()) {
 						record.Values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
 						break;
@@ -674,15 +394,16 @@ namespace Game {
 
 		bool GameScene::CheckSavedScene(std::string& detail)
 		{
-			if (!m_isBuiltFromDocument) {
-				detail = "保存データから組み立てていない";
+			if (!m_map || m_map->GetObjects().empty()) {
+				detail = "マップを読めていない";
 				return false;
 			}
-			const StageDocument& document = StageDocument::Instance();
+			const std::vector<MapObjectRecord>& loaded = m_map->GetObjects();
+			const Json& kindValues = PrefabValues::Instance().GetKindValues();
 			// 今のシーンから書き出した一覧が、読み込んだ一覧と1文字も違わないこと（保存するたびに値が揺れない）。
-			std::vector<SceneObjectRecord> captured = document.GetObjects();
+			std::vector<MapObjectRecord> captured = loaded;
 			int missing = 0;
-			for (SceneObjectRecord& record : captured) {
+			for (MapObjectRecord& record : captured) {
 				bool found = false;
 				ForEachOwnedObject([&](GameObject& object) {
 					if (!found && object.GetName() == record.Name) {
@@ -692,21 +413,21 @@ namespace Game {
 				});
 				missing += found ? 0 : 1;
 			}
-			const std::string loadedText = StageDocument::DumpObjects(document.GetObjects());
-			const std::string capturedText = StageDocument::DumpObjects(captured);
+			const std::string loadedText = GameMap::DumpObjects(loaded);
+			const std::string capturedText = GameMap::DumpObjects(captured);
 			// 書き出した文字列を読み直して、もう一度書き出しても同じになること。
-			std::vector<SceneObjectRecord> reparsed;
+			std::vector<MapObjectRecord> reparsed;
 			std::string error;
-			const bool canReparse = StageDocument::ParseObjects(capturedText, reparsed, error) &&
-				StageDocument::DumpObjects(reparsed) == capturedText;
+			const bool canReparse = GameMap::ParseObjects(capturedText, reparsed, error) &&
+				GameMap::DumpObjects(reparsed) == capturedText;
 
 			// 保存してある調整値が、読み込んだ後のComponentの値と同じこと。
 			int changedKindValues = 0;
 			std::string firstChanged;
 			std::set<std::string> checkedKinds;
 			ForEachOwnedObject([&](GameObject& object) {
-				const auto saved = document.GetKindValues().find(object.GetKind());
-				if (object.GetKind().empty() || saved == document.GetKindValues().end() ||
+				const auto saved = kindValues.find(object.GetKind());
+				if (object.GetKind().empty() || saved == kindValues.end() ||
 					!checkedKinds.insert(object.GetKind()).second) {
 					return;
 				}

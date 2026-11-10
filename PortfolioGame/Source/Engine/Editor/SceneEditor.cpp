@@ -241,7 +241,7 @@ namespace Engine {
 		void SceneEditor::ToggleEditMode()
 		{
 			if (!m_isEditMode && !m_host->CanEdit()) {
-				SetStatus("このシーンは保存データから作っていないので、編集できません。");
+				SetStatus("このシーンのマップは読み取り専用なので、編集できません。");
 				return;
 			}
 			CommitPendingEdit();

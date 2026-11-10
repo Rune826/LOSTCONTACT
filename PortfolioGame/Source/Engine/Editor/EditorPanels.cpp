@@ -501,7 +501,7 @@ namespace Engine {
 				ImGui::SliderFloat("##cameraSpeed", &m_cameraSpeed, 0.1f, 5.0f, "カメラの速さ %.1f");
 				if (!m_host->CanEdit()) {
 					ImGui::SameLine(0.0f, 16.0f);
-					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "保存データから作っていないので編集できません");
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "読み取り専用のマップなので編集できません");
 				}
 				ImGui::SameLine(0.0f, 16.0f);
 				ImGui::TextDisabled("右ドラッグ＋WASD/QE：飛ぶ　中ドラッグ：平行移動　Alt＋左ドラッグ：回る　ホイール：前後　F：寄る");

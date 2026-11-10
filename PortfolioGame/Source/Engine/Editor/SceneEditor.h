@@ -24,7 +24,7 @@ namespace Engine {
 
 			// ヒエラルキーの見出しに出す、種類の表示名。
 			virtual const char* GetKindLabel(std::string_view kind) const = 0;
-			// 保存データから作ったSceneか。falseの時は編集できない（検証用の部屋など）。
+			// 編集できるSceneか。falseの時は値を変えられず、保存もしない（読み取り専用のマップなど）。
 			virtual bool CanEdit() const = 0;
 			// 今のSceneの値を保存データへ写す。includeInstanceValuesがtrueなら、1体ごとの置き方も写す。
 			virtual void CaptureScene(bool includeInstanceValues) = 0;
