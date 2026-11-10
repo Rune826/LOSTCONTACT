@@ -145,8 +145,6 @@ namespace Game {
 			bool TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept;
 			void FaceDirectionImmediately(const Engine::Vector3& direction) noexcept;
 			float GetYaw() const noexcept;
-			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
-			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			EnemyVision* m_vision = nullptr;						// 同じGameObjectが所有する。

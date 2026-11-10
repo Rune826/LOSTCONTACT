@@ -186,8 +186,6 @@ namespace Engine {
 			Json m_snapshot;					// 今のフレームの、変える前の値
 			bool m_hasPendingEdit = false;
 			EditRecord m_pendingEdit;
-			bool m_isEditedThisFrame = false;
-			std::string m_editLabel;
 
 			// コンソール。
 			bool m_consoleShowInfo = true;

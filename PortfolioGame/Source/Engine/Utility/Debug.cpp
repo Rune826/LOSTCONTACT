@@ -149,11 +149,10 @@ namespace Engine {
             LogEntry& last = s_logEntries.back();
             if (last.Level == level && last.Message == message && last.Location == location) {
                 ++last.Count;
-                last.Serial = s_logSerial;
                 return;
             }
         }
-        s_logEntries.push_back({ level, std::move(message), location, 1, s_logSerial });
+        s_logEntries.push_back({ level, std::move(message), location, 1 });
         if (s_logEntries.size() > MaximumLogEntries) {
             s_logEntries.pop_front();
         }

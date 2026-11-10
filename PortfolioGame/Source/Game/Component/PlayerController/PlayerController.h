@@ -123,8 +123,6 @@ namespace Game {
 		private:
 			// Transformと外部Componentはいずれも非所有参照。
 			void ResolveTransform() noexcept;
-			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
-			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;
@@ -139,9 +137,6 @@ namespace Game {
 			float m_maxVerticalDeltaTime = 1.0f / 30.0f;
 			float m_verticalVelocity = 0.0f;
 			// 接触情報はLateUpdateで更新し、次フレームのUpdateで移動制御へ使う。
-			Engine::Vector3 m_groundNormal = Engine::Vector3::Zero;
-			Engine::Vector3 m_ceilingNormal = Engine::Vector3::Zero;
-			std::size_t m_contactCount = 0;
 			bool m_isGrounded = false;
 			bool m_isCeilingBlocked = false;
 			bool m_isControlEnabled = true;

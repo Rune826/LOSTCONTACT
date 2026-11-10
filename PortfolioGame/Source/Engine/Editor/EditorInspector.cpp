@@ -110,8 +110,6 @@ namespace Engine {
 				bool HasInstanceChange() const noexcept { return m_hasInstanceChange; }
 				const std::string& GetChangedLabel() const noexcept { return m_changedLabel; }
 
-				bool IsDisplay() const noexcept override { return true; }
-
 				bool Float(const char* key, const char* label, float& value, const FloatRange& range) override
 				{
 					BeginRow(key, label);

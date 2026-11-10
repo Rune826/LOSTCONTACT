@@ -443,25 +443,6 @@ namespace Game {
 					ApplyColors();
 				}
 			}
-			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
-				ReflectStatus(visitor);
-				visitor.EndGroup();
-			}
-		}
-
-		void CharacterFigure::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
-		{
-			using Engine::Editor::FormatText;
-			visitor.Text("歩き / 走り / しゃがみ", FormatText("%.2f / %.2f / %.2f", m_move, m_run, m_crouch));
-			visitor.Text("構え / 眠り / カバー", FormatText("%.2f / %.2f / %.2f", m_aim, m_sleep, m_cover));
-			visitor.Text("歩く周期", FormatText("%.0f度", DirectX::XMConvertToDegrees(m_gaitPhase)));
-			visitor.Text("頭の上 / 足の裏", FormatText("%.1f / %.1f", m_headTopHeight, m_lowestSoleHeight));
-			if (m_player) {
-				const CoverExtent high = GetCoverExtent(true, false);
-				const CoverExtent low = GetCoverExtent(true, true);
-				visitor.Text("カバーの体の広がり", FormatText("前 %.1f・後ろ %.1f（しゃがみ 前 %.1f・後ろ %.1f）",
-					high.Front, high.Back, low.Front, low.Back));
-			}
 		}
 
 	} // namespace Component

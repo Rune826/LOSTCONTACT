@@ -159,8 +159,6 @@ namespace Game {
 			void ApplyPose(const Utility::HumanFigure::Pose& pose);
 			void UpdateCoverExtents();
 			void ApplyColors();
-			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
-			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			std::vector<PartRenderer> m_parts;
 			Engine::Component::ModelRenderer* m_shadow = nullptr;	// 同じGameObjectが所有する。

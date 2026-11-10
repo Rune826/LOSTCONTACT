@@ -344,8 +344,6 @@ namespace Engine {
 		// =====================================================================================
 		void SceneEditor::BeginEditTracking(GameObject* selected)
 		{
-			m_isEditedThisFrame = false;
-			m_editLabel.clear();
 			if (m_hasPendingEdit) {
 				return;
 			}
@@ -362,7 +360,6 @@ namespace Engine {
 		void SceneEditor::MarkEdited(const char* label)
 		{
 			m_host->MarkChanged();
-			m_isEditedThisFrame = true;
 			if (m_hasPendingEdit || m_snapshotName.empty() || m_snapshotName != m_selectedName) {
 				return;
 			}

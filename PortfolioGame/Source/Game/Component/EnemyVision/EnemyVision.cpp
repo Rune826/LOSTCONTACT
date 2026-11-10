@@ -68,7 +68,6 @@ namespace Game {
 			float distance = 0.0f;
 			m_canSeeTarget = CheckSight(distance);
 			if (m_canSeeTarget) {
-				m_lastDistance = distance;
 				m_lastSeenPosition = m_target->GetPosition();
 				m_hasLastSeenPosition = true;
 				// 近いほど短い秒数で満タンになり、しゃがむと遅く、走ると速く溜まる。
@@ -108,7 +107,6 @@ namespace Game {
 			m_awareness = 0.0f;
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
-			m_lastDistance = 0.0f;
 		}
 
 		void EnemyVision::ForceFullAwareness(const Engine::Vector3& lastSeenPosition) noexcept
@@ -353,15 +351,6 @@ namespace Game {
 			return forward;
 		}
 
-		void EnemyVision::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
-		{
-			using Engine::Editor::FormatText;
-			visitor.Text("気づき", Engine::Editor::FormatFloat(m_awareness));
-			visitor.Text("見えている", m_canSeeTarget ? "はい" : "いいえ");
-			visitor.Text("最後に見えた距離", FormatText("%.1f", m_lastDistance));
-			visitor.Text("主人公の姿勢の倍率", Engine::Editor::FormatFloat(GetPostureFillMultiplier()));
-		}
-
 		void EnemyVision::OnDrawGizmos()
 		{
 			// 視界の扇形を床の少し上に描く。色はゲージ0で緑、溜まり中で黄、満タンで赤。
@@ -415,10 +404,6 @@ namespace Game {
 				SetFillSeconds(nearDistance, nearFillSeconds, farFillSeconds);
 			}
 			ReflectFloat(visitor, "drainSeconds", "満タンから空になる秒数", m_drainSeconds, { 0.05f, 10.0f, "%.2f" }, [this](float value) { SetDrainSeconds(value); });
-			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
-				ReflectStatus(visitor);
-				visitor.EndGroup();
-			}
 		}
 	} // namespace Component
 } // namespace Game

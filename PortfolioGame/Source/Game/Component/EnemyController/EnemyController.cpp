@@ -70,19 +70,6 @@ namespace Game {
 			{
 				return std::isfinite(value) && value > 0.0f;
 			}
-
-			const char* GetStateName(EnemyController::State state) noexcept
-			{
-				switch (state) {
-				case EnemyController::State::Patrol: return "巡回";
-				case EnemyController::State::Suspicious: return "不審";
-				case EnemyController::State::Chase: return "追跡";
-				case EnemyController::State::Search: return "捜索";
-				case EnemyController::State::Investigate: return "物音を調べる";
-				case EnemyController::State::Sleep: return "眠っている";
-				}
-				return "不明";
-			}
 		}
 
 		EnemyController::EnemyController(std::vector<Engine::Vector3> waypoints) noexcept
@@ -680,19 +667,6 @@ namespace Game {
 			return forward.LengthSquared() > DirectionEpsilon ? YawOf(forward) : 0.0f;
 		}
 
-		void EnemyController::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
-		{
-			using Engine::Editor::FormatText;
-			visitor.Text("状態", GetStateName(m_state));
-			if (m_state == State::Sleep) {
-				visitor.Text("起きるまで", FormatText("%.1f秒", m_sleepTimer));
-			}
-			if (m_state == State::Search) {
-				visitor.Text("捜索", FormatText("%.1f / %.1f秒  地点 %zu / %zu",
-					m_searchTimer, m_searchDuration, m_searchIndex, m_searchPoints.size()));
-			}
-		}
-
 		void EnemyController::OnDrawGizmos()
 		{
 			// 向かっている目標（白）と、捜索で見て回る地点（水色）を床の上に丸で示す。
@@ -733,10 +707,6 @@ namespace Game {
 			std::vector<Engine::Vector3> waypoints = m_waypoints;
 			if (visitor.WorldPoints("waypoints", "巡回路", waypoints)) {
 				SetWaypoints(std::move(waypoints));
-			}
-			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
-				ReflectStatus(visitor);
-				visitor.EndGroup();
 			}
 		}
 

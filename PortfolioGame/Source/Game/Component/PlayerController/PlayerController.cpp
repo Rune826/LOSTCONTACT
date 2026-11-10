@@ -223,9 +223,6 @@ namespace Game {
 			m_camera = nullptr;
 			m_playerCollider = nullptr;
 			m_verticalVelocity = 0.0f;
-			m_groundNormal = Engine::Vector3::Zero;
-			m_ceilingNormal = Engine::Vector3::Zero;
-			m_contactCount = 0;
 			m_isGrounded = false;
 			m_isCeilingBlocked = false;
 			m_isControlEnabled = true;
@@ -275,9 +272,6 @@ namespace Game {
 			// 接触が消えたフレームに古い状態を残さないよう、毎回作り直す。
 			m_isGrounded = false;
 			m_isCeilingBlocked = false;
-			m_groundNormal = Engine::Vector3::Zero;
-			m_ceilingNormal = Engine::Vector3::Zero;
-			m_contactCount = 0;
 
 			if (!m_playerCollider || m_playerCollider->IsTrigger()) {
 				return;
@@ -290,19 +284,12 @@ namespace Game {
 					!std::isfinite(contact.Normal.y)) {
 					continue;
 				}
-				++m_contactCount;
 
 				if (contact.Normal.y <= -m_surfaceNormalThreshold) {
 					m_isGrounded = true;
-					if (contact.Normal.y < m_groundNormal.y) {
-						m_groundNormal = contact.Normal;
-					}
 				}
 				else if (contact.Normal.y >= m_surfaceNormalThreshold) {
 					m_isCeilingBlocked = true;
-					if (contact.Normal.y > m_ceilingNormal.y) {
-						m_ceilingNormal = contact.Normal;
-					}
 				}
 			}
 
@@ -322,9 +309,6 @@ namespace Game {
 			if (!m_playerCollider) {
 				m_isGrounded = false;
 				m_isCeilingBlocked = false;
-				m_groundNormal = Engine::Vector3::Zero;
-				m_ceilingNormal = Engine::Vector3::Zero;
-				m_contactCount = 0;
 			}
 		}
 
@@ -402,17 +386,6 @@ namespace Game {
 			}
 		}
 
-		void PlayerController::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
-		{
-			using Engine::Editor::FormatText;
-			visitor.Text("接地", m_isGrounded ? "している" : "落ちている");
-			visitor.Text("姿勢", FormatText("%s%s", m_isCrouching ? "しゃがみ" : "立ち",
-				m_isRunning ? "（走り）" : (m_isMoving ? "（歩き）" : "")));
-			visitor.Text("上下速度", Engine::Editor::FormatFloat(m_verticalVelocity));
-			visitor.Text("天井", FormatText("%s / 接触数 %zu", m_isCeilingBlocked ? "当たっている" : "なし", m_contactCount));
-			visitor.Text("床の法線", Engine::Editor::FormatVector(m_groundNormal));
-		}
-
 		void PlayerController::ResolveTransform() noexcept
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -433,10 +406,6 @@ namespace Game {
 			ReflectFloat(visitor, "maxFallSpeed", "落ちる速さの上限", m_maxFallSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetMaxFallSpeed(value); });
 			ReflectFloat(visitor, "surfaceNormalThreshold", "床・天井とみなす法線のY", m_surfaceNormalThreshold, { 0.1f, 1.0f, "%.2f" }, [this](float value) { SetSurfaceNormalThreshold(value); });
 			ReflectFloat(visitor, "maxVerticalDeltaTime", "上下運動の1フレームの上限秒", m_maxVerticalDeltaTime, { 0.005f, 0.1f, "%.3f" }, [this](float value) { SetMaxVerticalDeltaTime(value); });
-			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
-				ReflectStatus(visitor);
-				visitor.EndGroup();
-			}
 		}
 	} // namespace Component
 } // namespace Game

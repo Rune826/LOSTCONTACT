@@ -228,7 +228,6 @@ namespace Engine {
         // ここで渡した行列をシェーダーへ送る（Scene側のカメラのDrawを変えずに視点だけ差し替える）。
         static void SetCameraOverride(const Matrix4x4& view, const Matrix4x4& projection);
         static void ClearCameraOverride() noexcept { m_HasCameraOverride = false; }
-        static bool HasCameraOverride() noexcept { return m_HasCameraOverride; }
 
     private:
         // BackBufferの描画先と深度Bufferを作る／描画先とビューポートへ設定する。

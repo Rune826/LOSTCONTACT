@@ -52,9 +52,6 @@ namespace Engine {
 			if (changed) {
 				Apply();
 			}
-			const LIGHT light = Renderer::GetLight();
-			visitor.Text("光の進む向き", Editor::FormatVector(Vector3(light.Direction.x, light.Direction.y, light.Direction.z)));
-			visitor.Text("光に正対する面の明るさ", Editor::FormatFloat(m_ambient + m_diffuse));
 		}
 
 		void DirectionalLight::Apply()

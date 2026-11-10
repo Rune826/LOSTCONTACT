@@ -46,20 +46,6 @@ namespace Game {
 					std::isfinite(value.z);
 			}
 
-			const char* GetLayerName(Engine::CollisionLayer layer) noexcept
-			{
-				switch (layer) {
-				case Engine::CollisionLayer::Default: return "Default";
-				case Engine::CollisionLayer::Player: return "Player";
-				case Engine::CollisionLayer::Enemy: return "Enemy";
-				case Engine::CollisionLayer::Wall: return "Wall";
-				case Engine::CollisionLayer::Ground: return "Ground";
-				case Engine::CollisionLayer::Item: return "Item";
-				case Engine::CollisionLayer::Goal: return "Goal";
-				}
-				return "Unknown";
-			}
-
 			// Transformの論理的な正面（+Z）から、水平面上のYawを求める。
 			float GetTargetYaw(
 				const Engine::Component::Transform* target) noexcept
@@ -238,8 +224,6 @@ namespace Game {
 			m_hasReportedMissingTarget = false;
 			m_currentDistance = m_orbitDistance;
 			m_allowedDistance = m_orbitDistance;
-			m_lastOcclusionHit = {};
-			m_hasOcclusionHit = false;
 			m_isAiming = false;
 			m_aimBlend = 0.0f;
 			Engine::Component::CameraController::Uninit();
@@ -303,8 +287,6 @@ namespace Game {
 				// 無効化した時点で希望距離へ戻し、寄ったままにしない。
 				m_currentDistance = GetDesiredDistance();
 				m_allowedDistance = m_currentDistance;
-				m_lastOcclusionHit = {};
-				m_hasOcclusionHit = false;
 			}
 		}
 
@@ -452,9 +434,6 @@ namespace Game {
 			const Engine::Vector3& orbitDirection,
 			float desiredDistance)
 		{
-			m_lastOcclusionHit = {};
-			m_hasOcclusionHit = false;
-
 			// 距離がほぼ0の設定では詰める余地がなく、clampの下限が上限を超えてしまう。
 			if (!m_isOcclusionAvoidanceEnabled ||
 				desiredDistance <= MinFollowDistance ||
@@ -465,24 +444,23 @@ namespace Game {
 
 			// 希望距離より余白ぶん先まで調べ、すぐ後ろに壁がある場合も余白を確保する。
 			// Playerは対象レイヤーに含めないため、自身のColliderを除外する指定は不要。
-			m_hasOcclusionHit =
-				Engine::Manager::ColliderManager::Instance().Raycast(
-					worldLookAt,
-					orbitDirection,
-					desiredDistance + OcclusionMargin,
-					OcclusionQueryMask,
-					m_lastOcclusionHit);
-			if (!m_hasOcclusionHit) {
+			Engine::Collision::RaycastHit hit;
+			if (!Engine::Manager::ColliderManager::Instance().Raycast(
+				worldLookAt,
+				orbitDirection,
+				desiredDistance + OcclusionMargin,
+				OcclusionQueryMask,
+				hit)) {
 				return desiredDistance;
 			}
 
 			// 余白を引いた距離を基本にしつつ、壁が近すぎて余白を取れない場合は
 			// ヒット距離自体を上限にして、カメラが壁の向こう側へ出ないようにする。
 			const float marginDistance =
-				m_lastOcclusionHit.Distance - OcclusionMargin;
+				hit.Distance - OcclusionMargin;
 			const float closeDistance = (std::min)(
 				PreferredMinDistance,
-				m_lastOcclusionHit.Distance * OccludedDistanceRatio);
+				hit.Distance * OccludedDistanceRatio);
 			return std::clamp(
 				(std::max)(marginDistance, closeDistance),
 				MinFollowDistance,
@@ -521,23 +499,6 @@ namespace Game {
 			m_hasReportedMissingTarget = true;
 		}
 
-		void PlayerCamera::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
-		{
-			// LateUpdateで確定した結果だけを表示し、表示がカメラ位置を変えないようにする。
-			using Engine::Editor::FormatText;
-			visitor.Text("軌道角", FormatText("Yaw %.1f度 / Pitch %.1f度",
-				DirectX::XMConvertToDegrees(m_orbitYaw), DirectX::XMConvertToDegrees(m_orbitPitch)));
-			visitor.Text("希望距離", FormatText("%.2f（構え %.0f%%）", GetDesiredDistance(), m_aimBlend * 100.0f));
-			visitor.Text("許容距離 / 実距離", FormatText("%.2f / %.2f", m_allowedDistance, m_currentDistance));
-			if (m_hasOcclusionHit && m_lastOcclusionHit.HitCollider) {
-				visitor.Text("遮蔽", FormatText("%s / %.2f",
-					GetLayerName(m_lastOcclusionHit.HitCollider->GetLayer()), m_lastOcclusionHit.Distance));
-			}
-			else {
-				visitor.Text("遮蔽", "なし");
-			}
-		}
-
 		void PlayerCamera::Reflect(Engine::Editor::PropertyVisitor& visitor)
 		{
 			Engine::Component::CameraController::Reflect(visitor);
@@ -570,10 +531,6 @@ namespace Game {
 			aimChanged |= visitor.Float("aimBlendSeconds", "構えの切り替え秒数", aimBlendSeconds, { 0.0f, 1.0f, "%.2f" });
 			if (aimChanged) {
 				SetAimView(aimDistance, aimShoulderOffset, aimBlendSeconds);
-			}
-			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
-				ReflectStatus(visitor);
-				visitor.EndGroup();
 			}
 		}
 	} // namespace Component

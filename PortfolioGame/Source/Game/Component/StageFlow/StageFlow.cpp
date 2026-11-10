@@ -157,9 +157,6 @@ namespace Game {
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			Engine::Editor::ReflectFloat(visitor, "captureDistance", "捕まる距離", m_captureDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCaptureDistance(value); });
-			if (m_hasGoal) {
-				visitor.Text("目標地点", Engine::Editor::FormatVector(m_goalCenter));
-			}
 		}
 	} // namespace Component
 } // namespace Game

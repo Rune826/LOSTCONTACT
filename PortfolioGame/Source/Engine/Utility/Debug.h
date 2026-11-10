@@ -34,7 +34,6 @@ namespace Engine {
             std::string Message;
             std::string Location;	// "ファイル名:行"
             int Count = 1;
-            std::uint64_t Serial = 0;	// 最後に出た順番（増え続ける）
         };
 
         // 覚えているログ（古い順）と、ログが増えるたびに増える番号（コンソールが新しいログに気づくため）。

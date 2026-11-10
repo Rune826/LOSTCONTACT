@@ -629,26 +629,6 @@ namespace Game {
 			m_hasCornerHeldInput = false;
 		}
 
-		void PlayerCover::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
-		{
-			using Engine::Editor::FormatText;
-			const bool inCover = IsInCover();
-			static constexpr const char* AimStateNames[] = { "なし", "端から体を出す", "立ち上がる" };
-			visitor.Text("カバー", FormatText("%s%s", inCover ? "中" : "外", inCover && m_isLowCover ? "（低い物陰）" : ""));
-			visitor.Text("構え", AimStateNames[static_cast<int>(m_aimState)]);
-			visitor.Text("端", inCover && IsAtEdge() ? "はい" : "いいえ");
-			if (m_isTurningCorner) {
-				visitor.Text("角の回り込み", FormatText("%.0f / %.0f", m_cornerTravel,
-					(m_cornerPath[1] - m_cornerPath[0]).Length() + (m_cornerPath[2] - m_cornerPath[1]).Length()));
-			}
-			if (inCover) {
-				float front = 0.0f;
-				float back = 0.0f;
-				GetBodyExtents(m_controller->GetCoverNormal(), m_controller->GetCoverFacing(), front, back);
-				visitor.Text("体の広がり", FormatText("前 %.1f / 後ろ %.1f（半径 %.1f）", front, back, m_playerRadius));
-			}
-		}
-
 		void PlayerCover::Reflect(Engine::Editor::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
@@ -670,10 +650,6 @@ namespace Game {
 				SetLeanParameters(leanDistance, leanSeconds);
 			}
 			Engine::Editor::ReflectFloat(visitor, "cornerSpeed", "角を回り込む速さ", m_cornerSpeed, { 20.0f, 600.0f, "%.0f" }, [this](float value) { SetCornerSpeed(value); });
-			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
-				ReflectStatus(visitor);
-				visitor.EndGroup();
-			}
 		}
 	} // namespace Component
 } // namespace Game

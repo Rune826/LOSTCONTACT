@@ -104,8 +104,6 @@ namespace Game {
 			float GetPostureFillMultiplier() const noexcept;
 			bool IsTargetCrouching() const noexcept;
 			Engine::Vector3 GetForward() const noexcept;
-			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
-			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_target = nullptr;		// 主人公のTransform。所有権は持たない。
@@ -126,7 +124,6 @@ namespace Game {
 			float m_drainSeconds = 2.0f;
 
 			float m_awareness = 0.0f;
-			float m_lastDistance = 0.0f;
 			Engine::Vector3 m_lastSeenPosition = Engine::Vector3::Zero;
 			bool m_canSeeTarget = false;
 			bool m_hasLastSeenPosition = false;
