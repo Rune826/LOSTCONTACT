@@ -105,6 +105,8 @@ namespace Engine {
 			void EndEditTracking();
 			void CommitPendingEdit();
 			void MarkEdited(const char* label);
+			// 物の今の値を「変更前」として控える。
+			void TakeSnapshot(GameObject& object);
 
 			void InitializeCameraFromCurrentView();
 			void UpdateSceneCamera();
@@ -124,6 +126,8 @@ namespace Engine {
 			bool DrawWorldPoints(GameObject& selected);
 			void HandleGizmo(GameObject* selected);
 			void HandlePicking();
+			// マウスがギズモの上にあるか（ギズモを描いた時だけ）。
+			bool IsOverGizmo() const;
 			void PropagateKindValues(GameObject& source);
 			bool ProjectToScene(const Vector3& world, ImVec2& outScreen) const;
 			void SetStatus(std::string message);
@@ -165,6 +169,7 @@ namespace Engine {
 			bool m_isGizmoLocal = false;
 			bool m_showSceneGizmos = true;		// シーン窓に、Componentのギズモを描くか
 			bool m_showPlayGizmos = false;		// プレイ中の全画面にも、Componentのギズモを描くか
+			bool m_isGizmoShown = false;		// 最後のHandleGizmoで、操作のギズモ（ImGuizmo）を描いたか
 
 			// シーン窓の自由カメラ。向きは+Zを0として+Xへ回すと正のYawと、上向きが正のPitch（ラジアン）。
 			View m_sceneView;

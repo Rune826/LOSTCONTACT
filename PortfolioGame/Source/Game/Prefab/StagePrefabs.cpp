@@ -196,13 +196,14 @@ namespace Game {
 			Game::Component::PlayerController* playerController,
 			Game::Component::PlayerHiding* playerHiding,
 			const Vector3& goalCenter,
+			float goalHalfSize,
 			const std::vector<Game::Component::EnemyController*>& enemies)
 		{
 			auto flow = std::make_unique<GameObject>();
 			auto* stageFlow = flow->AddComponent<Game::Component::StageFlow>(player, playerController);
 			stageFlow->SetCaptureDistance(CaptureDistance);
 			stageFlow->SetPlayerHiding(playerHiding);
-			stageFlow->SetGoal(goalCenter, GoalHalfSize, PlayerRadius);
+			stageFlow->SetGoal(goalCenter, goalHalfSize, PlayerRadius);
 			for (Game::Component::EnemyController* enemy : enemies) {
 				stageFlow->AddEnemy(enemy);
 			}

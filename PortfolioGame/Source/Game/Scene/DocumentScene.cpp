@@ -59,8 +59,10 @@ namespace Game {
 
 		void DocumentScene::Uninit()
 		{
-			// 破棄するGameObjectをエディタが触らないよう、先に登録を外す。
+#ifdef _DEBUG
+			// 破棄するGameObjectをエディタが触らないよう、先に登録を外す（登録もDebugビルドだけ）。
 			Engine::Editor::SceneEditor::Instance().SetHost(nullptr);
+#endif
 
 			// 作った逆順に破棄する（clearは要素を壊す順番を決めていないので、後ろから1つずつ外す）。
 			while (!m_objects.empty()) {

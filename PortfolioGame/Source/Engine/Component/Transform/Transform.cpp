@@ -102,7 +102,13 @@ namespace Engine {
 
 		void Transform::SetScale(const Vector3& scale) noexcept
 		{
-			m_scale = scale;
+			// 0 や負の拡大率は、行列を分解できない・当たり判定が裏返るので、小さな正の値までにする。
+			constexpr float MinimumScale = 0.001f;
+			const Vector3 clamped(
+				std::isfinite(scale.x) ? (std::max)(scale.x, MinimumScale) : 1.0f,
+				std::isfinite(scale.y) ? (std::max)(scale.y, MinimumScale) : 1.0f,
+				std::isfinite(scale.z) ? (std::max)(scale.z, MinimumScale) : 1.0f);
+			m_scale = clamped;
 			RebuildMatrix();
 		}
 

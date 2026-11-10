@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 #include "../Editor/EditorStyle.h"
 #include "../Editor/SceneEditor.h"
+#include "Debug.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 	HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -54,29 +57,35 @@ namespace Engine {
         cfg.OversampleV = 1;
         cfg.MergeMode = false;
 
-		// シーンエディタの窓で使う日本語Fontを既定Fontとして登録する。
-		io.FontDefault = io.Fonts->AddFontFromFileTTF(
-            "C:\\Windows\\Fonts\\meiryo.ttc",
-            DefaultFontSize,
-            &cfg,
-			io.Fonts->GetGlyphRangesJapanese()  // 日本語フォントのグリフ範囲を指定
-        );
+		constexpr const char* JapaneseFontPath = "C:\\Windows\\Fonts\\meiryo.ttc";
+		std::error_code fontError;
+		if (std::filesystem::exists(JapaneseFontPath, fontError)) {
+			// シーンエディタの窓で使う日本語Fontを既定Fontとして登録する。
+			io.FontDefault = io.Fonts->AddFontFromFileTTF(
+				JapaneseFontPath,
+				DefaultFontSize,
+				&cfg,
+				io.Fonts->GetGlyphRangesJapanese());  // 日本語フォントのグリフ範囲を指定
 
-		// 製品用Overlayの大見出しは、拡大描画ではなく専用サイズで鮮明に表示する。
-		m_overlayTitleFont = io.Fonts->AddFontFromFileTTF(
-			"C:\\Windows\\Fonts\\meiryo.ttc",
-			64.0f,
-			&cfg,
-			io.Fonts->GetGlyphRangesJapanese());
+			// 製品用Overlayの大見出しは、拡大描画ではなく専用サイズで鮮明に表示する。
+			m_overlayTitleFont = io.Fonts->AddFontFromFileTTF(
+				JapaneseFontPath, 64.0f, &cfg, io.Fonts->GetGlyphRangesJapanese());
 
-		// 操作案内は大見出しより小さい専用Fontで、情報の優先度を見分けやすくする。
-		m_overlayInstructionFont = io.Fonts->AddFontFromFileTTF(
-			"C:\\Windows\\Fonts\\meiryo.ttc",
-			28.0f,
-			&cfg,
-			io.Fonts->GetGlyphRangesJapanese());
+			// 操作案内は大見出しより小さい専用Fontで、情報の優先度を見分けやすくする。
+			m_overlayInstructionFont = io.Fonts->AddFontFromFileTTF(
+				JapaneseFontPath, 28.0f, &cfg, io.Fonts->GetGlyphRangesJapanese());
+		}
+		else {
+			LogWarning("日本語フォント（meiryo.ttc）が無いので、ImGuiの既定フォントで表示します（日本語は表示できません）。");
+		}
+		// 読めなかったFontは、既定Fontで代わりに表示する（Fontが1つも無いまま組み立てると落ちる）。
+		if (!io.FontDefault) {
+			io.FontDefault = io.Fonts->AddFontDefault();
+		}
+		if (!m_overlayTitleFont) {
+			m_overlayTitleFont = io.FontDefault;
+		}
 		if (!m_overlayInstructionFont) {
-			// 専用Fontを読めない環境でも、既存の標準Fontで案内自体は表示する。
 			m_overlayInstructionFont = io.FontDefault;
 		}
         io.Fonts->Build();

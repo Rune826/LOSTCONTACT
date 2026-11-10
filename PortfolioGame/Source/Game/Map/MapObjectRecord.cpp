@@ -1,5 +1,7 @@
 #include "MapObjectRecord.h"
 
+#include "../../Engine/Utility/Debug.h"
+
 namespace Game {
 	namespace Map {
 		Engine::Vector3 ReadRecordPosition(const MapObjectRecord& record)
@@ -26,11 +28,14 @@ namespace Game {
 			if (found == controller->end() || !found->is_array()) {
 				return waypoints;
 			}
+			// 1つでも読めない地点があれば、並び全体を使わない（JsonPropertyReader::WorldPointsと同じ規則。途中までの巡回路にしない）。
 			for (const Json& element : *found) {
 				Engine::Vector3 point;
-				if (Engine::Editor::FromJsonArray(element, point)) {
-					waypoints.push_back(point);
+				if (!Engine::Editor::FromJsonArray(element, point)) {
+					Engine::LogError(record.Name + " の巡回路に読めない地点があるので、巡回路を使いません。");
+					return {};
 				}
+				waypoints.push_back(point);
 			}
 			return waypoints;
 		}

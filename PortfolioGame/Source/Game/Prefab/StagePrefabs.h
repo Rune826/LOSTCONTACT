@@ -39,12 +39,13 @@ namespace Game {
 		std::unique_ptr<Engine::GameObject> CreateLight();
 
 		// ステージの決着（StageFlow）と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらより後に作る。
-		// 引数はどれも非所有参照で、作った物はこれらより先に破棄する。
+		// 引数はどれも非所有参照で、作った物はこれらより先に破棄する。goalHalfSizeは目標地点の印の半分の幅。
 		std::unique_ptr<Engine::GameObject> CreateStageFlow(
 			Engine::Component::Transform* player,
 			Game::Component::PlayerController* playerController,
 			Game::Component::PlayerHiding* playerHiding,
 			const Engine::Vector3& goalCenter,
+			float goalHalfSize,
 			const std::vector<Game::Component::EnemyController*>& enemies);
 
 #ifdef _DEBUG

@@ -1,5 +1,6 @@
 #include "JsonPropertyVisitor.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <system_error>
 
 #include "../GameObject/GameObject.h"
+#include "../Utility/Debug.h"
 
 namespace Engine {
 	namespace Editor {
@@ -16,6 +18,16 @@ namespace Engine {
 			// 角度は度で、小数第4位までに丸めて書く。ラジアンとの変換で出る端数を消し、保存のたびに値が揺れないようにする。
 			constexpr double AngleRoundScale = 10000.0;
 			constexpr double RadiansToDegrees = 180.0 / 3.14159265358979323846;
+
+			// 範囲外の値を範囲へ収め、収めたことを知らせる（JSONを手で書いた時の書き間違いに気づけるように）。
+			float ClampToRange(const char* key, float value, float minimum, float maximum)
+			{
+				if (value >= minimum && value <= maximum) {
+					return value;
+				}
+				Engine::LogWarning(std::string(key) + " の値 " + std::to_string(value) + " が範囲外なので、範囲へ収めました。");
+				return std::clamp(value, minimum, maximum);
+			}
 
 			// 配列の先頭count個を有限のfloatとして読む。
 			template <std::size_t Count>
@@ -192,29 +204,39 @@ namespace Engine {
 			return found != m_source.end() ? &*found : nullptr;
 		}
 
-		bool JsonPropertyReader::Float(const char* key, const char*, float& value, const FloatRange&)
+		bool JsonPropertyReader::Float(const char* key, const char*, float& value, const FloatRange& range)
 		{
 			const Json* found = Find(key);
 			if (!found || !found->is_number()) {
 				return false;
 			}
-			const float read = found->get<float>();
-			if (!std::isfinite(read) || read == value) {
+			float read = found->get<float>();
+			if (!std::isfinite(read)) {
+				return false;
+			}
+			// インスペクターと同じ範囲へ収める（手で書いたJSONの、0除算や止まりにつながる値を入れない）。
+			if (range.Min < range.Max) {
+				read = ClampToRange(key, read, range.Min, range.Max);
+			}
+			if (read == value) {
 				return false;
 			}
 			value = read;
 			return true;
 		}
 
-		bool JsonPropertyReader::Angle(const char* key, const char*, float& radians, float, float)
+		bool JsonPropertyReader::Angle(const char* key, const char*, float& radians, float minDegrees, float maxDegrees)
 		{
 			const Json* found = Find(key);
 			if (!found || !found->is_number()) {
 				return false;
 			}
-			const float degrees = found->get<float>();
+			float degrees = found->get<float>();
 			if (!std::isfinite(degrees)) {
 				return false;
+			}
+			if (minDegrees < maxDegrees) {
+				degrees = ClampToRange(key, degrees, minDegrees, maxDegrees);
 			}
 			const float read = DirectX::XMConvertToRadians(degrees);
 			if (read == radians) {
@@ -224,13 +246,21 @@ namespace Engine {
 			return true;
 		}
 
-		bool JsonPropertyReader::Int(const char* key, const char*, int& value, int, int)
+		bool JsonPropertyReader::Int(const char* key, const char*, int& value, int minimum, int maximum)
 		{
 			const Json* found = Find(key);
-			if (!found || !found->is_number_integer() || found->get<int>() == value) {
+			if (!found || !found->is_number_integer()) {
 				return false;
 			}
-			value = found->get<int>();
+			int read = found->get<int>();
+			if (minimum < maximum && (read < minimum || read > maximum)) {
+				Engine::LogWarning(std::string(key) + " の値 " + std::to_string(read) + " が範囲外なので、範囲へ収めました。");
+				read = std::clamp(read, minimum, maximum);
+			}
+			if (read == value) {
+				return false;
+			}
+			value = read;
 			return true;
 		}
 
@@ -297,6 +327,7 @@ namespace Engine {
 			for (const Json& element : *found) {
 				Vector3 point;
 				if (!FromJsonArray(element, point)) {
+					Engine::LogError(std::string(key) + " に読めない地点があるので、地点の並びを読みません。");
 					return false;
 				}
 				points.push_back(point);

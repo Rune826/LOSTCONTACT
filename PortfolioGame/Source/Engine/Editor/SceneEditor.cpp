@@ -197,6 +197,11 @@ namespace Engine {
 		void SceneEditor::HandleShortcuts()
 		{
 			const ImGuiIO& io = ImGui::GetIO();
+			// ギズモをドラッグしている間にツールを替えたり出入りしたりすると、ImGuizmoの「使用中」が解けなくなる。
+			// 確認ダイアログや色選択が開いている間も、その窓の操作を優先する（確認中に保存・元に戻すをさせない）。
+			if (ImGuizmo::IsUsing() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+				return;
+			}
 			if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
 				ToggleEditMode();
 			}
@@ -349,8 +354,8 @@ namespace Engine {
 			PropagateKindValues(*object);
 			m_host->MarkChanged();
 			Select(record.ObjectName, true);
-			// 戻した直後の値を、次の操作の「変更前」にする。
-			m_snapshotName.clear();
+			// 戻した直後の値を、次の操作の「変更前」にする（同じフレームに値が変わっても、戻す前の値を記録しない）。
+			TakeSnapshot(*object);
 		}
 
 		// =====================================================================================
@@ -363,12 +368,17 @@ namespace Engine {
 			}
 			// まだ何も触っていない間は、毎フレーム選んでいる物の値を控えておく（触り始めたフレームの値は、もう変わっているため）。
 			if (selected) {
-				m_snapshotName = selected->GetName();
-				m_snapshot = WriteObjectValues(*selected, PropertyScopeFilter::All);
+				TakeSnapshot(*selected);
 			}
 			else {
 				m_snapshotName.clear();
 			}
+		}
+
+		void SceneEditor::TakeSnapshot(GameObject& object)
+		{
+			m_snapshotName = object.GetName();
+			m_snapshot = WriteObjectValues(object, PropertyScopeFilter::All);
 		}
 
 		void SceneEditor::MarkEdited(const char* label)
@@ -559,6 +569,8 @@ namespace Engine {
 			m_snapshotName.clear();
 			// 地点の並びを持つ物（鬼）は、最初の地点をギズモの対象にする。
 			if (GameObject* selected = FindSelected()) {
+				// 選んだフレームのうちに値が変わっても記録できるよう、今の値を控える。
+				TakeSnapshot(*selected);
 				std::vector<Vector3> points;
 				if (FindWorldPoints(*selected, points) && !points.empty()) {
 					m_selectedPoint = 0;
@@ -576,9 +588,10 @@ namespace Engine {
 
 		void SceneEditor::PropagateKindValues(GameObject& source)
 		{
+			// JSONを通すと角度などが丸まるので、触った1体も含めて同じ値を読み込み、全個体を揃える。
 			const Json values = WriteObjectValues(source, PropertyScopeFilter::KindOnly);
 			for (GameObject* object : Manager::GameObjectManager::Instance().GetGameObjects()) {
-				if (IsNamed(object) && object != &source && object->GetKind() == source.GetKind()) {
+				if (IsNamed(object) && object->GetKind() == source.GetKind()) {
 					ReadObjectValues(*object, values, PropertyScopeFilter::KindOnly);
 				}
 			}
@@ -728,7 +741,7 @@ namespace Engine {
 			// 地点の印と番号。印をクリックすると、その地点がギズモの対象になる。
 			bool isClicked = false;
 			const bool canClick = m_sceneView.IsHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-				!io.KeyAlt && m_tool != Tool::View && !ImGuizmo::IsOver();
+				!io.KeyAlt && m_tool != Tool::View && !IsOverGizmo();
 			for (std::size_t index = 0; index < points.size(); ++index) {
 				ImVec2 screen;
 				if (!ProjectToScene(points[index], screen)) {
@@ -751,6 +764,7 @@ namespace Engine {
 
 		void SceneEditor::HandleGizmo(GameObject* selected)
 		{
+			m_isGizmoShown = false;
 			if (!selected || !m_host->CanEdit() || m_tool == Tool::View) {
 				return;
 			}
@@ -766,6 +780,7 @@ namespace Engine {
 				Vector3& point = points[static_cast<std::size_t>(m_selectedPoint)];
 				Matrix4x4 matrix = Matrix4x4::CreateTranslation(point);
 				const float snap[3] = { SnapTranslation, SnapTranslation, SnapTranslation };
+				m_isGizmoShown = true;
 				if (ImGuizmo::Manipulate(
 					&m_view.m[0][0], &m_projection.m[0][0], ImGuizmo::TRANSLATE, ImGuizmo::WORLD,
 					&matrix.m[0][0], nullptr, io.KeyCtrl ? snap : nullptr)) {
@@ -799,6 +814,7 @@ namespace Engine {
 				(m_isGizmoLocal || operation == ImGuizmo::SCALE) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
 			const float snap[3] = { snapValue, snapValue, snapValue };
 			Matrix4x4 matrix = transform->GetMatrix();
+			m_isGizmoShown = true;
 			if (ImGuizmo::Manipulate(
 				&m_view.m[0][0], &m_projection.m[0][0], operation, mode,
 				&matrix.m[0][0], nullptr, io.KeyCtrl ? snap : nullptr)) {
@@ -822,12 +838,18 @@ namespace Engine {
 			}
 		}
 
+		bool SceneEditor::IsOverGizmo() const
+		{
+			// ImGuizmo::IsOverは最後にManipulateを呼んだ時のギズモで判定するので、描いていない時は見ない。
+			return m_isGizmoShown && ImGuizmo::IsOver();
+		}
+
 		void SceneEditor::HandlePicking()
 		{
 			const ImGuiIO& io = ImGui::GetIO();
 			// 画像の外のクリック、ギズモをつかむクリック、手のツール・Alt（視点の操作）のクリックでは選び直さない。
 			if (!m_sceneView.IsHovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) || io.KeyAlt ||
-				m_tool == Tool::View || ImGuizmo::IsOver() || ImGuizmo::IsUsing()) {
+				m_tool == Tool::View || IsOverGizmo() || ImGuizmo::IsUsing()) {
 				return;
 			}
 			// カーソルの位置を通る、手前の面から奥の面までの直線を作る。

@@ -1,5 +1,6 @@
 ﻿#include "GameScene.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "../../Map/MapList.h"
 #include "../../Prefab/CharacterPrefabs.h"
 #include "../../Prefab/PrefabKind.h"
+#include "../../Prefab/PrefabSettings.h"
 #include "../../Prefab/StagePrefabs.h"
 
 namespace Game {
@@ -75,9 +77,12 @@ namespace Game {
 			});
 			SpawnEach(Kind::Pillar, [](const MapObjectRecord&) { return Prefab::CreatePillar(); });
 
-			// 目標地点の見た目と、物陰の箱。クリアの判定に使う目標地点の中心は、置いた位置から決める。
+			// 目標地点の見た目と、物陰の箱。クリアの判定に使う目標地点の中心と大きさは、置いた位置と拡大率から決める
+			// （エディタで拡大しても見た目と判定がずれないように。判定は軸に沿った正方形なので、狭い方の辺に合わせる）。
 			GameObject* goal = SpawnSingle(Kind::Goal, [](const MapObjectRecord&) { return Prefab::CreateGoalMarker(); });
-			stage.GoalCenter = goal->GetComponent<Transform>()->GetPosition();
+			const Transform* goalTransform = goal->GetComponent<Transform>();
+			stage.GoalCenter = goalTransform->GetPosition();
+			stage.GoalHalfSize = Prefab::GoalHalfSize * (std::min)(goalTransform->GetScale().x, goalTransform->GetScale().z);
 			SpawnEach(Kind::Crate, [](const MapObjectRecord&) { return Prefab::CreateCrate(); });
 
 			// 隠れ場所を置き、主人公が出入りできるよう登録する。
@@ -112,7 +117,8 @@ namespace Game {
 
 			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらの後に作る。
 			GameObject* flow = SpawnSingle(Kind::StageFlow, [&](const MapObjectRecord&) {
-				return Prefab::CreateStageFlow(playerTransform, playerController, playerHiding, stage.GoalCenter, enemyControllers);
+				return Prefab::CreateStageFlow(
+					playerTransform, playerController, playerHiding, stage.GoalCenter, stage.GoalHalfSize, enemyControllers);
 			});
 			stage.Flow = flow->GetComponent<Game::Component::StageFlow>();
 

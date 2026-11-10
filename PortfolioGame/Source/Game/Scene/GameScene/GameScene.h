@@ -36,6 +36,7 @@ namespace Game {
 				std::vector<const Game::Component::HidingSpot*> HidingSpots;
 				Game::Component::StageFlow* Flow = nullptr;
 				Engine::Vector3 GoalCenter = Engine::Vector3::Zero;
+				float GoalHalfSize = 0.0f;
 			};
 
 			// 起動引数に応じて、自己検証（--selftest）・ステージの検査（--stagecheck）・性能の計測（--perf）のどれかを

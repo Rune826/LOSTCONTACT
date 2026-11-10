@@ -21,7 +21,7 @@ namespace Game {
 
 		// Transformの位置。無ければ原点。
 		Engine::Vector3 ReadRecordPosition(const MapObjectRecord& record);
-		// 鬼の巡回路。読めない地点は飛ばす。
+		// 鬼の巡回路。読めない地点が1つでもあれば、エラーを出して空を返す。
 		std::vector<Engine::Vector3> ReadRecordWaypoints(const MapObjectRecord& record);
 		// 組み立て方を決める値（params）の真偽値。無ければfalse。
 		bool ReadRecordFlag(const MapObjectRecord& record, const char* key);
