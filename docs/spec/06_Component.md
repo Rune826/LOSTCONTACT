@@ -14,6 +14,8 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `Transform` | 58 / 155 | 位置・回転・スケールと合成行列 | − |
 | `ModelRenderer` | 127 / 362 | 共有モデルの描画、透明度・演出パラメータ・シェーダー差し替え | 不透明度で自動切替 |
 | `TextureRenderer` | 52 / 111 | 共有テクスチャの提供（自身は描かない） | − |
+| `SkinnedModelRenderer` | 74 / 149 | 骨で動かすモデルの描画。姿勢は `Animator` から受け取る | 不透明度で自動切替 |
+| `Animator` | 113 / 326 | アニメーションクリップの再生・切り替え（クロスフェード）・レイヤーの重ね合わせ | −（`LateUpdate` で姿勢を作る） |
 | `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `CameraController` | 78 / 194 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
@@ -165,6 +167,55 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   描画の主体を `ModelRenderer` に一本化することで、テクスチャだけが独立して描かれる事故を防いでいる。
 
 ---
+
+## SkinnedModelRenderer（`Component/SkinnedModelRenderer/` — 74 / 149 行）
+
+- **役割**: 骨で動かすモデル（`SkinnedModelResource`）を、所有 `GameObject` の `Transform` に合わせて描く。
+  **姿勢は自分では決めない。** `Animator` が毎フレーム渡す骨ごとのスキン行列で描く（渡されるまでは単位行列＝読み込んだままの形）。
+- **公開 API**: `explicit SkinnedModelRenderer(path)` / `Init` / `Draw` / `Uninit` / `GetRenderPass`（透明度 1 未満で `Transparent`）/
+  `GetModel()` / `SetModelOffset(matrix)`（見た目だけの縮尺・向きの補正）/ `SetOpacity` / `SetColorTint`（材質と画像の色へ掛ける色）/
+  `SetSkinMatrices(matrices)`（数が骨の数と違えば受け取らない）/ `IsReady()` / `GetLastError()`
+- **`Draw()` の手順**: シェーダー（キー `__engine_builtin_model_skinned`）を Bind → `World = ModelOffset × Transform` を b0 へ →
+  `Renderer::SetBoneMatrices` でスキン行列を b5 へ → メッシュごとに、材質の画像を t0 へ Bind（無ければ `Unbind`）、
+  `MaterialData` へ色と透明度を差し込んで b3 へ、`DrawIndexed`。
+- **依存**: `AnimationManager`（モデル）/ `ShaderManager` / `Renderer` / `Transform` / `TextureResource`
+- **被参照**: `Animator`（`SetSkinMatrices`）、`Prefab::CreateCharacterPreview`
+- **設計意図 / 注意点**:
+  - 材質の画像はモデルが材質ごとに持つので、`ModelRenderer` と違って `TextureRenderer` は要らない（1 体に画像が 2〜3 枚ある）。
+  - `GetTypeName` を持たないので、インスペクターと保存データには出ない。
+  - モデルの縮尺と向きは `SetModelOffset` で合わせ、`Transform` の Scale は 1 のままにする（当たり判定などへ影響させない）。
+    Mixamo のモデルは左手座標系へ直すと -Z を向くので、`CreateScale(背丈 ÷ モデルの背丈) × CreateRotationY(π)` を渡す。
+
+## Animator（`Component/Animator/` — 113 / 326 行）
+
+- **役割**: 同じ `GameObject` の `SkinnedModelRenderer` へ、アニメーションクリップから作った姿勢を毎フレーム渡す。位置は動かさない。
+- **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
+  `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `GetClip` / `GetNormalizedTime` / `IsFinished` /
+  `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()`
+- **`PlayOptions`**: `FadeSeconds`（既定 0.1。0 なら即座）/ `Loop`（既定 true）/ `Speed`（既定 1）/
+  `KeepPhase`（前のクリップと同じ割合の位置から始める。歩き→走りで出ている足の左右を合わせる）/ `Restart`（同じクリップでも頭から）
+- **`Play` の動き**: 同じクリップを再生中なら、速さと繰り返しだけを更新して続ける（毎フレーム呼んでも頭へ戻らない）。
+  違うクリップなら、**切り替える直前のそのレイヤーの姿勢を覚え**（`FadeFrom`）、そこから新しいクリップへ `FadeSeconds` で混ぜる。
+  クリップのトラックと骨の対応（`TrackBones`）は、ここで 1 回だけ名前から引く。
+- **1 フレームの流れ**（`LateUpdate` → `Evaluate`）:
+  1. 各レイヤーの再生時刻を `deltaTime × Speed` 進める（繰り返しは `fmod`、繰り返さないクリップは最後で止めて `IsFinished`）。切り替えの経過時間も進める
+  2. レイヤーごとに、バインド姿勢から始めてクリップにキーがある骨だけを上書きする。切り替えの途中なら、覚えた姿勢から今の姿勢へ
+     `SmoothStep(経過 ÷ FadeSeconds)` で寄せる（位置・拡大率は `Lerp`、回転は `Slerp`）
+  3. レイヤー 0（全身）の姿勢を土台にし、上のレイヤーを、**効く骨（`Mask`）にだけ**重み（`Weight`）で重ねる
+  4. 親から見た姿勢を、根から順に掛けてモデルの座標の行列にする（`自分 × 親`。親は必ず前にあるので 1 回の走査で済む）
+  5. スキン行列 `Offset × モデルの座標の行列` を作り、`SkinnedModelRenderer::SetSkinMatrices` へ渡す
+- **レイヤー**: `AddLayer("mixamorig:Spine")` のように骨を渡すと、その骨から先（子孫）だけを別のクリップで上書きできる
+  （歩きながら上半身だけ構える、など）。足した直後の重みは 0。レイヤー 0 の重みは常に 1。
+- **依存**: `SkinnedModelRenderer` / `SkinnedModelResource` / `AnimationClipResource`
+- **被参照**: `Game::Component::CharacterPreview`、`Prefab::CreateCharacterPreview`
+- **設計意図 / 注意点**:
+  - **`SkinnedModelRenderer` の後に追加する**（`Init` でモデルを受け取る）。押し戻し後の状態で決めた動きを映すため `LateUpdate` で動くので、
+    どのクリップを再生するか `LateUpdate` で決める Component は、`Animator` より先に追加する。
+  - 切り替えは「直前の姿勢の 1 枚」から混ぜる方式で、前のクリップは切り替え中に進まない。0.1〜0.3 秒の切り替えでは気にならないが、
+    長い切り替えでは前の動きが止まって見える。途中で何度切り替えても、その時に見えている姿勢から始まるので姿勢は飛ばない。
+  - `GetBoneModelMatrix` はモデルの座標（`ModelOffset` と `Transform` を掛ける前）。手に物を持たせる時は
+    `骨の行列 × ModelOffset × Transform` でワールドの行列になる。
+  - 編集モード中は `LateUpdate` が呼ばれないので、姿勢は止まったまま描かれる。
 
 ## DebugRenderer（`Component/DebugRenderer/` — 60 / 433 行）
 

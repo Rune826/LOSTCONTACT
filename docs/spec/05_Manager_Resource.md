@@ -13,6 +13,7 @@ Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
 | `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:95`）で `Clear()` |
 | `GameObjectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 全 `GameObject` の一括 Update / LateUpdate / Draw | **なし** | `std::vector<GameObject*>`（非所有） | `DocumentScene::Update` / `Draw`、`LateUpdate` は `Game::Update` から直接 | `DocumentScene::Uninit` で `ClearGameObjects()` |
 | `InputManager` | `Engine::Manager` | `Instance()` / 自前 `= delete` | 生入力を Pressed / Triggered / Released + 保持時間へ変換、端で中央へ戻すカーソル捕捉と ImGui 入力切替 | **なし** | `KeyInfo m_keys[256]` / `m_mouseButtons[8]`（固定長配列） | `Game::Update` 冒頭（`Game.cpp:51`） | 解放処理なし（`SetMouseLocked(false)` のみ） |
+| `AnimationManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 骨で動かすモデルとアニメーションクリップのロードとキャッシュ | **`SkinnedModelResource`** / **`AnimationClipResource`** | `unordered_map<wstring, shared_ptr<...>>` を 2 つ / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit` で `Clear()`（`ModelManager` の前） |
 | `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:98`）で `Clear()` |
 | `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:101`）で `Clear()` |
 | `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
@@ -86,7 +87,8 @@ flowchart LR
 ポイントは 2 つ。
 
 1. **`ColliderManager` / `GameObjectManager` / `InputManager` / `SceneManager` は Resource 層に一切触らない。**
-   Resource を持つのは `ModelManager` / `ShaderManager` / `TextureManager` / `EffectManager` の 4 本。
+   Resource を持つのは `ModelManager` / `ShaderManager` / `TextureManager` / `EffectManager` / `AnimationManager` の 5 本
+   （`AudioManager` の `SoundResource` は CPU のみ）。
 2. `MaterialResource` はどの Manager にも管理されない。**`ModelResource` が `std::vector` で内包する**
    （`ModelResource.h:71`）。
 
@@ -205,6 +207,18 @@ flowchart LR
 
 ---
 
+## AnimationManager（`Source/Engine/Manager/AnimationManager/` — 48 / 65 行）
+
+- **役割**: 骨で動かすモデル（`SkinnedModelResource`）と、その動き（`AnimationClipResource`）を、ファイルパスをキーに共有する。
+  同じキャラクターが何体いても、メッシュ・骨・キーの読み込みは 1 回で済む。
+- **公開 API**: `Instance()` / `LoadModel(path)` / `LoadClip(path)`（どちらも失敗時は `nullptr`、理由は `GetLastError()`）/
+  `Clear()` / `GetModelCount()` / `GetClipCount()`
+- **キャッシュ**: `m_models` と `m_clips` の 2 つの `unordered_map<wstring, shared_ptr<...>>`。キーは `MakeResourceKey`（ほかの Manager と同じ）。
+- **依存**: `SkinnedModelResource` / `AnimationClipResource` / `Utility/ResourcePath`
+- **被参照**: `SkinnedModelRenderer::Init`（`LoadModel`）、`Prefab::CreateCharacterPreview`（`LoadClip`）、`Game::Uninit`（`Clear`）
+- **設計意図 / 注意点**: スキンモデルは材質の画像を `TextureManager` 経由で共有するので、`Game::Uninit` では `TextureManager` より先に `Clear()` する。
+  重複回避は読み込み前のキーの 1 段だけ（`TextureManager` と同じ）。
+
 ## ModelManager（`Source/Engine/Manager/ModelManager/` — 58 / 132 行）
 
 - **役割**: 正規化済みファイルパスをキーに `ModelResource` をキャッシュし、
@@ -280,6 +294,7 @@ flowchart LR
 | キー | HLSL | 定義位置 | 入力レイアウト |
 | --- | --- | --- | --- |
 | `__engine_builtin_model_lit` | `Shaders/Builtin/ModelLit.hlsl` | `ModelRenderer.cpp:22-23` | `ModelResource::GetInputLayout()` |
+| `__engine_builtin_model_skinned` | `Shaders/Builtin/ModelSkinned.hlsl` | `SkinnedModelRenderer.cpp` | `SkinnedModelResource::GetInputLayout()`（POSITION / NORMAL / TEXCOORD / BLENDINDICES / BLENDWEIGHT） |
 | `__engine_builtin_collider_debug` | `Shaders/Builtin/ColliderDebug.hlsl` | `DebugRenderer.cpp:21-22` | `DebugRenderer.cpp:143-160` のローカル定義（POSITION + COLOR） |
 | `__engine_builtin_effect_billboard` | `Shaders/Builtin/EffectBillboard.hlsl` | `EffectManager.cpp` | `EffectVertex`（POSITION / TEXCOORD0-2 / COLOR0） |
 
@@ -396,6 +411,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 | Resource | ラップする DX11 オブジェクト | ローダ | 管理する Manager | コピー |
 | --- | --- | --- | --- | --- |
 | `ModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと | **Assimp 5.2.5** | `ModelManager` | 削除 |
+| `SkinnedModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと + 材質ごとの `TextureResource`（共有） | **Assimp 5.2.5** | `AnimationManager` | 削除 |
+| `AnimationClipResource` | **なし（CPU のみ）** | **Assimp 5.2.5** | `AnimationManager` | 削除 |
 | `ShaderResource` | `ID3D11VertexShader` / `ID3D11PixelShader` / `ID3D11InputLayout` | **`D3DCompile`（ランタイム）** | `ShaderManager` | 削除 |
 | `TextureResource` | `ID3D11Resource` / `ID3D11ShaderResourceView` | **DirectXTK の WIC / DDS ローダ** | `TextureManager` | 削除 |
 | `EffectResource` | DX11オブジェクトを直接所有せず、`TextureResource`を`shared_ptr`で共有 | **バージョン付きJSON + `TextureManager`** | `EffectManager` | 削除 |
@@ -532,6 +549,62 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `BoxCollider` / `CapsuleCollider`（`ModelBounds` からサイズ自動フィット）
 
 ---
+
+## SkinnedModelResource（`Source/Engine/Resource/Model/` — 95 / 375 行、`AssimpConvert.h` 58 行）
+
+- **役割**: 骨で動かすモデル（スキンメッシュ）。Assimp でメッシュ・骨の階層・頂点ごとの重み・材質を読み、GPU バッファを持つ。
+  姿勢・再生時刻・透明度など個体ごとの状態は持たない（`Animator` と `SkinnedModelRenderer` が持つ）。
+- **公開 API**: `Load(path)` / `Unload()` / `IsLoaded()` / `GetMeshes()`（`ModelMesh` を `ModelResource` と共用）/ `GetBounds()`（バインド姿勢）/
+  `GetBones()` / `FindBone(name)`（無ければ -1）/ `GetMaterial(index)` / `GetDiffuseTexture(index)`（無ければ `nullptr`）/
+  `static GetInputLayout()` / `static constexpr MaxBoneCount = 128`
+- **頂点**（`SkinnedVertex`、64 バイト）: `Position`（12）/ `Normal`（12）/ `TexCoord`（8）/ `BoneIndices[4]`（`uint32_t`、16）/ `BoneWeights[4]`（16）。
+  重みの合計は 1。どの骨にも付かない頂点は根（番号 0）へ重み 1 で付ける。
+- **骨**（`SkeletonBone`）: `Name` / `Parent`（**親は必ず自分より前**。根は -1）/ バインド姿勢の `BindTranslation`・`BindRotation`・`BindScale`
+  （親から見た値）/ `Offset`（メッシュの頂点を、バインド姿勢のその骨から見た座標へ移す行列。頂点を動かさない骨は単位行列）。
+  **ファイルのノード階層を深さ優先でそのまま骨の一覧にする**（頂点を動かさないノードも、子を運ぶので含める）。Mixamo のモデルは 67 本（うち頂点を動かす骨 65 本）。
+- **読み込みの設定**: `AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS = false`（軸の補正用の `$AssimpFbx$` ノードを作らせず、ノード 1 つを骨 1 本に対応させる）。
+  フラグは `Triangulate | GenSmoothNormals | JoinIdenticalVertices | ImproveCacheLocality | LimitBoneWeights | ConvertToLeftHanded`。
+  **静的モデルと違い `PreTransformVertices` を付けない**（階層を頂点へ焼き込むと骨と重みが消える）。`LimitBoneWeights` で 1 頂点 4 本までに絞る。
+- **行列の流儀**（`AssimpConvert.h`）: Assimp は列ベクトルへ左から掛ける流儀、Engine（SimpleMath）は行ベクトルへ右から掛ける流儀なので、行列は転置して取り込む
+  （`ToMatrix`）。合成の順も逆になる（Assimp: 親 × 子 → Engine: 子 × 親）。クォータニオンは成分をそのまま移す。
+- **材質**: 色の画像（`aiTextureType_DIFFUSE`）を、モデルと同じフォルダの `Textures/` → モデルと同じフォルダ の順に、**ファイル名だけ**で探す
+  （FBX に書かれているのは作った環境でのパス）。画像がある材質は拡散色を白にする。自己発光はファイルの値を使わない
+  （発光用の画像を前提にした値が入っていて、そのまま足すと白く飛ぶ）。法線・スペキュラ・発光の画像は読まない。
+- **依存**: Assimp / `Renderer::GetDevice` / `TextureManager` / `MaterialResource` / `ModelResource.h`（`ModelMesh`・`ModelBounds`）
+- **被参照**: `AnimationManager`（キャッシュ）、`SkinnedModelRenderer`・`Animator`（`shared_ptr` で保持）
+- **設計意図 / 注意点**:
+  - 骨の数が `MaxBoneCount`（= `Renderer::MaxBoneMatrices`、`static_assert` で一致を確認）を超えるモデルは読み込まない。
+  - `Offset` は骨ごとに 1 つ（最初に出てきたメッシュの値）。メッシュごとにノードの位置が違うモデルでは合わなくなる（Mixamo は全メッシュが同じノード）。
+  - 頂点バッファは `IMMUTABLE`。頂点は頂点シェーダーで動かすので、CPU から書き替えない。
+
+## AnimationClipResource（`Source/Engine/Resource/Animation/` — 74 / 199 行）
+
+- **役割**: 1 本の動き（歩き・待機など）。モデルファイルの**最初のアニメーション**を読み、骨の名前ごとのキーとして持つ。
+  骨は名前で対応させるので、同じ骨格（同じ骨の名前と長さ）のモデルで共有できる。再生時刻や混ぜ具合は持たない（`Animator` が持つ）。
+- **公開 API**: `Load(path)` / `Unload()` / `IsLoaded()` / `GetDuration()`（秒）/ `GetTracks()` /
+  `Sample(trackIndex, time, translation, rotation, scale)` / `GetRootTravel()` / `GetRootTravelBone()`
+- **トラック**（`AnimationTrack`）: `BoneName` と、位置・回転・拡大率のキー（時刻は秒の昇順、成分ごとに数が違ってよい）。
+  時刻は `キーの刻み ÷ 1 秒あたりの刻み数`（ファイルに無ければ 30）。
+- **`Sample`**: 時刻を挟む 2 つのキーを二分探索（`upper_bound`）で見つけ、位置・拡大率は `Lerp`、回転は `Slerp` で補間する。
+  範囲の外は端のキーに丸める。**キーが無い成分は引数の値を変えない**（呼び出し側がバインド姿勢を入れておく）。
+- **前へ進むぶんの除去**（`RemoveRootTravel`、読み込み時に 1 回）: 最初と最後のキーの間で水平に一番大きく進む骨（人型なら腰）を探し、
+  5 を超えて進んでいれば、その骨の位置キーから「時刻に比例して進むぶん」だけを引く。歩く時の左右の揺れと上下動は残り、
+  最後のキーが最初のキーの位置へ戻るので、繰り返しても継ぎ目で飛ばない。引いた量（水平、モデルの単位）を `GetRootTravel()` で返す。
+  **`長さ ÷ GetDuration()` がその動きの自然な速さ**で、移動速度に合わせた再生速度（足を滑らせない）の計算に使える。
+  Mixamo で「In Place」に印を付けて落とすとこの距離が失われるので、付けずに落とす。
+- **依存**: Assimp / `AssimpConvert.h`
+- **被参照**: `AnimationManager`（キャッシュ）、`Animator`（`shared_ptr` で保持）
+
+  実測（モデルの単位。モデルは背丈約 190 で、ゲームでは背丈 90 へ縮める）:
+
+  | クリップ | 長さ（秒） | 1 周で進む距離 |
+  | --- | --- | --- |
+  | `AlienSoldier/Walking.fbx` | 1.033 | 187.8 |
+  | `AlienSoldier/Running.fbx` | 0.667 | 362.4 |
+  | `AlienSoldier/Crouch Walking.fbx` | 1.167 | 146.4 |
+  | `GasMask/Walk With Rifle.fbx` | 3.367 | 425.9 |
+  | `GasMask/Rifle Run (1).fbx` | 0.867 | 200.0 |
+  | `GasMask/Rifle Run (2).fbx` | 0.667 | 284.7 |
 
 ## ShaderResource（`Source/Engine/Resource/Shader/` — 48 / 240 行）
 
