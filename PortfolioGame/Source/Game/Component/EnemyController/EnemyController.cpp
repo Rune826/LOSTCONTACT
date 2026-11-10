@@ -8,15 +8,14 @@
 
 #include "../EnemyVision/EnemyVision.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
-#include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/Gizmos.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 	namespace Component {
@@ -109,11 +108,6 @@ namespace Game {
 			m_state = State::Patrol;
 			ResetProgress();
 
-			// UI側にthisを残さないよう、登録IDはUninitまで保持する。
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
 		}
 
 		void EnemyController::Update(float deltaTime)
@@ -169,9 +163,6 @@ namespace Game {
 
 		void EnemyController::Uninit()
 		{
-			// DebugUIが先に終了していても、解除APIは安全に何もしない。
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			m_transform = nullptr;
 			m_vision = nullptr;
 			m_state = State::Patrol;
@@ -328,10 +319,6 @@ namespace Game {
 			return false;
 		}
 
-		void EnemyController::SetDebugLabel(std::string label)
-		{
-			m_debugLabel = std::move(label);
-		}
 
 		void EnemyController::ResolveComponents() noexcept
 		{
@@ -693,40 +680,32 @@ namespace Game {
 			return forward.LengthSquared() > DirectionEpsilon ? YawOf(forward) : 0.0f;
 		}
 
-		void EnemyController::DrawDebugUI()
+		void EnemyController::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
 		{
-			// EnemyVisionと同じグループ（鬼の名前）のタブへ、1体ぶんの情報をまとめる。
-			if (Engine::DebugUI::BeginDebugPanel(m_debugLabel.c_str(), "行動")) {
-				ImGui::Separator();
-				ImGui::Text("状態: %s", GetStateName(m_state));
-				if (m_state == State::Sleep) {
-					ImGui::Text("起きるまで: %.1f秒", m_sleepTimer);
-				}
-				if (m_state == State::Search) {
-					ImGui::Text("捜索: %.1f / %.1f秒  地点 %zu / %zu",
-						m_searchTimer, m_searchDuration, m_searchIndex, m_searchPoints.size());
-				}
-				Engine::DebugUI::EndDebugPanel();
+			using Engine::Editor::FormatText;
+			visitor.Text("状態", GetStateName(m_state));
+			if (m_state == State::Sleep) {
+				visitor.Text("起きるまで", FormatText("%.1f秒", m_sleepTimer));
 			}
+			if (m_state == State::Search) {
+				visitor.Text("捜索", FormatText("%.1f / %.1f秒  地点 %zu / %zu",
+					m_searchTimer, m_searchDuration, m_searchIndex, m_searchPoints.size()));
+			}
+		}
 
+		void EnemyController::OnDrawGizmos()
+		{
 			// 向かっている目標（白）と、捜索で見て回る地点（水色）を床の上に丸で示す。
-			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-			if (!drawList || !m_transform) {
+			if (!m_transform) {
 				return;
 			}
-			const float scale = Utility::GetUiScale();
-			const auto drawMarker = [&](const Engine::Vector3& position, ImU32 color) {
-				ImVec2 screen;
-				if (Utility::ProjectToScreen(position + Engine::Vector3(0.0f, 2.0f, 0.0f), screen)) {
-					drawList->AddCircle(screen, MarkerRadius * scale, color, 0, 2.0f * scale);
-				}
-			};
+			const Engine::Vector3 lift(0.0f, 2.0f, 0.0f);
 			if (m_state == State::Search) {
 				for (const Engine::Vector3& point : m_searchPoints) {
-					drawMarker(point, SearchPointColor);
+					Engine::Editor::Gizmos::Marker(point + lift, SearchPointColor, MarkerRadius);
 				}
 			}
-			drawMarker(m_moveTarget, MoveTargetColor);
+			Engine::Editor::Gizmos::Marker(m_moveTarget + lift, MoveTargetColor, MarkerRadius);
 		}
 
 		void EnemyController::Reflect(Engine::Editor::PropertyVisitor& visitor)
@@ -754,6 +733,10 @@ namespace Game {
 			std::vector<Engine::Vector3> waypoints = m_waypoints;
 			if (visitor.WorldPoints("waypoints", "巡回路", waypoints)) {
 				SetWaypoints(std::move(waypoints));
+			}
+			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
+				ReflectStatus(visitor);
+				visitor.EndGroup();
 			}
 		}
 

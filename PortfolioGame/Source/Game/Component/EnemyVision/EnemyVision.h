@@ -85,8 +85,8 @@ namespace Game {
 				return m_lastSeenPosition;
 			}
 
-			// デバッグウィンドウの見出しに使う名前。EnemyControllerと同じ名前にすると同じウィンドウへまとまる。
-			void SetDebugLabel(std::string label);
+			// 視界の扇形を、エディタのギズモとして床の上に描く。
+			void OnDrawGizmos() override;
 
 			// 視界の広さ・視線の高さ・気づきゲージの速さを、鬼の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "EnemyVision"; }
@@ -104,8 +104,8 @@ namespace Game {
 			float GetPostureFillMultiplier() const noexcept;
 			bool IsTargetCrouching() const noexcept;
 			Engine::Vector3 GetForward() const noexcept;
-			void DrawDebugUI();
-			void DrawViewFan();
+			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
+			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_target = nullptr;		// 主人公のTransform。所有権は持たない。
@@ -132,9 +132,6 @@ namespace Game {
 			bool m_hasLastSeenPosition = false;
 			bool m_isBlinded = false;
 
-			std::string m_debugLabel = "鬼";
-			bool m_isFanVisible = true;
-			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

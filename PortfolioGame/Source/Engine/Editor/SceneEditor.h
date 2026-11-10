@@ -35,9 +35,8 @@ namespace Engine {
 		// Unity風のシーンエディタ（Debugビルドだけで使う）。ImGuiで、ヒエラルキー（種類ごとの一覧）と
 		// インスペクター（Component::Reflectの値）を出し、編集モードでは自由カメラ・クリック選択・ギズモで物を動かせる。
 		//
-		// F2 編集モードの出入り：入る時と出る時に、保存データからSceneを作り直す（Unityの再生ボタンと同じ考え）。
+		// F1 編集モードの出入り：入る時と出る時に、保存データからSceneを作り直す（Unityの再生ボタンと同じ考え）。
 		//    編集モード中はゲームの進行が止まり（Game::Update）、ここで変えた置き方が保存データになる。
-		// F3 窓の出し入れ：プレイ中も出せるが、変えられるのは種類ごとの調整値だけ（位置などは実行中の状態なので表示のみ）。
 		//
 		// GameObjectへのポインターはフレームをまたいで持たず、選択は名前で覚えて毎フレーム引き直す
 		// （Sceneの作り直しで全GameObjectが入れ替わるため）。
@@ -77,6 +76,8 @@ namespace Engine {
 			void DrawHierarchy(GameObject* selected);
 			void DrawInspector(GameObject* selected);
 			void DrawSelectionOutline(GameObject& selected);
+			// 全Componentのギズモ（OnDrawGizmos）を描く。
+			void DrawGizmos();
 			// 選んだ物の地点の並び（巡回路）を描き、地点のクリックを処理する。地点をクリックしたらtrue。
 			bool DrawWorldPoints(GameObject& selected);
 			void HandleGizmo(GameObject* selected);

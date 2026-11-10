@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -36,6 +37,17 @@ namespace Engine {
 		{
 			char buffer[96];
 			std::snprintf(buffer, sizeof(buffer), "(%.2f, %.2f, %.2f)", value.x, value.y, value.z);
+			return buffer;
+		}
+
+		// printfと同じ書式で文字列を作る（表示だけの値に使う）。
+		inline std::string FormatText(const char* format, ...)
+		{
+			char buffer[256];
+			va_list arguments;
+			va_start(arguments, format);
+			std::vsnprintf(buffer, sizeof(buffer), format, arguments);
+			va_end(arguments);
 			return buffer;
 		}
 
@@ -77,6 +89,9 @@ namespace Engine {
 			virtual bool ColorValue(const char* key, const char* label, Color& value) = 0;
 			// ワールド座標の地点の並び（巡回路など）。エディタは画面上にも地点を描き、ギズモで動かせる。
 			virtual bool WorldPoints(const char* key, const char* label, std::vector<Vector3>& value) = 0;
+
+			// インスペクターへ描くVisitorか。表示だけの値（実行中の状態）を集める手間を、JSONの読み書きでは省くために使う。
+			virtual bool IsDisplay() const noexcept { return false; }
 
 			// 表示するだけの値。JSONには書かない。
 			virtual void Text(const char* label, const std::string& value)

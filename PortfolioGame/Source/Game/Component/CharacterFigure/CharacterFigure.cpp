@@ -14,7 +14,6 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 	namespace Component {
@@ -94,11 +93,6 @@ namespace Game {
 			BuildPose(MakeLivePoseInputs(), pose);
 			ApplyPose(pose);
 			UpdateCoverExtents();
-			// 見出しはInitの後で付くので、登録は常に行い、見出しが無ければ描かない。
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
 		}
 
 		void CharacterFigure::LateUpdate(float deltaTime)
@@ -144,8 +138,6 @@ namespace Game {
 
 		void CharacterFigure::Uninit()
 		{
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			m_parts.clear();
 			m_shadow = nullptr;
 			m_transform = nullptr;
@@ -451,23 +443,24 @@ namespace Game {
 					ApplyColors();
 				}
 			}
+			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
+				ReflectStatus(visitor);
+				visitor.EndGroup();
+			}
 		}
 
-		void CharacterFigure::DrawDebugUI()
+		void CharacterFigure::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
 		{
-			if (m_debugLabel.empty()) {
-				return;
-			}
-			if (Engine::DebugUI::BeginDebugPanel(m_debugLabel.c_str(), "見た目")) {
-				ImGui::Text("歩き %.2f / 走り %.2f / しゃがみ %.2f", m_move, m_run, m_crouch);
-				ImGui::Text("構え %.2f / 眠り %.2f / カバー %.2f / 周期 %.0f度", m_aim, m_sleep, m_cover, DirectX::XMConvertToDegrees(m_gaitPhase));
-				ImGui::Text("頭の上 %.1f / 足の裏 %.1f", m_headTopHeight, m_lowestSoleHeight);
-				if (m_player) {
-					const CoverExtent high = GetCoverExtent(true, false);
-					const CoverExtent low = GetCoverExtent(true, true);
-					ImGui::Text("カバーの体の広がり 前 %.1f・後ろ %.1f（しゃがみ 前 %.1f・後ろ %.1f）", high.Front, high.Back, low.Front, low.Back);
-				}
-				Engine::DebugUI::EndDebugPanel();
+			using Engine::Editor::FormatText;
+			visitor.Text("歩き / 走り / しゃがみ", FormatText("%.2f / %.2f / %.2f", m_move, m_run, m_crouch));
+			visitor.Text("構え / 眠り / カバー", FormatText("%.2f / %.2f / %.2f", m_aim, m_sleep, m_cover));
+			visitor.Text("歩く周期", FormatText("%.0f度", DirectX::XMConvertToDegrees(m_gaitPhase)));
+			visitor.Text("頭の上 / 足の裏", FormatText("%.1f / %.1f", m_headTopHeight, m_lowestSoleHeight));
+			if (m_player) {
+				const CoverExtent high = GetCoverExtent(true, false);
+				const CoverExtent low = GetCoverExtent(true, true);
+				visitor.Text("カバーの体の広がり", FormatText("前 %.1f・後ろ %.1f（しゃがみ 前 %.1f・後ろ %.1f）",
+					high.Front, high.Back, low.Front, low.Back));
 			}
 		}
 

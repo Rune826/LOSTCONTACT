@@ -95,8 +95,8 @@ namespace Game {
 			std::uint32_t GetPatrolArrivedCount() const noexcept { return m_patrolArrivedCount; }
 			std::uint32_t GetPatrolBlockedCount() const noexcept { return m_patrolBlockedCount; }
 
-			// デバッグウィンドウの見出しに使う名前。EnemyVisionと同じ名前にすると同じウィンドウへまとまる。
-			void SetDebugLabel(std::string label);
+			// 向かっている目標と捜索で見て回る地点を、エディタのギズモとして床の上に描く。
+			void OnDrawGizmos() override;
 
 			// 巡回路を差し替え、最初の地点に立って次の地点を向いた状態から巡回をやり直す（エディタで巡回路を変えた時）。
 			void SetWaypoints(std::vector<Engine::Vector3> waypoints);
@@ -145,7 +145,8 @@ namespace Game {
 			bool TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept;
 			void FaceDirectionImmediately(const Engine::Vector3& direction) noexcept;
 			float GetYaw() const noexcept;
-			void DrawDebugUI();
+			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
+			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			EnemyVision* m_vision = nullptr;						// 同じGameObjectが所有する。
@@ -193,12 +194,10 @@ namespace Game {
 			float m_bestDistance = 0.0f;
 			float m_stuckTimer = 0.0f;
 			bool m_hasBestDistance = false;
-			Engine::Vector3 m_moveTarget = Engine::Vector3::Zero;	// デバッグ表示用。
+			Engine::Vector3 m_moveTarget = Engine::Vector3::Zero;	// ギズモの表示用。
 
 			State m_state = State::Patrol;
 			bool m_isHalted = false;
-			std::string m_debugLabel = "鬼";
-			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

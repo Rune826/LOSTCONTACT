@@ -103,12 +103,6 @@ namespace Game {
 			s_activeCamera = this;
 			m_isRegistered = true;
 
-			// IDを保持し、Component破棄時にラムダのthis参照を必ず解除する。
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
-
 			// 初期オフセットを、現在のPlayerの向きに合わせた世界軌道角へ変換する。
 			RecalculateOrbitFromOffsets();
 
@@ -229,11 +223,6 @@ namespace Game {
 
 		void PlayerCamera::Uninit()
 		{
-			// 破棄後にthisを参照されないよう、早期returnより先に解除する。
-			// 未登録IDの解除は何も起きないため、重複カメラでも安全に呼べる。
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = 0;
-
 			// 重複して無効化されたカメラは、
 			// 有効なカメラやマウスロックへ触らない。
 			if (!m_isRegistered || s_activeCamera != this) {
@@ -532,31 +521,20 @@ namespace Game {
 			m_hasReportedMissingTarget = true;
 		}
 
-		void PlayerCamera::DrawDebugUI()
+		void PlayerCamera::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
 		{
-			// LateUpdateで確定した結果だけを表示し、UI描画がカメラ位置を変えないようにする。
-			if (Engine::DebugUI::BeginDebugPanel("主人公", "カメラ")) {
-				ImGui::Text(
-					"軌道角: Yaw %.1f度 / Pitch %.1f度",
-					DirectX::XMConvertToDegrees(m_orbitYaw),
-					DirectX::XMConvertToDegrees(m_orbitPitch));
-				ImGui::Text("希望距離: %.2f（構え %.0f%%）", GetDesiredDistance(), m_aimBlend * 100.0f);
-				ImGui::Text("許容距離: %.2f", m_allowedDistance);
-				ImGui::Text("実距離: %.2f", m_currentDistance);
-
-				if (m_hasOcclusionHit && m_lastOcclusionHit.HitCollider) {
-					ImGui::TextColored(
-						ImVec4(1.0f, 0.55f, 0.2f, 1.0f),
-						"遮蔽: %s / %.2f",
-						GetLayerName(
-							m_lastOcclusionHit.HitCollider->GetLayer()),
-						m_lastOcclusionHit.Distance);
-				}
-				else {
-					ImGui::Text("遮蔽: なし");
-				}
-				ImGui::Text("壁回避: %s", m_isOcclusionAvoidanceEnabled ? "有効" : "無効");
-				Engine::DebugUI::EndDebugPanel();
+			// LateUpdateで確定した結果だけを表示し、表示がカメラ位置を変えないようにする。
+			using Engine::Editor::FormatText;
+			visitor.Text("軌道角", FormatText("Yaw %.1f度 / Pitch %.1f度",
+				DirectX::XMConvertToDegrees(m_orbitYaw), DirectX::XMConvertToDegrees(m_orbitPitch)));
+			visitor.Text("希望距離", FormatText("%.2f（構え %.0f%%）", GetDesiredDistance(), m_aimBlend * 100.0f));
+			visitor.Text("許容距離 / 実距離", FormatText("%.2f / %.2f", m_allowedDistance, m_currentDistance));
+			if (m_hasOcclusionHit && m_lastOcclusionHit.HitCollider) {
+				visitor.Text("遮蔽", FormatText("%s / %.2f",
+					GetLayerName(m_lastOcclusionHit.HitCollider->GetLayer()), m_lastOcclusionHit.Distance));
+			}
+			else {
+				visitor.Text("遮蔽", "なし");
 			}
 		}
 
@@ -592,6 +570,10 @@ namespace Game {
 			aimChanged |= visitor.Float("aimBlendSeconds", "構えの切り替え秒数", aimBlendSeconds, { 0.0f, 1.0f, "%.2f" });
 			if (aimChanged) {
 				SetAimView(aimDistance, aimShoulderOffset, aimBlendSeconds);
+			}
+			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
+				ReflectStatus(visitor);
+				visitor.EndGroup();
 			}
 		}
 	} // namespace Component

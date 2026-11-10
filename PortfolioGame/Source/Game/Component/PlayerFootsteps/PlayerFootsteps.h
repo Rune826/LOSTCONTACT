@@ -43,11 +43,12 @@ namespace Game {
 			std::uint64_t GetStepCount() const noexcept { return m_stepCount; }
 
 			// 足音の届く半径・間隔・音量を、主人公の調整値として出す。
+			// 物音の届く範囲を、エディタのギズモとして床の上に描く。
+			void OnDrawGizmos() override;
 			const char* GetTypeName() const noexcept override { return "PlayerFootsteps"; }
 			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
 
 		private:
-			void DrawDebugUI();
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
@@ -63,7 +64,6 @@ namespace Game {
 			bool m_wasStepping = false;
 			float m_currentNoiseRadius = 0.0f;
 			std::uint64_t m_stepCount = 0;
-			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

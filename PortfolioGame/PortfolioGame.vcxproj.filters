@@ -156,6 +156,9 @@
     <ClCompile Include="Source\Library\ImGuizmo\ImGuizmo.cpp">
       <Filter>Library</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Editor\Gizmos.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Component\Transform\Transform.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -394,6 +397,9 @@
     </ClInclude>
     <ClInclude Include="Source\Library\ImGuizmo\ImGuizmo.h">
       <Filter>Library</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Editor\Gizmos.h">
+      <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h">
       <Filter>Engine</Filter>

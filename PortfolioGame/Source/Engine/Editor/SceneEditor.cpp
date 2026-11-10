@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "Gizmos.h"
 #include "JsonPropertyVisitor.h"
 #include "../Application/Application.h"
 #include "../Collision/CollisionTypes.h"
@@ -225,6 +226,8 @@ namespace Engine {
 					return EndItem(changed);
 				}
 
+				bool IsDisplay() const noexcept override { return true; }
+
 				void Text(const char* label, const std::string& value) override
 				{
 					// 長い値（モデルのパスなど）が切れないよう、「表示名: 値」を折り返して出す。
@@ -389,6 +392,7 @@ namespace Engine {
 			DrawInspector(selected);
 
 			if (m_isEditMode) {
+				DrawGizmos();
 				bool isPointClicked = false;
 				if (selected) {
 					DrawSelectionOutline(*selected);
@@ -404,11 +408,8 @@ namespace Engine {
 		void SceneEditor::HandleShortcuts()
 		{
 			const ImGuiIO& io = ImGui::GetIO();
-			if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+			if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
 				ToggleEditMode();
-			}
-			if (ImGui::IsKeyPressed(ImGuiKey_F3, false) && !m_isEditMode) {
-				m_isPanelVisible = !m_isPanelVisible;
 			}
 
 			// プレイ中にカーソルを捕まえている間は、CtrlやSがゲームの操作なので、エディタのキーは読まない。
@@ -603,7 +604,7 @@ namespace Engine {
 					ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "プレイ中");
 				}
 				ImGui::SameLine();
-				if (ImGui::Button(m_isEditMode ? "プレイする (F2)" : "編集する (F2)")) {
+				if (ImGui::Button(m_isEditMode ? "プレイする (F1)" : "編集する (F1)")) {
 					ToggleEditMode();
 				}
 				ImGui::SameLine();
@@ -652,7 +653,7 @@ namespace Engine {
 					ImGui::TextDisabled("右ドラッグ＋WASD・Q・E: 飛ぶ ／ 中ドラッグ: 平行移動 ／ ホイール: 前後 ／ F: 選んだ物へ寄る ／ Ctrl: スナップ");
 				}
 				else {
-					ImGui::TextDisabled("プレイ中は調整値だけ変えられます。置き方はF2の編集モードで変えます。F3で窓を閉じます。");
+					ImGui::TextDisabled("F1で編集モードに入ります。");
 				}
 				if (!m_host->CanEdit()) {
 					ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "このシーンは保存データから作っていないので、変えても保存されません。");
@@ -823,6 +824,30 @@ namespace Engine {
 			outX = projected.x;
 			outY = projected.y;
 			return true;
+		}
+
+		void SceneEditor::DrawGizmos()
+		{
+			// 全GameObjectの全Componentに、床の上のデバッグ描画（OnDrawGizmos）を描かせる。
+			const ImGuiViewport* viewport = ImGui::GetMainViewport();
+			Gizmos::Target target;
+			target.DrawList = ImGui::GetBackgroundDrawList();
+			target.View = m_view;
+			target.Projection = m_projection;
+			target.Position = viewport->Pos;
+			target.Size = viewport->Size;
+			Gizmos::Begin(target);
+			for (GameObject* object : Manager::GameObjectManager::Instance().GetGameObjects()) {
+				if (!object) {
+					continue;
+				}
+				for (const auto& component : object->GetComponents()) {
+					if (component->IsActive()) {
+						component->OnDrawGizmos();
+					}
+				}
+			}
+			Gizmos::End();
 		}
 
 		void SceneEditor::DrawSelectionOutline(GameObject& selected)

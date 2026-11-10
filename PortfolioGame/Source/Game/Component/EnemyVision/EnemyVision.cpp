@@ -7,14 +7,13 @@
 
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerHiding/PlayerHiding.h"
-#include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/Gizmos.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 	namespace Component {
@@ -48,11 +47,6 @@ namespace Game {
 		void EnemyVision::Init()
 		{
 			ResolveTransform();
-			// UI側にthisを残さないよう、登録IDはUninitまで保持する。
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
 		}
 
 		void EnemyVision::LateUpdate(float deltaTime)
@@ -88,9 +82,6 @@ namespace Game {
 
 		void EnemyVision::Uninit()
 		{
-			// DebugUIが先に終了していても、解除APIは安全に何もしない。
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			m_transform = nullptr;
 			m_target = nullptr;
 			m_targetPosture = nullptr;
@@ -232,10 +223,6 @@ namespace Game {
 			}
 		}
 
-		void EnemyVision::SetDebugLabel(std::string label)
-		{
-			m_debugLabel = std::move(label);
-		}
 
 		void EnemyVision::ResolveTransform() noexcept
 		{
@@ -366,63 +353,28 @@ namespace Game {
 			return forward;
 		}
 
-		void EnemyVision::DrawDebugUI()
+		void EnemyVision::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
 		{
-			// 実行中の状態を表示するだけ。視界の広さなどの調整値は、シーンエディタのインスペクターから変える（Reflect）。
-			// EnemyControllerと同じグループ（鬼の名前）のタブへ、1体ぶんの情報をまとめる。
-			if (Engine::DebugUI::BeginDebugPanel(m_debugLabel.c_str(), "視界")) {
-				ImGui::Text("気づき: %.2f", m_awareness);
-				ImGui::Text("見えている: %s", m_canSeeTarget ? "はい" : "いいえ");
-				ImGui::Text("最後に見えた距離: %.1f", m_lastDistance);
-				ImGui::Text("主人公の姿勢の倍率: %.2f", GetPostureFillMultiplier());
-				ImGui::Checkbox("視界の扇形を表示", &m_isFanVisible);
-				Engine::DebugUI::EndDebugPanel();
-			}
-
-			if (m_isFanVisible) {
-				DrawViewFan();
-			}
+			using Engine::Editor::FormatText;
+			visitor.Text("気づき", Engine::Editor::FormatFloat(m_awareness));
+			visitor.Text("見えている", m_canSeeTarget ? "はい" : "いいえ");
+			visitor.Text("最後に見えた距離", FormatText("%.1f", m_lastDistance));
+			visitor.Text("主人公の姿勢の倍率", Engine::Editor::FormatFloat(GetPostureFillMultiplier()));
 		}
 
-		void EnemyVision::DrawViewFan()
+		void EnemyVision::OnDrawGizmos()
 		{
-			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-			if (!drawList || !m_transform) {
+			// 視界の扇形を床の少し上に描く。色はゲージ0で緑、溜まり中で黄、満タンで赤。
+			if (!m_transform) {
 				return;
 			}
-
 			const ImU32 color = m_awareness >= 1.0f
 				? FanFoundColor
 				: (m_awareness > 0.0f ? FanNoticeColor : FanIdleColor);
-			const float thickness = 2.0f * Utility::GetUiScale();
-			const Engine::Vector3 center =
-				m_transform->GetPosition() + Engine::Vector3(0.0f, FanHeight, 0.0f);
 			const Engine::Vector3 forward = GetForward();
-			const float forwardYaw = std::atan2(forward.x, forward.z);
-
-			// 扇形の外周を線分でつなぎ、両端から中心へ戻す。カメラの後ろにかかる線分は描かない。
-			const auto pointAt = [&](float yaw) {
-				return center + Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw)) * m_viewDistance;
-			};
-			const auto drawSegment = [&](const Engine::Vector3& from, const Engine::Vector3& to) {
-				ImVec2 screenFrom;
-				ImVec2 screenTo;
-				if (Utility::ProjectToScreen(from, screenFrom) &&
-					Utility::ProjectToScreen(to, screenTo)) {
-					drawList->AddLine(screenFrom, screenTo, color, thickness);
-				}
-			};
-
-			Engine::Vector3 previous = pointAt(forwardYaw - m_halfAngle);
-			drawSegment(center, previous);
-			for (int index = 1; index <= FanSegments; ++index) {
-				const float ratio = static_cast<float>(index) / static_cast<float>(FanSegments);
-				const Engine::Vector3 current =
-					pointAt(forwardYaw - m_halfAngle + m_halfAngle * 2.0f * ratio);
-				drawSegment(previous, current);
-				previous = current;
-			}
-			drawSegment(previous, center);
+			Engine::Editor::Gizmos::FanXZ(
+				m_transform->GetPosition() + Engine::Vector3(0.0f, FanHeight, 0.0f),
+				m_viewDistance, std::atan2(forward.x, forward.z), m_halfAngle, color, FanSegments);
 		}
 
 		void EnemyVision::Reflect(Engine::Editor::PropertyVisitor& visitor)
@@ -463,6 +415,10 @@ namespace Game {
 				SetFillSeconds(nearDistance, nearFillSeconds, farFillSeconds);
 			}
 			ReflectFloat(visitor, "drainSeconds", "満タンから空になる秒数", m_drainSeconds, { 0.05f, 10.0f, "%.2f" }, [this](float value) { SetDrainSeconds(value); });
+			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
+				ReflectStatus(visitor);
+				visitor.EndGroup();
+			}
 		}
 	} // namespace Component
 } // namespace Game

@@ -113,7 +113,8 @@ namespace Game {
 			// allowExtendがfalseなら、壁を避けた距離を詰めるだけで、離れる向きへは進めない（同じフレームの2回目の追従用）。
 			bool ApplyFollowTransform(float deltaTime, bool resolveOcclusion, bool allowExtend = true);
 			void ReportMissingTarget();
-			void DrawDebugUI();
+			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
+			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_target = nullptr; // PlayerのTransform。所有権は持たない。
 			Engine::Component::Transform* m_cameraTransform = nullptr; // 自身のGameObjectが所有する。
@@ -135,11 +136,10 @@ namespace Game {
 			float m_aimShoulderOffset = 30.0f;
 			float m_aimBlendSeconds = 0.15f;
 
-			// DebugUIはレイを飛ばし直さず、LateUpdateで確定した結果だけを表示する。
+			// インスペクターの状態の欄は、レイを飛ばし直さず、LateUpdateで確定した結果だけを表示する。
 			float m_allowedDistance = 0.0f;
 			Engine::Collision::RaycastHit m_lastOcclusionHit;
 			bool m_hasOcclusionHit = false;
-			std::uint64_t m_debugFunctionId = 0;
 
 			// InputとRendererへ接続するPlayerCameraを1つに限定する非所有参照。
 			static PlayerCamera* s_activeCamera;

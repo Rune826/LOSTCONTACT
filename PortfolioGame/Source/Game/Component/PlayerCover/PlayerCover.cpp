@@ -13,7 +13,6 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 	namespace Component {
@@ -72,11 +71,6 @@ namespace Game {
 				SetActive(false);
 				return;
 			}
-			// UI側にthisを残さないよう、登録IDはUninitまで保持する。
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
 		}
 
 		void PlayerCover::Update(float deltaTime)
@@ -213,8 +207,6 @@ namespace Game {
 
 		void PlayerCover::Uninit()
 		{
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			CancelCornerTurn();
 			m_controller = nullptr;
 			m_figure = nullptr;
@@ -637,30 +629,24 @@ namespace Game {
 			m_hasCornerHeldInput = false;
 		}
 
-		void PlayerCover::DrawDebugUI()
+		void PlayerCover::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
 		{
-			// 実行中の状態を表示するだけ。カバーの調整値は、シーンエディタのインスペクターから変える（Reflect）。
-			if (!Engine::DebugUI::BeginDebugPanel("主人公", "カバー")) {
-				return;
-			}
+			using Engine::Editor::FormatText;
 			const bool inCover = IsInCover();
 			static constexpr const char* AimStateNames[] = { "なし", "端から体を出す", "立ち上がる" };
-			ImGui::Text("カバー: %s%s / 構え: %s / 端: %s",
-				inCover ? "中" : "外",
-				inCover && m_isLowCover ? "（低い物陰）" : "",
-				AimStateNames[static_cast<int>(m_aimState)],
-				inCover && IsAtEdge() ? "はい" : "いいえ");
+			visitor.Text("カバー", FormatText("%s%s", inCover ? "中" : "外", inCover && m_isLowCover ? "（低い物陰）" : ""));
+			visitor.Text("構え", AimStateNames[static_cast<int>(m_aimState)]);
+			visitor.Text("端", inCover && IsAtEdge() ? "はい" : "いいえ");
 			if (m_isTurningCorner) {
-				ImGui::Text("角を回り込んでいる（%.0f / %.0f）", m_cornerTravel,
-					(m_cornerPath[1] - m_cornerPath[0]).Length() + (m_cornerPath[2] - m_cornerPath[1]).Length());
+				visitor.Text("角の回り込み", FormatText("%.0f / %.0f", m_cornerTravel,
+					(m_cornerPath[1] - m_cornerPath[0]).Length() + (m_cornerPath[2] - m_cornerPath[1]).Length()));
 			}
 			if (inCover) {
 				float front = 0.0f;
 				float back = 0.0f;
 				GetBodyExtents(m_controller->GetCoverNormal(), m_controller->GetCoverFacing(), front, back);
-				ImGui::Text("体の前 %.1f / 後ろ %.1f（当たり判定の半径 %.1f）", front, back, m_playerRadius);
+				visitor.Text("体の広がり", FormatText("前 %.1f / 後ろ %.1f（半径 %.1f）", front, back, m_playerRadius));
 			}
-			Engine::DebugUI::EndDebugPanel();
 		}
 
 		void PlayerCover::Reflect(Engine::Editor::PropertyVisitor& visitor)
@@ -684,6 +670,10 @@ namespace Game {
 				SetLeanParameters(leanDistance, leanSeconds);
 			}
 			Engine::Editor::ReflectFloat(visitor, "cornerSpeed", "角を回り込む速さ", m_cornerSpeed, { 20.0f, 600.0f, "%.0f" }, [this](float value) { SetCornerSpeed(value); });
+			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
+				ReflectStatus(visitor);
+				visitor.EndGroup();
+			}
 		}
 	} // namespace Component
 } // namespace Game

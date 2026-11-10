@@ -222,6 +222,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Library\ImGuizmo\ImGuizmo.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)Source\Library\Imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Editor\Gizmos.cpp" />
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp" />
     <ClCompile Include="Source\Engine\Renderer\Renderer.cpp" />
     <ClCompile Include="Source\Engine\Resource\Material\MaterialResource.cpp" />
@@ -301,6 +302,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Game\Scene\SceneDocument.h" />
     <ClInclude Include="Source\Engine\Editor\SceneEditor.h" />
     <ClInclude Include="Source\Library\ImGuizmo\ImGuizmo.h" />
+    <ClInclude Include="Source\Engine\Editor\Gizmos.h" />
     <ClInclude Include="Source\Engine\Utility\DebugUI.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />

@@ -124,8 +124,6 @@ namespace Game {
 				return m_coverExtents[(wallOnRight ? 1 : 0) + (crouching ? 2 : 0)];
 			}
 
-			void SetDebugLabel(std::string label) { m_debugLabel = std::move(label); }
-
 			// 姿勢を決める値と色分けを、主人公・鬼それぞれの調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
 			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
@@ -161,7 +159,8 @@ namespace Game {
 			void ApplyPose(const Utility::HumanFigure::Pose& pose);
 			void UpdateCoverExtents();
 			void ApplyColors();
-			void DrawDebugUI();
+			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
+			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			std::vector<PartRenderer> m_parts;
 			Engine::Component::ModelRenderer* m_shadow = nullptr;	// 同じGameObjectが所有する。
@@ -192,8 +191,6 @@ namespace Game {
 			std::array<CoverExtent, 4> m_coverExtents{};
 			bool m_isCoverExtentDirty = true;
 			bool m_isPaletteDirty = false;	// 色分けの色を変えた。次のApplyColorsで全部位へ塗り直す
-			std::string m_debugLabel;
-			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

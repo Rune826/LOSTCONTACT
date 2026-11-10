@@ -5,13 +5,12 @@
 
 #include "../PlayerController/PlayerController.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
-#include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Component/Transform/Transform.h"
+#include "../../../Engine/Editor/Gizmos.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 	namespace Component {
@@ -44,10 +43,6 @@ namespace Game {
 			}
 			// 音が読めなくても、鬼が聞く物音は出し続ける。
 			m_sound = Engine::Manager::AudioManager::Instance().Load(m_soundPath);
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
 		}
 
 		void PlayerFootsteps::Update(float deltaTime)
@@ -92,8 +87,6 @@ namespace Game {
 
 		void PlayerFootsteps::Uninit()
 		{
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 			m_controller = nullptr;
 			m_transform = nullptr;
 			m_sound.reset();
@@ -123,29 +116,15 @@ namespace Game {
 			}
 		}
 
-		void PlayerFootsteps::DrawDebugUI()
+		void PlayerFootsteps::OnDrawGizmos()
 		{
 			// 物音を出している間だけ、届く範囲を床の上に円で示す。
-			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-			if (!drawList || !m_transform || m_currentNoiseRadius <= 0.0f) {
+			if (!m_transform || m_currentNoiseRadius <= 0.0f) {
 				return;
 			}
-			const Engine::Vector3 center =
-				m_transform->GetPosition() + Engine::Vector3(0.0f, NoiseCircleHeight, 0.0f);
-			const float thickness = 2.0f * Utility::GetUiScale();
-			ImVec2 previous;
-			bool hasPrevious = false;
-			for (int index = 0; index <= NoiseCircleSegments; ++index) {
-				const float angle = Engine::PI * 2.0f * static_cast<float>(index) / static_cast<float>(NoiseCircleSegments);
-				ImVec2 current;
-				const bool isValid = Utility::ProjectToScreen(
-					center + Engine::Vector3(std::sin(angle), 0.0f, std::cos(angle)) * m_currentNoiseRadius, current);
-				if (isValid && hasPrevious) {
-					drawList->AddLine(previous, current, NoiseCircleColor, thickness);
-				}
-				previous = current;
-				hasPrevious = isValid;
-			}
+			Engine::Editor::Gizmos::CircleXZ(
+				m_transform->GetPosition() + Engine::Vector3(0.0f, NoiseCircleHeight, 0.0f),
+				m_currentNoiseRadius, NoiseCircleColor, NoiseCircleSegments);
 		}
 
 		void PlayerFootsteps::Reflect(Engine::Editor::PropertyVisitor& visitor)

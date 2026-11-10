@@ -746,7 +746,6 @@ namespace {
 
 		// EnemyControllerとEnemyAwarenessHudがInitでEnemyVisionを参照するため、視界を先に追加する。
 		auto* vision = enemy->AddComponent<Game::Component::EnemyVision>(player);
-		vision->SetDebugLabel(label);
 		vision->SetEyeHeight(EnemyEyeHeight);
 		// 頭は背丈の少し下、胴は背丈の半分へ視線を通す。しゃがむと両方が低くなる。
 		vision->SetTargetSightHeights(PlayerHeight - 10.0f, PlayerHeight * 0.5f);
@@ -754,7 +753,6 @@ namespace {
 		vision->SetTargetPosture(playerPosture);
 		vision->SetTargetHiding(playerHiding);
 		auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
-		controller->SetDebugLabel(label);
 		// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
 		controller->SetChaseStopDistance(EnemyChaseStopDistance);
 		controller->SetWakeSuspicion(EnemyWakeSuspicion);
@@ -762,7 +760,6 @@ namespace {
 		// 見た目（角と光る目の付いた赤い人型）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
 		auto* figure = AddCharacterFigure(*enemy, "oni", Game::Utility::HumanFigure::CreateOniParts(), MakeOniPalette());
 		figure->SetEnemySource(controller);
-		figure->SetDebugLabel(label);
 		return enemy;
 	}
 }
@@ -861,7 +858,6 @@ namespace Game {
 				playerExtras.push_back(Game::Utility::HumanFigure::CreateTranquilizerPart());
 				auto* playerFigure = AddCharacterFigure(*m_player, "player", std::move(playerExtras), MakePlayerPalette());
 				playerFigure->SetPlayerSource(pController);
-				playerFigure->SetDebugLabel("主人公");
 				// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める。
 				cover->SetFigure(playerFigure);
 				// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。

@@ -59,6 +59,10 @@ namespace Engine {
 			// この1つの関数で兼ねる（→ Editor/PropertyVisitor.h）。値を変えられた時の後始末もこの中で行う。
 			virtual void Reflect(Editor::PropertyVisitor& visitor) { (void)visitor; }
 
+			// エディタのギズモ（床の上のデバッグ描画）を描く。Engine::Editor::Gizmos の関数だけで描く（→ Editor/Gizmos.h）。
+			// シーンエディタが、シーン窓（とプレイ中の表示を選んだ時は全画面）へ描く時に、全Componentへ呼ぶ。
+			virtual void OnDrawGizmos() {}
+
 			// trueにすると、型名があってもインスペクターとJSONから外す（人型の部位のModelRendererなど、他のComponentが動かす物）。
 			void SetEditorHidden(bool hidden) noexcept { m_isEditorHidden = hidden; }
 			bool IsEditorHidden() const noexcept { return m_isEditorHidden; }

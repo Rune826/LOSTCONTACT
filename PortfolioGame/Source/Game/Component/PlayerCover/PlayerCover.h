@@ -99,7 +99,8 @@ namespace Game {
 			bool FindCoveredOnNewFace(Engine::Vector3& position, const Engine::Vector3& normal, const Engine::Vector3& facing);
 			void UpdateCornerTurn(float deltaTime);
 			void CancelCornerTurn() noexcept;
-			void DrawDebugUI();
+			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
+			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 			// LateUpdateで主人公の位置を変えた後、カメラを同じフレームのうちに追従し直させる。
 			void SetPositionAndRefollow(const Engine::Vector3& position);
 
@@ -133,7 +134,6 @@ namespace Game {
 			// 回り込んだ時の入力。同じ向きの入力が続く間は、新しい面から離れる方への入力として抜けない。
 			bool m_hasCornerHeldInput = false;
 			Engine::Vector3 m_cornerHeldInput = Engine::Vector3::Zero;
-			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

@@ -9,7 +9,6 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
-#include "../../../Engine/Utility/DebugUI.h"
 
 namespace Game {
 		namespace Component {
@@ -31,11 +30,6 @@ namespace Game {
 		void PlayerController::Init()
 		{
 			ResolveTransform();
-			// UI側にthisを残さないよう、登録IDはUninitまで保持する。
-			m_debugFunctionId = Engine::DebugUI::RegisterDebugFunction(
-				[this]() {
-					DrawDebugUI();
-				});
 		}
 
 		void PlayerController::Update(float deltaTime)
@@ -224,9 +218,6 @@ namespace Game {
 
 		void PlayerController::Uninit()
 		{
-			// DebugUIが先に終了していても、解除APIは安全に何もしない。
-			Engine::DebugUI::UnregisterDebugFunction(m_debugFunctionId);
-			m_debugFunctionId = Engine::InvalidDebugFunctionId;
 
 			m_transform = nullptr;
 			m_camera = nullptr;
@@ -411,35 +402,15 @@ namespace Game {
 			}
 		}
 
-		void PlayerController::DrawDebugUI()
+		void PlayerController::ReflectStatus(Engine::Editor::PropertyVisitor& visitor)
 		{
-			// 実行中の状態を表示するだけ。速さなどの調整値は、シーンエディタのインスペクターから変える（Reflect）。
-			if (Engine::DebugUI::BeginDebugPanel("主人公", "移動")) {
-				ImGui::Text("状態: %s", m_isGrounded ? "Grounded" : "Falling");
-				ImGui::Text("姿勢: %s%s",
-					m_isCrouching ? "しゃがみ" : "立ち",
-					m_isRunning ? "（走り）" : (m_isMoving ? "（歩き）" : ""));
-				ImGui::Text(
-					"Y座標: %.2f",
-					m_transform ? m_transform->GetPosition().y : 0.0f);
-				ImGui::Text("上下速度: %.2f", m_verticalVelocity);
-				ImGui::Text(
-					"接地: %s / 天井: %s / 接触数: %zu",
-					m_isGrounded ? "あり" : "なし",
-					m_isCeilingBlocked ? "あり" : "なし",
-					m_contactCount);
-				ImGui::Text(
-					"床法線: (%.2f, %.2f, %.2f)",
-					m_groundNormal.x,
-					m_groundNormal.y,
-					m_groundNormal.z);
-				ImGui::Text(
-					"天井法線: (%.2f, %.2f, %.2f)",
-					m_ceilingNormal.x,
-					m_ceilingNormal.y,
-					m_ceilingNormal.z);
-				Engine::DebugUI::EndDebugPanel();
-			}
+			using Engine::Editor::FormatText;
+			visitor.Text("接地", m_isGrounded ? "している" : "落ちている");
+			visitor.Text("姿勢", FormatText("%s%s", m_isCrouching ? "しゃがみ" : "立ち",
+				m_isRunning ? "（走り）" : (m_isMoving ? "（歩き）" : "")));
+			visitor.Text("上下速度", Engine::Editor::FormatFloat(m_verticalVelocity));
+			visitor.Text("天井", FormatText("%s / 接触数 %zu", m_isCeilingBlocked ? "当たっている" : "なし", m_contactCount));
+			visitor.Text("床の法線", Engine::Editor::FormatVector(m_groundNormal));
 		}
 
 		void PlayerController::ResolveTransform() noexcept
@@ -462,6 +433,10 @@ namespace Game {
 			ReflectFloat(visitor, "maxFallSpeed", "落ちる速さの上限", m_maxFallSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetMaxFallSpeed(value); });
 			ReflectFloat(visitor, "surfaceNormalThreshold", "床・天井とみなす法線のY", m_surfaceNormalThreshold, { 0.1f, 1.0f, "%.2f" }, [this](float value) { SetSurfaceNormalThreshold(value); });
 			ReflectFloat(visitor, "maxVerticalDeltaTime", "上下運動の1フレームの上限秒", m_maxVerticalDeltaTime, { 0.005f, 0.1f, "%.3f" }, [this](float value) { SetMaxVerticalDeltaTime(value); });
+			if (visitor.IsDisplay() && visitor.BeginGroup("状態")) {
+				ReflectStatus(visitor);
+				visitor.EndGroup();
+			}
 		}
 	} // namespace Component
 } // namespace Game

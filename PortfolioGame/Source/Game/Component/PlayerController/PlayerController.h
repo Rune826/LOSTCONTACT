@@ -123,7 +123,8 @@ namespace Game {
 		private:
 			// Transformと外部Componentはいずれも非所有参照。
 			void ResolveTransform() noexcept;
-			void DrawDebugUI();
+			// 実行中の状態を、インスペクターの「状態」の欄へ表示だけする。
+			void ReflectStatus(Engine::Editor::PropertyVisitor& visitor);
 
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;
@@ -160,7 +161,6 @@ namespace Game {
 			float m_scriptedRight = 0.0f;
 			bool m_scriptedRun = false;
 			bool m_scriptedWorldSpace = false;
-			std::uint64_t m_debugFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game
