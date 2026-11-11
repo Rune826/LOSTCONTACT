@@ -50,6 +50,8 @@ namespace Game {
 			float SecondsPerClip = 3.0f;
 			const char* UpperBone = nullptr;
 			const char* UpperClipPath = nullptr;
+			// 上半身のレイヤーが、クリップを単独で再生した時の向きを保つか（Animator::AddLayerのkeepModelOrientation）。
+			bool KeepUpperOrientation = false;
 		};
 		// 読み込めなかった時はnullptr（理由はログへ出す）。
 		std::unique_ptr<Engine::GameObject> CreateCharacterPreview(const CharacterPreviewDesc& desc);

@@ -110,7 +110,9 @@ namespace Game {
 				}
 			}
 			if (m_clips.Aim) {
-				m_upperLayer = m_animator->AddLayer(UpperBodyBone);
+				// 上半身は、構えのモーションを単独で再生した時の向きを保つ。しゃがんだ脚の上でも、腰の傾きにつられず、
+				// 立って構えた時と同じ向きで前を狙う（腰から見た角度のまま重ねると、しゃがんだ時に体が後ろへ反って腕が上を向く）。
+				m_upperLayer = m_animator->AddLayer(UpperBodyBone, true);
 				if (m_upperLayer >= 0) {
 					m_animator->Play(m_clips.Aim, immediate, m_upperLayer);
 				}

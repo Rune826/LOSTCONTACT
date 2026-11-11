@@ -73,6 +73,9 @@ namespace Game {
 			// 壁coverNormalにカバーして向きfacingを向いた時、体が位置から前・後ろへどこまで出ているか
 			// （当たり判定の半径と、見た目のカバーで落ち着いた姿勢の広がりの大きい方）。
 			void GetBodyExtents(const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float& outFront, float& outBack) const noexcept;
+			// 構えを離した後に向く側。銃を向けていた向きが、壁に沿ったどちらかの側へはっきり寄っていればその側、
+			// 壁の方（どちらとも言えない向き）なら、構える前に向いていた側（previousFacing）。
+			Engine::Vector3 GetFacingAfterAim(const Engine::Vector3& coverNormal, const Engine::Vector3& previousFacing) const noexcept;
 
 			// カバーに入る条件・動く速さ・体を出す距離を、主人公の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "PlayerCover"; }
@@ -127,7 +130,12 @@ namespace Game {
 			Engine::Vector3 m_coverPosition = Engine::Vector3::Zero;
 			float m_leanBlend = 0.0f;
 			float m_leanOutDistance = 0.0f;
-			// 壁の途中で構えてカバーを抜けた時の、壁の向き・向いていた側・位置。構えを離して同じ壁へ入り直す時に、同じ側を向くために覚える。
+			// 構えている間の、銃を向けている向き（カメラの水平の向き）。構えを離した時に、向けていた側を向くために覚える。
+			bool m_hasAimForward = false;
+			Engine::Vector3 m_aimForward = Engine::Vector3::Zero;
+			// 端から体を出す向き（出し始めた時に向いていた側）。出している間・戻る間にカバーの向きが変わっても、同じ向きで戻る。
+			Engine::Vector3 m_leanDirection = Engine::Vector3::Zero;
+			// 壁の途中で構えてカバーを抜けた時の、壁の向き・向いていた側・位置。構えを離して同じ壁へ入り直す時に、向く側を決めるために覚える。
 			bool m_hasAimExit = false;
 			Engine::Vector3 m_aimExitNormal = Engine::Vector3::Zero;
 			Engine::Vector3 m_aimExitFacing = Engine::Vector3::Zero;

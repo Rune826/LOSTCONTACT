@@ -18,6 +18,9 @@ namespace Game {
 				constexpr float MovementEpsilon = 1.0e-8f;
 				// カバー中、移動入力のうち壁に沿った成分がこれ以上あれば横へ動く（壁へ押すだけの入力では動かない）。
 				constexpr float CoverSideInputThreshold = 0.3f;
+				// カバー中に、これより大きく向きを変える時は、壁の側ではなく壁の外向きを通って回る（ほぼ反対を向く時）。
+				// 構えを離して進む向きへ戻る時（90°前後）は、近い方へ回る。
+				constexpr float CoverOutsideTurnAngle = Engine::PI * 2.0f / 3.0f;
 		}
 
 		PlayerController::PlayerController(
@@ -181,7 +184,7 @@ namespace Game {
 					targetYaw - currentYaw);
 				// カバー中に大きく向きを変える時は、壁の側ではなく反対側（壁の外向き）を通って回る。
 				// 外向きへ回る向きと逆回りになっていれば、反対回りに直す。
-				if (m_isInCover && !m_isAiming && std::abs(yawDelta) > Engine::PI * 0.5f) {
+				if (m_isInCover && !m_isAiming && std::abs(yawDelta) > CoverOutsideTurnAngle) {
 					const float towardOutside = DirectX::XMScalarModAngle(
 						std::atan2(m_coverNormal.x, m_coverNormal.z) - currentYaw);
 					if (yawDelta * towardOutside < 0.0f) {
@@ -241,6 +244,18 @@ namespace Game {
 			m_isCoverMovementLocked = false;
 			m_moveInputDirection = Engine::Vector3::Zero;
 			m_hasScriptedInput = false;
+		}
+
+		void PlayerController::SetCoverFacing(const Engine::Vector3& hint) noexcept
+		{
+			if (!m_isInCover) {
+				return;
+			}
+			const Engine::Vector3 tangent(m_coverNormal.z, 0.0f, -m_coverNormal.x);
+			const float lateral = tangent.Dot(hint);
+			if (std::isfinite(lateral) && std::abs(lateral) > MovementEpsilon) {
+				m_coverFacing = lateral > 0.0f ? tangent : -tangent;
+			}
 		}
 
 		void PlayerController::EnterCover(

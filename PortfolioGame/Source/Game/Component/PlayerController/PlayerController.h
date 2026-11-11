@@ -107,6 +107,9 @@ namespace Game {
 			bool IsInCover() const noexcept { return m_isInCover; }
 			const Engine::Vector3& GetCoverNormal() const noexcept { return m_coverNormal; }
 			const Engine::Vector3& GetCoverFacing() const noexcept { return m_coverFacing; }
+			// カバー中に向く側を、壁に沿った2方向のうちhintに近い方へ変える（構えを離した時に、銃を向けていた側を向く時に使う）。
+			// カバー中でない時と、hintが壁に沿った向きの成分を持たない時は何もしない。
+			void SetCoverFacing(const Engine::Vector3& hint) noexcept;
 			// trueの間はカバー中でも動かない（端から体を出して構えている間など）。
 			void SetCoverMovementLocked(bool locked) noexcept { m_isCoverMovementLocked = locked; }
 			// カバー中に、壁に沿う速さだけを変える（0以上の有限値だけ受け付ける）。

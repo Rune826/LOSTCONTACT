@@ -80,6 +80,17 @@ namespace Game {
 				};
 				guard.SecondsPerClip = PreviewSecondsPerClip;
 
+				// しゃがみ待機の上に、上半身（背骨から先）だけ構えを重ねる度合いを往復させる。
+				// 構えた上半身の向きを保つ重ね方（CharacterFigureと同じ）なので、しゃがんでも上半身はまっすぐ前を狙う。
+				Prefab::CharacterPreviewDesc crouchAim;
+				crouchAim.Position = origin + Engine::Vector3(0.0f, 0.0f, -PreviewSpacing);
+				crouchAim.Yaw = Engine::PI;
+				crouchAim.ModelPath = AlienSoldierModel;
+				crouchAim.ClipPaths = { "Assets/Characters/AlienSoldier/Crouch Idle.fbx" };
+				crouchAim.UpperBone = "mixamorig:Spine";
+				crouchAim.UpperClipPath = "Assets/Characters/AlienSoldier/Pistol Idle.fbx";
+				crouchAim.KeepUpperOrientation = true;
+
 				// 下半身は歩き続け、上半身（背骨から先）だけを待機の構えで上書きする度合いを往復させる。
 				Prefab::CharacterPreviewDesc layered;
 				layered.Position = origin + Engine::Vector3(PreviewSpacing * 2.0f, 0.0f, 0.0f);
@@ -89,7 +100,7 @@ namespace Game {
 				layered.UpperBone = "mixamorig:Spine";
 				layered.UpperClipPath = "Assets/Characters/GasMask/Rifle Idle.fbx";
 
-				for (const Prefab::CharacterPreviewDesc& desc : { alien, guard, layered }) {
+				for (const Prefab::CharacterPreviewDesc& desc : { alien, guard, layered, crouchAim }) {
 					if (auto preview = Prefab::CreateCharacterPreview(desc)) {
 						Own(std::move(preview));
 					}

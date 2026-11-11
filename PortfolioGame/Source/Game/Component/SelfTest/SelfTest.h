@@ -169,6 +169,8 @@ namespace Game {
 			// 壁の端で構える項目。壁に沿って進む向き（東が+1、西が-1）と、構えを離して戻る間に体が進む向きから一番それた時の内積。
 			float m_edgeDirection = 1.0f;
 			float m_minimumFacingDot = 1.0f;
+			// 構えている間に銃を向ける側（0なら壁の方＝北へまっすぐ、+1なら東寄り、-1なら西寄りへ45°）。
+			float m_aimSide = 0.0f;
 			bool m_isToggleInUpdateRequested = false;	// 次のUpdateで隠れ場所に出入りする（Eキーと同じ時）
 			bool m_isEarlyFireBlocked = false;	// 発射の間隔の少し手前で、撃てなかったか
 			bool m_sawChase = false;

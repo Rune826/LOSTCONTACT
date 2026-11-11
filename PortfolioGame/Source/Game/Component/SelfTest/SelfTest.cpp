@@ -351,11 +351,19 @@ namespace Game {
 			m_cases.push_back({ "壁の端で構えると体を外へ出して撃て、離すと元のカバーへ同じ向きで戻る（東の端）", CaseKind::CoverEdgeAim, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_edgeDirection = 1.0f;
+				m_aimSide = 0.0f;
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecCoverLeanDistance });
 			m_cases.push_back({ "壁の端で構えると体を外へ出して撃て、離すと元のカバーへ同じ向きで戻る（西の端）", CaseKind::CoverEdgeAim, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_edgeDirection = -1.0f;
+				m_aimSide = 0.0f;
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			}, SpecCoverLeanDistance });
+			m_cases.push_back({ "壁の端で体を出して反対の側へ銃を向け、離すと、銃を向けていた側を向いてカバーへ戻る（東の端で西へ向ける）", CaseKind::CoverEdgeAim, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_edgeDirection = 1.0f;
+				m_aimSide = -1.0f;
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecCoverLeanDistance });
 			m_cases.push_back({ "壁の端でカバーしている間は壁の向こうの鬼に見つからず、体を出すと見つかる", CaseKind::CoverEdgeHidden, [this]() {
@@ -382,11 +390,25 @@ namespace Game {
 			m_cases.push_back({ "壁の途中で構えて抜けた後、離して押し続けると、同じ向きでカバーへ入り直す（東向き）", CaseKind::CoverReenterFacing, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_edgeDirection = 1.0f;
+				m_aimSide = 0.0f;
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			m_cases.push_back({ "壁の途中で構えて抜けた後、離して押し続けると、同じ向きでカバーへ入り直す（西向き）", CaseKind::CoverReenterFacing, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_edgeDirection = -1.0f;
+				m_aimSide = 0.0f;
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "壁の途中で構えて反対の側へ銃を向け、離して押し続けると、銃を向けていた側を向いて入り直す（東向きで西へ向ける）", CaseKind::CoverReenterFacing, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_edgeDirection = 1.0f;
+				m_aimSide = -1.0f;
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "壁の途中で構えて反対の側へ銃を向け、離して押し続けると、銃を向けていた側を向いて入り直す（西向きで東へ向ける）", CaseKind::CoverReenterFacing, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_edgeDirection = -1.0f;
+				m_aimSide = 1.0f;
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			// 南の外壁へ少し西寄りに押して入り（西を向く）、西へ動き続けて南西の隅で押し続ける。
@@ -1176,6 +1198,8 @@ namespace Game {
 				if (m_phase == 1 && m_phaseTime >= CoverSlideTotalSeconds) {
 					m_startPosition = position;	// 端で止まった位置
 					player->ClearScriptedInput();
+					// 銃を向ける側が決めてあれば、カメラをその側へ45°向ける（0なら北へまっすぐ）。
+					m_targets.Camera->SetViewAngles(m_aimSide * DirectX::XMConvertToRadians(45.0f), 0.0f);
 					m_targets.Tranquilizer->SetScriptedAim(true);
 					m_phase = 2;
 					m_phaseTime = 0.0f;
@@ -1202,22 +1226,27 @@ namespace Game {
 					m_phaseTime = 0.0f;
 				}
 				else if (m_phase == 4 && m_phaseTime < CoverLeanCheckSeconds) {
-					// 戻る間、体が進む向きから一番それた時を覚える。構えていた向き（壁の方＝北）から進む向きへは90°回れば足りるので、
+					// 戻る間、体が戻った後に向くはずの側から一番それた時を覚える。構えていた向きからその側へは90°以内で回れるので、
 					// 反対（壁の外向き・逆の向き）を通って大回りしていれば、内積が負になる。
+					const Engine::Vector3 expectedFacing = m_aimSide != 0.0f ? Engine::Vector3(m_aimSide, 0.0f, 0.0f) : edgeFacing;
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
-					m_minimumFacingDot = (std::min)(m_minimumFacingDot, forward.Dot(edgeFacing));
+					m_minimumFacingDot = (std::min)(m_minimumFacingDot, forward.Dot(expectedFacing));
 				}
 				else if (m_phase == 4 && m_phaseTime >= CoverLeanCheckSeconds) {
 					const float back = std::abs(position.x - m_startPosition.x);
-					// 戻った後も、構える前と同じ向き（進んでいた向き）を向いていること。途中で大回りしていないこと。
+					// 戻った後、銃を向けていた側（壁の方へまっすぐ向けていたなら、構える前に進んでいた側）を向いていること。途中で大回りしていないこと。
+					const Engine::Vector3 expectedFacing = m_aimSide != 0.0f ? Engine::Vector3(m_aimSide, 0.0f, 0.0f) : edgeFacing;
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
-					const float facingDot = forward.Dot(edgeFacing);
-					const float coverFacingDot = player->GetCoverFacing().Dot(edgeFacing);
+					const float facingDot = forward.Dot(expectedFacing);
+					const float coverFacingDot = player->GetCoverFacing().Dot(expectedFacing);
 					const bool facingOk = facingDot >= 0.95f && coverFacingDot >= 0.95f && m_minimumFacingDot >= -0.1f;
+					m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 					// 出す距離は、見た目の体の前の広がりが円より大きい分（端で止まる位置が手前になる分）だけ32より多い。
 					const float expectedLean = m_targets.Cover->GetLeanOutDistance();
 					const bool leanOk = expectedLean >= current.Expected && std::abs(m_recordedDistance - expectedLean) <= 2.0f;
-					const bool returned = back <= 1.0f && player->IsInCover() &&
+					// 向く側が変わった時は、体の前後の広がりが入れ替わるぶんだけ、陰に入る位置が少しずれる。
+					const float backTolerance = m_aimSide != 0.0f && m_aimSide != m_edgeDirection ? 8.0f : 1.0f;
+					const bool returned = back <= backTolerance && player->IsInCover() &&
 						m_targets.Cover->GetAimState() == PlayerCover::AimState::None;
 					FinishCase(m_toggleResult && leanOk && m_shotTime >= 1.0f && returned && facingOk,
 						Format("端 X=%.1f から %.1f 外へ出た", m_startPosition.x, m_recordedDistance) +
@@ -1225,7 +1254,7 @@ namespace Game {
 						(m_toggleResult ? "（体は壁の陰の外、構えている）" : "（出ていない）") +
 						Format("、撃った数 %.0f", m_shotTime) +
 						(returned ? Format("、離すと元の位置（ずれ %.2f）のカバーへ戻った", back) : Format("、元のカバーへ戻らない（ずれ %.2f", back) + Format("、カバー %.0f", player->IsInCover() ? 1.0f : 0.0f) + Format("、構え %.0f）", static_cast<float>(m_targets.Cover->GetAimState()))) +
-						Format("、戻った後の体の向きと進んでいた向きの内積 %.2f", facingDot) +
+						Format("、戻った後の体の向きと、向くはずの側の内積 %.2f", facingDot) +
 						Format("（カバーの向き %.2f", coverFacingDot) +
 						Format("、戻る途中の最小 %.2f）", m_minimumFacingDot));
 				}
@@ -1353,6 +1382,8 @@ namespace Game {
 				if (m_phase == 1 && m_phaseTime >= 0.5f) {
 					m_recordedDistance = player->GetCoverFacing().Dot(edgeFacing);	// 構える前のカバーの向き
 					player->SetScriptedInput(1.0f, 0.0f, false, true);
+					// 銃を向ける側が決めてあれば、カメラをその側へ45°向ける（0なら北へまっすぐ）。
+					m_targets.Camera->SetViewAngles(m_aimSide * DirectX::XMConvertToRadians(45.0f), 0.0f);
 					m_targets.Tranquilizer->SetScriptedAim(true);
 					m_phase = 2;
 					m_phaseTime = 0.0f;
@@ -1364,15 +1395,18 @@ namespace Game {
 					m_phaseTime = 0.0f;
 				}
 				else if (m_phase == 3 && m_phaseTime >= 0.8f) {
+					// 入り直した後、銃を向けていた側（壁の方へまっすぐ向けていたなら、構える前に進んでいた側）を向いていること。
+					const Engine::Vector3 expectedFacing = m_aimSide != 0.0f ? Engine::Vector3(m_aimSide, 0.0f, 0.0f) : edgeFacing;
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
-					const float coverFacingDot = player->GetCoverFacing().Dot(edgeFacing);
-					const float facingDot = forward.Dot(edgeFacing);
+					const float coverFacingDot = player->GetCoverFacing().Dot(expectedFacing);
+					const float facingDot = forward.Dot(expectedFacing);
 					const bool reentered = player->IsInCover();
+					m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 					FinishCase(m_recordedDistance >= 0.95f && m_toggleResult && reentered && coverFacingDot >= 0.95f && facingDot >= 0.95f,
 						Format("構える前のカバーの向きと進んでいた向きの内積 %.2f", m_recordedDistance) +
 						(m_toggleResult ? "、構えると抜けた" : "、構えても抜けない") +
 						(reentered ? "、離して押し続けると入り直した" : "、入り直さない") +
-						Format("、入り直した後のカバーの向き %.2f", coverFacingDot) +
+						Format("、入り直した後のカバーの向きと、向くはずの側の内積 %.2f", coverFacingDot) +
 						Format("・体の向き %.2f", facingDot));
 				}
 				break;

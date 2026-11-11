@@ -46,7 +46,10 @@ namespace Engine {
 
 			// レイヤーを足して番号を返す（最初からあるレイヤー0は全身）。maskRootBoneから先の骨だけを、このレイヤーが上書きする。
 			// 骨が見つからなければ-1。足した直後の重みは0（SetLayerWeightで上げる）。
-			int AddLayer(const std::string& maskRootBone);
+			// keepModelOrientationがtrueなら、maskRootBoneの向きを「このレイヤーのクリップを単独で再生した時の、モデルの座標での向き」に合わせる
+			// （親から見た角度をそのまま写さない）。下のレイヤーで腰が傾いても、上半身はクリップどおりの向きを保つ
+			// （しゃがんだ脚の上に、立って構えた上半身をまっすぐ載せる、など）。
+			int AddLayer(const std::string& maskRootBone, bool keepModelOrientation = false);
 			// レイヤーが下のレイヤーを上書きする強さ（0〜1）。レイヤー0は常に1。
 			void SetLayerWeight(int layer, float weight) noexcept;
 			float GetLayerWeight(int layer) const noexcept;
@@ -108,6 +111,8 @@ namespace Engine {
 				std::shared_ptr<Resource::AnimationClipResource> Clip;
 				std::vector<int> TrackBones;	// クリップのトラックごとの、動かす骨の番号（骨が無ければ-1）
 				std::vector<float> Mask;		// 骨ごとの、このレイヤーが効く度合い（0か1）
+				int RootBone = -1;				// このレイヤーが上書きし始める骨（レイヤー0は-1）
+				bool KeepsModelOrientation = false;	// RootBoneの向きを、モデルの座標での向きで合わせるか
 				LocalPose Pose;					// 直前に作った、このレイヤーの姿勢
 				LocalPose FadeFrom;				// 切り替える直前の姿勢。ここから今のクリップへ混ぜる
 				float Time = 0.0f;
@@ -125,6 +130,8 @@ namespace Engine {
 			}
 			void ResizePose(LocalPose& pose) const;
 			void EvaluateLayer(Layer& layer);
+			// レイヤーの姿勢でのboneの「モデルの座標での向き」を、今の最終姿勢（boneより根の側）の上で再現する、親から見た回転を返す。
+			Quaternion MakeRotationKeepingModelOrientation(const Layer& layer, int bone) const;
 			// クリップのトラックを、名前でこのモデルの骨へ対応させる。
 			void BindTracks(Layer& layer, const Resource::AnimationClipResource& clip) const;
 

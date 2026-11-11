@@ -358,7 +358,7 @@ namespace Game {
 					Engine::LogError("確認用の上半身のモーションを読み込めませんでした: " + animations.GetLastError());
 				}
 				else {
-					upperLayer = animator->AddLayer(desc.UpperBone);
+					upperLayer = animator->AddLayer(desc.UpperBone, desc.KeepUpperOrientation);
 				}
 			}
 			object->AddComponent<Game::Component::CharacterPreview>(

@@ -69,7 +69,7 @@ namespace Engine {
 			}
 		}
 
-		int Animator::AddLayer(const std::string& maskRootBone)
+		int Animator::AddLayer(const std::string& maskRootBone, bool keepModelOrientation)
 		{
 			if (!m_model) {
 				return -1;
@@ -91,6 +91,8 @@ namespace Engine {
 				}
 			}
 			layer.Weight = 0.0f;
+			layer.RootBone = root;
+			layer.KeepsModelOrientation = keepModelOrientation;
 			ResizePose(layer.Pose);
 			ResizePose(layer.FadeFrom);
 			m_layers.push_back(std::move(layer));
@@ -320,8 +322,14 @@ namespace Engine {
 					}
 					m_finalPose.Translations[bone] =
 						Vector3::Lerp(m_finalPose.Translations[bone], layer.Pose.Translations[bone], weight);
+					// 上書きし始める骨は、指定があれば、モデルの座標での向きをクリップどおりにする
+					// （下のレイヤーで親＝腰が傾いていても、上半身が一緒に傾かない）。親は必ず前にあるので、親の最終姿勢はもう決まっている。
+					const Quaternion layerRotation =
+						layer.KeepsModelOrientation && static_cast<int>(bone) == layer.RootBone
+						? MakeRotationKeepingModelOrientation(layer, static_cast<int>(bone))
+						: layer.Pose.Rotations[bone];
 					m_finalPose.Rotations[bone] =
-						Quaternion::Slerp(m_finalPose.Rotations[bone], layer.Pose.Rotations[bone], weight);
+						Quaternion::Slerp(m_finalPose.Rotations[bone], layerRotation, weight);
 					m_finalPose.Scales[bone] =
 						Vector3::Lerp(m_finalPose.Scales[bone], layer.Pose.Scales[bone], weight);
 				}
@@ -339,6 +347,22 @@ namespace Engine {
 				m_skinMatrices[bone] = bones[bone].Offset * m_modelMatrices[bone];
 			}
 			m_renderer->SetSkinMatrices(m_skinMatrices);
+		}
+
+		Quaternion Animator::MakeRotationKeepingModelOrientation(const Layer& layer, int bone) const
+		{
+			// 行ベクトルの流儀なので、モデルの座標での向き = 自分 × 親 × 親の親 …（回転だけを見る）。
+			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
+			Matrix4x4 layerModel = Matrix4x4::CreateFromQuaternion(layer.Pose.Rotations[bone]);
+			Matrix4x4 parentModel = Matrix4x4::Identity;
+			for (int ancestor = bones[bone].Parent; ancestor >= 0; ancestor = bones[ancestor].Parent) {
+				layerModel = layerModel * Matrix4x4::CreateFromQuaternion(layer.Pose.Rotations[ancestor]);
+				parentModel = parentModel * Matrix4x4::CreateFromQuaternion(m_finalPose.Rotations[ancestor]);
+			}
+			// 自分 × 親（最終姿勢）= レイヤーでのモデルの向き、となる自分を求める。回転行列の逆は転置。
+			Quaternion rotation = Quaternion::CreateFromRotationMatrix(layerModel * parentModel.Transpose());
+			rotation.Normalize();
+			return rotation;
 		}
 
 		// -----------------------------------------------------------------------------

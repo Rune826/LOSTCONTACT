@@ -52,8 +52,10 @@ namespace Game {
 			constexpr float CornerHeldInputCosine = 0.9f;
 			// 入る前の向きの横成分がこれより小さければ、入る前の体の向きで向く側を決める。
 			constexpr float FacingInputThreshold = 0.05f;
-			// 壁の途中で構えて抜けた所から、水平にこの距離までで同じ壁へ入り直したら、構える前と同じ側を向く。
+			// 壁の途中で構えて抜けた所から、水平にこの距離までで同じ壁へ入り直したら、構えていた向きから向く側を決める。
 			constexpr float AimExitReenterDistance = 40.0f;
+			// 銃を向けていた向きの、壁に沿った成分がこれ以上なら、その側を向く（約15度）。それより壁の方を向いていたら、構える前の側のまま。
+			constexpr float AimFacingMinLateral = 0.26f;
 
 			Engine::Vector3 TangentOf(const Engine::Vector3& normal) noexcept
 			{
@@ -98,6 +100,20 @@ namespace Game {
 					Exit();
 				}
 				return;
+			}
+
+			// 構えている間、銃を向けている向き（カメラの水平の向き。カメラが無ければ体の向き）を覚える。
+			// 構えを離した時（カバーの中でも、壁の途中で抜けた後でも）、最後に向けていた側を向くために使う。
+			if (m_controller->IsAiming()) {
+				Engine::Vector3 aimForward = m_camera
+					? m_camera->GetForward()
+					: Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+				aimForward.y = 0.0f;
+				if (aimForward.LengthSquared() > 1.0e-6f) {
+					aimForward.Normalize();
+					m_aimForward = aimForward;
+					m_hasAimForward = true;
+				}
 			}
 
 			const Engine::Vector3 input = m_controller->GetMoveInputDirection();
@@ -228,6 +244,7 @@ namespace Game {
 			m_aimState = AimState::None;
 			m_leanBlend = 0.0f;
 			m_hasAimExit = false;
+			m_hasAimForward = false;
 		}
 
 		void PlayerCover::SetEnterParameters(float reach, float pushSeconds, float maxAngle) noexcept
@@ -353,6 +370,20 @@ namespace Game {
 			return false;
 		}
 
+		Engine::Vector3 PlayerCover::GetFacingAfterAim(
+			const Engine::Vector3& coverNormal, const Engine::Vector3& previousFacing) const noexcept
+		{
+			if (!m_hasAimForward) {
+				return previousFacing;
+			}
+			const Engine::Vector3 tangent = TangentOf(coverNormal);
+			const float lateral = m_aimForward.Dot(tangent);
+			if (std::abs(lateral) < AimFacingMinLateral) {
+				return previousFacing;
+			}
+			return lateral > 0.0f ? tangent : -tangent;
+		}
+
 		void PlayerCover::GetBodyExtents(
 			const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float& outFront, float& outBack) const noexcept
 		{
@@ -406,11 +437,12 @@ namespace Game {
 				facingHint = tangent * lateral;
 			}
 			else if (m_hasAimExit && m_aimExitNormal.Dot(wallNormal) >= SameWallCosine) {
-				// 壁の途中で構えて抜けた後、その場で同じ壁へ入り直す時は、構える前に向いていた側を向く。
-				// 構えていた体はカメラの向き（たいてい壁の方）を向いているので、体の向きで決めると、向いていた側と関係なく片側へ倒れる。
+				// 壁の途中で構えて抜けた後、その場で同じ壁へ入り直す時は、銃を向けていた側を向く。壁の方を向けていた
+				// （どちらの側とも言えない）なら、構える前に向いていた側を向く。入る直前の体の向きは、壁へ押す入力で壁の方へ
+				// 向き直っているので使わない（使うと、向いていた側と関係なく片側へ倒れる）。
 				const Engine::Vector3 moved(position.x - m_aimExitPosition.x, 0.0f, position.z - m_aimExitPosition.z);
 				if (moved.Length() <= AimExitReenterDistance) {
-					facingHint = m_aimExitFacing;
+					facingHint = GetFacingAfterAim(wallNormal, m_aimExitFacing);
 				}
 			}
 			// 覚えた向きは、次に入る時の1回だけ使う（入れなかった時も、押し直して入る時に使えるよう、入れた時に消す）。
@@ -476,6 +508,7 @@ namespace Game {
 					// 端で止まる位置は見た目の体の前の広がりの分だけ手前になるので、その分も多く出す。
 					m_aimState = AimState::LeanOut;
 					m_coverPosition = m_transform->GetPosition();
+					m_leanDirection = m_controller->GetCoverFacing();
 					float front = 0.0f;
 					float back = 0.0f;
 					GetBodyExtents(m_controller->GetCoverNormal(), m_controller->GetCoverFacing(), front, back);
@@ -494,6 +527,8 @@ namespace Game {
 				return;
 			case AimState::PopUp:
 				if (!aiming) {
+					// 銃を向けていた側を向いて、しゃがみへ戻る。
+					m_controller->SetCoverFacing(GetFacingAfterAim(m_controller->GetCoverNormal(), m_controller->GetCoverFacing()));
 					m_controller->SetCrouching(true);
 					m_controller->SetCoverMovementLocked(false);
 					m_aimState = AimState::None;
@@ -502,8 +537,12 @@ namespace Game {
 			case AimState::LeanOut: {
 				const float step = deltaTime / m_leanSeconds;
 				m_leanBlend = std::clamp(m_leanBlend + (aiming ? step : -step), 0.0f, 1.0f);
-				Engine::Vector3 position = m_coverPosition +
-					m_controller->GetCoverFacing() * (m_leanOutDistance * m_leanBlend);
+				if (!aiming) {
+					// 構えを離したら、戻りながら、銃を向けていた側を向く（向けていた向きは離した後は変わらないので、毎フレーム同じ結果になる）。
+					m_controller->SetCoverFacing(GetFacingAfterAim(m_controller->GetCoverNormal(), m_controller->GetCoverFacing()));
+				}
+				// 出した向きのまま戻る（戻る途中でカバーの向きが変わっても、元の位置へ戻る）。
+				Engine::Vector3 position = m_coverPosition + m_leanDirection * (m_leanOutDistance * m_leanBlend);
 				position.y = m_transform->GetPosition().y;
 				m_transform->SetPosition(position);
 				if (!aiming && m_leanBlend <= 0.0f) {
