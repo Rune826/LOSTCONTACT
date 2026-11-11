@@ -186,10 +186,10 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - モデルの縮尺と向きは `SetModelOffset` で合わせ、`Transform` の Scale は 1 のままにする（当たり判定などへ影響させない）。
     Mixamo のモデルは左手座標系へ直すと -Z を向くので、`CreateScale(背丈 ÷ モデルの背丈) × CreateRotationY(π)` を渡す。
 
-## Animator（`Component/Animator/` — 143 / 419 行）
+## Animator（`Component/Animator/` — 150 / 443 行）
 
 - **役割**: 同じ `GameObject` の `SkinnedModelRenderer` へ、アニメーションクリップから作った姿勢を毎フレーム渡す。位置は動かさない。
-- **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
+- **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone, keepModelOrientation = false)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
   `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `GetClip` / `GetNormalizedTime` / `IsFinished` /
   `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()`
 - **`PlayOptions`**: `FadeSeconds`（既定 0.1。0 なら即座）/ `Loop`（既定 true）/ `Speed`（既定 1）/
@@ -206,6 +206,11 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   5. スキン行列 `Offset × モデルの座標の行列` を作り、`SkinnedModelRenderer::SetSkinMatrices` へ渡す
 - **レイヤー**: `AddLayer("mixamorig:Spine")` のように骨を渡すと、その骨から先（子孫）だけを別のクリップで上書きできる
   （歩きながら上半身だけ構える、など）。足した直後の重みは 0。レイヤー 0 の重みは常に 1。
+  - **`keepModelOrientation`**: `true` にすると、上書きし始める骨（`maskRootBone`）の向きを、「このレイヤーのクリップを単独で再生した時の、
+    モデルの座標での向き」に合わせる（`MakeRotationKeepingModelOrientation`。レイヤーの姿勢で根からその骨までの回転を掛けた向きを、
+    最終姿勢の親の向きの逆で割り、親から見た回転へ直す）。`false`（既定）は、親から見た角度をそのまま写す。
+    下のレイヤーで腰が傾いても、上半身はクリップどおりの向きを保つ。`CharacterFigure` の構えのレイヤーが使う:
+    親から見た角度のまま重ねると、しゃがんで腰が後ろへ傾いた時に、上半身が後ろへ反って腕が上を向いていた。
 - **依存**: `SkinnedModelRenderer` / `SkinnedModelResource` / `AnimationClipResource`
 - **被参照**: `Game::Component::CharacterFigure`（プレイヤーと警備兵）、`Game::Component::CharacterPreview`
 - **設計意図 / 注意点**:
