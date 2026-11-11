@@ -1,5 +1,7 @@
 #include "DocumentScene.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <set>
 
 #include "../Manager/SceneManager/SceneManager.h"
@@ -242,6 +244,132 @@ namespace Game {
 				}
 			}
 			return false;
+		}
+
+		// -----------------------------------------------------------------------------
+		// エディタから物を足す・複製する・消す
+		// -----------------------------------------------------------------------------
+		std::vector<std::string> DocumentScene::GetAddableKinds() const
+		{
+			return CanEdit() ? GetSpawnableKinds() : std::vector<std::string>();
+		}
+
+		std::string DocumentScene::MakeNewName(std::string_view kind) const
+		{
+			// 同じ種類の今ある名前から、「_数字」の前の部分と、一番大きい番号を拾う。
+			std::string prefix;
+			int maximum = 0;
+			for (const MapObjectRecord& record : m_map->GetObjects()) {
+				if (record.Kind != kind) {
+					continue;
+				}
+				const std::size_t underscore = record.Name.rfind('_');
+				if (underscore == std::string::npos || underscore + 1 >= record.Name.size() ||
+					!std::all_of(record.Name.begin() + static_cast<std::ptrdiff_t>(underscore) + 1, record.Name.end(),
+						[](char character) { return character >= '0' && character <= '9'; })) {
+					continue;
+				}
+				if (prefix.empty()) {
+					prefix = record.Name.substr(0, underscore);
+				}
+				if (record.Name.compare(0, underscore, prefix) == 0 && record.Name.size() - underscore - 1 <= 6) {
+					maximum = (std::max)(maximum, std::stoi(record.Name.substr(underscore + 1)));
+				}
+			}
+			if (prefix.empty()) {
+				prefix = Prefab::GetKindDisplayLabel(kind);
+			}
+			// 名前はマップの中で重ならないこと。ほかの種類と重なる時は、番号を進める。
+			for (int number = maximum + 1; ; ++number) {
+				char suffix[16];
+				std::snprintf(suffix, sizeof(suffix), "_%03d", number);
+				std::string name = prefix + suffix;
+				const bool isUsed = std::any_of(m_map->GetObjects().begin(), m_map->GetObjects().end(),
+					[&](const MapObjectRecord& record) { return record.Name == name; });
+				if (!isUsed) {
+					return name;
+				}
+			}
+		}
+
+		std::string DocumentScene::AddRecordAndSpawn(MapObjectRecord record)
+		{
+			std::vector<MapObjectRecord>& records = m_map->GetObjects();
+			// 同じ種類の最後の記録の後ろへ入れる（ファイルの中で種類ごとにまとまる）。無ければ末尾。
+			std::size_t index = records.size();
+			for (std::size_t position = records.size(); position > 0; --position) {
+				if (records[position - 1].Kind == record.Kind) {
+					index = position;
+					break;
+				}
+			}
+			const std::string name = record.Name;
+			records.insert(records.begin() + static_cast<std::ptrdiff_t>(index), std::move(record));
+			Engine::GameObject* object = SpawnAddedRecord(records[index]);
+			if (!object) {
+				// 作れなかった記録は残さない。
+				records.erase(records.begin() + static_cast<std::ptrdiff_t>(index));
+				Engine::LogError("この種類の物は、エディタから足せません: " + name);
+				return {};
+			}
+			// 作った物の1体ごとの値（位置・回転・拡大率など）を全部、記録へ書いておく（保存の往復で値が増減しないように）。
+			records[index].Values =
+				Engine::Editor::WriteObjectValues(*object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+			m_map->MarkDirty();
+			return name;
+		}
+
+		std::string DocumentScene::AddObject(std::string_view kind, const Engine::Vector3& position)
+		{
+			const std::vector<std::string> kinds = GetAddableKinds();
+			if (!m_map || std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
+				return {};
+			}
+			MapObjectRecord record;
+			record.Kind = std::string(kind);
+			record.Name = MakeNewName(kind);
+			record.Values["Transform"]["position"] = Engine::Editor::ToJsonArray(AdjustAddPosition(kind, position));
+			return AddRecordAndSpawn(std::move(record));
+		}
+
+		std::string DocumentScene::DuplicateObject(const std::string& name)
+		{
+			const MapObjectRecord* source = FindRecord(name);
+			const std::vector<std::string> kinds = GetAddableKinds();
+			if (!source || std::find(kinds.begin(), kinds.end(), source->Kind) == kinds.end()) {
+				return {};
+			}
+			// 種類・組み立て方の値（窓の有無など）・1体ごとの値をそのまま写し、位置だけ横へずらす（重なって選べなくならないように）。
+			constexpr float DuplicateOffset = 50.0f;
+			MapObjectRecord record = *source;
+			record.Name = MakeNewName(record.Kind);
+			Engine::Vector3 position = Map::ReadRecordPosition(record);
+			position.x += DuplicateOffset;
+			record.Values["Transform"]["position"] = Engine::Editor::ToJsonArray(position);
+			return AddRecordAndSpawn(std::move(record));
+		}
+
+		bool DocumentScene::CanRemoveObject(const Engine::GameObject& object) const
+		{
+			const std::vector<std::string> kinds = GetAddableKinds();
+			return !object.GetName().empty() && std::find(kinds.begin(), kinds.end(), object.GetKind()) != kinds.end();
+		}
+
+		bool DocumentScene::RemoveObject(const std::string& name)
+		{
+			if (!CanEdit()) {
+				return false;
+			}
+			std::vector<MapObjectRecord>& records = m_map->GetObjects();
+			const std::vector<std::string> kinds = GetAddableKinds();
+			const auto found = std::find_if(records.begin(), records.end(),
+				[&](const MapObjectRecord& record) { return record.Name == name; });
+			if (found == records.end() || std::find(kinds.begin(), kinds.end(), found->Kind) == kinds.end()) {
+				return false;
+			}
+			records.erase(found);
+			m_map->MarkDirty();
+			return true;
 		}
 
 		void DocumentScene::RequestRebuild()

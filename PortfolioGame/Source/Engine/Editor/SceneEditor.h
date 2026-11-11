@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "EditHistory.h"
 #include "JsonPropertyVisitor.h"
@@ -40,6 +41,17 @@ namespace Engine {
 			virtual EditCapture CaptureEdit(GameObject& object, const Json& before, const Json& after) = 0;
 			// 物の今の置き方が、保存データ（最初の配置）と違うか。プレイ中に動いた物かどうかを、インスペクターに出すために使う。
 			virtual bool HasPlayDrift(GameObject& object) = 0;
+			// エディタから足せる・消せる種類（ヒエラルキーの「足す」に、この順で出す）。
+			virtual std::vector<std::string> GetAddableKinds() const = 0;
+			// 種類kindの物を1つ、positionの近く（高さは種類に合わせて決める）へ足す。足した物の名前を返す。足せなければ空。
+			// 保存データへ記録を足し、今のSceneにもその場で作る（Sceneを作り直さないので、止めた所の状態はそのまま）。
+			virtual std::string AddObject(std::string_view kind, const Vector3& position) = 0;
+			// 物を複製する（同じ種類・同じ向きと大きさ・同じ1体ごとの値で、位置だけ少しずらす）。複製の名前を返す。できなければ空。
+			virtual std::string DuplicateObject(const std::string& name) = 0;
+			// その物を消せるか（足せる種類の物だけ）。
+			virtual bool CanRemoveObject(const GameObject& object) const = 0;
+			// 物を保存データから消す。消した後は、RequestRebuildでSceneを作り直す（動いている物を途中で壊さないため）。
+			virtual bool RemoveObject(const std::string& name) = 0;
 			// 保存データからSceneを作り直すよう予約する（次のフレームの冒頭で作り直される）。
 			virtual void RequestRebuild() = 0;
 			// 保存データをファイルへ書く。先にCaptureKindValuesを呼んでおく。
@@ -128,6 +140,12 @@ namespace Engine {
 			void RestartStopped();
 			// ゲームが進む前に呼ぶ。確かめ用の再生を終え、その場だけの変更を元に戻す履歴から外す。
 			void PrepareToAdvance();
+			// 物を足す・選んだ物を複製する・選んだ物を消す。
+			void AddObject(const std::string& kind);
+			void DuplicateSelected();
+			void RemoveSelected();
+			// 物を足す位置：シーン窓のカメラが見ている床（Y=0）の点。床を見ていない時は、カメラの前方。
+			Vector3 GetAddPosition() const noexcept;
 			void Save();
 			void Revert();
 			void Undo();
@@ -247,6 +265,8 @@ namespace Engine {
 
 			// 「保存した状態へ戻す」の確認を開く（メニューの中からはポップアップを開けないので、窓の外で開く）。
 			bool m_shouldOpenRevert = false;
+			// 「消す」の確認を開く。
+			bool m_shouldOpenRemove = false;
 
 			// モーションの確かめ（「モーション」の窓）。確かめている物は名前で覚える。
 			std::string m_previewName;

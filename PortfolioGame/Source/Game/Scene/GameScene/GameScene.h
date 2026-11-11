@@ -28,6 +28,10 @@ namespace Game {
 			void OnDestroyed() override;
 			bool ShouldRegisterEditor() const override;
 			bool ShouldApplySavedKindValues() const override;
+			// エディタから足せる種類（ほかの物とつなぐ必要が無いか、つなぎ方が決まっている物）と、その作り方。
+			std::vector<std::string> GetSpawnableKinds() const override;
+			Engine::GameObject* SpawnAddedRecord(const Map::MapObjectRecord& record) override;
+			Engine::Vector3 AdjustAddPosition(std::string_view kind, const Engine::Vector3& position) const override;
 
 		private:
 			// 自己検証・ステージの検査・性能の計測へ渡す、組み立てた物。

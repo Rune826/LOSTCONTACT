@@ -34,7 +34,12 @@
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},
 		"Floor": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"Wall": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"Wall": {
+			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
+			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
+			"ModelRenderer#2": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
+			"ModelRenderer#3": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] }
+		},
 		"Pillar": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
 		"Goal": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0] },
@@ -46,7 +51,7 @@
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0] },
 			"HidingSpot": { "frontDistance": 40.0, "useDistance": 60.0 }
 		},
-		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.2, "diffuse": 0.35 } },
+		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.2, "diffuse": 0.35, "shadow": true, "shadowStrength": 1.0 } },
 		"Enemy": {
 			"EnemyVision": {
 				"viewDistance": 600.0,
@@ -78,6 +83,10 @@
 			"EnemyAwarenessHud": { "gaugeHeight": 110.0 },
 			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08 }
 		},
-		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } }
+		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } },
+		"Lamp": {
+			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
+			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 1.6, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3 }
+		}
 	}
 }

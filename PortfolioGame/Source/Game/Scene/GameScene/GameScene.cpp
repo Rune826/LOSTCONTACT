@@ -164,6 +164,54 @@ namespace Game {
 			return true;
 		}
 
+		std::vector<std::string> GameScene::GetSpawnableKinds() const
+		{
+			return { Kind::Lamp, Kind::Crate, Kind::Locker, Kind::Wall, Kind::Pillar, Kind::Floor };
+		}
+
+		Engine::Vector3 GameScene::AdjustAddPosition(std::string_view kind, const Engine::Vector3& position) const
+		{
+			// 照明は壁の上の縁あたりの高さ、床は厚みの分だけ下（上面がY=0になる）、ほかは床の上。
+			constexpr float LampHeight = 170.0f;
+			Engine::Vector3 adjusted(position.x, 0.0f, position.z);
+			if (kind == Kind::Lamp) {
+				adjusted.y = LampHeight;
+			}
+			else if (kind == Kind::Floor) {
+				adjusted.y = -Prefab::FloorThickness;
+			}
+			return adjusted;
+		}
+
+		Engine::GameObject* GameScene::SpawnAddedRecord(const MapObjectRecord& record)
+		{
+			// OnBuildと同じ作り方で1つ作る。プレイヤー・警備兵・進行など、ほかの物とのつなぎを組み直す必要がある種類は足せない。
+			if (record.Kind == Kind::Lamp) {
+				return Spawn(Prefab::CreateLamp(), record);
+			}
+			if (record.Kind == Kind::Crate) {
+				return Spawn(Prefab::CreateCrate(), record);
+			}
+			if (record.Kind == Kind::Wall) {
+				return Spawn(Prefab::CreateWall(Map::ReadRecordFlag(record, "window")), record);
+			}
+			if (record.Kind == Kind::Pillar) {
+				return Spawn(Prefab::CreatePillar(), record);
+			}
+			if (record.Kind == Kind::Floor) {
+				return Spawn(Prefab::CreateFloor(), record);
+			}
+			if (record.Kind == Kind::Locker && m_player) {
+				// 隠れ場所は、プレイヤーが出入りできるよう登録する（OnBuildと同じ）。
+				GameObject* locker = Spawn(Prefab::CreateHidingSpot(), record);
+				if (auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>()) {
+					playerHiding->AddHidingSpot(locker->GetComponent<Game::Component::HidingSpot>());
+				}
+				return locker;
+			}
+			return nullptr;
+		}
+
 		void GameScene::OnDestroyed()
 		{
 			m_camera = nullptr;

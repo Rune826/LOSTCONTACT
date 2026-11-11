@@ -34,6 +34,7 @@ namespace Engine {
 			constexpr const char* ConsoleWindow = "コンソール###Console";
 			constexpr const char* MotionWindow = "モーション###Motion";
 			constexpr const char* RevertPopup = "保存した状態へ戻す###RevertScene";
+			constexpr const char* RemovePopup = "物を消す###RemoveObject";
 
 			constexpr float ToolbarHeight = 36.0f;
 			constexpr float ToolButtonSize = 28.0f;
@@ -168,6 +169,27 @@ namespace Engine {
 						Redo();
 					}
 					ImGui::Separator();
+					// 足す：シーン窓のカメラが見ている床へ置く。
+					const std::vector<std::string> addableKinds = m_host->GetAddableKinds();
+					if (ImGui::BeginMenu("足す", !addableKinds.empty())) {
+						for (const std::string& kind : addableKinds) {
+							if (ImGui::MenuItem(m_host->GetKindLabel(kind))) {
+								AddObject(kind);
+							}
+						}
+						ImGui::EndMenu();
+					}
+					{
+						GameObject* selected = FindSelected();
+						const bool canRemove = selected && m_host->CanRemoveObject(*selected);
+						if (ImGui::MenuItem("複製", "Ctrl+D", false, canRemove)) {
+							DuplicateSelected();
+						}
+						if (ImGui::MenuItem("消す...", "Delete", false, canRemove)) {
+							m_shouldOpenRemove = true;
+						}
+					}
+					ImGui::Separator();
 					if (ImGui::MenuItem("選んだ物へ寄る", "F", false, !m_selectedName.empty())) {
 						if (GameObject* selected = FindSelected()) {
 							if (const auto* transform = selected->GetComponent<Component::Transform>()) {
@@ -208,6 +230,28 @@ namespace Engine {
 				ImGui::Spacing();
 				if (ImGui::Button("戻す", ImVec2(110.0f, 0.0f))) {
 					Revert();
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("やめる", ImVec2(110.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::EndPopup();
+			}
+
+			// 「消す」の確認。消すとSceneを作り直すので、止めた所の状態は最初の配置へ戻る。
+			if (m_shouldOpenRemove) {
+				ImGui::OpenPopup(RemovePopup);
+				m_shouldOpenRemove = false;
+			}
+			ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+			if (ImGui::BeginPopupModal(RemovePopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+				ImGui::Text("「%s」を消します。", m_selectedName.c_str());
+				ImGui::TextUnformatted("Sceneを作り直すので、ゲームは最初の配置へ戻ります。");
+				ImGui::TextUnformatted("（変えた置き方と調整値は残ります。元に戻すことはできません）");
+				ImGui::Spacing();
+				if (ImGui::Button("消す", ImVec2(110.0f, 0.0f))) {
+					RemoveSelected();
 					ImGui::CloseCurrentPopup();
 				}
 				ImGui::SameLine();
@@ -419,6 +463,26 @@ namespace Engine {
 				return;
 			}
 
+			// 上の行：「足す」のボタン（足せる種類の一覧が開く）と検索欄。
+			const std::vector<std::string> addableKinds = m_host->GetAddableKinds();
+			std::string kindToAdd;
+			if (!addableKinds.empty()) {
+				if (ImGui::Button("＋ 足す")) {
+					ImGui::OpenPopup("##AddObject");
+				}
+				if (ImGui::IsItemHovered()) {
+					ImGui::SetTooltip("物を足す：シーン窓のカメラが見ている床へ置く\n複製は Ctrl+D、消すのは Delete");
+				}
+				if (ImGui::BeginPopup("##AddObject")) {
+					for (const std::string& kind : addableKinds) {
+						if (ImGui::MenuItem(m_host->GetKindLabel(kind))) {
+							kindToAdd = kind;
+						}
+					}
+					ImGui::EndPopup();
+				}
+				ImGui::SameLine();
+			}
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::InputTextWithHint("##search", "検索", m_hierarchyFilter, sizeof(m_hierarchyFilter));
 			const std::string filter = m_hierarchyFilter;
@@ -498,6 +562,10 @@ namespace Engine {
 
 			if (!nextSelection.empty()) {
 				Select(nextSelection, false);
+			}
+			// 物の一覧を回り終えてから足す（一覧を描いている途中で、物を増やさない）。
+			if (!kindToAdd.empty()) {
+				AddObject(kindToAdd);
 			}
 			if (!focusTarget.empty()) {
 				if (GameObject* object = FindObject(focusTarget)) {

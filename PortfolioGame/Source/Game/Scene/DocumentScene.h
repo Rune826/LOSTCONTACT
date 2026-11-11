@@ -51,6 +51,13 @@ namespace Game {
 			// 変える前の値がマップの値と同じだった値だけを写す（プレイ中に動いた位置を、最初の配置にしない）。
 			EditCapture CaptureEdit(Engine::GameObject& object, const Engine::Editor::Json& before, const Engine::Editor::Json& after) override;
 			bool HasPlayDrift(Engine::GameObject& object) override;
+			// エディタから物を足す・複製する・消す。足す・複製は、マップへ記録を足してその場で作る（SpawnAddedRecord）。
+			// 消すのはマップの記録だけで、Sceneはエディタが作り直す。
+			std::vector<std::string> GetAddableKinds() const override;
+			std::string AddObject(std::string_view kind, const Engine::Vector3& position) override;
+			std::string DuplicateObject(const std::string& name) override;
+			bool CanRemoveObject(const Engine::GameObject& object) const override;
+			bool RemoveObject(const std::string& name) override;
 			void RequestRebuild() override;
 			bool SaveScene() override;
 			bool RevertScene() override;
@@ -71,6 +78,14 @@ namespace Game {
 			// 種類ごとの調整値（Assets/Prefabs/Prefabs.json）を、作った物へ読み込むか。falseなら、コードの初期値のまま使う。
 			// 自己検証は、調整値をどう変えても同じ条件で仕組みを確かめられるよう、falseにする。
 			virtual bool ShouldApplySavedKindValues() const { return true; }
+
+			// エディタから足せる種類（派生が決める。既定は無し）。
+			virtual std::vector<std::string> GetSpawnableKinds() const { return {}; }
+			// 足した記録の物を、今のSceneへ作る（Spawnで所有する）。作れない種類ならnullptr。
+			// 記録の参照は、この呼び出しの間だけ有効。
+			virtual Engine::GameObject* SpawnAddedRecord(const Map::MapObjectRecord& record) { (void)record; return nullptr; }
+			// 足す位置を、種類に合わせて直す（照明は天井の高さへ、など）。
+			virtual Engine::Vector3 AdjustAddPosition(std::string_view kind, const Engine::Vector3& position) const { (void)kind; return position; }
 
 			// 今のマップの置いてある物の一覧（Init〜Uninitの間）。
 			const std::vector<Map::MapObjectRecord>& GetRecords() const;
@@ -106,6 +121,10 @@ namespace Game {
 			void ForEachOwnedObject(const std::function<void(Engine::GameObject&)>& function);
 			// マップの中の、この名前の物の記録。無ければnullptr。
 			Map::MapObjectRecord* FindRecord(const std::string& name);
+			// 種類kindの新しい物の名前（同じ種類の今ある名前「壁_012」の番号の続き。無ければ表示名から作る）。
+			std::string MakeNewName(std::string_view kind) const;
+			// 記録をマップへ足し（同じ種類の最後の記録の後ろ）、その物を作る。作れたら、1体ごとの値を記録へ書き戻して名前を返す。
+			std::string AddRecordAndSpawn(Map::MapObjectRecord record);
 
 			SceneType m_type;
 			Map::GameMap* m_map = nullptr;	// GameMapStoreが持つ。所有しない。

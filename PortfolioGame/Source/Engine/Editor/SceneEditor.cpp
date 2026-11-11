@@ -308,6 +308,10 @@ namespace Engine {
 				if (ImGui::IsKeyPressed(ImGuiKey_S, false)) {
 					Save();
 				}
+				// Ctrl+D：選んだ物を複製する。出したまま進めている間は、Dがゲームの操作なので受けない。
+				if (!m_isAdvancing && ImGui::IsKeyPressed(ImGuiKey_D, false)) {
+					DuplicateSelected();
+				}
 				if (ImGui::IsKeyPressed(ImGuiKey_Z, true)) {
 					if (io.KeyShift) {
 						Redo();
@@ -325,6 +329,13 @@ namespace Engine {
 			// 出したまま進めている間は、同じキーがゲームの操作（WASDなど）なので、ツールはツールバーで選ぶ。
 			if (m_isLooking || m_isAdvancing) {
 				return;
+			}
+			// Delete：選んだ物を消す（確認を出す）。
+			if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+				GameObject* selected = FindSelected();
+				if (selected && m_host->CanRemoveObject(*selected)) {
+					m_shouldOpenRemove = true;
+				}
 			}
 			if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) { m_tool = Tool::View; }
 			if (ImGui::IsKeyPressed(ImGuiKey_W, false)) { m_tool = Tool::Move; }
@@ -402,6 +413,79 @@ namespace Engine {
 			m_stepRequested = false;
 			m_host->RequestRebuild();
 			SetStatus("最初の配置へ戻しました。");
+		}
+
+		// =====================================================================================
+		// 物を足す・複製する・消す
+		// =====================================================================================
+		Vector3 SceneEditor::GetAddPosition() const noexcept
+		{
+			// シーン窓のカメラの中心が見ている床（Y=0）の点。床を見ていない・遠すぎる時は、カメラの前方の床。
+			constexpr float MaximumDistance = 800.0f;
+			const Vector3 forward = GetCameraForward();
+			if (forward.y < -0.05f && m_cameraPosition.y > 0.0f) {
+				const float distance = -m_cameraPosition.y / forward.y;
+				if (distance <= MaximumDistance) {
+					const Vector3 point = m_cameraPosition + forward * distance;
+					// 位置は切りのよい値にする（計算の端数を保存データへ残さない）。
+					return Vector3(std::round(point.x), 0.0f, std::round(point.z));
+				}
+			}
+			const Vector3 ahead = m_cameraPosition + forward * CameraFocusDistance;
+			return Vector3(std::round(ahead.x), 0.0f, std::round(ahead.z));
+		}
+
+		void SceneEditor::AddObject(const std::string& kind)
+		{
+			if (!m_host->CanEdit()) {
+				return;
+			}
+			CommitPendingEdit();
+			EndMotionPreview();
+			const std::string name = m_host->AddObject(kind, GetAddPosition());
+			if (name.empty()) {
+				return;
+			}
+			Select(name, true);
+			SetStatus("「" + name + "」を足しました。");
+		}
+
+		void SceneEditor::DuplicateSelected()
+		{
+			GameObject* selected = FindSelected();
+			if (!selected || !m_host->CanRemoveObject(*selected)) {
+				return;
+			}
+			CommitPendingEdit();
+			EndMotionPreview();
+			const std::string source = selected->GetName();
+			const std::string name = m_host->DuplicateObject(source);
+			if (name.empty()) {
+				return;
+			}
+			Select(name, true);
+			SetStatus("「" + source + "」を複製して「" + name + "」を作りました。");
+		}
+
+		void SceneEditor::RemoveSelected()
+		{
+			GameObject* selected = FindSelected();
+			if (!selected || !m_host->CanRemoveObject(*selected)) {
+				return;
+			}
+			CommitPendingEdit();
+			EndMotionPreview();
+			const std::string name = selected->GetName();
+			if (!m_host->RemoveObject(name)) {
+				return;
+			}
+			// 動いている物をその場で壊さず、保存データからSceneを作り直す（止まったまま、最初の配置になる）。
+			ClearSelection();
+			m_host->CaptureKindValues();
+			m_isAdvancing = false;
+			m_stepRequested = false;
+			m_host->RequestRebuild();
+			SetStatus("「" + name + "」を消しました（Sceneを作り直したので、最初の配置へ戻りました）。");
 		}
 
 		void SceneEditor::PrepareToAdvance()
