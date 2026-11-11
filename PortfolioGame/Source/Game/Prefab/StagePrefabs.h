@@ -23,11 +23,13 @@ namespace Game {
 		// 部屋の物の組み立て方。どれも原点に、その種類の初期の拡大率で作る。
 		// 位置・向き・拡大率は、作った後にマップの値（Transform）で決まる。
 
+		// 見た目は、SFのモジュールキット（Assets/Stage/SciFiKit）の部品。当たり判定の大きさは、以前のBuilding Kitの時と同じ。
+
 		// 床。上面がY=0になるのは、マップで厚みの分だけ下げて置くため。
 		std::unique_ptr<Engine::GameObject> CreateFloor();
-		// 壁。wall.fbxはZ方向に長いので、横の辺ではY軸へ90度回して置く。hasWindowなら窓のある壁。
+		// 壁。Z方向に長いので、横の辺ではY軸へ90度回して置く。hasWindowなら窓のある壁。表と裏の両面に板を置く。
 		std::unique_ptr<Engine::GameObject> CreateWall(bool hasWindow);
-		// 壁の接合部を揃える細い柱。
+		// 壁の接合部に立てる細い柱。
 		std::unique_ptr<Engine::GameObject> CreatePillar();
 		// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
 		std::unique_ptr<Engine::GameObject> CreateGoalMarker();

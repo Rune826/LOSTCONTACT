@@ -201,7 +201,7 @@ namespace Engine {
 		// 描画先をBackBufferへ戻して、指定の色で消す（エディタの背景）。
         static void BeginBackBuffer(const float clearColor[4]);
 		// 3Dシーンの背景色。
-        static constexpr float SceneClearColor[4] = { 0.10f, 0.18f, 0.55f, 1.0f };
+        static constexpr float SceneClearColor[4] = { 0.02f, 0.025f, 0.04f, 1.0f };
         static void SetDepthMode(DepthMode mode);
         static void SetDepthEnable(bool Enable);
         // 各Set関数は対応するHLSL定数バッファへ値を転送する。

@@ -21,7 +21,6 @@ using namespace Engine::Component;
 namespace Game {
 	namespace Prefab {
 		namespace {
-			constexpr const char* KitTexture = "Assets/BuildingKit/FBX/Textures/colormap.png";
 			// 箱・ロッカー・目標地点は、SampleCube（一辺20、原点中心）を伸ばして作る。
 			constexpr const char* CubeModelPath = "Assets/Models/SampleCube.obj";
 			constexpr float CubeModelSize = 20.0f;
@@ -36,9 +35,20 @@ namespace Game {
 			constexpr float LockerUseDistance = 60.0f;
 			constexpr float LockerFrontGap = 5.0f;
 
-			// 物陰の箱。しゃがめば鬼の視線が通らない。
+			// 物陰の箱。しゃがめば鬼の視線が通らない。見た目はSFのキットの箱（一辺100、原点が箱の中心）を縮めて使う。
 			const Vector3 CrateSize(60.0f, 60.0f, 60.0f);
-			const Color CrateColor(0.55f, 0.42f, 0.28f, 1.0f);
+			constexpr float CrateModelSize = 100.0f;
+
+			// 壁・床・柱の当たり判定の大きさ（Transformの拡大率を掛ける前）。以前使っていたBuilding Kitのモデルと同じ大きさにしてある
+			// （幅200・高さ240。マップの拡大率0.75で区画幅150・高さ180になる）。見た目をSFのキットへ替えても、
+			// 壁の位置・カバー・視線・巡回の道筋が変わらないようにするため。
+			constexpr float WallLength = 200.0f;
+			constexpr float WallHeight = 240.0f;
+			constexpr float WallThickness = 10.0f;
+			constexpr float WindowWallThickness = 20.0f;
+			constexpr float FloorSize = 200.0f;
+			constexpr float FloorModelThickness = 10.0f;
+			constexpr float PillarSize = 40.0f;
 
 			// 目標地点の印。遠くからも見えるよう、印の上に薄く光る柱を立てる。
 			constexpr float GoalPlateHeight = 1.0f;
@@ -70,24 +80,29 @@ namespace Game {
 				collider->SetStatic(true);
 			}
 
-			std::unique_ptr<GameObject> CreateKitPiece(
-				const char* fileName,
-				const Vector3& scale = KitPieceScale)
-			{
-				auto object = std::make_unique<GameObject>();
-				// 表示だけでなく当たり判定も同じ向きへ回すため、回転と拡大率はTransform側に持つ。
-				auto* transform = object->AddComponent<Transform>();
-				transform->SetScale(scale);
-				object->AddComponent<ModelRenderer>(
-					std::string("Assets/BuildingKit/FBX/") + fileName);
-				object->AddComponent<TextureRenderer>(KitTexture);
-				return object;
-			}
-
 			// SFのモジュールキット。部品は1マスが4×4（モデルの単位）で、壁は「マスの西の辺（-X）に立ち、東（+X）を向いた板」として
 			// 作られている。Y軸で回して、ほかの辺へ向ける（+90°で北の辺、-90°で南の辺、180°で東の辺）。
 			constexpr const char* SciFiKitFolder = "Assets/Stage/SciFiKit/";
 			constexpr float SciFiKitTileUnits = 4.0f;
+			// キットのFBXは cm 単位で、1マスが400。壁・床の当たり判定（1マス200）に合わせて半分に縮める。
+			constexpr float SciFiKitModelScale = FloorSize / 400.0f;
+			// 縮めた後の、キットの高さ（5 m → 250）と、マスの中心から辺までの距離。
+			constexpr float SciFiKitHalfTile = FloorSize * 0.5f;
+			// 窓のある壁の板は奥行きが深いので、表と裏の板が突き抜け合わないよう、面を中心からこの距離に置く。
+			constexpr float WindowWallFaceOffset = 12.5f;
+			// 柱の見た目（丸い柱、直径100・高さ500のモデル）の太さと高さ。Transformの拡大率（0.2, 0.75, 0.2）を掛ける前の値で、
+			// 掛けた後に直径14・高さ187.5になる。
+			constexpr float PillarVisualDiameter = 70.0f;
+			constexpr float PillarVisualHeight = 250.0f;
+
+			// キットの部品を、このGameObjectの見た目として足す。offsetは、部品のモデルに掛ける行列（Transformより先に掛かる）。
+			// 材質ごとの画像はモデルが持つので、TextureRendererは付けない。
+			ModelRenderer* AddSciFiKitModel(GameObject& object, const char* name, const Matrix4x4& offset)
+			{
+				auto* model = object.AddComponent<ModelRenderer>(std::string(SciFiKitFolder) + name + ".fbx");
+				model->SetPoseOffset(offset);
+				return model;
+			}
 			// ステージの1マスの幅（今のステージの格子と同じ）。
 			constexpr float StageTileSize = 150.0f;
 
@@ -122,25 +137,54 @@ namespace Game {
 
 		std::unique_ptr<GameObject> CreateWall(bool hasWindow)
 		{
-			auto wall = CreateKitPiece(hasWindow ? "wall-window-square.fbx" : "wall.fbx");
+			auto wall = std::make_unique<GameObject>();
+			wall->AddComponent<Transform>()->SetScale(KitPieceScale);
+			// 見た目：キットの壁は「マスの西の辺に立ち、東を向いた片面の板」。板をマスの半分だけ東へずらして面を中心へ寄せ、
+			// 表（+X向き）と、それをY軸で180°回した裏（-X向き）の2枚を背中合わせに置く。下（高さ0〜3 m）と上（3〜5 m）を積む。
+			// 面は、当たり判定の表面（厚みの半分）に合わせる。カバーで背中を付けた時に、体と壁の間が空かない。
+			const float faceOffset = hasWindow ? WindowWallFaceOffset : WallThickness * 0.5f;
+			const Matrix4x4 front =
+				Matrix4x4::CreateScale(SciFiKitModelScale) *
+				Matrix4x4::CreateTranslation(SciFiKitHalfTile + faceOffset, 0.0f, 0.0f);
+			const Matrix4x4 back = front * Matrix4x4::CreateRotationY(Engine::PI);
+			const char* lower = hasWindow ? "WallAstra_Straight_Flat_Window" : "WallAstra_Straight_Flat";
+			for (const Matrix4x4& side : { front, back }) {
+				AddSciFiKitModel(*wall, lower, side);
+				AddSciFiKitModel(*wall, "TopSimple_Straight", side);
+			}
 			// 窓のある外壁も部屋の外へは通り抜けられない境界として扱う。
-			auto* collider = wall->AddComponent<BoxCollider>(wall->GetComponent<ModelRenderer>());
+			auto* collider = wall->AddComponent<BoxCollider>(
+				Vector3(hasWindow ? WindowWallThickness : WallThickness, WallHeight, WallLength),
+				Vector3(0.0f, WallHeight * 0.5f, 0.0f));
 			ConfigureStaticWall(collider);
 			return wall;
 		}
 
 		std::unique_ptr<GameObject> CreateFloor()
 		{
-			auto floor = CreateKitPiece("floor.fbx");
-			auto* collider = floor->AddComponent<BoxCollider>(floor->GetComponent<ModelRenderer>());
+			auto floor = std::make_unique<GameObject>();
+			floor->AddComponent<Transform>()->SetScale(KitPieceScale);
+			// 見た目：キットの床は厚みの無い板。床の物は厚みの分だけ下げて置かれるので、板を当たり判定の上面まで上げる。
+			AddSciFiKitModel(*floor, "Platform_Metal",
+				Matrix4x4::CreateScale(SciFiKitModelScale) *
+				Matrix4x4::CreateTranslation(0.0f, FloorModelThickness, 0.0f));
+			auto* collider = floor->AddComponent<BoxCollider>(
+				Vector3(FloorSize, FloorModelThickness, FloorSize),
+				Vector3(0.0f, FloorModelThickness * 0.5f, 0.0f));
 			ConfigureStaticGround(collider);
 			return floor;
 		}
 
 		std::unique_ptr<GameObject> CreatePillar()
 		{
-			auto pillar = CreateKitPiece("column-thin.fbx", PillarScale);
-			auto* collider = pillar->AddComponent<BoxCollider>(pillar->GetComponent<ModelRenderer>());
+			auto pillar = std::make_unique<GameObject>();
+			pillar->AddComponent<Transform>()->SetScale(PillarScale);
+			// 見た目：キットの丸い柱（直径100・高さ500）。柱のTransformは横だけ細く縮めてあるので、その分を見た目の側で戻す。
+			AddSciFiKitModel(*pillar, "Column_Round",
+				Matrix4x4::CreateScale(PillarVisualDiameter / 100.0f, PillarVisualHeight / 500.0f, PillarVisualDiameter / 100.0f));
+			auto* collider = pillar->AddComponent<BoxCollider>(
+				Vector3(PillarSize, WallHeight, PillarSize),
+				Vector3(0.0f, WallHeight * 0.5f, 0.0f));
 			ConfigureStaticWall(collider);
 			return pillar;
 		}
@@ -176,11 +220,10 @@ namespace Game {
 		{
 			auto crate = std::make_unique<GameObject>();
 			crate->AddComponent<Transform>();
-			auto* model = crate->AddComponent<ModelRenderer>(CubeModelPath);
-			model->SetPoseOffset(
-				Matrix4x4::CreateScale(CrateSize / CubeModelSize) *
+			// 見た目：キットの箱（原点が箱の中心）を一辺60へ縮め、底が床に付くよう半分の高さだけ上げる。
+			AddSciFiKitModel(*crate, "Prop_Crate3",
+				Matrix4x4::CreateScale(CrateSize / CrateModelSize) *
 				Matrix4x4::CreateTranslation(0.0f, CrateSize.y * 0.5f, 0.0f));
-			model->SetDiffuseColorOverride(CrateColor);
 			auto* collider = crate->AddComponent<BoxCollider>(CrateSize, Vector3(0.0f, CrateSize.y * 0.5f, 0.0f));
 			ConfigureStaticWall(collider);
 			return crate;

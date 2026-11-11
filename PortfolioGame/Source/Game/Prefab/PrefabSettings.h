@@ -8,7 +8,7 @@ namespace Game {
 		// 1つのファイルでしか使わない値は、そのファイルに置く。
 		// ここの値はコードの初期値で、調整値として持つ物はその上からAssets/Prefabs/Prefabs.jsonが読み込まれる。
 
-		// Building KitのFBXは幅200、高さ240。0.75倍で区画幅150、高さ180に揃える。
+		// 壁・床の当たり判定は幅200、高さ240（以前のBuilding Kitのモデルの大きさ）。0.75倍で区画幅150、高さ180に揃える。
 		constexpr float KitScale = 0.75f;
 		constexpr float CellSize = 200.0f * KitScale;
 		// 床モデルの厚み。原点から上へこれだけあるので、その分下げて置くと上面がY=0に揃う。

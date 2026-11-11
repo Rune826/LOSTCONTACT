@@ -40,7 +40,7 @@
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0] },
 			"ModelRenderer#1": { "opacity": 0.35, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0] }
 		},
-		"Crate": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.55, 0.42, 0.28, 1.0] } },
+		"Crate": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
 		"Locker": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.2, 0.28, 0.22, 1.0] },
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0] },
