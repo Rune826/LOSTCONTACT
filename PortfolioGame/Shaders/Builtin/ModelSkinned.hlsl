@@ -56,6 +56,8 @@ struct VSOutput
     float4 Position : SV_POSITION;
     float2 TexCoord : TEXCOORD0;
     float3 WorldNormal : TEXCOORD1;
+    // 影の判定に使う、ワールドでの位置。
+    float3 WorldPosition : TEXCOORD2;
 };
 
 VSOutput VSMain(VSInput input)
@@ -77,6 +79,7 @@ VSOutput VSMain(VSInput input)
 
     // 骨で動かした後は、静的モデルと同じくワールド、ビュー、画面座標の順で変換する。
     float4 position = mul(skinnedPosition, WorldMatrix);
+    output.WorldPosition = position.xyz;
     position = mul(position, ViewMatrix);
     output.Position = mul(position, ProjectionMatrix);
     output.TexCoord = input.TexCoord;
@@ -93,7 +96,7 @@ float4 PSMain(VSOutput input) : SV_TARGET
         surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
     }
 
-    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal);
+    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
     return float4(
         saturate(litColor + MaterialEmission.rgb),
         saturate(surfaceColor.a));

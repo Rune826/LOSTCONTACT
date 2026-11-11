@@ -31,12 +31,17 @@ namespace Engine {
 			m_elevation = std::asin(std::clamp(toLight.y, -1.0f, 1.0f));
 			m_ambient = m_originalLight.Ambient.x;
 			m_diffuse = m_originalLight.Diffuse.x;
+			m_originalShadowEnabled = Renderer::IsShadowEnabled();
+			m_originalShadowStrength = Renderer::GetShadowStrength();
+			m_hasShadow = m_originalShadowEnabled;
+			m_shadowStrength = m_originalShadowStrength;
 		}
 
 		void DirectionalLight::Uninit()
 		{
 			if (m_hasOriginalLight) {
 				Renderer::SetLight(m_originalLight);
+				Renderer::SetShadowSettings(m_originalShadowEnabled, m_originalShadowStrength);
 				m_hasOriginalLight = false;
 			}
 		}
@@ -49,6 +54,8 @@ namespace Engine {
 			changed |= visitor.Angle("elevation", "光源の高さ", m_elevation, 5.0f, 90.0f);
 			changed |= visitor.Float("ambient", "環境光", m_ambient, { 0.0f, 1.0f, "%.2f" });
 			changed |= visitor.Float("diffuse", "拡散光", m_diffuse, { 0.0f, 2.0f, "%.2f" });
+			changed |= visitor.Bool("shadow", "影を落とす", m_hasShadow);
+			changed |= visitor.Float("shadowStrength", "影の濃さ", m_shadowStrength, { 0.0f, 1.0f, "%.2f" });
 			if (changed) {
 				Apply();
 			}
@@ -70,6 +77,7 @@ namespace Engine {
 			light.Ambient = Color(m_ambient, m_ambient, m_ambient, 1.0f);
 			light.Diffuse = Color(m_diffuse, m_diffuse, m_diffuse, 1.0f);
 			Renderer::SetLight(light);
+			Renderer::SetShadowSettings(m_hasShadow, m_shadowStrength);
 		}
 	} // namespace Component
 } // namespace Engine

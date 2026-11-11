@@ -48,5 +48,18 @@ namespace Engine {
 			Renderer::SetDepthMode(DepthMode::ReadWrite);
 			Renderer::SetBlendState(BS_ALPHABLEND);
 		}
+
+		void GameObjectManager::DrawShadowCasters()
+		{
+			// 光からの距離（深度）を書くだけなので、不透明の描画だけを行う。
+			Renderer::SetBlendState(BS_NONE);
+			Renderer::SetDepthMode(DepthMode::ReadWrite);
+			for (const auto& obj : m_gameObjects) {
+				if (obj) {
+					obj->Draw(Component::RenderPass::Opaque);
+				}
+			}
+			Renderer::SetBlendState(BS_ALPHABLEND);
+		}
 	} // namespace Manager
 } // namespace Engine

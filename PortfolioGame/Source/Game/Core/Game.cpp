@@ -1,9 +1,12 @@
 ﻿#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cwchar>
 #include "Game.h"
 #include "../../Engine/Application/Application.h"
+#include "../../Engine/Component/Collider/Collider.h"
 #include "../../Engine/Editor/SceneEditor.h"
+#include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Renderer/Renderer.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../../Engine/Utility/DirectInput.h"
@@ -25,6 +28,50 @@
 using namespace Engine;
 using namespace Engine::Manager;
 using namespace Game::Manager;
+
+namespace {
+	// 影を落とす範囲（シャドウマップで覆う球）を、動かない当たり判定（床・壁・柱・箱など）の広がりから決める。
+	// 動く物（プレイヤー・警備兵）は使わない。使うと、歩くたびに範囲が変わって影の縁がちらつく。
+	// 範囲が少し変わっただけで影が揺れないよう、中心と半径は切りのよい値へ丸める。
+	bool ComputeShadowRange(Vector3& outCenter, float& outRadius)
+	{
+		constexpr float RangeStep = 64.0f;
+		constexpr float RangeMargin = 64.0f;
+		bool hasBounds = false;
+		Vector3 minimum;
+		Vector3 maximum;
+		for (GameObject* object : GameObjectManager::Instance().GetGameObjects()) {
+			if (!object) {
+				continue;
+			}
+			auto* collider = object->GetComponent<Engine::Component::Collider>();
+			if (!collider || !collider->IsActive() || !collider->IsStatic() || !collider->SyncBounds()) {
+				continue;
+			}
+			const Engine::Component::AxisAlignedBoundingBox& bounds = collider->GetBroadPhaseBounds();
+			if (!hasBounds) {
+				minimum = bounds.Min;
+				maximum = bounds.Max;
+				hasBounds = true;
+			}
+			else {
+				minimum = Vector3::Min(minimum, bounds.Min);
+				maximum = Vector3::Max(maximum, bounds.Max);
+			}
+		}
+		if (!hasBounds) {
+			return false;
+		}
+		const Vector3 center = (minimum + maximum) * 0.5f;
+		outCenter = Vector3(
+			std::round(center.x / RangeStep) * RangeStep,
+			std::round(center.y / RangeStep) * RangeStep,
+			std::round(center.z / RangeStep) * RangeStep);
+		const float radius = (maximum - minimum).Length() * 0.5f + RangeMargin;
+		outRadius = std::ceil(radius / RangeStep) * RangeStep;
+		return true;
+	}
+}
 
 namespace Game {
 	namespace {
@@ -143,6 +190,20 @@ namespace Game {
 		using Section = FrameProfiler::Section;
 		{
 			ScopedProfileSection section(Section::SceneDraw);
+			// 影：ふつうの描画の前に、光から見た距離だけをシャドウマップへ描く。
+			// 始められない時（影が無効・光が無効・動かない物が無い）は、影なしで描かれる。
+			{
+				Vector3 shadowCenter;
+				float shadowRadius = 0.0f;
+				if (ComputeShadowRange(shadowCenter, shadowRadius) && Renderer::BeginShadowPass(shadowCenter, shadowRadius)) {
+					GameObjectManager::Instance().DrawShadowCasters();
+					Renderer::EndShadowPass();
+				}
+				else {
+					// 範囲を決められなかった時も、前のフレームのシャドウマップを使わせない。
+					Renderer::BeginShadowPass(Vector3::Zero, 0.0f);
+				}
+			}
 			// レンダリング前処理
 			Renderer::Begin();
 

@@ -28,6 +28,11 @@ namespace Engine {
 			float m_elevation = 0.0f;	// 光源の高さ（水平を0、真上を90度。ラジアン）
 			float m_ambient = 0.0f;		// 環境光の明るさ（光の当たらない面の明るさ）
 			float m_diffuse = 0.0f;		// 拡散光の明るさ（光に正対する面へ足される明るさ）
+			// 影（シャドウマップ）。Initの時点でRendererが持っていた設定を覚え、Uninitで戻す。
+			bool m_originalShadowEnabled = true;
+			float m_originalShadowStrength = 1.0f;
+			bool m_hasShadow = true;
+			float m_shadowStrength = 1.0f;	// 影の濃さ（0〜1。1で、影の中は環境光だけになる）
 		};
 	} // namespace Component
 } // namespace Engine

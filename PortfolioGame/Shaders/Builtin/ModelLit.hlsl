@@ -46,6 +46,8 @@ struct VSOutput
     float4 Position : SV_POSITION;
     float2 TexCoord : TEXCOORD0;
     float3 WorldNormal : TEXCOORD1;
+    // 影の判定に使う、ワールドでの位置。
+    float3 WorldPosition : TEXCOORD2;
 };
 
 VSOutput VSMain(VSInput input)
@@ -54,6 +56,7 @@ VSOutput VSMain(VSInput input)
 
     // モデルの頂点をワールド、ビュー、画面座標の順で変換する。
     float4 position = mul(float4(input.Position, 1.0f), WorldMatrix);
+    output.WorldPosition = position.xyz;
     position = mul(position, ViewMatrix);
     output.Position = mul(position, ProjectionMatrix);
     output.TexCoord = input.TexCoord;
@@ -72,7 +75,7 @@ float4 PSMain(VSOutput input) : SV_TARGET
     }
 
     // 平行光源で面の向きに応じた明暗を付けてから、光の影響を受けない自己発光を足す。
-    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal);
+    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
     return float4(
         saturate(litColor + MaterialEmission.rgb),
         saturate(surfaceColor.a));

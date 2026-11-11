@@ -21,6 +21,9 @@ namespace Engine {
 			void Update(float deltaTime);
 			void LateUpdate(float deltaTime);
 			void Draw();
+			// 影を落とす物だけを描く（不透明の描画だけ。半透明の物・粒子は影を落とさない）。
+			// Renderer::BeginShadowPass と EndShadowPass の間で呼ぶ。
+			void DrawShadowCasters();
 
 			// GameObjectのコンストラクターから登録する。同じPointerは重複登録しない。
 			void AddGameObject(GameObject* _obj) {

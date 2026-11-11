@@ -174,6 +174,14 @@ namespace Engine {
         static ComPtr<ID3D11Buffer> m_LightBuffer;
         // スキニング用のボーン行列（b5）。頂点シェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_BoneBuffer;
+        // 影（b6）。光から見た行列と、影の設定。ピクセルシェーダーだけが読む。
+        static ComPtr<ID3D11Buffer> m_ShadowBuffer;
+        // シャドウマップ（光から見た距離だけを書いた画像）。書く時は深度の描画先、読む時はテクスチャ（t1）として使う。
+        static ComPtr<ID3D11Texture2D> m_ShadowTexture;
+        static ComPtr<ID3D11DepthStencilView> m_ShadowDepthView;
+        static ComPtr<ID3D11ShaderResourceView> m_ShadowResourceView;
+        // シャドウマップを「この距離より手前か」で読む、比較用のサンプラー（s1）。
+        static ComPtr<ID3D11SamplerState> m_ShadowSampler;
 
         static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
         static ComPtr<ID3D11DepthStencilState> m_DepthStateReadOnly;
@@ -223,6 +231,21 @@ namespace Engine {
         }
 
         static LIGHT GetLight();
+
+        // --- 平行光源の影（シャドウマップ） ---
+        // 1フレームの流れ：BeginShadowPass → 影を落とす物を描く（色は書かれず、光からの距離だけが残る）→ EndShadowPass →
+        // ふつうの描画（Begin以降）。ふつうの描画のシェーダーが、画素ごとに光からの距離をシャドウマップと比べて影を付ける。
+        static constexpr uint32_t ShadowMapSize = 4096;
+        // 影を落とす範囲（中心と半径の球）を、今の光の向きから見た平行投影で覆って、シャドウマップへの描画を始める。
+        // 始められない時（影が無効・光が無効・作れていない）はfalseを返し、影なしで描かれるようにする。
+        static bool BeginShadowPass(const Vector3& center, float radius);
+        static void EndShadowPass();
+        // シャドウマップへ描いている途中か。影を落とさせたくない物（当たり判定の線など）は、Drawでこれを見て描かない。
+        static bool IsShadowPass() noexcept { return m_IsShadowPass; }
+        // 影の有無と濃さ（0〜1。1で、影の中は環境光だけになる）。
+        static void SetShadowSettings(bool enabled, float strength) noexcept;
+        static bool IsShadowEnabled() noexcept { return m_IsShadowEnabled; }
+        static float GetShadowStrength() noexcept { return m_ShadowStrength; }
         // 半透明粒子の描画順を決めるため、現在のビュー行列を返す。
         static const Matrix4x4& GetCurrentViewMatrix() noexcept { return m_CurrentViewMatrix; }
         static const Matrix4x4& GetCurrentProjectionMatrix() noexcept { return m_CurrentProjectionMatrix; }
@@ -244,5 +267,11 @@ namespace Engine {
         static Matrix4x4 m_OverrideViewMatrix;
         static Matrix4x4 m_OverrideProjectionMatrix;
         static bool m_HasCameraOverride;
+
+        // 影のシェーダー用の値（b6）を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
+        static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
+        static bool m_IsShadowPass;
+        static bool m_IsShadowEnabled;
+        static float m_ShadowStrength;
     };
 } // namespace Engine

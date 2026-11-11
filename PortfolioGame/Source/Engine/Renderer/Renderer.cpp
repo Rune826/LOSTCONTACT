@@ -1,4 +1,5 @@
 ﻿#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include "renderer.h"
@@ -25,6 +26,11 @@ namespace Engine {
     ComPtr<ID3D11Buffer> Renderer::m_MaterialBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_LightBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_BoneBuffer;
+    ComPtr<ID3D11Buffer> Renderer::m_ShadowBuffer;
+    ComPtr<ID3D11Texture2D> Renderer::m_ShadowTexture;
+    ComPtr<ID3D11DepthStencilView> Renderer::m_ShadowDepthView;
+    ComPtr<ID3D11ShaderResourceView> Renderer::m_ShadowResourceView;
+    ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
 
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateEnable;
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateReadOnly;
@@ -38,10 +44,29 @@ namespace Engine {
     Matrix4x4 Renderer::m_OverrideViewMatrix = Matrix4x4::Identity;
     Matrix4x4 Renderer::m_OverrideProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_HasCameraOverride = false;
+    bool Renderer::m_IsShadowPass = false;
+    bool Renderer::m_IsShadowEnabled = true;
+    float Renderer::m_ShadowStrength = 1.0f;
     uint32_t Renderer::m_BackBufferWidth = 0;
     uint32_t Renderer::m_BackBufferHeight = 0;
 
     namespace {
+        // HLSLのShadowBuffer(b6)と同じ並び。
+        struct ShadowConstants {
+            Matrix4x4 LightViewProjection;	// ワールドの位置を、光から見た画面の位置へ直す行列
+            float Enable;					// 1なら影を付ける。0ならシャドウマップを読まない
+            float Strength;					// 影の濃さ（0〜1）
+            float TexelSize;				// シャドウマップ1画素の幅（UVで）
+            float DepthBias;				// 自分の面を自分の影にしないための、距離の余裕（深度の値で）
+            float NormalOffset;				// 比べる位置を、面の外向きへずらす距離（ワールド単位）
+            float Padding[3];
+        };
+        // 余裕は、ワールド単位で決めて、光の描画距離で割って深度の値へ直す。
+        constexpr float ShadowDepthBiasUnits = 1.5f;
+        constexpr float ShadowNormalOffsetUnits = 1.5f;
+        // 光の位置を、影を落とす範囲の球からさらにこれだけ離す（範囲の外の高い物の影も入るように）。
+        constexpr float ShadowLightMargin = 200.0f;
+
         // 描画先の左上を原点とし、全体を覆うビューポートを設定する。
         void SetFullViewport(ID3D11DeviceContext* context, uint32_t width, uint32_t height)
         {
@@ -283,6 +308,48 @@ namespace Engine {
         boneBufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         boneBufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         check(m_Device->CreateBuffer(&boneBufferDesc, nullptr, m_BoneBuffer.GetAddressOf()), "定数バッファ（Bone）");
+
+        // --- 影（シャドウマップ） ---
+        // 同じ画像を「深度の描画先（D32）」と「読むテクスチャ（R32）」の両方に使うので、型を決めない形式で作り、Viewで型を決める。
+        bufferDesc.ByteWidth = sizeof(ShadowConstants);
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ShadowBuffer.GetAddressOf()), "定数バッファ（Shadow）");
+        D3D11_TEXTURE2D_DESC shadowDesc{};
+        shadowDesc.Width = ShadowMapSize;
+        shadowDesc.Height = ShadowMapSize;
+        shadowDesc.MipLevels = 1;
+        shadowDesc.ArraySize = 1;
+        shadowDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+        shadowDesc.SampleDesc.Count = 1;
+        shadowDesc.Usage = D3D11_USAGE_DEFAULT;
+        shadowDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+        check(m_Device->CreateTexture2D(&shadowDesc, nullptr, m_ShadowTexture.GetAddressOf()), "シャドウマップ");
+        if (m_ShadowTexture) {
+            D3D11_DEPTH_STENCIL_VIEW_DESC shadowDepthDesc{};
+            shadowDepthDesc.Format = DXGI_FORMAT_D32_FLOAT;
+            shadowDepthDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+            check(m_Device->CreateDepthStencilView(m_ShadowTexture.Get(), &shadowDepthDesc, m_ShadowDepthView.GetAddressOf()),
+                "シャドウマップ（書く側）");
+            D3D11_SHADER_RESOURCE_VIEW_DESC shadowResourceDesc{};
+            shadowResourceDesc.Format = DXGI_FORMAT_R32_FLOAT;
+            shadowResourceDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            shadowResourceDesc.Texture2D.MipLevels = 1;
+            check(m_Device->CreateShaderResourceView(m_ShadowTexture.Get(), &shadowResourceDesc, m_ShadowResourceView.GetAddressOf()),
+                "シャドウマップ（読む側）");
+        }
+        // 比較用のサンプラー：「比べる距離 <= マップの距離」なら1（光が当たる）を、周りの4画素でならして返す。
+        // マップの外は一番遠い距離（1）として読ませ、影にしない。
+        D3D11_SAMPLER_DESC shadowSamplerDesc{};
+        shadowSamplerDesc.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+        shadowSamplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_BORDER;
+        shadowSamplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_BORDER;
+        shadowSamplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
+        shadowSamplerDesc.BorderColor[0] = 1.0f;
+        shadowSamplerDesc.BorderColor[1] = 1.0f;
+        shadowSamplerDesc.BorderColor[2] = 1.0f;
+        shadowSamplerDesc.BorderColor[3] = 1.0f;
+        shadowSamplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+        shadowSamplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+        check(m_Device->CreateSamplerState(&shadowSamplerDesc, m_ShadowSampler.GetAddressOf()), "SamplerState（影）");
         if (!succeeded) {
             return false;
         }
@@ -308,6 +375,9 @@ namespace Engine {
 
         m_DeviceContext->VSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
         m_DeviceContext->PSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
+
+        // 影は、最初のシャドウパスが終わるまで「無し」にしておく。
+        UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
         return true;
     }
 
@@ -332,6 +402,12 @@ namespace Engine {
         m_ProjectionBuffer.Reset();
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
+        m_ShadowSampler.Reset();
+        m_ShadowResourceView.Reset();
+        m_ShadowDepthView.Reset();
+        m_ShadowTexture.Reset();
+        m_ShadowBuffer.Reset();
+        m_IsShadowPass = false;
         m_MaterialBuffer.Reset();
         m_DepthStencilView.Reset();
         m_RenderTargetView.Reset();
@@ -567,6 +643,86 @@ namespace Engine {
     LIGHT Renderer::GetLight()
     {
         return m_Light;
+    }
+
+    // -----------------------------------------------------------------------------
+    // 平行光源の影（シャドウマップ）
+    // -----------------------------------------------------------------------------
+    void Renderer::SetShadowSettings(bool enabled, float strength) noexcept
+    {
+        m_IsShadowEnabled = enabled;
+        m_ShadowStrength = (std::min)((std::max)(strength, 0.0f), 1.0f);
+    }
+
+    void Renderer::UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange)
+    {
+        if (!m_ShadowBuffer) {
+            return;
+        }
+        ShadowConstants constants{};
+        // ほかの行列と同じく、HLSL側の行列配置に合わせて転置して送る。
+        constants.LightViewProjection = lightViewProjection.Transpose();
+        constants.Enable = enabled ? 1.0f : 0.0f;
+        constants.Strength = m_ShadowStrength;
+        constants.TexelSize = 1.0f / static_cast<float>(ShadowMapSize);
+        constants.DepthBias = ShadowDepthBiasUnits / (std::max)(depthRange, 1.0f);
+        constants.NormalOffset = ShadowNormalOffsetUnits;
+        m_DeviceContext->UpdateSubresource(m_ShadowBuffer.Get(), 0, nullptr, &constants, 0, 0);
+        m_DeviceContext->PSSetConstantBuffers(6, 1, m_ShadowBuffer.GetAddressOf());
+        // 影なしの時は、シャドウマップを外しておく（シェーダーも読まない）。
+        ID3D11ShaderResourceView* shadowMap = enabled ? m_ShadowResourceView.Get() : nullptr;
+        m_DeviceContext->PSSetShaderResources(1, 1, &shadowMap);
+        m_DeviceContext->PSSetSamplers(1, 1, m_ShadowSampler.GetAddressOf());
+    }
+
+    bool Renderer::BeginShadowPass(const Vector3& center, float radius)
+    {
+        Vector3 direction(m_Light.Direction.x, m_Light.Direction.y, m_Light.Direction.z);
+        if (!m_IsShadowEnabled || m_Light.Enable == FALSE || !m_ShadowDepthView || !m_ShadowResourceView ||
+            !(radius > 0.0f) || direction.LengthSquared() <= 1.0e-8f) {
+            UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
+            return false;
+        }
+        direction.Normalize();
+
+        // 光の向きの手前側へ、範囲の球の外まで下がった所から、球の中心を見る。平行光源なので、遠近の無い平行投影にする。
+        const float distance = radius + ShadowLightMargin;
+        const Vector3 eye = center - direction * distance;
+        // 真上・真下に近い光では、上向きの基準をZへ替える（視線と平行だと行列を作れない）。
+        const Vector3 up = std::abs(direction.y) > 0.99f ? Vector3::UnitZ : Vector3::UnitY;
+        const float depthRange = distance + radius;
+        const Matrix4x4 view = DirectX::XMMatrixLookAtLH(eye, center, up);
+        const Matrix4x4 projection = DirectX::XMMatrixOrthographicLH(radius * 2.0f, radius * 2.0f, 1.0f, depthRange);
+
+        // 書く間は、同じ画像をテクスチャとして読ませない（影なしの値を送って外す）。
+        UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
+        m_DeviceContext->OMSetRenderTargets(0, nullptr, m_ShadowDepthView.Get());
+        SetFullViewport(m_DeviceContext.Get(), ShadowMapSize, ShadowMapSize);
+        m_DeviceContext->ClearDepthStencilView(m_ShadowDepthView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+
+        // 各物体のDrawは変えず、カメラの行列だけを光の行列へ差し替える（エディタの自由カメラと同じ仕組み）。
+        // 色の描画先が無いので、ピクセルシェーダーの出す色は捨てられ、光からの距離（深度）だけが残る。
+        SetCameraOverride(view, projection);
+        m_IsShadowPass = true;
+        // EndShadowPassで本番用の値を送るために、覚えておく。
+        m_OverrideViewMatrix = view;
+        m_OverrideProjectionMatrix = projection;
+        return true;
+    }
+
+    void Renderer::EndShadowPass()
+    {
+        if (!m_IsShadowPass) {
+            return;
+        }
+        m_IsShadowPass = false;
+        const Matrix4x4 lightViewProjection = m_OverrideViewMatrix * m_OverrideProjectionMatrix;
+        // 平行投影の3行3列目は 1 ÷（描画距離）。
+        const float depthRange = m_OverrideProjectionMatrix._33 > 0.0f ? 1.0f / m_OverrideProjectionMatrix._33 : 1.0f;
+        ClearCameraOverride();
+        // 深度の描画先から外してから、テクスチャとして読めるようにする（描画先は、この後のBeginが戻す）。
+        m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
+        UploadShadowConstants(true, lightViewProjection, depthRange);
     }
 
     /**

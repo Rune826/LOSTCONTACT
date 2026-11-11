@@ -62,6 +62,10 @@ namespace Engine {
 
 		void DebugRenderer::Draw()
 		{
+			// 当たり判定の線は、影を落とさない。
+			if (Renderer::IsShadowPass()) {
+				return;
+			}
 			// 非アクティブなColliderや、初期化に失敗したComponentは描画しない。
 			if (!m_isReady || !m_collider || !m_collider->IsActive() ||
 				!m_shader || !m_shader->IsLoaded() || !m_vertexBuffer) {
