@@ -78,6 +78,7 @@ namespace Game {
 				CoverSlide,		// カバー中は壁に沿って動いて進む向きを向き（足音なし）、体が全部壁の陰に入る所で止まることを確かめる。
 				CoverEdgeAim,	// 壁の端で構えると体を端の外へ出して撃て、離すと元の位置のカバーへ戻ることを確かめる。
 				CoverMiddleAim,	// 壁の途中で構えるとカバーを抜けることを確かめる。
+				CoverReenterFacing,	// 壁の途中で構えてカバーを抜け、離して壁へ押し続けると、構える前と同じ向きで入り直すことを確かめる。
 				CoverTurn,		// カバー中に向きを変える時、壁の側を向かずに壁と反対側を回ることを確かめる。
 				CoverEdgeHidden,	// 壁の端でカバーしている間は壁の向こうの鬼に見つからず、体を出すと見つかることを確かめる。
 				CoverLowExit,	// 低い物陰ではしゃがんでカバーし、構えると立ち上がり、離すとしゃがみに戻り、離れる方へ入力すると抜けることを確かめる。
@@ -165,6 +166,9 @@ namespace Game {
 			int m_investigateRetargets = 0;
 			Engine::Vector3 m_noisePosition = Engine::Vector3::Zero;
 			bool m_toggleResult = false;
+			// 壁の端で構える項目。壁に沿って進む向き（東が+1、西が-1）と、構えを離して戻る間に体が進む向きから一番それた時の内積。
+			float m_edgeDirection = 1.0f;
+			float m_minimumFacingDot = 1.0f;
 			bool m_isToggleInUpdateRequested = false;	// 次のUpdateで隠れ場所に出入りする（Eキーと同じ時）
 			bool m_isEarlyFireBlocked = false;	// 発射の間隔の少し手前で、撃てなかったか
 			bool m_sawChase = false;

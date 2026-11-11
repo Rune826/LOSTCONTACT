@@ -52,6 +52,8 @@ namespace Game {
 			constexpr float CornerHeldInputCosine = 0.9f;
 			// 入る前の向きの横成分がこれより小さければ、入る前の体の向きで向く側を決める。
 			constexpr float FacingInputThreshold = 0.05f;
+			// 壁の途中で構えて抜けた所から、水平にこの距離までで同じ壁へ入り直したら、構える前と同じ側を向く。
+			constexpr float AimExitReenterDistance = 40.0f;
 
 			Engine::Vector3 TangentOf(const Engine::Vector3& normal) noexcept
 			{
@@ -225,6 +227,7 @@ namespace Game {
 			m_isLowCover = false;
 			m_aimState = AimState::None;
 			m_leanBlend = 0.0f;
+			m_hasAimExit = false;
 		}
 
 		void PlayerCover::SetEnterParameters(float reach, float pushSeconds, float maxAngle) noexcept
@@ -402,6 +405,15 @@ namespace Game {
 			if (std::abs(lateral) > FacingInputThreshold) {
 				facingHint = tangent * lateral;
 			}
+			else if (m_hasAimExit && m_aimExitNormal.Dot(wallNormal) >= SameWallCosine) {
+				// 壁の途中で構えて抜けた後、その場で同じ壁へ入り直す時は、構える前に向いていた側を向く。
+				// 構えていた体はカメラの向き（たいてい壁の方）を向いているので、体の向きで決めると、向いていた側と関係なく片側へ倒れる。
+				const Engine::Vector3 moved(position.x - m_aimExitPosition.x, 0.0f, position.z - m_aimExitPosition.z);
+				if (moved.Length() <= AimExitReenterDistance) {
+					facingHint = m_aimExitFacing;
+				}
+			}
+			// 覚えた向きは、次に入る時の1回だけ使う（入れなかった時も、押し直して入る時に使えるよう、入れた時に消す）。
 			const Engine::Vector3 facing = tangent.Dot(facingHint) >= 0.0f ? tangent : -tangent;
 			// 低い物陰ではしゃがむので、体の広がりもしゃがんだ姿勢で測る。
 			m_wasCrouching = m_controller->IsCrouching();
@@ -424,6 +436,7 @@ namespace Game {
 			m_lastValidPosition = position;
 
 			m_controller->EnterCover(wallNormal, facingHint, m_sideSpeed);
+			m_hasAimExit = false;
 			CancelCornerTurn();
 			m_aimState = AimState::None;
 			m_leanBlend = 0.0f;
@@ -471,7 +484,11 @@ namespace Game {
 					m_controller->SetCoverMovementLocked(true);
 				}
 				else {
-					// 壁の途中で構えたら、カバーを抜けて構える。
+					// 壁の途中で構えたら、カバーを抜けて構える。構えを離して入り直す時に同じ側を向けるよう、向いていた側を覚える。
+					m_aimExitNormal = m_controller->GetCoverNormal();
+					m_aimExitFacing = m_controller->GetCoverFacing();
+					m_aimExitPosition = m_transform->GetPosition();
+					m_hasAimExit = true;
 					Exit();
 				}
 				return;

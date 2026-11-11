@@ -127,6 +127,11 @@ namespace Game {
 			Engine::Vector3 m_coverPosition = Engine::Vector3::Zero;
 			float m_leanBlend = 0.0f;
 			float m_leanOutDistance = 0.0f;
+			// 壁の途中で構えてカバーを抜けた時の、壁の向き・向いていた側・位置。構えを離して同じ壁へ入り直す時に、同じ側を向くために覚える。
+			bool m_hasAimExit = false;
+			Engine::Vector3 m_aimExitNormal = Engine::Vector3::Zero;
+			Engine::Vector3 m_aimExitFacing = Engine::Vector3::Zero;
+			Engine::Vector3 m_aimExitPosition = Engine::Vector3::Zero;
 			// 角の回り込み。押し続けた時間、途中か、通る道（今の位置→角の外→回った先）と進んだ距離。
 			float m_cornerSpeed = 180.0f;
 			float m_edgeMargin = 0.0f;	// 壁の端で止まる位置の余裕。体の前後の広がりへ足す
