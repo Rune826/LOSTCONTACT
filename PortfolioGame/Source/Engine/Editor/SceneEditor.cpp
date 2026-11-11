@@ -425,6 +425,10 @@ namespace Engine {
 			constexpr float MaximumDistance = 800.0f;
 			constexpr float WallClearance = 40.0f;		// 壁に当たった時、面から手前へ離す距離
 			constexpr float FloorNormalMinimumY = 0.7f;	// 当たった面を「上を向いた面」とみなす、法線のYの下限
+			// 位置は床の上の、切りのよい値にする（計算の端数を保存データへ残さない）。0を足して、-0を0にそろえる。
+			const auto RoundToFloor = [](const Vector3& point) {
+				return Vector3(std::round(point.x) + 0.0f, 0.0f, std::round(point.z) + 0.0f);
+			};
 			const Vector3 forward = GetCameraForward();
 			{
 				Collision::RaycastHit hit;
@@ -439,20 +443,18 @@ namespace Engine {
 							point += away * WallClearance;
 						}
 					}
-					return Vector3(std::round(point.x), 0.0f, std::round(point.z));
+					return RoundToFloor(point);
 				}
 			}
 			// 何にも当たらない時（床の無い所を見ている）は、床の高さ（Y=0）の面との交点。それも無い・遠すぎる時は、カメラの前方。
 			if (forward.y < -0.05f && m_cameraPosition.y > 0.0f) {
 				const float distance = -m_cameraPosition.y / forward.y;
 				if (distance <= MaximumDistance) {
-					const Vector3 point = m_cameraPosition + forward * distance;
-					// 位置は切りのよい値にする（計算の端数を保存データへ残さない）。
-					return Vector3(std::round(point.x), 0.0f, std::round(point.z));
+					return RoundToFloor(m_cameraPosition + forward * distance);
 				}
 			}
 			const Vector3 ahead = m_cameraPosition + forward * CameraFocusDistance;
-			return Vector3(std::round(ahead.x), 0.0f, std::round(ahead.z));
+			return RoundToFloor(ahead);
 		}
 
 		void SceneEditor::AddObject(const std::string& kind)
