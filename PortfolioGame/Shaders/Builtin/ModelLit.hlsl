@@ -75,7 +75,7 @@ float4 PSMain(VSOutput input) : SV_TARGET
     }
 
     // 平行光源で面の向きに応じた明暗を付けてから、光の影響を受けない自己発光を足す。
-    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
+    float3 litColor = ApplyLighting(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
     return float4(
         saturate(litColor + MaterialEmission.rgb),
         saturate(surfaceColor.a));

@@ -46,7 +46,7 @@
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0] },
 			"HidingSpot": { "frontDistance": 40.0, "useDistance": 60.0 }
 		},
-		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.4, "diffuse": 0.7 } },
+		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.2, "diffuse": 0.35 } },
 		"Enemy": {
 			"EnemyVision": {
 				"viewDistance": 600.0,

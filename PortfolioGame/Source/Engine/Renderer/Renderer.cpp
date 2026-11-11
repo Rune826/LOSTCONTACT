@@ -1,5 +1,6 @@
 ﻿#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include "renderer.h"
@@ -31,6 +32,7 @@ namespace Engine {
     ComPtr<ID3D11DepthStencilView> Renderer::m_ShadowDepthView;
     ComPtr<ID3D11ShaderResourceView> Renderer::m_ShadowResourceView;
     ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
+    ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
 
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateEnable;
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateReadOnly;
@@ -60,6 +62,12 @@ namespace Engine {
             float DepthBias;				// 自分の面を自分の影にしないための、距離の余裕（深度の値で）
             float NormalOffset;				// 比べる位置を、面の外向きへずらす距離（ワールド単位）
             float Padding[3];
+        };
+        // HLSLのLocalLightBuffer(b7)と同じ並び。
+        struct LocalLightConstants {
+            int32_t Count;
+            int32_t Padding[3];
+            LocalLightData Lights[Renderer::MaxLocalLights];
         };
         // 余裕は、ワールド単位で決めて、光の描画距離で割って深度の値へ直す。
         constexpr float ShadowDepthBiasUnits = 1.5f;
@@ -350,6 +358,15 @@ namespace Engine {
         shadowSamplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
         shadowSamplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
         check(m_Device->CreateSamplerState(&shadowSamplerDesc, m_ShadowSampler.GetAddressOf()), "SamplerState（影）");
+
+        // --- 場所ごとの明かり ---
+        // 毎フレーム全体を書き換えるので、Mapで書くDYNAMICにする。
+        D3D11_BUFFER_DESC localLightDesc{};
+        localLightDesc.ByteWidth = sizeof(LocalLightConstants);
+        localLightDesc.Usage = D3D11_USAGE_DYNAMIC;
+        localLightDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        localLightDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        check(m_Device->CreateBuffer(&localLightDesc, nullptr, m_LocalLightBuffer.GetAddressOf()), "定数バッファ（LocalLight）");
         if (!succeeded) {
             return false;
         }
@@ -378,6 +395,8 @@ namespace Engine {
 
         // 影は、最初のシャドウパスが終わるまで「無し」にしておく。
         UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
+        // 明かりも、集めて渡されるまで「無し」。
+        SetLocalLights(nullptr, 0);
         return true;
     }
 
@@ -402,6 +421,7 @@ namespace Engine {
         m_ProjectionBuffer.Reset();
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
+        m_LocalLightBuffer.Reset();
         m_ShadowSampler.Reset();
         m_ShadowResourceView.Reset();
         m_ShadowDepthView.Reset();
@@ -643,6 +663,28 @@ namespace Engine {
     LIGHT Renderer::GetLight()
     {
         return m_Light;
+    }
+
+    // -----------------------------------------------------------------------------
+    // 場所ごとの明かり（点光源・スポットライト）
+    // -----------------------------------------------------------------------------
+    void Renderer::SetLocalLights(const LocalLightData* lights, uint32_t count)
+    {
+        if (!m_LocalLightBuffer) {
+            return;
+        }
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(m_DeviceContext->Map(m_LocalLightBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            return;
+        }
+        auto* constants = static_cast<LocalLightConstants*>(mapped.pData);
+        const uint32_t sendCount = lights ? (std::min)(count, MaxLocalLights) : 0;
+        constants->Count = static_cast<int32_t>(sendCount);
+        for (uint32_t index = 0; index < sendCount; ++index) {
+            constants->Lights[index] = lights[index];
+        }
+        m_DeviceContext->Unmap(m_LocalLightBuffer.Get(), 0);
+        m_DeviceContext->PSSetConstantBuffers(7, 1, m_LocalLightBuffer.GetAddressOf());
     }
 
     // -----------------------------------------------------------------------------

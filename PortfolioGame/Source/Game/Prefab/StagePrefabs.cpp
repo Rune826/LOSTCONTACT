@@ -5,6 +5,7 @@
 #include "PrefabSettings.h"
 #include "../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
 #include "../../Engine/Component/DirectionalLight/DirectionalLight.h"
+#include "../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../Engine/Component/TextureRenderer/TextureRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
@@ -253,6 +254,16 @@ namespace Game {
 			auto light = std::make_unique<GameObject>();
 			light->AddComponent<DirectionalLight>();
 			return light;
+		}
+
+		std::unique_ptr<GameObject> CreateLamp()
+		{
+			auto lamp = std::make_unique<GameObject>();
+			lamp->AddComponent<Transform>();
+			// 見た目：キットの横長の照明器具（下向きに付ける物）。ステージの1マス150に合わせた大きさ（0.375倍）にする。
+			AddSciFiKitModel(*lamp, "Prop_Light_Wide", Matrix4x4::CreateScale(StageTileSize / 400.0f));
+			lamp->AddComponent<LocalLight>();
+			return lamp;
 		}
 
 		std::unique_ptr<GameObject> CreateStageFlow(

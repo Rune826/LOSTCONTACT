@@ -58,9 +58,61 @@ float GetShadowVisibility(float3 worldPosition, float3 worldNormal)
     return lerp(1.0f, visibility, ShadowStrength);
 }
 
-// 面の向きで明暗を付け、影の中では平行光源の光を弱める（環境光は残る）。無効時は素材色をそのまま返し、Unlitと同じ見た目に戻す。
+// Rendererがb7へ設定する、場所ごとの明かり（点光源・スポットライト）。C++側のLocalLightConstantsと同じ並びで宣言する。
+#define MAX_LOCAL_LIGHTS 32
+struct LocalLight
+{
+    float4 PositionRange;     // xyz: 位置、w: 届く距離
+    float4 Color;             // rgb: 色 × 明るさ
+    float4 DirectionCosOuter; // xyz: 照らす向き（スポット）、w: 縁の角度のcos
+    float4 Params;            // x: ぼかしが始まる角度のcos、y: 1ならスポット・0なら点光源
+};
+cbuffer LocalLightBuffer : register(b7)
+{
+    int LocalLightCount;
+    int3 LocalLightPadding;
+    LocalLight LocalLights[MAX_LOCAL_LIGHTS];
+}
+
+// 場所ごとの明かりが、その位置の面へ足す明るさ（色つき）の合計。影は見ない（壁の向こうも照らす）。
+float3 GetLocalLighting(float3 worldPosition, float3 normal)
+{
+    float3 total = float3(0.0f, 0.0f, 0.0f);
+    for (int index = 0; index < LocalLightCount; ++index)
+    {
+        LocalLight light = LocalLights[index];
+        float3 toLight = light.PositionRange.xyz - worldPosition;
+        float distance = length(toLight);
+        float range = light.PositionRange.w;
+        if (distance >= range || distance <= 0.0001f)
+        {
+            continue;
+        }
+        toLight /= distance;
+        float facing = saturate(dot(normal, toLight));
+        if (facing <= 0.0f)
+        {
+            continue;
+        }
+        // 距離で弱める：近くではほぼそのまま、届く距離でちょうど0になる、なだらかな曲線。
+        float falloff = saturate(1.0f - (distance * distance) / (range * range));
+        falloff *= falloff;
+        // スポットは、照らす向きからの角度で絞る（ぼかしが始まる角度から縁までで、なだらかに0へ）。
+        float cone = 1.0f;
+        if (light.Params.y > 0.5f)
+        {
+            float cosAngle = dot(-toLight, light.DirectionCosOuter.xyz);
+            cone = smoothstep(light.DirectionCosOuter.w, light.Params.x, cosAngle);
+        }
+        total += light.Color.rgb * (facing * falloff * cone);
+    }
+    return total;
+}
+
+// 面の向きで明暗を付け、影の中では平行光源の光を弱め（環境光は残る）、場所ごとの明かりを足す。
+// 無効時は素材色をそのまま返し、Unlitと同じ見た目に戻す。
 // 自己発光や演出の縁は光の影響を受けないよう、呼び出し側でこの後に足す。
-float3 ApplyDirectionalLight(float3 color, float3 worldNormal, float3 worldPosition)
+float3 ApplyLighting(float3 color, float3 worldNormal, float3 worldPosition)
 {
     if (!LightEnable)
     {
@@ -75,5 +127,5 @@ float3 ApplyDirectionalLight(float3 color, float3 worldNormal, float3 worldPosit
     {
         diffuse *= GetShadowVisibility(worldPosition, normal);
     }
-    return color * (LightAmbient.rgb + LightDiffuse.rgb * diffuse);
+    return color * (LightAmbient.rgb + LightDiffuse.rgb * diffuse + GetLocalLighting(worldPosition, normal));
 }

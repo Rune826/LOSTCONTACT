@@ -217,6 +217,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Game\Scene\GameScene\GameScene.cpp" />
     <ClCompile Include="Source\Engine\Editor\JsonPropertyVisitor.cpp" />
     <ClCompile Include="Source\Engine\Component\DirectionalLight\DirectionalLight.cpp" />
+    <ClCompile Include="Source\Engine\Component\LocalLight\LocalLight.cpp" />
     <ClCompile Include="Source\Engine\Editor\SceneEditor.cpp" />
     <ClCompile Include="Source\Library\ImGuizmo\ImGuizmo.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)Source\Library\Imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -319,6 +320,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Engine\Editor\PropertyVisitor.h" />
     <ClInclude Include="Source\Engine\Editor\JsonPropertyVisitor.h" />
     <ClInclude Include="Source\Engine\Component\DirectionalLight\DirectionalLight.h" />
+    <ClInclude Include="Source\Engine\Component\LocalLight\LocalLight.h" />
     <ClInclude Include="Source\Engine\Editor\SceneEditor.h" />
     <ClInclude Include="Source\Library\ImGuizmo\ImGuizmo.h" />
     <ClInclude Include="Source\Engine\Editor\Gizmos.h" />

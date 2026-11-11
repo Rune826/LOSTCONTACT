@@ -97,6 +97,7 @@ namespace Game {
 				stage.HidingSpots.push_back(spot);
 			}
 			SpawnEach(Kind::Light, [](const MapObjectRecord&) { return Prefab::CreateLight(); });
+			SpawnEach(Kind::Lamp, [](const MapObjectRecord&) { return Prefab::CreateLamp(); });
 
 			// 鬼を置く。巡回路は壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す（--stagecheckで確かめる）。
 			Transform* playerTransform = m_player->GetComponent<Transform>();

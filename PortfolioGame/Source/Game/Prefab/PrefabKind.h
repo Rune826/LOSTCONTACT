@@ -16,6 +16,7 @@ namespace Game {
 			inline constexpr const char* Crate = "Crate";
 			inline constexpr const char* Locker = "Locker";
 			inline constexpr const char* Light = "Light";
+			inline constexpr const char* Lamp = "Lamp";
 			inline constexpr const char* Enemy = "Enemy";
 			inline constexpr const char* StageFlow = "StageFlow";
 		}

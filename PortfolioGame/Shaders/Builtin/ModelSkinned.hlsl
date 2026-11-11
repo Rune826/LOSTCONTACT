@@ -96,7 +96,7 @@ float4 PSMain(VSOutput input) : SV_TARGET
         surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
     }
 
-    float3 litColor = ApplyDirectionalLight(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
+    float3 litColor = ApplyLighting(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
     return float4(
         saturate(litColor + MaterialEmission.rgb),
         saturate(surfaceColor.a));

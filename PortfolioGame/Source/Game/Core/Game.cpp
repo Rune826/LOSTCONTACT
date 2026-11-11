@@ -2,9 +2,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
+#include <utility>
+#include <vector>
 #include "Game.h"
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Component/Collider/Collider.h"
+#include "../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Renderer/Renderer.h"
@@ -70,6 +73,35 @@ namespace {
 		const float radius = (maximum - minimum).Length() * 0.5f + RangeMargin;
 		outRadius = std::ceil(radius / RangeStep) * RangeStep;
 		return true;
+	}
+
+	// 全ての場所ごとの明かり（LocalLight）を集めて、Rendererへ渡す。
+	// 一度に描ける数（Renderer::MaxLocalLights）より多い時は、カメラに近い順に選ぶ（カメラの位置は、直前に描いた時の物）。
+	void UploadLocalLights()
+	{
+		static std::vector<std::pair<float, LocalLightData>> lights;
+		lights.clear();
+		const Vector3 eye = Renderer::GetCurrentViewMatrix().Invert().Translation();
+		for (GameObject* object : GameObjectManager::Instance().GetGameObjects()) {
+			if (!object) {
+				continue;
+			}
+			const auto* light = object->GetComponent<Engine::Component::LocalLight>();
+			LocalLightData data;
+			if (light && light->BuildLightData(data)) {
+				lights.emplace_back(Vector3::DistanceSquared(eye, light->GetPosition()), data);
+			}
+		}
+		if (lights.size() > Renderer::MaxLocalLights) {
+			std::sort(lights.begin(), lights.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
+			lights.resize(Renderer::MaxLocalLights);
+		}
+		static std::vector<LocalLightData> selected;
+		selected.clear();
+		for (const auto& entry : lights) {
+			selected.push_back(entry.second);
+		}
+		Renderer::SetLocalLights(selected.empty() ? nullptr : selected.data(), static_cast<uint32_t>(selected.size()));
 	}
 }
 
@@ -204,6 +236,8 @@ namespace Game {
 					Renderer::BeginShadowPass(Vector3::Zero, 0.0f);
 				}
 			}
+			// 場所ごとの明かりを集めて、シェーダーへ渡す。
+			UploadLocalLights();
 			// レンダリング前処理
 			Renderer::Begin();
 

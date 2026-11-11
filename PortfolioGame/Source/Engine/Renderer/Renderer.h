@@ -75,6 +75,15 @@ namespace Engine {
         Color Ambient;         ///< 環境光の色
     };
 
+	// 場所ごとの明かり（点光源・スポットライト）1つぶん。HLSLのLocalLightBuffer(b7)の要素と同じ並び。
+	struct LocalLightData
+	{
+		Vector4 PositionRange;		// xyz: 位置、w: 届く距離
+		Vector4 Color;				// rgb: 色 × 明るさ
+		Vector4 DirectionCosOuter;	// xyz: 照らす向き（スポット）、w: 縁の角度のcos
+		Vector4 Params;				// x: ぼかしが始まる角度のcos、y: 1ならスポット・0なら点光源
+	};
+
     /**
      * @struct SUBSET
      * @brief メッシュのサブセット（マテリアル毎）情報を保持する構造体
@@ -182,6 +191,8 @@ namespace Engine {
         static ComPtr<ID3D11ShaderResourceView> m_ShadowResourceView;
         // シャドウマップを「この距離より手前か」で読む、比較用のサンプラー（s1）。
         static ComPtr<ID3D11SamplerState> m_ShadowSampler;
+        // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
+        static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
 
         static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
         static ComPtr<ID3D11DepthStencilState> m_DepthStateReadOnly;
@@ -231,6 +242,12 @@ namespace Engine {
         }
 
         static LIGHT GetLight();
+
+        // --- 場所ごとの明かり（点光源・スポットライト） ---
+        // 1フレームに描く明かりを、まとめてシェーダー（b7）へ送る。countがMaxLocalLightsを超えた分は送らない。
+        // lightsがnullptrかcountが0なら、明かり無しにする。影は落とさない。
+        static constexpr uint32_t MaxLocalLights = 32;
+        static void SetLocalLights(const LocalLightData* lights, uint32_t count);
 
         // --- 平行光源の影（シャドウマップ） ---
         // 1フレームの流れ：BeginShadowPass → 影を落とす物を描く（色は書かれず、光からの距離だけが残る）→ EndShadowPass →
