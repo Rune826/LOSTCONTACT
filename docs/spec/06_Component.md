@@ -19,7 +19,8 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `CameraController` | 78 / 194 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
-| `DirectionalLight` | 33 / 78 | `Renderer` の平行光源を、インスペクターと保存データから調整する（→ [13](13_シーンエディタと保存データ.md#directionallightsourceenginecomponentdirectionallight--33--78-行)） | − |
+| `LocalLight` | 45 / 92 | 場所ごとの明かり（点光源・スポットライト）。位置は `Transform`、値は `Reflect` | − |
+| `DirectionalLight` | 38 / 83 | `Renderer` の平行光源を、インスペクターと保存データから調整する（→ [13](13_シーンエディタと保存データ.md#directionallightsourceenginecomponentdirectionallight--33--78-行)） | − |
 
 `Transform` / `ModelRenderer` / `CameraController` / `DirectionalLight` と Collider 3 種は、`GetTypeName` と `Reflect` を持ち、
 シーンエディタのインスペクターと保存データ（JSON）に出る（→ [13 Reflect](13_シーンエディタと保存データ.md)）。
@@ -233,6 +234,31 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   （`Evaluate` が、確かめ中は元のレイヤーを飛ばす）。`BeginPreview` は、今見えている姿勢（`m_finalPose`）から `SetPreviewFadeSeconds` の秒数で混ぜて始める。
   `EndPreview` で元のレイヤーの姿勢へ戻る。**ゲームが進むと（`LateUpdate` が呼ばれると）自動で終わる。**
   エディタ用に `GetModel()` / `GetLayerCount()` / `GetTime(layer)` / `GetSpeed(layer)` も持つ。
+
+## LocalLight（`Component/LocalLight/` — 45 / 92 行）
+
+- **役割**: 場所ごとの明かり（点光源・スポットライト）。同じ `GameObject` の `Transform` の位置から照らす。
+  自分では描かず、`Game::Draw` が毎フレーム全ての `LocalLight` を集めて `Renderer::SetLocalLights` へ渡す（→ [08](08_描画とシェーダー.md)）。
+- **公開 API**: `Init` / `Uninit` / `bool BuildLightData(LocalLightData&) const`（Renderer へ渡す形にする。無効・明るさ 0 なら false）/
+  `GetPosition()` / `OnDrawGizmos()` / `GetTypeName()`（`"LocalLight"`）/ `Reflect`
+- **向き**: スポットライトは、`Transform` を回していない時に真下（−Y）を照らし、回転で傾ける（天井の照明を想定）。
+- **値**（`Reflect`）
+
+  | 層 | キー | 表示名 | 初期値 |
+  | --- | --- | --- | --- |
+  | 種類ごと | `color` | 色 | (1.0, 0.95, 0.85) |
+  | 種類ごと | `intensity` | 明るさ | 1.6 |
+  | 種類ごと | `range` | 届く距離 | 420 |
+  | 種類ごと | `spot` | スポットライト | はい（いいえなら全方向を照らす点光源） |
+  | 種類ごと | `spotAngle` | スポットの広がり（照らす向きから縁までの角度） | 約 38° |
+  | 種類ごと | `spotSoftness` | 縁のぼかし（0 でくっきり、1 で中心からなだらか） | 0.3 |
+  | 1 つごと | `brightness` | 明るさの倍率（この 1 つ。0 で消える） | 1.0 |
+
+  色や明るさを種類ごとの値にしてあるので、1 つ変えると全ての照明が変わる（全体の雰囲気をまとめて変えられる）。
+  1 つだけ暗くする・消す時は「明るさの倍率」を使う。位置は `Transform`（1 つごと）。
+- **ギズモ**: 明かりの位置の印、床までの線、床に照らす範囲の円（スポットは真下を向いている時に床へ落ちる円、点光源は届く距離の円）。
+- **依存**: `Transform` / `Renderer`（`LocalLightData`）/ `Editor::Gizmos`
+- **被参照**: `Game.cpp`（`UploadLocalLights`）、`StagePrefabs.cpp`（`CreateLamp`）
 
 ## DebugRenderer（`Component/DebugRenderer/` — 60 / 433 行）
 
