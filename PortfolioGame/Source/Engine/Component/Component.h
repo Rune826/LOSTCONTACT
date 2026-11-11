@@ -58,6 +58,10 @@ namespace Engine {
 			// 持っている値を1つずつvisitorへ渡す。インスペクターの表示、JSONへの書き出し、JSONからの読み込みを
 			// この1つの関数で兼ねる（→ Editor/PropertyVisitor.h）。値を変えられた時の後始末もこの中で行う。
 			virtual void Reflect(Editor::PropertyVisitor& visitor) { (void)visitor; }
+			// シーンエディタが、このGameObjectの値を変えた直後に呼ぶ（インスペクター・ギズモ・元に戻す・モーションの確かめ）。
+			// ゲームを止めている間はUpdate・LateUpdateが呼ばれないので、値から作り直す見た目（姿勢・手に持つ物など）は、
+			// ここで作り直して止まったままの画面へ出す。時間は進めない。
+			virtual void OnEditorValuesChanged() {}
 
 			// エディタのギズモ（床の上のデバッグ描画）を描く。Engine::Editor::Gizmos の関数だけで描く（→ Editor/Gizmos.h）。
 			// シーンエディタが、シーン窓（とプレイ中の表示を選んだ時は全画面）へ描く時に、全Componentへ呼ぶ。

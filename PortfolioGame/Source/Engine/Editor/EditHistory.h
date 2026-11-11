@@ -10,13 +10,16 @@
 namespace Engine {
 	namespace Editor {
 		// エディタの1回の操作。どの物の値を、何から何へ変えたか。
-		// 値は GameObject 単位で書き出したJSON（WriteObjectValues、全ての層）なので、元に戻す時は丸ごと読み戻す。
+		// 値は GameObject 単位で書き出したJSON（WriteObjectValues、全ての層）。元に戻す時は、BeforeとAfterで違う値だけを読み戻す
+		// （ゲームが進んだ後に戻しても、操作と関係ない値＝進んだ位置などを巻き戻さない）。
 		// 物はポインターではなく名前で覚える（Sceneを作り直しても同じ名前の物を引き直せる）。
 		struct EditRecord {
 			std::string ObjectName;
 			std::string Label;		// メニューに出す操作名（「移動」「透明度の変更」など）
 			Json Before;
 			Json After;
+			// 保存データを変えなかった操作か（プレイ中に動いた物の、その場だけの移動）。ゲームが進むと意味を失うので、その時に履歴から外す。
+			bool IsTemporary = false;
 		};
 
 		// 元に戻す（Undo）・やり直す（Redo）の履歴。値を戻す処理は持たず、記録の出し入れだけを行う。
@@ -37,6 +40,8 @@ namespace Engine {
 			EditRecord Redo();
 
 			void Clear() noexcept;
+			// その場だけの操作（IsTemporary）を、元に戻す・やり直すの両方の履歴から外す。
+			void RemoveTemporary();
 
 		private:
 			static constexpr std::size_t MaximumRecords = 200;

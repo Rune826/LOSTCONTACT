@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "../../Utility/NonCopyable.h"
 
@@ -32,6 +33,9 @@ namespace Engine {
 
 			// Rendererを破棄する前に呼ぶ（スキンモデルがGPUバッファを持つ）。TextureManagerより先に呼ぶこと。
 			void Clear() noexcept;
+
+			// 読み込み済みのクリップを全て返す（順は決まっていない）。シーンエディタが、確かめるモーションの一覧に使う。
+			std::vector<std::shared_ptr<Resource::AnimationClipResource>> GetLoadedClips() const;
 
 			std::size_t GetModelCount() const noexcept { return m_models.size(); }
 			std::size_t GetClipCount() const noexcept { return m_clips.size(); }

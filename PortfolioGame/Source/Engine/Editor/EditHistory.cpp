@@ -1,5 +1,6 @@
 #include "EditHistory.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace Engine {
@@ -33,6 +34,13 @@ namespace Engine {
 		{
 			m_undo.clear();
 			m_redo.clear();
+		}
+
+		void EditHistory::RemoveTemporary()
+		{
+			const auto isTemporary = [](const EditRecord& record) { return record.IsTemporary; };
+			m_undo.erase(std::remove_if(m_undo.begin(), m_undo.end(), isTemporary), m_undo.end());
+			m_redo.erase(std::remove_if(m_redo.begin(), m_redo.end(), isTemporary), m_redo.end());
 		}
 	} // namespace Editor
 } // namespace Engine

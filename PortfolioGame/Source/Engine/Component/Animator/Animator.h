@@ -74,6 +74,28 @@ namespace Engine {
 			// Playの直後、次のLateUpdateを待たずに姿勢を反映したい時に呼ぶ。
 			void Evaluate();
 
+			// --- シーンエディタの「モーション」の窓が使う物 ---
+			const std::shared_ptr<Resource::SkinnedModelResource>& GetModel() const noexcept { return m_model; }
+			int GetLayerCount() const noexcept { return static_cast<int>(m_layers.size()); }
+			// レイヤーの再生位置（秒）と再生の速さ。
+			float GetTime(int layer = 0) const noexcept { return IsValidLayer(layer) ? m_layers[layer].Time : 0.0f; }
+			float GetSpeed(int layer = 0) const noexcept { return IsValidLayer(layer) ? m_layers[layer].Speed : 0.0f; }
+
+			// 確かめ用の再生。始めると、元のレイヤー（再生位置・重み）には触らず、このクリップだけで全身の姿勢を作る。
+			// 終えると元のレイヤーの姿勢へ戻る。ゲームが進むと（LateUpdateが呼ばれると）自動で終わる。
+			// 始めた時は、今見えている姿勢からSetPreviewFadeSecondsの秒数で混ぜる。
+			void BeginPreview(std::shared_ptr<Resource::AnimationClipResource> clip);
+			void EndPreview();
+			bool IsPreviewing() const noexcept { return m_isPreviewing; }
+			const std::shared_ptr<Resource::AnimationClipResource>& GetPreviewClip() const noexcept { return m_preview.Clip; }
+			float GetPreviewTime() const noexcept { return m_preview.Time; }
+			// 確かめ用の再生位置を秒で決める（混ぜている途中なら、混ぜ終えた姿勢にする）。
+			void SetPreviewTime(float seconds);
+			// 確かめ用の再生をdeltaTime秒だけ進める。loopがfalseなら最後の姿勢で止まる。
+			void AdvancePreview(float deltaTime, bool loop);
+			// 確かめ用の再生を始める時に混ぜる秒数。どのモーションを再生するか決めるComponentが、自分の混ぜる秒数を渡しておく。
+			void SetPreviewFadeSeconds(float seconds) noexcept;
+
 		private:
 			// 骨ごとの、親から見た位置・回転・拡大率。
 			struct LocalPose {
@@ -103,10 +125,16 @@ namespace Engine {
 			}
 			void ResizePose(LocalPose& pose) const;
 			void EvaluateLayer(Layer& layer);
+			// クリップのトラックを、名前でこのモデルの骨へ対応させる。
+			void BindTracks(Layer& layer, const Resource::AnimationClipResource& clip) const;
 
 			SkinnedModelRenderer* m_renderer = nullptr;	// 同じGameObjectが所有する非所有参照。
 			std::shared_ptr<Resource::SkinnedModelResource> m_model;
 			std::vector<Layer> m_layers;
+			// 確かめ用の再生（エディタ）。確かめている間は、このレイヤーだけで姿勢を作る。
+			Layer m_preview;
+			bool m_isPreviewing = false;
+			float m_previewFadeSeconds = 0.1f;
 			LocalPose m_finalPose;
 			std::vector<Matrix4x4> m_modelMatrices;	// 骨ごとの、モデルの座標での行列
 			std::vector<Matrix4x4> m_skinMatrices;	// 骨ごとの、Offset × モデルの座標での行列

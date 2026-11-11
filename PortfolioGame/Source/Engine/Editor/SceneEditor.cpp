@@ -11,6 +11,7 @@
 #include "Gizmos.h"
 #include "../Application/Application.h"
 #include "../Collision/CollisionTypes.h"
+#include "../Component/Animator/Animator.h"
 #include "../Component/Collider/BoxCollider/BoxCollider.h"
 #include "../Component/Collider/Collider.h"
 #include "../Component/Transform/Transform.h"
@@ -19,6 +20,7 @@
 #include "../Manager/GameObjectManager/GameObjectManager.h"
 #include "../Manager/InputManager/InputManager.h"
 #include "../Utility/Debug.h"
+#include "../../Library/Imgui/imgui_internal.h"
 #include "../../Library/ImGuizmo/ImGuizmo.h"
 
 namespace Engine {
@@ -111,6 +113,38 @@ namespace Engine {
 			{
 				return object && !object->GetName().empty();
 			}
+
+			// WriteObjectValuesの形の2つのJSONを比べ、targetのうちotherと違う値だけを集める。
+			Json MakeChangedValues(const Json& target, const Json& other)
+			{
+				Json changed = Json::object();
+				if (!target.is_object()) {
+					return changed;
+				}
+				for (auto component = target.begin(); component != target.end(); ++component) {
+					if (!component.value().is_object()) {
+						continue;
+					}
+					const Json* otherComponent = nullptr;
+					if (other.is_object()) {
+						const auto found = other.find(component.key());
+						if (found != other.end() && found->is_object()) {
+							otherComponent = &*found;
+						}
+					}
+					for (auto item = component.value().begin(); item != component.value().end(); ++item) {
+						const bool isSame = otherComponent && otherComponent->contains(item.key()) &&
+							(*otherComponent)[item.key()] == item.value();
+						if (!isSame) {
+							changed[component.key()][item.key()] = item.value();
+						}
+					}
+				}
+				return changed;
+			}
+
+			// F2を押し続けた時に、進み続け始めるまでの秒数。
+			constexpr float StepRepeatDelaySeconds = 0.4f;
 		}
 
 		void SceneEditor::SetHost(ISceneEditorHost* host) noexcept
@@ -121,7 +155,26 @@ namespace Engine {
 				m_hasPendingEdit = false;
 				m_snapshotName.clear();
 			}
+			else {
+				// 作り直したSceneは最初の配置。その場だけの変更（プレイ中に動いた物の移動）は作り直しで消えたので、履歴からも外す。
+				m_hasProgressed = false;
+				m_history.RemoveTemporary();
+			}
+			// 確かめていた物も入れ替わる（新しいAnimatorは確かめていない）。
+			m_previewName.clear();
+			m_isPreviewPlaying = false;
+			m_temporaryNoticeName.clear();
 			m_host = host;
+		}
+
+		bool SceneEditor::ConsumeStep() noexcept
+		{
+			const bool requested = m_stepRequested;
+			m_stepRequested = false;
+			if (requested) {
+				m_hasProgressed = true;
+			}
+			return requested;
 		}
 
 		// =====================================================================================
@@ -151,15 +204,38 @@ namespace Engine {
 			}
 			// ギズモは毎フレーム、ImGuiのフレームを始めた後に準備する。
 			ImGuizmo::BeginFrame();
+			Manager::InputManager& input = Manager::InputManager::Instance();
 			if (!m_host) {
-				// 編集できるSceneが無い（自己検証など）。編集モードのまま止まらないよう抜けておく。
-				m_isEditMode = false;
+				// 編集できるSceneが無い（自己検証など）。止まったままにならないよう、エディタを消しておく。
+				m_isOpen = false;
+				m_isAdvancing = false;
+				m_stepRequested = false;
+				if (m_isBlockingInput) {
+					input.SetDeviceInputBlocked(false);
+					m_isBlockingInput = false;
+				}
 				return;
 			}
 
 			HandleShortcuts();
 
-			if (!m_isEditMode) {
+			// ゲームが進んでいるフレーム（プレイ中・出したまま進めている間）を覚える。最初の配置のままかどうかの表示に使う。
+			if (!IsGameStopped()) {
+				m_hasProgressed = true;
+			}
+			// 出したまま進めている間、キーボードはゲームへ届く。文字を打っている間と、右ドラッグで飛んでいる間
+			// （同じWASDを使う）だけ、ゲームへの入力を止める。
+			const bool shouldBlockInput = m_isOpen && m_isAdvancing && (ImGui::GetIO().WantTextInput || m_isLooking);
+			if (shouldBlockInput != m_isBlockingInput) {
+				input.SetDeviceInputBlocked(shouldBlockInput);
+				m_isBlockingInput = shouldBlockInput;
+			}
+			// エディタを出している間は、マウスをゲームへ渡さない（窓とギズモの操作に使う）。
+			if (m_isOpen && input.IsMouseLocked()) {
+				input.SetMouseLocked(false);
+			}
+
+			if (!m_isOpen) {
 				// プレイ中は、ギズモの「プレイ中も表示」を選んでいる時だけ、全画面のゲームの上へギズモを重ねる。
 				if (m_showPlayGizmos) {
 					const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -172,6 +248,10 @@ namespace Engine {
 			GameObject* selected = FindSelected();
 			if (!selected) {
 				m_selectedPoint = -1;
+			}
+			// 確かめ用の再生は、止まっている間、選んでいる物だけ。選び直したら終える。
+			if (!m_previewName.empty() && (!IsGameStopped() || m_previewName != m_selectedName)) {
+				EndMotionPreview();
 			}
 			BeginEditTracking(selected);
 
@@ -186,6 +266,7 @@ namespace Engine {
 			DrawSceneWindow(selected);
 			selected = FindSelected();
 			DrawInspector(selected);
+			DrawMotion(selected);
 			DrawConsole();
 
 			EndEditTracking();
@@ -203,10 +284,24 @@ namespace Engine {
 				return;
 			}
 			if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
-				ToggleEditMode();
+				ToggleOpen();
+			}
+			if (!m_isOpen) {
+				return;
+			}
+			// F2：押すと1フレーム進む。押し続けると進み続ける。
+			if (ImGui::IsKeyPressed(ImGuiKey_F2, false) ||
+				(ImGui::IsKeyDown(ImGuiKey_F2) && ImGui::GetKeyData(ImGuiKey_F2)->DownDuration > StepRepeatDelaySeconds)) {
+				RequestStep();
+			}
+			if (ImGui::IsKeyPressed(ImGuiKey_F3, false)) {
+				ToggleAdvance();
+			}
+			if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+				RestartStopped();
 			}
 			// 入力欄に文字を打っている間は、その入力欄の取り消しやカーソル移動に任せる。
-			if (!m_isEditMode || io.WantTextInput) {
+			if (io.WantTextInput) {
 				return;
 			}
 			if (io.KeyCtrl) {
@@ -227,7 +322,8 @@ namespace Engine {
 				return;
 			}
 			// 右ドラッグで飛んでいる間のQ・W・E・Rはカメラの移動なので、ツールの切り替えには使わない。
-			if (m_isLooking) {
+			// 出したまま進めている間は、同じキーがゲームの操作（WASDなど）なので、ツールはツールバーで選ぶ。
+			if (m_isLooking || m_isAdvancing) {
 				return;
 			}
 			if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) { m_tool = Tool::View; }
@@ -243,32 +339,77 @@ namespace Engine {
 			}
 		}
 
-		void SceneEditor::ToggleEditMode()
+		void SceneEditor::ToggleOpen()
 		{
-			if (!m_isEditMode && !m_host->CanEdit()) {
-				SetStatus("このシーンのマップは読み取り専用なので、編集できません。");
+			if (!m_isOpen) {
+				if (!m_host->CanEdit()) {
+					SetStatus("このシーンのマップは読み取り専用なので、編集できません。");
+					return;
+				}
+				// 進んだ所のまま止める（Sceneは作り直さない）。止めた瞬間のゲームの視点から、シーン窓の自由カメラを始める。
+				m_isOpen = true;
+				m_isAdvancing = false;
+				m_stepRequested = false;
+				m_temporaryNoticeName.clear();
+				Manager::InputManager::Instance().SetMouseLocked(false);
+				InitializeCameraFromCurrentView();
+				return;
+			}
+			// 続きから再開する（作り直さない）。動かした物・変えた値は、そのまま続きのゲームに使われる。
+			PrepareToAdvance();
+			m_isOpen = false;
+			m_isAdvancing = false;
+			m_stepRequested = false;
+			m_isLooking = false;
+			m_isPanning = false;
+			m_isOrbiting = false;
+		}
+
+		void SceneEditor::RequestStep()
+		{
+			if (!IsGameStopped()) {
+				return;
+			}
+			PrepareToAdvance();
+			m_stepRequested = true;
+		}
+
+		void SceneEditor::ToggleAdvance()
+		{
+			if (!m_isOpen) {
+				return;
+			}
+			if (!m_isAdvancing) {
+				PrepareToAdvance();
+			}
+			else {
+				CommitPendingEdit();
+			}
+			m_isAdvancing = !m_isAdvancing;
+			m_stepRequested = false;
+		}
+
+		void SceneEditor::RestartStopped()
+		{
+			if (!m_isOpen) {
 				return;
 			}
 			CommitPendingEdit();
-			if (!m_isEditMode) {
-				// プレイ中に動いた位置を捨て、置いた時の状態へ作り直して止める。
-				m_host->CaptureScene(false);
-				m_isEditMode = true;
-				Manager::InputManager::Instance().SetMouseLocked(false);
-				if (!m_hasCameraPosition) {
-					InitializeCameraFromCurrentView();
-				}
-				m_host->RequestRebuild();
-			}
-			else {
-				// 編集した置き方と調整値を保存データへ写し、その内容で最初から遊ぶ。
-				m_host->CaptureScene(true);
-				m_isEditMode = false;
-				m_isLooking = false;
-				m_isPanning = false;
-				m_isOrbiting = false;
-				m_host->RequestRebuild();
-			}
+			EndMotionPreview();
+			// 変えた調整値を保存データへ写してから作り直す（置き方は、変えた時にもう写してある）。
+			m_host->CaptureKindValues();
+			m_isAdvancing = false;
+			m_stepRequested = false;
+			m_host->RequestRebuild();
+			SetStatus("最初の配置へ戻しました。");
+		}
+
+		void SceneEditor::PrepareToAdvance()
+		{
+			CommitPendingEdit();
+			EndMotionPreview();
+			// その場だけの変更（プレイ中に動いた物の移動）は、ゲームが進むと「変える前」が意味を失うので、元に戻せなくする。
+			m_history.RemoveTemporary();
 		}
 
 		void SceneEditor::Save()
@@ -277,8 +418,9 @@ namespace Engine {
 				return;
 			}
 			CommitPendingEdit();
-			// 置き方を写すのは編集モードの時だけ。プレイ中の位置は実行中の状態なので保存しない。
-			m_host->CaptureScene(m_isEditMode);
+			// 置き方は、エディタで変えた時にもう保存データへ写してある。ここでは種類ごとの調整値だけを写す
+			// （プレイ中に動いた位置を、最初の配置として保存しない）。
+			m_host->CaptureKindValues();
 			if (!m_host->SaveScene()) {
 				Engine::LogError("シーンを保存できませんでした。");
 			}
@@ -290,8 +432,7 @@ namespace Engine {
 				return true;
 			}
 			CommitPendingEdit();
-			// 編集モード中の置き方も含めて写してから確かめる（プレイ中は種類ごとの調整値だけ）。
-			m_host->CaptureScene(m_isEditMode);
+			m_host->CaptureKindValues();
 			if (!m_host->HasUnsavedChanges()) {
 				return true;
 			}
@@ -311,9 +452,12 @@ namespace Engine {
 		void SceneEditor::Revert()
 		{
 			CommitPendingEdit();
+			EndMotionPreview();
 			if (m_host->RevertScene()) {
 				// 戻した後の値は履歴の値と合わないので、履歴を空にする。
 				m_history.Clear();
+				m_isAdvancing = false;
+				m_stepRequested = false;
 				m_host->RequestRebuild();
 				SetStatus("保存した状態へ戻しました。");
 			}
@@ -329,7 +473,7 @@ namespace Engine {
 				return;
 			}
 			const EditRecord record = m_history.Undo();
-			ApplyRecord(record, record.Before, "元に戻す");
+			ApplyRecord(record, record.After, record.Before, "元に戻す");
 		}
 
 		void SceneEditor::Redo()
@@ -339,20 +483,24 @@ namespace Engine {
 				return;
 			}
 			const EditRecord record = m_history.Redo();
-			ApplyRecord(record, record.After, "やり直す");
+			ApplyRecord(record, record.Before, record.After, "やり直す");
 		}
 
-		void SceneEditor::ApplyRecord(const EditRecord& record, const Json& values, const char* verb)
+		void SceneEditor::ApplyRecord(const EditRecord& record, const Json& from, const Json& to, const char* verb)
 		{
 			GameObject* object = FindObject(record.ObjectName);
 			if (!object) {
 				Engine::LogWarning(std::string(verb) + "：" + record.ObjectName + " が見つかりません。");
 				return;
 			}
-			ReadObjectValues(*object, values, PropertyScopeFilter::All);
+			EndMotionPreview();
+			// その操作で変わった値だけを読み戻す。ゲームが進んだ後でも、操作と関係ない値（進んだ位置など）は今のまま残る。
+			ReadObjectValues(*object, MakeChangedValues(to, from), PropertyScopeFilter::All);
 			// 種類ごとの調整値も戻したので、同じ種類の他の物へも写す。
 			PropagateKindValues(*object);
-			m_host->MarkChanged();
+			NotifyValuesChanged(*object);
+			// 保存データも同じ規則で戻す（今の値が保存データと同じだった値だけ）。
+			m_host->CaptureEdit(*object, from, to);
 			Select(record.ObjectName, true);
 			// 戻した直後の値を、次の操作の「変更前」にする（同じフレームに値が変わっても、戻す前の値を記録しない）。
 			TakeSnapshot(*object);
@@ -383,7 +531,10 @@ namespace Engine {
 
 		void SceneEditor::MarkEdited(const char* label)
 		{
-			m_host->MarkChanged();
+			// 止まったままの画面へ、変えた結果を出させる。保存データへは、操作が終わった時（CommitPendingEdit）に写す。
+			if (GameObject* selected = FindSelected()) {
+				NotifyValuesChanged(*selected);
+			}
 			if (m_hasPendingEdit || m_snapshotName.empty() || m_snapshotName != m_selectedName) {
 				return;
 			}
@@ -412,6 +563,17 @@ namespace Engine {
 			if (object) {
 				m_pendingEdit.After = WriteObjectValues(*object, PropertyScopeFilter::All);
 				if (m_pendingEdit.After != m_pendingEdit.Before) {
+					// エディタで変えた値を保存データへ写す。プレイ中に動いた値（進んだ後のプレイヤーの位置など）は写されず、
+					// その場だけの変更になる。
+					const ISceneEditorHost::EditCapture capture =
+						m_host->CaptureEdit(*object, m_pendingEdit.Before, m_pendingEdit.After);
+					m_pendingEdit.IsTemporary = !capture.HasChanged;
+					if (capture.HasSkipped && m_temporaryNoticeName != m_pendingEdit.ObjectName) {
+						m_temporaryNoticeName = m_pendingEdit.ObjectName;
+						Engine::LogInfo("「" + m_pendingEdit.ObjectName +
+							"」はプレイ中に動いた物なので、その値の変更はこの場だけです（最初の配置には入りません）。"
+							"最初の配置を変えるには、F5で最初の配置へ戻してから動かしてください。");
+					}
 					m_history.Push(std::move(m_pendingEdit));
 				}
 			}
@@ -571,8 +733,9 @@ namespace Engine {
 			if (GameObject* selected = FindSelected()) {
 				// 選んだフレームのうちに値が変わっても記録できるよう、今の値を控える。
 				TakeSnapshot(*selected);
+				// プレイの途中で止めた時は、物は最初の地点から離れているので、本体（その場で動かせる）を対象にする。
 				std::vector<Vector3> points;
-				if (FindWorldPoints(*selected, points) && !points.empty()) {
+				if (!m_hasProgressed && FindWorldPoints(*selected, points) && !points.empty()) {
 					m_selectedPoint = 0;
 				}
 			}
@@ -593,8 +756,33 @@ namespace Engine {
 			for (GameObject* object : Manager::GameObjectManager::Instance().GetGameObjects()) {
 				if (IsNamed(object) && object->GetKind() == source.GetKind()) {
 					ReadObjectValues(*object, values, PropertyScopeFilter::KindOnly);
+					NotifyValuesChanged(*object);
 				}
 			}
+		}
+
+		void SceneEditor::NotifyValuesChanged(GameObject& object)
+		{
+			for (const auto& component : object.GetComponents()) {
+				if (component->IsActive()) {
+					component->OnEditorValuesChanged();
+				}
+			}
+		}
+
+		void SceneEditor::EndMotionPreview()
+		{
+			if (m_previewName.empty()) {
+				return;
+			}
+			if (GameObject* object = FindObject(m_previewName)) {
+				if (auto* animator = object->GetComponent<Component::Animator>()) {
+					animator->EndPreview();
+				}
+				NotifyValuesChanged(*object);
+			}
+			m_previewName.clear();
+			m_isPreviewPlaying = false;
 		}
 
 		void SceneEditor::SetStatus(std::string message)
@@ -793,7 +981,12 @@ namespace Engine {
 			}
 
 			auto* transform = selected->GetComponent<Component::Transform>();
-			if (!transform || selected->IsTransformDerived()) {
+			if (!transform) {
+				return;
+			}
+			// 位置が他の値から決まる物（警備兵・カメラ）は、プレイの途中で止めた時だけ、その場で動かせる（移動と回転。保存されない）。
+			// 最初の配置では巡回路の最初の地点に立つので、地点の方を動かす。
+			if (selected->IsTransformDerived() && (!m_hasProgressed || m_tool == Tool::Scale)) {
 				return;
 			}
 			ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
@@ -874,7 +1067,12 @@ namespace Engine {
 			if (Manager::ColliderManager::Instance().Raycast(
 				nearPoint, direction, length, LayerMask::Everything(), hit, nullptr, isSelectable, true) &&
 				hit.HitCollider && hit.HitCollider->GetOwner()) {
-				Select(hit.HitCollider->GetOwner()->GetName(), true);
+				const std::string& name = hit.HitCollider->GetOwner()->GetName();
+				// 地点を選んでいる物の体をクリックしたら、ギズモの対象を本体へ戻す（プレイの途中で、その場で動かせる時）。
+				if (name == m_selectedName && m_hasProgressed) {
+					m_selectedPoint = -1;
+				}
+				Select(name, true);
 			}
 			else {
 				ClearSelection();

@@ -49,6 +49,8 @@ namespace Engine {
 			m_renderer = nullptr;
 			m_model.reset();
 			m_layers.clear();
+			m_preview = {};
+			m_isPreviewing = false;
 			m_modelMatrices.clear();
 			m_skinMatrices.clear();
 		}
@@ -146,17 +148,22 @@ namespace Engine {
 			}
 
 			// クリップのトラックを、名前でこのモデルの骨へ対応させる（再生のたびに名前を引かないよう、ここで1回だけ）。
-			const std::vector<Resource::AnimationTrack>& tracks = clip->GetTracks();
-			layer.TrackBones.resize(tracks.size());
-			for (std::size_t trackIndex = 0; trackIndex < tracks.size(); ++trackIndex) {
-				layer.TrackBones[trackIndex] = m_model->FindBone(tracks[trackIndex].BoneName);
-			}
+			BindTracks(layer, *clip);
 
 			layer.Clip = std::move(clip);
 			layer.Time = startTime;
 			layer.Speed = speed;
 			layer.Loop = options.Loop;
 			layer.IsFinished = false;
+		}
+
+		void Animator::BindTracks(Layer& layer, const Resource::AnimationClipResource& clip) const
+		{
+			const std::vector<Resource::AnimationTrack>& tracks = clip.GetTracks();
+			layer.TrackBones.resize(tracks.size());
+			for (std::size_t trackIndex = 0; trackIndex < tracks.size(); ++trackIndex) {
+				layer.TrackBones[trackIndex] = m_model->FindBone(tracks[trackIndex].BoneName);
+			}
 		}
 
 		void Animator::SetSpeed(float speed, int layer) noexcept
@@ -204,6 +211,9 @@ namespace Engine {
 			if (!m_model) {
 				return;
 			}
+			// ゲームが進んだら、確かめ用の再生は終える（元のレイヤーの姿勢へ戻る）。
+			m_isPreviewing = false;
+			m_preview.Clip.reset();
 
 			// 各レイヤーの再生時刻と、切り替えの経過時間を進める。
 			for (Layer& layer : m_layers) {
@@ -281,8 +291,16 @@ namespace Engine {
 			const std::size_t boneCount = bones.size();
 
 			// レイヤー0（全身）の姿勢を土台にし、上のレイヤーを、効く骨にだけ重みで重ねる。
-			ResizePose(m_finalPose);
-			for (std::size_t layerIndex = 0; layerIndex < m_layers.size(); ++layerIndex) {
+			// 確かめ用の再生中は、元のレイヤーを飛ばして、確かめ用のクリップだけで全身の姿勢を作る。
+			const bool isPreviewing = m_isPreviewing && m_preview.Clip;
+			if (isPreviewing) {
+				EvaluateLayer(m_preview);
+				m_finalPose = m_preview.Pose;
+			}
+			else {
+				ResizePose(m_finalPose);
+			}
+			for (std::size_t layerIndex = 0; !isPreviewing && layerIndex < m_layers.size(); ++layerIndex) {
 				Layer& layer = m_layers[layerIndex];
 				if (!layer.Clip) {
 					continue;
@@ -321,6 +339,81 @@ namespace Engine {
 				m_skinMatrices[bone] = bones[bone].Offset * m_modelMatrices[bone];
 			}
 			m_renderer->SetSkinMatrices(m_skinMatrices);
+		}
+
+		// -----------------------------------------------------------------------------
+		// 確かめ用の再生（シーンエディタ）
+		// -----------------------------------------------------------------------------
+		void Animator::SetPreviewFadeSeconds(float seconds) noexcept
+		{
+			if (std::isfinite(seconds)) {
+				m_previewFadeSeconds = (std::max)(seconds, 0.0f);
+			}
+		}
+
+		void Animator::BeginPreview(std::shared_ptr<Resource::AnimationClipResource> clip)
+		{
+			if (!m_model || !m_renderer || !clip || !clip->IsLoaded()) {
+				return;
+			}
+			// 今見えている姿勢（元のレイヤーの姿勢か、前に確かめていたクリップの姿勢）から混ぜて始める。
+			m_preview.FadeFrom = m_finalPose;
+			m_preview.FadeSeconds = m_previewFadeSeconds;
+			m_preview.FadeElapsed = 0.0f;
+			ResizePose(m_preview.Pose);
+			BindTracks(m_preview, *clip);
+			m_preview.Clip = std::move(clip);
+			m_preview.Time = 0.0f;
+			m_preview.IsFinished = false;
+			m_isPreviewing = true;
+			Evaluate();
+		}
+
+		void Animator::EndPreview()
+		{
+			if (!m_isPreviewing) {
+				return;
+			}
+			m_isPreviewing = false;
+			m_preview.Clip.reset();
+			Evaluate();
+		}
+
+		void Animator::SetPreviewTime(float seconds)
+		{
+			if (!m_isPreviewing || !m_preview.Clip || !std::isfinite(seconds)) {
+				return;
+			}
+			m_preview.Time = std::clamp(seconds, 0.0f, (std::max)(m_preview.Clip->GetDuration(), 0.0f));
+			m_preview.FadeElapsed = m_preview.FadeSeconds;
+			m_preview.IsFinished = false;
+			Evaluate();
+		}
+
+		void Animator::AdvancePreview(float deltaTime, bool loop)
+		{
+			if (!m_isPreviewing || !m_preview.Clip || !std::isfinite(deltaTime)) {
+				return;
+			}
+			const float duration = m_preview.Clip->GetDuration();
+			m_preview.Time += deltaTime;
+			if (duration <= 0.0f) {
+				m_preview.Time = 0.0f;
+			}
+			else if (loop) {
+				m_preview.Time = std::fmod(m_preview.Time, duration);
+				if (m_preview.Time < 0.0f) {
+					m_preview.Time += duration;
+				}
+			}
+			else {
+				m_preview.Time = std::clamp(m_preview.Time, 0.0f, duration);
+				m_preview.IsFinished = m_preview.Time >= duration;
+			}
+			if (m_preview.FadeElapsed < m_preview.FadeSeconds) {
+				m_preview.FadeElapsed += std::abs(deltaTime);
+			}
+			Evaluate();
 		}
 	} // namespace Component
 } // namespace Engine

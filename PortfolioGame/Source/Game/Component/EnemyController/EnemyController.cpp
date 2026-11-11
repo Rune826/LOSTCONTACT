@@ -108,6 +108,7 @@ namespace Game {
 			if (!m_transform || m_isHalted || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
 				return;
 			}
+			m_hasStarted = true;
 
 			// 主人公や壁との押し戻しで高さがずれても、巡回路の高さへ戻す（床とは判定しないため）。
 			Engine::Vector3 position = m_transform->GetPosition();
@@ -709,8 +710,27 @@ namespace Game {
 			visitor.SetScope(Engine::Editor::PropertyScope::Instance);
 			std::vector<Engine::Vector3> waypoints = m_waypoints;
 			if (visitor.WorldPoints("waypoints", "巡回路", waypoints)) {
-				SetWaypoints(std::move(waypoints));
+				// もう動き出している（プレイの途中で止めてエディタで変えた）なら、今いる所から続けられるよう巡回路だけを替える。
+				if (m_hasStarted) {
+					ReplaceRoute(std::move(waypoints));
+				}
+				else {
+					SetWaypoints(std::move(waypoints));
+				}
 			}
+		}
+
+		void EnemyController::ReplaceRoute(std::vector<Engine::Vector3> waypoints)
+		{
+			m_waypoints = std::move(waypoints);
+			// 向かっていた地点が消えた時は、巡回路の中へ収める。
+			if (m_waypoints.empty()) {
+				m_targetIndex = 0;
+			}
+			else if (m_targetIndex >= m_waypoints.size()) {
+				m_targetIndex = m_waypoints.size() - 1;
+			}
+			ResetProgress();
 		}
 
 		void EnemyController::SetWaypoints(std::vector<Engine::Vector3> waypoints)

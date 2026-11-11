@@ -55,6 +55,18 @@ namespace Engine {
 			return clip;
 		}
 
+		std::vector<std::shared_ptr<Resource::AnimationClipResource>> AnimationManager::GetLoadedClips() const
+		{
+			std::vector<std::shared_ptr<Resource::AnimationClipResource>> clips;
+			clips.reserve(m_clips.size());
+			for (const auto& [key, clip] : m_clips) {
+				if (clip && clip->IsLoaded()) {
+					clips.push_back(clip);
+				}
+			}
+			return clips;
+		}
+
 		void AnimationManager::Clear() noexcept
 		{
 			m_models.clear();

@@ -31,6 +31,10 @@ namespace Engine {
 				Rotate,		// 回転
 				Scale,		// 拡縮
 				Play,		// 再生
+				Pause,		// 止める
+				Step,		// コマ送り
+				Advance,	// エディタを出したまま進める
+				Restart,	// 最初の配置へ戻す
 				Gizmo,		// ギズモの表示
 				Scene,		// シーン（ヒエラルキーの根）
 				Folder,		// 種類のまとまり

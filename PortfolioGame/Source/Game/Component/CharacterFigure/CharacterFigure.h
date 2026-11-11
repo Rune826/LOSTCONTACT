@@ -62,6 +62,10 @@ namespace Game {
 				// 右手の骨から見た、麻酔銃の位置（モデルの単位）と向き（ラジアン）。
 				Engine::Vector3 WeaponOffset = Engine::Vector3(0.0f, 14.0f, 4.0f);
 				Engine::Vector3 WeaponEuler = Engine::Vector3::Zero;
+				// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数。
+				float CoverTurnSeconds = 0.2f;
+				// 再生の速さを決める速さは、1フレームごとの揺れを均す（この秒数でほぼ追いつく）。
+				float SpeedSmoothingSeconds = 0.08f;
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
@@ -108,9 +112,11 @@ namespace Game {
 			// 麻酔銃のモデルを、モデルの単位での銃の形にする行列（箱のモデルを銃の大きさへ伸縮する）。組み立てる時に渡す。
 			void SetWeaponShape(const Engine::Matrix4x4& shape) noexcept { m_weaponShape = shape; }
 
-			// 混ぜる秒数・カバーの腰の深さ・麻酔銃の持ち方を、プレイヤー・警備兵それぞれの調整値として出す。
+			// 混ぜる秒数・カバーの腰の深さ・麻酔銃の持ち方などを、プレイヤー・警備兵それぞれの調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
 			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			// エディタが値を変えた・モーションを確かめている時に、時間を進めずに姿勢と手に持つ物を作り直す。
+			void OnEditorValuesChanged() override;
 
 		private:
 			struct MotionTargets {
@@ -134,6 +140,10 @@ namespace Game {
 			float GetNaturalSpeed(const Clip& clip) const noexcept;
 			void ApplyVisibility();
 			void UpdateAttachments();
+			// 今の重ねる度合い・体の向きから、モデルの追加行列とレイヤーの重みを決める。
+			void ApplyBlendState();
+			// エディタが、構えのモーションを確かめているか（その間は麻酔銃を手に出す）。
+			bool IsPreviewingAim() const noexcept;
 			// 待機・しゃがみ待機の姿勢の、体の前後の広がりを測る（Initで1回。モーションを即座に切り替えるので、再生中には呼ばない）。
 			void MeasureCoverExtents();
 			Engine::Matrix4x4 MakeModelOffset() const noexcept;

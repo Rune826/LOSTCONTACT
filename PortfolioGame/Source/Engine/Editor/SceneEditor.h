@@ -26,25 +26,40 @@ namespace Engine {
 			virtual const char* GetKindLabel(std::string_view kind) const = 0;
 			// 編集できるSceneか。falseの時は値を変えられず、保存もしない（読み取り専用のマップなど）。
 			virtual bool CanEdit() const = 0;
-			// 今のSceneの値を保存データへ写す。includeInstanceValuesがtrueなら、1体ごとの置き方も写す。
-			virtual void CaptureScene(bool includeInstanceValues) = 0;
+			// 種類ごとの調整値を、今のSceneから保存データへ写す。保存データが変わったらtrue。
+			// 1体ごとの置き方は写さない（プレイ中に動いた位置が、最初の配置へ混ざらないように。置き方はCaptureEditで写す）。
+			virtual bool CaptureKindValues() = 0;
+			// エディタの1回の操作（元に戻す・やり直すも含む）で物の値がbeforeからafterへ変わった時に、保存データへ写す。
+			// before・afterはWriteObjectValues（全ての層）の形。種類ごとの調整値はそのまま写す。
+			// 1体ごとの置き方は、変える前の値が保存データと同じだった値だけを写す。保存データと違っていた値は、
+			// プレイ中に動いた値なので写さない（その場だけの変更になる）。
+			struct EditCapture {
+				bool HasChanged = false;	// 保存データが変わったか
+				bool HasSkipped = false;	// プレイ中に動いた値で、保存データへ写さなかった物があるか
+			};
+			virtual EditCapture CaptureEdit(GameObject& object, const Json& before, const Json& after) = 0;
+			// 物の今の置き方が、保存データ（最初の配置）と違うか。プレイ中に動いた物かどうかを、インスペクターに出すために使う。
+			virtual bool HasPlayDrift(GameObject& object) = 0;
 			// 保存データからSceneを作り直すよう予約する（次のフレームの冒頭で作り直される）。
 			virtual void RequestRebuild() = 0;
-			// 保存データをファイルへ書く。先にCaptureSceneを呼んでおく。
+			// 保存データをファイルへ書く。先にCaptureKindValuesを呼んでおく。
 			virtual bool SaveScene() = 0;
 			// 保存していない変更を捨てて、ファイルから読み直す。作り直しはRequestRebuildで別に頼む。
 			virtual bool RevertScene() = 0;
 			virtual bool HasUnsavedChanges() const = 0;
-			virtual void MarkChanged() = 0;
 		};
 
 		// Unity風のシーンエディタ（Debugビルドだけで使う）。F1（またはツールバーの再生ボタン）で出し入れする。
 		//
-		// 出している間（編集モード）はゲームの進行が止まり（Game::Update）、3Dは画像（RenderTarget）へ描いて
-		// ドッキングできる「シーン」の窓に表示する。他に「ヒエラルキー」「インスペクター」「コンソール」の窓と、
-		// メインメニュー・ツールバー・ステータスバーを出す。出し入れのたびに、保存データからSceneを作り直す
-		// （Unityの再生ボタンと同じ考え。プレイ中に動いた位置は保存しない）。
-		// 消している間（プレイ中）は、今までどおり全画面でプレイする。ギズモの「プレイ中も表示」を選んでいれば、ギズモだけ重ねる。
+		// F1で出すと、ゲームは進んだ所のまま止まる（Sceneを作り直さない）。止まっている物をそのまま動かし、値を変える。
+		// もう一度F1で、続きから再開する。F2は1フレームだけ進める。F3はエディタを出したまま進める・止める。
+		// F5は保存データからSceneを作り直して、最初の配置で止まる。
+		// 出している間、3Dは画像（RenderTarget）へ自由カメラで描いて、ドッキングできる「シーン」の窓に表示する。
+		// 他に「ヒエラルキー」「インスペクター」「モーション」「コンソール」の窓と、メインメニュー・ツールバー・ステータスバーを出す。
+		// 消している間（プレイ中）は、全画面でプレイする。ギズモの「プレイ中も表示」を選んでいれば、ギズモだけ重ねる。
+		//
+		// 保存データへは、エディタで変えた値だけを、変えた時に写す（ISceneEditorHost::CaptureEdit）。
+		// プレイで動いた位置は、最初の配置へ混ざらない。
 		//
 		// GameObjectへのポインターはフレームをまたいで持たず、選択は名前で覚えて毎フレーム引き直す
 		// （Sceneの作り直しで全GameObjectが入れ替わるため）。元に戻す・やり直すの履歴も名前で物を引く。
@@ -59,7 +74,12 @@ namespace Engine {
 			// Sceneが自分を登録する。nullptrで外す。登録が無い間、エディタは何もしない。
 			void SetHost(ISceneEditorHost* host) noexcept;
 
-			bool IsEditMode() const noexcept { return m_isEditMode; }
+			// エディタを出しているか（3Dをシーン窓へ描き、製品のHUDは描かない）。
+			bool IsEditorOpen() const noexcept { return m_isOpen; }
+			// ゲームの進行を止めるか（エディタを出していて、「進める」を選んでいない）。Game::Updateが毎フレーム聞く。
+			bool IsGameStopped() const noexcept { return m_isOpen && !m_isAdvancing; }
+			// 止まっている間に、1フレームだけ進めるよう頼まれていたか。聞くと頼みは消える（Game::Updateが、止まっている時に聞く）。
+			bool ConsumeStep() noexcept;
 
 			// 持っている描画先（GPUの物）を手放す。Game::UninitでRendererを破棄する前に呼ぶ。
 			void ReleaseResources() noexcept { m_sceneView.Target.Release(); }
@@ -68,7 +88,7 @@ namespace Engine {
 			// （はい：保存して閉じる / いいえ：捨てて閉じる / キャンセル・保存の失敗：閉じない）。
 			bool ConfirmClose();
 
-			// 編集モード中の3D描画（Game::Drawから、Renderer::Beginの後で呼ぶ）。
+			// エディタを出している間の3D描画（Game::Drawから、Renderer::Beginの後で呼ぶ）。
 			// 「シーン」の窓が見えていれば、その画像へ自由カメラでdrawSceneを描き、
 			// 最後にBackBufferへ戻してエディタの背景色で消す。
 			void RenderViews(const std::function<void()>& drawScene);
@@ -98,12 +118,26 @@ namespace Engine {
 
 			// --- 中核（SceneEditor.cpp） ---
 			void HandleShortcuts();
-			void ToggleEditMode();
+			// F1：止めてエディタを出す ⇄ エディタを消して続きから再開する。どちらもSceneを作り直さない。
+			void ToggleOpen();
+			// F2：止まっている間に、1フレームだけ進める。
+			void RequestStep();
+			// F3：エディタを出したまま進める ⇄ 止める。
+			void ToggleAdvance();
+			// F5：保存データからSceneを作り直して、最初の配置で止まる。
+			void RestartStopped();
+			// ゲームが進む前に呼ぶ。確かめ用の再生を終え、その場だけの変更を元に戻す履歴から外す。
+			void PrepareToAdvance();
 			void Save();
 			void Revert();
 			void Undo();
 			void Redo();
-			void ApplyRecord(const EditRecord& record, const Json& values, const char* verb);
+			// 記録のfromからtoへ、違う値だけを読み込む。
+			void ApplyRecord(const EditRecord& record, const Json& from, const Json& to, const char* verb);
+			// エディタが値を変えた物の全Componentへ知らせる（止まったままの画面へ、変えた結果を出させる）。
+			static void NotifyValuesChanged(GameObject& object);
+			// 確かめ用のモーションの再生を終える。
+			void EndMotionPreview();
 			void BeginEditTracking(GameObject* selected);
 			void EndEditTracking();
 			void CommitPendingEdit();
@@ -144,6 +178,7 @@ namespace Engine {
 			void DrawHierarchy(GameObject* selected);
 			void DrawSceneWindow(GameObject* selected);
 			void DrawConsole();
+			void DrawMotion(GameObject* selected);
 			// 窓の中に、使える大きさいっぱいの画像を描く。描いた位置と大きさをviewへ書く。
 			static void DrawViewImage(View& view, const ImVec2& available);
 
@@ -151,13 +186,19 @@ namespace Engine {
 			void DrawInspector(GameObject* selected);
 
 			ISceneEditorHost* m_host = nullptr;	// 今のScene。所有権は持たない。
-			bool m_isEditMode = false;
+			bool m_isOpen = false;			// エディタを出しているか
+			bool m_isAdvancing = false;		// 出したまま、ゲームを進めているか
+			bool m_stepRequested = false;	// 次のフレームに、1フレームだけ進める
+			bool m_hasProgressed = false;	// 今のSceneを作ってから、ゲームが1フレームでも進んだか（最初の配置のままではない）
+			bool m_isBlockingInput = false;	// 出したまま進めている間、ゲームへの入力を止めているか
+			std::string m_temporaryNoticeName;	// 「この場だけの変更」を最後に知らせた物（同じ物で何度も知らせない）
 
 			// 窓の表示。
 			bool m_showHierarchy = true;
 			bool m_showInspector = true;
 			bool m_showScene = true;
 			bool m_showConsole = true;
+			bool m_showMotion = true;
 			bool m_shouldResetLayout = false;
 			bool m_shouldFocusScene = false;
 
@@ -206,6 +247,12 @@ namespace Engine {
 
 			// 「保存した状態へ戻す」の確認を開く（メニューの中からはポップアップを開けないので、窓の外で開く）。
 			bool m_shouldOpenRevert = false;
+
+			// モーションの確かめ（「モーション」の窓）。確かめている物は名前で覚える。
+			std::string m_previewName;
+			bool m_isPreviewPlaying = false;
+			bool m_isPreviewLooping = true;
+			float m_previewSpeed = 1.0f;
 		};
 	} // namespace Editor
 } // namespace Engine

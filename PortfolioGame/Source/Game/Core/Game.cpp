@@ -93,12 +93,16 @@ namespace Game {
 		}
 
 #ifdef _DEBUG
-		// エディタの編集モード中は、ゲームの進行（Sceneの更新・衝突・LateUpdate）を止める。
-		// 編集モードの出入りで予約されたSceneの作り直しだけは、ここで行う。
-		if (Editor::SceneEditor::Instance().IsEditMode()) {
+		// エディタを出して止めている間は、ゲームの進行（Sceneの更新・衝突・LateUpdate）を止める。Sceneは作り直さないので、
+		// 物は止めた時の状態のまま残る。エディタが予約したSceneの作り直し（最初の配置へ戻す）だけは、ここで行う。
+		// コマ送りを頼まれたフレームは、1/60秒だけ普通に進める。
+		if (Editor::SceneEditor::Instance().IsGameStopped()) {
 			SceneManager::Instance().ApplyPendingSceneChange();
-			AudioManager::Instance().Update();
-			return;
+			if (!Editor::SceneEditor::Instance().ConsumeStep()) {
+				AudioManager::Instance().Update();
+				return;
+			}
+			deltaTime = 1.0f / 60.0f;
 		}
 #endif
 
@@ -143,9 +147,9 @@ namespace Game {
 			Renderer::Begin();
 
 #ifdef _DEBUG
-			// エディタを出している間（編集モード）は、3Dをシーン窓の画像へ描き、
+			// エディタを出している間は、3Dをシーン窓の画像へ描き、
 			// BackBufferはエディタの窓だけにする。
-			if (Editor::SceneEditor::Instance().IsEditMode()) {
+			if (Editor::SceneEditor::Instance().IsEditorOpen()) {
 				Editor::SceneEditor::Instance().RenderViews([]() {
 					SceneManager::Instance().Draw();
 				});

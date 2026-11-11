@@ -153,6 +153,26 @@ namespace Engine {
 				case Icon::Play:
 					drawList->AddTriangleFilled(at(-0.45f, -0.6f), at(-0.45f, 0.6f), at(0.6f, 0.0f), color);
 					break;
+				case Icon::Pause:
+					// 縦の棒2本。
+					drawList->AddRectFilled(at(-0.5f, -0.6f), at(-0.14f, 0.6f), color);
+					drawList->AddRectFilled(at(0.14f, -0.6f), at(0.5f, 0.6f), color);
+					break;
+				case Icon::Step:
+					// 三角と、その先の縦の棒（1コマだけ進む）。
+					drawList->AddTriangleFilled(at(-0.65f, -0.6f), at(-0.65f, 0.6f), at(0.3f, 0.0f), color);
+					drawList->AddRectFilled(at(0.4f, -0.6f), at(0.65f, 0.6f), color);
+					break;
+				case Icon::Advance:
+					// 三角2つ（進み続ける）。
+					drawList->AddTriangleFilled(at(-0.8f, -0.55f), at(-0.8f, 0.55f), at(-0.05f, 0.0f), color);
+					drawList->AddTriangleFilled(at(0.0f, -0.55f), at(0.0f, 0.55f), at(0.75f, 0.0f), color);
+					break;
+				case Icon::Restart:
+					// 縦の棒と、そちらを向いた三角（最初へ戻る）。
+					drawList->AddRectFilled(at(-0.65f, -0.6f), at(-0.4f, 0.6f), color);
+					drawList->AddTriangleFilled(at(0.65f, -0.6f), at(0.65f, 0.6f), at(-0.3f, 0.0f), color);
+					break;
 				case Icon::Gizmo:
 					// 3本の軸。
 					drawList->AddLine(at(-0.6f, 0.5f), at(0.7f, 0.5f), IM_COL32(220, 80, 70, 255), thickness);

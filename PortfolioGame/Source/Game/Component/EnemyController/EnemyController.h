@@ -98,8 +98,10 @@ namespace Game {
 			// 向かっている目標と捜索で見て回る地点を、エディタのギズモとして床の上に描く。
 			void OnDrawGizmos() override;
 
-			// 巡回路を差し替え、最初の地点に立って次の地点を向いた状態から巡回をやり直す（エディタで巡回路を変えた時）。
+			// 巡回路を差し替え、最初の地点に立って次の地点を向いた状態から巡回をやり直す（読み込み時と、最初の配置で巡回路を変えた時）。
 			void SetWaypoints(std::vector<Engine::Vector3> waypoints);
+			// 巡回路だけを差し替える。今いる位置と状態はそのまま（プレイの途中で止めて、エディタで巡回路を変えた時）。
+			void ReplaceRoute(std::vector<Engine::Vector3> waypoints);
 			const std::vector<Engine::Vector3>& GetWaypoints() const noexcept { return m_waypoints; }
 
 			// 速さ・待ち時間・捜索の値を鬼の調整値として、巡回路を1体ごとの置き方として出す。
@@ -150,6 +152,7 @@ namespace Game {
 			EnemyVision* m_vision = nullptr;						// 同じGameObjectが所有する。
 			std::vector<Engine::Vector3> m_waypoints;
 			std::size_t m_targetIndex = 1;	// 次に向かう巡回地点。
+			bool m_hasStarted = false;		// 1回でも動いたか（Updateで進んだか）。動き出した後は、巡回路を変えても最初の地点へ飛ばさない。
 			float m_waitTimer = 0.0f;		// 0より大きい間は巡回地点で立ち止まっている。
 			std::uint32_t m_patrolArrivedCount = 0;
 			std::uint32_t m_patrolBlockedCount = 0;

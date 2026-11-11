@@ -45,15 +45,16 @@ namespace Game {
 			// シーンエディタから頼まれる処理（ISceneEditorHost）。
 			const char* GetKindLabel(std::string_view kind) const override;
 			bool CanEdit() const override;
-			// 今のシーンの値を、マップと調整値（PrefabValues）へ写す。種類ごとの調整値は必ず写し、
-			// includeInstanceValuesがtrueなら1体ごとの置き方（Transform・巡回路）も写す。
-			// プレイ中の位置は実行中の状態なので、置き方を写すのは編集モードの時だけにする。
-			void CaptureScene(bool includeInstanceValues) override;
+			// 種類ごとの調整値を、今のシーンから調整値（PrefabValues）へ写す。
+			bool CaptureKindValues() override;
+			// エディタの1回の操作で変わった値を、マップと調整値へ写す。1体ごとの置き方（Transform・巡回路）は、
+			// 変える前の値がマップの値と同じだった値だけを写す（プレイ中に動いた位置を、最初の配置にしない）。
+			EditCapture CaptureEdit(Engine::GameObject& object, const Engine::Editor::Json& before, const Engine::Editor::Json& after) override;
+			bool HasPlayDrift(Engine::GameObject& object) override;
 			void RequestRebuild() override;
 			bool SaveScene() override;
 			bool RevertScene() override;
 			bool HasUnsavedChanges() const override;
-			void MarkChanged() override;
 
 		protected:
 			// typeは自分の種類（作り直しをSceneManagerへ頼む時に使う）。
@@ -100,6 +101,8 @@ namespace Game {
 		private:
 			// 所有する全GameObjectを、作った順に回る。
 			void ForEachOwnedObject(const std::function<void(Engine::GameObject&)>& function);
+			// マップの中の、この名前の物の記録。無ければnullptr。
+			Map::MapObjectRecord* FindRecord(const std::string& name);
 
 			SceneType m_type;
 			Map::GameMap* m_map = nullptr;	// GameMapStoreが持つ。所有しない。

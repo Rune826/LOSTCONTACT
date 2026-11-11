@@ -372,6 +372,20 @@ namespace Engine {
 			if (!m_host->CanEdit()) {
 				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "読み取り専用のマップなので、変えても保存されません。");
 			}
+			else if (selected->IsTransformDerived() && m_hasProgressed) {
+				// 警備兵・カメラ：プレイの途中で止めた時だけ、その場で動かせる。
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning),
+					"位置と向きは、止めている間だけその場で動かせます（保存されません）。");
+				ImGui::PopTextWrapPos();
+			}
+			else if (m_host->HasPlayDrift(*selected)) {
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning),
+					"プレイ中に動いた物です。動いた値（位置など）の変更はこの場だけで、最初の配置には入りません。"
+					"最初の配置を変えるには、F5で戻してから動かします。");
+				ImGui::PopTextWrapPos();
+			}
 			ImGui::Spacing();
 
 			const bool canEdit = m_host->CanEdit();
@@ -402,9 +416,10 @@ namespace Engine {
 					continue;
 				}
 				ImGui::PushID(header);
-				// 他の値から決まるTransform（鬼・カメラ）は、表示だけにする。
+				// 他の値から決まるTransform（警備兵・カメラ）は、最初の配置では表示だけにする。
+				// プレイの途中で止めた時は、その場で動かせる（保存データにTransformが無いので、保存はされない）。
 				const bool isDerivedTransform =
-					selected->IsTransformDerived() && std::string_view(typeName) == "Transform";
+					selected->IsTransformDerived() && std::string_view(typeName) == "Transform" && !m_hasProgressed;
 				if (ImGui::BeginTable("##properties", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings)) {
 					ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, LabelColumnRatio);
 					ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 1.0f - LabelColumnRatio);

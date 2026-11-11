@@ -141,8 +141,8 @@ namespace Engine {
         ImGui::NewFrame();
 
 #ifdef _DEBUG
-		// エディタを出している間（ゲームが止まっている編集モード）は、製品表示を描かない。
-		const bool isEditing = Editor::SceneEditor::Instance().IsEditMode();
+		// エディタを出している間は、製品表示を描かない（全画面の座標で描く物なので、シーン窓の画像と合わない）。
+		const bool isEditing = Editor::SceneEditor::Instance().IsEditorOpen();
 #else
 		const bool isEditing = false;
 #endif

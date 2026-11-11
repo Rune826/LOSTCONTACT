@@ -116,54 +116,130 @@ namespace Game {
 			return m_map && !m_map->IsReadOnly();
 		}
 
-		void DocumentScene::CaptureScene(bool includeInstanceValues)
+		Map::MapObjectRecord* DocumentScene::FindRecord(const std::string& name)
+		{
+			if (!m_map || name.empty()) {
+				return nullptr;
+			}
+			for (MapObjectRecord& record : m_map->GetObjects()) {
+				if (record.Name == name) {
+					return &record;
+				}
+			}
+			return nullptr;
+		}
+
+		bool DocumentScene::CaptureKindValues()
 		{
 			// 読み取り専用のマップ（検証用の部屋）は、書き戻さない。
 			if (!CanEdit()) {
-				return;
+				return false;
 			}
 			Prefab::PrefabValues& prefabValues = Prefab::PrefabValues::Instance();
 			Json& kindValues = prefabValues.GetKindValues();
 			std::set<std::string> capturedKinds;
-			bool hasKindChanged = false;
-			bool hasInstanceChanged = false;
+			bool hasChanged = false;
 			ForEachOwnedObject([&](Engine::GameObject& object) {
 				// 名前と種類の無い物（自己検証用の箱など）は保存しない。
 				if (object.GetName().empty() || object.GetKind().empty()) {
 					return;
 				}
 				// 種類ごとの調整値は全個体で同じなので、最初の1体から取る。
-				if (capturedKinds.insert(object.GetKind()).second) {
-					Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
-					if (!values.empty()) {
-						Json& stored = kindValues[object.GetKind()];
-						if (stored != values) {
-							stored = std::move(values);
-							hasKindChanged = true;
-						}
-					}
-				}
-				if (!includeInstanceValues) {
+				if (!capturedKinds.insert(object.GetKind()).second) {
 					return;
 				}
-				for (MapObjectRecord& record : m_map->GetObjects()) {
-					if (record.Name == object.GetName()) {
-						Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
-						if (record.Values != values) {
-							record.Values = std::move(values);
-							hasInstanceChanged = true;
-						}
-						break;
+				Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
+				if (!values.empty()) {
+					Json& stored = kindValues[object.GetKind()];
+					if (stored != values) {
+						stored = std::move(values);
+						hasChanged = true;
 					}
 				}
 			});
 			// 写して中身が変わった時は、ファイルと違うので未保存の印を付ける（黙って書き換えない）。
-			if (hasKindChanged) {
+			if (hasChanged) {
 				prefabValues.MarkDirty();
+			}
+			return hasChanged;
+		}
+
+		Engine::Editor::ISceneEditorHost::EditCapture DocumentScene::CaptureEdit(
+			Engine::GameObject& object, const Json& before, const Json& after)
+		{
+			EditCapture capture;
+			if (!CanEdit()) {
+				return capture;
+			}
+			capture.HasChanged = CaptureKindValues();
+
+			// 1体ごとの置き方。今の物が持つ値（どのキーが1体ごとの値か）を基に、この操作で変わった値を1つずつ見る。
+			MapObjectRecord* record = FindRecord(object.GetName());
+			if (!record) {
+				return capture;
+			}
+			const auto findValue = [](const Json& values, const std::string& component, const std::string& key) -> const Json* {
+				if (!values.is_object()) {
+					return nullptr;
+				}
+				const auto foundComponent = values.find(component);
+				if (foundComponent == values.end() || !foundComponent->is_object()) {
+					return nullptr;
+				}
+				const auto foundKey = foundComponent->find(key);
+				return foundKey == foundComponent->end() ? nullptr : &*foundKey;
+			};
+			const Json instanceValues = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+			bool hasInstanceChanged = false;
+			for (auto component = instanceValues.begin(); component != instanceValues.end(); ++component) {
+				if (!component.value().is_object()) {
+					continue;
+				}
+				for (auto item = component.value().begin(); item != component.value().end(); ++item) {
+					const Json* valueBefore = findValue(before, component.key(), item.key());
+					const Json* valueAfter = findValue(after, component.key(), item.key());
+					if (!valueBefore || !valueAfter || *valueBefore == *valueAfter) {
+						continue;
+					}
+					// 変える前の値がマップの値と同じなら、マップの値を編集したことになる。違っていれば、プレイ中に動いた値を
+					// その場で動かしただけなので、マップ（最初の配置）は変えない。マップに値が無い時は、書き足す。
+					const Json* saved = findValue(record->Values, component.key(), item.key());
+					if (saved && *saved != *valueBefore) {
+						capture.HasSkipped = true;
+						continue;
+					}
+					record->Values[component.key()][item.key()] = *valueAfter;
+					hasInstanceChanged = true;
+				}
 			}
 			if (hasInstanceChanged) {
 				m_map->MarkDirty();
+				capture.HasChanged = true;
 			}
+			return capture;
+		}
+
+		bool DocumentScene::HasPlayDrift(Engine::GameObject& object)
+		{
+			MapObjectRecord* record = FindRecord(object.GetName());
+			if (!record || !record->Values.is_object()) {
+				return false;
+			}
+			// マップにある値のうち、今の値と違う物があれば、プレイ中に動いている。
+			const Json instanceValues = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+			for (auto component = instanceValues.begin(); component != instanceValues.end(); ++component) {
+				const auto savedComponent = record->Values.find(component.key());
+				if (!component.value().is_object() || savedComponent == record->Values.end() || !savedComponent->is_object()) {
+					continue;
+				}
+				for (auto item = component.value().begin(); item != component.value().end(); ++item) {
+					const auto saved = savedComponent->find(item.key());
+					if (saved != savedComponent->end() && *saved != item.value()) {
+						return true;
+					}
+				}
+			}
+			return false;
 		}
 
 		void DocumentScene::RequestRebuild()
@@ -210,15 +286,6 @@ namespace Game {
 		bool DocumentScene::HasUnsavedChanges() const
 		{
 			return (m_map && m_map->IsDirty()) || Prefab::PrefabValues::Instance().IsDirty();
-		}
-
-		void DocumentScene::MarkChanged()
-		{
-			// どちらの値が変わったかはエディタから分からないので、両方に印を付ける（保存すると両方を書く）。
-			if (m_map) {
-				m_map->MarkDirty();
-			}
-			Prefab::PrefabValues::Instance().MarkDirty();
 		}
 
 		bool DocumentScene::CheckSavedScene(std::string& detail)

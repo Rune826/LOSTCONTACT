@@ -31,13 +31,9 @@ namespace Game {
 			constexpr float MovingSpeedThreshold = 8.0f;
 			// 1フレームでこれより速く動いたら、置き直し（リトライや自己検証）とみなして速さを0として扱う。
 			constexpr float TeleportSpeed = 400.0f;
-			// 再生の速さを決める速さは、1フレームごとの揺れを均す（この秒数でほぼ追いつく）。
-			constexpr float SpeedSmoothingSeconds = 0.08f;
 			// 再生の速さの範囲。実際の速さがモーションの自然な速さと大きく違っても、止まって見えたり早回しになり過ぎたりしないようにする。
 			constexpr float MinPlaybackSpeed = 0.25f;
 			constexpr float MaxPlaybackSpeed = 3.0f;
-			// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数。
-			constexpr float CoverTurnSeconds = 0.2f;
 			// モデルの座標（左手座標系へ直した後）での向き。体の前は-Z、体の右は-X、体の左は+X。
 			const Engine::Vector3 ModelForward(0.0f, 0.0f, -1.0f);
 			const Engine::Vector3 ModelRight(-1.0f, 0.0f, 0.0f);
@@ -175,7 +171,8 @@ namespace Game {
 				m_smoothedSpeed = speed;
 			}
 			else {
-				m_smoothedSpeed += (speed - m_smoothedSpeed) * (1.0f - std::exp(-deltaTime / SpeedSmoothingSeconds));
+				m_smoothedSpeed += (speed - m_smoothedSpeed) *
+					(1.0f - std::exp(-deltaTime / (std::max)(m_tuning.SpeedSmoothingSeconds, 0.001f)));
 			}
 
 			const MotionTargets targets = ReadTargets(speed);
@@ -202,21 +199,14 @@ namespace Game {
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			// 壁の側は連続した値なので、カバーの中で向きを変える途中（壁の外を向いている時）は0を通り、体が一瞬で裏返らない。
 			const float targetYaw = isCoverPose ? -0.5f * Engine::PI * targets.WallSide : 0.0f;
-			m_coverYaw = Approach(m_coverYaw, targetYaw, deltaTime / CoverTurnSeconds * 0.5f * Engine::PI);
+			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
+			m_coverYaw = Approach(m_coverYaw, targetYaw, deltaTime / turnSeconds * 0.5f * Engine::PI);
 			// 当たり判定の円は壁に付いているが、背中を付けた体の一番後ろは円の縁より内側にあるので、その差だけ壁へ寄せる。
 			// 立ちとしゃがみで差が違うので、姿勢が変わった時は同じ時間をかけて変える。
 			const float backDepth = targets.IsCrouching ? m_coverCrouchBackDepth : m_coverStandBackDepth;
 			const float targetShift = isCoverPose ? (std::max)(0.0f, m_bodyRadius - backDepth) : m_coverWallShift;
-			m_coverWallShift = Approach(m_coverWallShift, targetShift, deltaTime / CoverTurnSeconds * m_bodyRadius);
-			m_model->SetModelOffset(MakeModelOffset());
-
-			// 重ねるモーションの強さ。高い壁に沿って動く間は立ちへしゃがみ待機を少し混ぜて腰を落とし、構え中は上半身を構えのモーションにする。
-			if (m_coverLayer >= 0) {
-				m_animator->SetLayerWeight(m_coverLayer, m_cover * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
-			}
-			if (m_upperLayer >= 0) {
-				m_animator->SetLayerWeight(m_upperLayer, m_aim);
-			}
+			m_coverWallShift = Approach(m_coverWallShift, targetShift, deltaTime / turnSeconds * m_bodyRadius);
+			ApplyBlendState();
 
 			// 眠っている間は体を暗くする（企画書「見た目（初版の値）」）。
 			if (targets.IsSleeping != m_isSleeping) {
@@ -227,6 +217,37 @@ namespace Game {
 
 			ApplyVisibility();
 			UpdateAttachments();
+		}
+
+		void CharacterFigure::ApplyBlendState()
+		{
+			m_model->SetModelOffset(MakeModelOffset());
+			// 重ねるモーションの強さ。高い壁に沿って動く間は立ちへしゃがみ待機を少し混ぜて腰を落とし、構え中は上半身を構えのモーションにする。
+			if (m_coverLayer >= 0) {
+				m_animator->SetLayerWeight(m_coverLayer, m_cover * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
+			}
+			if (m_upperLayer >= 0) {
+				m_animator->SetLayerWeight(m_upperLayer, m_aim);
+			}
+			// エディタでモーションを確かめる時も、同じ秒数で混ぜる。
+			m_animator->SetPreviewFadeSeconds(m_tuning.BlendSeconds);
+		}
+
+		void CharacterFigure::OnEditorValuesChanged()
+		{
+			if (!m_transform || !m_model || !m_animator) {
+				return;
+			}
+			// LateUpdateの後半と同じ順で、時間を進めずに作り直す（ゲームを止めている間も、変えた値がすぐ見える）。
+			ApplyBlendState();
+			m_animator->Evaluate();
+			ApplyVisibility();
+			UpdateAttachments();
+		}
+
+		bool CharacterFigure::IsPreviewingAim() const noexcept
+		{
+			return m_animator && m_clips.Aim && m_animator->IsPreviewing() && m_animator->GetPreviewClip() == m_clips.Aim;
 		}
 
 		void CharacterFigure::SetVisible(bool visible) noexcept
@@ -332,8 +353,8 @@ namespace Game {
 				m_shadow->SetActive(m_isVisible);
 			}
 			if (m_weapon) {
-				// 麻酔銃は、構えている間だけ右手に持つ。
-				m_weapon->SetActive(m_isVisible && m_aim >= 0.5f && m_rightHandBone >= 0);
+				// 麻酔銃は、構えている間だけ右手に持つ（エディタで構えのモーションを確かめている間も出して、持ち方を合わせられるようにする）。
+				m_weapon->SetActive(m_isVisible && (m_aim >= 0.5f || IsPreviewingAim()) && m_rightHandBone >= 0);
 			}
 		}
 
@@ -442,6 +463,8 @@ namespace Game {
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
 			visitor.Float("coverCrouchDepth", "カバーの腰の深さ", m_tuning.CoverCrouchDepth, { 0.0f, 1.0f, "%.2f" });
+			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
+			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
 			// 麻酔銃を持つ人型（プレイヤー）だけ、持ち方を出す。
 			if (m_weapon && visitor.BeginGroup("麻酔銃の持ち方")) {
 				visitor.Vec3("weaponOffset", "右手からの位置", m_tuning.WeaponOffset, { -40.0f, 40.0f, "%.1f" });

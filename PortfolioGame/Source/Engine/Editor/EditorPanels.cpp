@@ -1,20 +1,26 @@
-// シーンエディタの窓（メインメニュー・ツールバー・ステータスバー・ドッキング・ヒエラルキー・シーン・コンソール）。
+// シーンエディタの窓（メインメニュー・ツールバー・ステータスバー・ドッキング・ヒエラルキー・シーン・モーション・コンソール）。
 #include "SceneEditor.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <vector>
 
 #include "EditorStyle.h"
+#include "../Component/Animator/Animator.h"
 #include "../Component/CameraController/CameraController.h"
 #include "../Component/DirectionalLight/DirectionalLight.h"
 #include "../Component/Transform/Transform.h"
 #include "../GameObject/GameObject.h"
+#include "../Manager/AnimationManager/AnimationManager.h"
 #include "../Manager/GameObjectManager/GameObjectManager.h"
+#include "../Resource/Animation/AnimationClipResource.h"
+#include "../Resource/Model/SkinnedModelResource.h"
 #include "../Utility/Debug.h"
 #include "../../Library/Imgui/imgui_internal.h"
 
@@ -26,10 +32,20 @@ namespace Engine {
 			constexpr const char* InspectorWindow = "インスペクター###Inspector";
 			constexpr const char* SceneWindow = "シーン###Scene";
 			constexpr const char* ConsoleWindow = "コンソール###Console";
+			constexpr const char* MotionWindow = "モーション###Motion";
 			constexpr const char* RevertPopup = "保存した状態へ戻す###RevertScene";
 
 			constexpr float ToolbarHeight = 36.0f;
 			constexpr float ToolButtonSize = 28.0f;
+			// コマ送りのボタンを押し続けた時に、進み続け始めるまでの秒数。
+			constexpr float StepButtonRepeatDelaySeconds = 0.4f;
+
+			// ファイル名（拡張子なし）を、ImGuiへ渡せるUTF-8の文字列にする。
+			std::string GetFileTitle(const std::filesystem::path& path)
+			{
+				const std::u8string title = path.stem().u8string();
+				return std::string(reinterpret_cast<const char*>(title.data()), title.size());
+			}
 
 			// ヒエラルキーの行の先頭に置く、アイコンのための空き（全角の空白1つと半角の空白2つ）。
 			constexpr const char* IconSpace = "\xE3\x80\x80  ";
@@ -122,8 +138,17 @@ namespace Engine {
 						m_shouldOpenRevert = true;
 					}
 					ImGui::Separator();
-					if (ImGui::MenuItem("プレイ", "F1")) {
-						ToggleEditMode();
+					if (ImGui::MenuItem("再開（続きからプレイ）", "F1")) {
+						ToggleOpen();
+					}
+					if (ImGui::MenuItem("コマ送り", "F2", false, !m_isAdvancing)) {
+						RequestStep();
+					}
+					if (ImGui::MenuItem("エディタを出したまま進める", "F3", m_isAdvancing)) {
+						ToggleAdvance();
+					}
+					if (ImGui::MenuItem("最初の配置へ戻す", "F5")) {
+						RestartStopped();
 					}
 					ImGui::EndMenu();
 				}
@@ -159,6 +184,7 @@ namespace Engine {
 					ImGui::MenuItem("ヒエラルキー", nullptr, &m_showHierarchy);
 					ImGui::MenuItem("インスペクター", nullptr, &m_showInspector);
 					ImGui::MenuItem("シーン", nullptr, &m_showScene);
+					ImGui::MenuItem("モーション", nullptr, &m_showMotion);
 					ImGui::MenuItem("コンソール", nullptr, &m_showConsole);
 					ImGui::Separator();
 					if (ImGui::MenuItem("レイアウトを初期化")) {
@@ -231,11 +257,33 @@ namespace Engine {
 				}
 				ImGui::PopStyleVar();
 
-				// 中央：プレイ（F1）。
+				// 中央：再開（F1）・コマ送り（F2）・出したまま進める（F3）・最初の配置へ戻す（F5）。
 				const float windowWidth = ImGui::GetWindowWidth();
-				ImGui::SameLine((windowWidth - ToolButtonSize) * 0.5f);
-				if (EditorStyle::IconButton("##play", EditorStyle::Icon::Play, false, "プレイ (F1)：今の内容で最初から遊ぶ", ToolButtonSize)) {
-					ToggleEditMode();
+				const float playWidth = ToolButtonSize * 4.0f + ImGui::GetStyle().ItemSpacing.x * 3.0f;
+				ImGui::SameLine((windowWidth - playWidth) * 0.5f);
+				if (EditorStyle::IconButton("##play", EditorStyle::Icon::Play, false,
+					"再開 (F1)：エディタを消して、続きからプレイする", ToolButtonSize)) {
+					ToggleOpen();
+				}
+				ImGui::SameLine();
+				ImGui::BeginDisabled(m_isAdvancing);
+				const bool isStepPressed = EditorStyle::IconButton("##step", EditorStyle::Icon::Step, false,
+					"コマ送り (F2)：1フレームだけ進める（押し続けると進み続ける）", ToolButtonSize);
+				// 押した時に1フレーム。押し続けている間は、少し待ってから進み続ける。
+				if (isStepPressed ||
+					(ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > StepButtonRepeatDelaySeconds)) {
+					RequestStep();
+				}
+				ImGui::EndDisabled();
+				ImGui::SameLine();
+				if (EditorStyle::IconButton("##advance", m_isAdvancing ? EditorStyle::Icon::Pause : EditorStyle::Icon::Advance, m_isAdvancing,
+					m_isAdvancing ? "止める (F3)" : "進める (F3)：エディタを出したまま、ゲームを進める", ToolButtonSize)) {
+					ToggleAdvance();
+				}
+				ImGui::SameLine();
+				if (EditorStyle::IconButton("##restart", EditorStyle::Icon::Restart, false,
+					"最初の配置へ戻す (F5)：保存データから作り直して、止まったままにする", ToolButtonSize)) {
+					RestartStopped();
 				}
 
 				// 右：ギズモの表示。
@@ -270,7 +318,7 @@ namespace Engine {
 			if (ImGui::BeginViewportSideBar("##EditorStatusBar", viewport, ImGuiDir_Down, height, flags)) {
 				// 左：最後のログ（Unityと同じく、コンソールを閉じていても最新の1件が見える）。
 				const auto& entries = Debug::GetLogEntries();
-				const float rightWidth = 220.0f;
+				const float rightWidth = 400.0f;
 				if (!entries.empty()) {
 					const Debug::LogEntry& last = entries.back();
 					const float iconSize = ImGui::GetFontSize() - 2.0f;
@@ -285,9 +333,16 @@ namespace Engine {
 					ImGui::PopClipRect();
 					ImGui::SameLine();
 				}
-				// 右：未保存の印とFPS。
+				// 右：ゲームの状態、未保存の印、FPS。
 				const ImGuiIO& io = ImGui::GetIO();
 				ImGui::SetCursorPosX(ImGui::GetWindowWidth() - rightWidth);
+				if (m_isAdvancing) {
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Accent), "進行中");
+				}
+				else {
+					ImGui::TextUnformatted(m_hasProgressed ? "停止中（プレイの途中）" : "停止中（最初の配置）");
+				}
+				ImGui::SameLine(ImGui::GetWindowWidth() - 220.0f);
 				if (m_host->HasUnsavedChanges()) {
 					// 未保存の印（丸）は、日本語のフォントに字形が無いので図形で描く。
 					const ImVec2 position = ImGui::GetCursorScreenPos();
@@ -334,8 +389,12 @@ namespace Engine {
 			const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
 			const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.30f, nullptr, &center);
 			const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, nullptr, &center);
+			// 右の列は、上にインスペクター、下にモーション。
+			ImGuiID rightTop = right;
+			const ImGuiID rightBottom = ImGui::DockBuilderSplitNode(rightTop, ImGuiDir_Down, 0.36f, nullptr, &rightTop);
 			ImGui::DockBuilderDockWindow(HierarchyWindow, left);
-			ImGui::DockBuilderDockWindow(InspectorWindow, right);
+			ImGui::DockBuilderDockWindow(InspectorWindow, rightTop);
+			ImGui::DockBuilderDockWindow(MotionWindow, rightBottom);
 			ImGui::DockBuilderDockWindow(ConsoleWindow, bottom);
 			ImGui::DockBuilderDockWindow(SceneWindow, center);
 			ImGui::DockBuilderFinish(dockSpaceId);
@@ -343,6 +402,7 @@ namespace Engine {
 			m_showInspector = true;
 			m_showScene = true;
 			m_showConsole = true;
+			m_showMotion = true;
 			m_shouldFocusScene = true;
 		}
 
@@ -519,6 +579,127 @@ namespace Engine {
 			if (m_sceneView.ImageSize.x > 0.0f) {
 				DrawSceneOverlays(selected);
 			}
+			ImGui::End();
+		}
+
+		// =====================================================================================
+		// モーション
+		// =====================================================================================
+		void SceneEditor::DrawMotion(GameObject* selected)
+		{
+			if (!m_showMotion) {
+				return;
+			}
+			// 前から使っている配置（imgui.ini）にこの窓が無い時は、インスペクターと同じ所へタブで並べる。
+			if (const ImGuiWindow* inspector = ImGui::FindWindowByName(InspectorWindow); inspector && inspector->DockId != 0) {
+				ImGui::SetNextWindowDockID(inspector->DockId, ImGuiCond_FirstUseEver);
+			}
+			if (!ImGui::Begin(MotionWindow, &m_showMotion)) {
+				ImGui::End();
+				return;
+			}
+			auto* animator = selected ? selected->GetComponent<Component::Animator>() : nullptr;
+			if (!animator || !animator->GetModel()) {
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextDisabled("モーションを持つ物（プレイヤー・警備兵）を選ぶと、ここに出ます。");
+				ImGui::PopTextWrapPos();
+				ImGui::End();
+				return;
+			}
+			using ClipPointer = std::shared_ptr<Resource::AnimationClipResource>;
+			const auto getName = [](const ClipPointer& clip) {
+				return clip ? GetFileTitle(clip->GetFilePath()) : std::string("（なし）");
+			};
+			const bool isPreviewing = animator->IsPreviewing() && m_previewName == selected->GetName();
+
+			// 今の状態：ゲームが再生しているモーション。レイヤー0は全身、1から先は重ねるレイヤー。
+			ImGui::SeparatorText("今の状態");
+			if (ImGui::BeginTable("##layers", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_RowBg)) {
+				ImGui::TableSetupColumn("モーション", ImGuiTableColumnFlags_WidthStretch, 2.4f);
+				ImGui::TableSetupColumn("時間 / 長さ", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+				ImGui::TableSetupColumn("速さ", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+				ImGui::TableSetupColumn("重み", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+				ImGui::TableHeadersRow();
+				for (int layer = 0; layer < animator->GetLayerCount(); ++layer) {
+					const ClipPointer& clip = animator->GetClip(layer);
+					ImGui::TableNextRow();
+					ImGui::TableSetColumnIndex(0);
+					ImGui::Text("%d  %s", layer, getName(clip).c_str());
+					ImGui::TableSetColumnIndex(1);
+					ImGui::Text("%.2f / %.2f", animator->GetTime(layer), clip ? clip->GetDuration() : 0.0f);
+					ImGui::TableSetColumnIndex(2);
+					ImGui::Text("%.2f", animator->GetSpeed(layer));
+					ImGui::TableSetColumnIndex(3);
+					ImGui::Text("%.2f", animator->GetLayerWeight(layer));
+				}
+				ImGui::EndTable();
+			}
+			if (isPreviewing) {
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "確かめ中：下のモーションだけで姿勢を作っています。");
+			}
+
+			// 確かめる：選んだ1体だけを、選んだモーションで動かす。ゲームのほかの物は止まったまま。
+			ImGui::SeparatorText("確かめる（この1体だけ動かす）");
+			const bool canPreview = IsGameStopped();
+			if (!canPreview) {
+				ImGui::TextDisabled("ゲームを止めている間だけ使えます。");
+			}
+			ImGui::BeginDisabled(!canPreview);
+			// このモデルと同じフォルダから読み込んだモーションを、名前の順に並べる。
+			const std::filesystem::path modelFolder = animator->GetModel()->GetFilePath().parent_path().filename();
+			std::vector<ClipPointer> clips = Manager::AnimationManager::Instance().GetLoadedClips();
+			clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const ClipPointer& clip) {
+				return clip->GetFilePath().parent_path().filename() != modelFolder;
+			}), clips.end());
+			std::sort(clips.begin(), clips.end(), [](const ClipPointer& left, const ClipPointer& right) {
+				return left->GetFilePath().stem() < right->GetFilePath().stem();
+			});
+			const std::string currentName = isPreviewing ? getName(animator->GetPreviewClip()) : std::string("（モーションを選ぶ）");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##previewClip", currentName.c_str())) {
+				for (const ClipPointer& clip : clips) {
+					const bool isCurrent = isPreviewing && clip == animator->GetPreviewClip();
+					if (ImGui::Selectable(getName(clip).c_str(), isCurrent)) {
+						// 選び直すと、今見えている姿勢から「モーションを混ぜる秒数」で混ざって始まる。
+						animator->BeginPreview(clip);
+						m_previewName = selected->GetName();
+						m_isPreviewPlaying = true;
+						NotifyValuesChanged(*selected);
+					}
+				}
+				ImGui::EndCombo();
+			}
+			if (isPreviewing) {
+				if (ImGui::Button(m_isPreviewPlaying ? "一時停止" : "再生", ImVec2(90.0f, 0.0f))) {
+					m_isPreviewPlaying = !m_isPreviewPlaying;
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("終える", ImVec2(70.0f, 0.0f))) {
+					EndMotionPreview();
+				}
+				ImGui::SameLine();
+				ImGui::Checkbox("繰り返す", &m_isPreviewLooping);
+			}
+			// 「終える」を押した後は、もう確かめていない。
+			if (isPreviewing && animator->IsPreviewing()) {
+				const float duration = animator->GetPreviewClip() ? animator->GetPreviewClip()->GetDuration() : 0.0f;
+				float time = animator->GetPreviewTime();
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::SliderFloat("##previewTime", &time, 0.0f, duration, "時間 %.2f 秒")) {
+					// スライダーで決めた所で止めて、その姿勢を見る。
+					animator->SetPreviewTime(time);
+					m_isPreviewPlaying = false;
+					NotifyValuesChanged(*selected);
+				}
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##previewSpeed", &m_previewSpeed, 0.1f, 2.0f, "速さ %.2f 倍");
+				if (m_isPreviewPlaying) {
+					animator->AdvancePreview(ImGui::GetIO().DeltaTime * m_previewSpeed, m_isPreviewLooping);
+					// 手に持つ物などを、新しい姿勢に合わせる。
+					NotifyValuesChanged(*selected);
+				}
+			}
+			ImGui::EndDisabled();
 			ImGui::End();
 		}
 
