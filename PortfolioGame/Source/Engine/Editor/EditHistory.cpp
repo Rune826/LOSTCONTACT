@@ -42,5 +42,12 @@ namespace Engine {
 			m_undo.erase(std::remove_if(m_undo.begin(), m_undo.end(), isTemporary), m_undo.end());
 			m_redo.erase(std::remove_if(m_redo.begin(), m_redo.end(), isTemporary), m_redo.end());
 		}
+
+		void EditHistory::RemoveObject(const std::string& objectName)
+		{
+			const auto isTarget = [&](const EditRecord& record) { return record.ObjectName == objectName; };
+			m_undo.erase(std::remove_if(m_undo.begin(), m_undo.end(), isTarget), m_undo.end());
+			m_redo.erase(std::remove_if(m_redo.begin(), m_redo.end(), isTarget), m_redo.end());
+		}
 	} // namespace Editor
 } // namespace Engine

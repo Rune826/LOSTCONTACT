@@ -42,6 +42,8 @@ namespace Engine {
 			void Clear() noexcept;
 			// その場だけの操作（IsTemporary）を、元に戻す・やり直すの両方の履歴から外す。
 			void RemoveTemporary();
+			// 消した物の操作を、両方の履歴から外す（後から同じ名前で足した別の物へ、古い操作を当てないように）。
+			void RemoveObject(const std::string& objectName);
 
 		private:
 			static constexpr std::size_t MaximumRecords = 200;

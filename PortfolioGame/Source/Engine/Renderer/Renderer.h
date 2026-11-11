@@ -288,6 +288,9 @@ namespace Engine {
         // 影のシェーダー用の値（b6）を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
         static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
         static bool m_IsShadowPass;
+        // 影を描く前のカメラの行列（影を描き終えたら戻す）。
+        static Matrix4x4 m_SavedViewMatrix;
+        static Matrix4x4 m_SavedProjectionMatrix;
         static bool m_IsShadowEnabled;
         static float m_ShadowStrength;
     };

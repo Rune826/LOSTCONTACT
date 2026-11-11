@@ -47,6 +47,8 @@ namespace Engine {
     Matrix4x4 Renderer::m_OverrideProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_HasCameraOverride = false;
     bool Renderer::m_IsShadowPass = false;
+    Matrix4x4 Renderer::m_SavedViewMatrix = Matrix4x4::Identity;
+    Matrix4x4 Renderer::m_SavedProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_IsShadowEnabled = true;
     float Renderer::m_ShadowStrength = 1.0f;
     uint32_t Renderer::m_BackBufferWidth = 0;
@@ -744,6 +746,9 @@ namespace Engine {
 
         // 各物体のDrawは変えず、カメラの行列だけを光の行列へ差し替える（エディタの自由カメラと同じ仕組み）。
         // 色の描画先が無いので、ピクセルシェーダーの出す色は捨てられ、光からの距離（深度）だけが残る。
+        // 差し替える前のカメラの行列は、終わったら戻せるように覚えておく。
+        m_SavedViewMatrix = m_CurrentViewMatrix;
+        m_SavedProjectionMatrix = m_CurrentProjectionMatrix;
         SetCameraOverride(view, projection);
         m_IsShadowPass = true;
         // EndShadowPassで本番用の値を送るために、覚えておく。
@@ -762,6 +767,10 @@ namespace Engine {
         // 平行投影の3行3列目は 1 ÷（描画距離）。
         const float depthRange = m_OverrideProjectionMatrix._33 > 0.0f ? 1.0f / m_OverrideProjectionMatrix._33 : 1.0f;
         ClearCameraOverride();
+        // 「今のカメラ」を、影を描く前の物へ戻す。戻さないと、次にカメラが描かれるまでの間、光から見た行列が
+        // 今のカメラとして読まれる（場所ごとの明かりを、カメラに近い順に選ぶ所など）。
+        SetViewMatrix(&m_SavedViewMatrix);
+        SetProjectionMatrix(&m_SavedProjectionMatrix);
         // 深度の描画先から外してから、テクスチャとして読めるようにする（描画先は、この後のBeginが戻す）。
         m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
         UploadShadowConstants(true, lightViewProjection, depthRange);

@@ -15,6 +15,8 @@ namespace Engine {
 			constexpr ImU32 GizmoColor = IM_COL32(255, 220, 120, 220);
 			// スポットの広がりの上限（これ以上は、ほぼ半球を照らすので点光源を使う）。
 			constexpr float MaxSpotAngle = 1.4f;
+			// ぼかしが始まる角度と縁の角度の、最小の差。
+			constexpr float MinimumSpotBlendAngle = 0.002f;
 		}
 
 		void LocalLight::Init()
@@ -48,7 +50,9 @@ namespace Engine {
 
 			const float outerAngle = std::clamp(m_spotAngle, 0.05f, MaxSpotAngle);
 			// 縁のぼかし：中心からこの角度までは全部の明るさ、そこから縁までで0へ落ちる。
-			const float innerAngle = outerAngle * (1.0f - std::clamp(m_spotSoftness, 0.0f, 1.0f));
+			// ぼかし0でも、ぼかしが始まる角度を縁よりわずかに内側にする（シェーダーのsmoothstepは、両端が同じ値だと結果が決まらない）。
+			const float innerAngle = (std::min)(
+				outerAngle * (1.0f - std::clamp(m_spotSoftness, 0.0f, 1.0f)), outerAngle - MinimumSpotBlendAngle);
 			outData.PositionRange = Vector4(position.x, position.y, position.z, m_range);
 			outData.Color = Vector4(m_color.x * intensity, m_color.y * intensity, m_color.z * intensity, 0.0f);
 			outData.DirectionCosOuter = Vector4(direction.x, direction.y, direction.z, std::cos(outerAngle));

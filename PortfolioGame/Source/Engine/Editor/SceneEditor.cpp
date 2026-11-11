@@ -418,11 +418,31 @@ namespace Engine {
 		// =====================================================================================
 		// 物を足す・複製する・消す
 		// =====================================================================================
-		Vector3 SceneEditor::GetAddPosition() const noexcept
+		Vector3 SceneEditor::GetAddPosition() const
 		{
-			// シーン窓のカメラの中心が見ている床（Y=0）の点。床を見ていない・遠すぎる時は、カメラの前方の床。
+			// シーン窓のカメラの中心が見ている点へ置く。足した物が壁の向こうへ隠れないよう、まず動かない物（床・壁・柱・箱）へ
+			// レイを当てる。床や箱の上面に当たればその真下の床、壁の横の面に当たれば、面から手前へ離した床にする。
 			constexpr float MaximumDistance = 800.0f;
+			constexpr float WallClearance = 40.0f;		// 壁に当たった時、面から手前へ離す距離
+			constexpr float FloorNormalMinimumY = 0.7f;	// 当たった面を「上を向いた面」とみなす、法線のYの下限
 			const Vector3 forward = GetCameraForward();
+			{
+				Collision::RaycastHit hit;
+				const auto isStatic = [](const Component::Collider& collider) { return collider.IsStatic(); };
+				if (Manager::ColliderManager::Instance().Raycast(
+					m_cameraPosition, forward, MaximumDistance, LayerMask::Everything(), hit, nullptr, isStatic)) {
+					Vector3 point = hit.Point;
+					if (hit.Normal.y < FloorNormalMinimumY) {
+						Vector3 away(hit.Normal.x, 0.0f, hit.Normal.z);
+						if (away.LengthSquared() > 1.0e-6f) {
+							away.Normalize();
+							point += away * WallClearance;
+						}
+					}
+					return Vector3(std::round(point.x), 0.0f, std::round(point.z));
+				}
+			}
+			// 何にも当たらない時（床の無い所を見ている）は、床の高さ（Y=0）の面との交点。それも無い・遠すぎる時は、カメラの前方。
 			if (forward.y < -0.05f && m_cameraPosition.y > 0.0f) {
 				const float distance = -m_cameraPosition.y / forward.y;
 				if (distance <= MaximumDistance) {
@@ -479,6 +499,8 @@ namespace Engine {
 			if (!m_host->RemoveObject(name)) {
 				return;
 			}
+			// 消した物の操作は、元に戻せない。同じ名前で足し直した別の物へ当たらないよう、履歴から外す。
+			m_history.RemoveObject(name);
 			// 動いている物をその場で壊さず、保存データからSceneを作り直す（止まったまま、最初の配置になる）。
 			ClearSelection();
 			m_host->CaptureKindValues();

@@ -145,7 +145,7 @@ namespace Engine {
 			void DuplicateSelected();
 			void RemoveSelected();
 			// 物を足す位置：シーン窓のカメラが見ている床（Y=0）の点。床を見ていない時は、カメラの前方。
-			Vector3 GetAddPosition() const noexcept;
+			Vector3 GetAddPosition() const;
 			void Save();
 			void Revert();
 			void Undo();
