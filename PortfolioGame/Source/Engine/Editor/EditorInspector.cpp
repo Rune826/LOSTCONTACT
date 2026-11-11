@@ -50,7 +50,42 @@ namespace Engine {
 					DirectX::XMConvertToDegrees(roll));
 			}
 
+			// 数値の欄（スライダーの右に置く、キーボードで打てる欄）の幅。値の列が狭い時は、列の45%まで。
+			constexpr float NumberFieldWidth = 68.0f;
+			constexpr float NumberFieldMaxRatio = 0.45f;
+
+			// 範囲のある数値：左にスライダー、右に数値の欄（Unityの範囲付きの値と同じ並び）。
+			// 数値の欄はクリックするとキーボードで打て（Enterで確定、Escでやめる）、左右へドラッグすると値が動く。
+			// 打った値も範囲の中へ収める（範囲は、0除算や止まりが起きない値に決めてあるため）。
+			bool DrawSliderWithField(float& value, float minimum, float maximum, const char* format)
+			{
+				const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+				const float available = ImGui::GetContentRegionAvail().x;
+				const float fieldWidth = (std::min)(NumberFieldWidth, available * NumberFieldMaxRatio);
+				ImGui::SetNextItemWidth((std::max)(available - fieldWidth - spacing, 16.0f));
+				// 値は右の欄に出すので、スライダーの中には書かない。
+				bool changed = ImGui::SliderFloat("##value", &value, minimum, maximum, "", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+				ImGui::SameLine(0.0f, spacing);
+				ImGui::SetNextItemWidth(fieldWidth);
+				changed |= ImGui::DragFloat("##field", &value, (maximum - minimum) / 300.0f, minimum, maximum, format, ImGuiSliderFlags_AlwaysClamp);
+				return changed;
+			}
+
+			bool DrawSliderWithField(int& value, int minimum, int maximum)
+			{
+				const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+				const float available = ImGui::GetContentRegionAvail().x;
+				const float fieldWidth = (std::min)(NumberFieldWidth, available * NumberFieldMaxRatio);
+				ImGui::SetNextItemWidth((std::max)(available - fieldWidth - spacing, 16.0f));
+				bool changed = ImGui::SliderInt("##value", &value, minimum, maximum, "", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+				ImGui::SameLine(0.0f, spacing);
+				ImGui::SetNextItemWidth(fieldWidth);
+				changed |= ImGui::DragInt("##field", &value, 0.1f, minimum, maximum, "%d", ImGuiSliderFlags_AlwaysClamp);
+				return changed;
+			}
+
 			// X・Y・Zの小さな見出しの付いた、3つの数値の欄（Unityと同じ並び）。minとmaxが同じなら範囲なし。
+			// 欄はクリックするとキーボードで打て、左右へドラッグすると値が動く。
 			// availableは3欄に使える幅（負なら残りの幅全部）。
 			bool DrawVector3(float* values, float speed, float minimum, float maximum, const char* format, float available = -1.0f)
 			{
@@ -72,7 +107,8 @@ namespace Engine {
 					ImGui::SameLine(0.0f, 3.0f);
 					ImGui::SetNextItemWidth(fieldWidth);
 					ImGui::PushID(axis);
-					changed |= ImGui::DragFloat("##value", &values[axis], speed, minimum, maximum, format);
+					changed |= ImGui::DragFloat("##value", &values[axis], speed, minimum, maximum, format,
+						minimum != maximum ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None);
 					ImGui::PopID();
 				}
 				return changed;
@@ -113,10 +149,15 @@ namespace Engine {
 				bool Float(const char* key, const char* label, float& value, const FloatRange& range) override
 				{
 					BeginRow(key, label);
-					ImGui::SetNextItemWidth(-FLT_MIN);
-					const bool changed = range.Min != range.Max
-						? ImGui::SliderFloat("##value", &value, range.Min, range.Max, range.Format)
-						: ImGui::DragFloat("##value", &value, range.DragSpeed, 0.0f, 0.0f, range.Format);
+					bool changed = false;
+					if (range.Min != range.Max) {
+						changed = DrawSliderWithField(value, range.Min, range.Max, range.Format);
+					}
+					else {
+						// 範囲の無い値は、数値の欄だけ（クリックで打つ、ドラッグで動かす）。
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						changed = ImGui::DragFloat("##value", &value, range.DragSpeed, 0.0f, 0.0f, range.Format);
+					}
 					return EndRow(changed, label);
 				}
 
@@ -124,8 +165,7 @@ namespace Engine {
 				{
 					BeginRow(key, label);
 					float degrees = DirectX::XMConvertToDegrees(radians);
-					ImGui::SetNextItemWidth(-FLT_MIN);
-					const bool changed = ImGui::SliderFloat("##value", &degrees, minDegrees, maxDegrees, "%.2f°");
+					const bool changed = DrawSliderWithField(degrees, minDegrees, maxDegrees, "%.2f°");
 					if (changed) {
 						radians = DirectX::XMConvertToRadians(degrees);
 					}
@@ -135,8 +175,7 @@ namespace Engine {
 				bool Int(const char* key, const char* label, int& value, int minimum, int maximum) override
 				{
 					BeginRow(key, label);
-					ImGui::SetNextItemWidth(-FLT_MIN);
-					const bool changed = ImGui::SliderInt("##value", &value, minimum, maximum);
+					const bool changed = DrawSliderWithField(value, minimum, maximum);
 					return EndRow(changed, label);
 				}
 

@@ -32,6 +32,8 @@ namespace Game {
 			constexpr float FollowRayMargin = 20.0f;
 			// 体の両端のレイは、体の端から少し内側で飛ばす（壁の端ちょうどで当たり外れが揺れないように）。
 			constexpr float SideRayInset = 1.0f;
+			// 端の余裕を足した後の、体の前後の広がりの下限。端のレイ（体の端からSideRayInsetだけ内側）が、中心より外にあるようにする。
+			constexpr float MinBodyExtent = 2.0f;
 			// 進む向きの、体の先からこの距離の所に壁が無ければ「壁の端」とみなす。
 			constexpr float EdgeProbeDistance = 6.0f;
 			// 背中側の壁がこれより大きく向きを変えたら、別の面（角の向こう）とみなす。
@@ -253,6 +255,13 @@ namespace Game {
 			}
 		}
 
+		void PlayerCover::SetEdgeMargin(float margin) noexcept
+		{
+			if (std::isfinite(margin)) {
+				m_edgeMargin = margin;
+			}
+		}
+
 		void PlayerCover::SetLeanParameters(float distance, float seconds) noexcept
 		{
 			if (std::isfinite(distance) && distance >= 0.0f && std::isfinite(seconds) && seconds > 0.0f) {
@@ -346,15 +355,17 @@ namespace Game {
 		{
 			outFront = m_playerRadius;
 			outBack = m_playerRadius;
-			if (!m_figure) {
-				return;
+			if (m_figure) {
+				// 体の右は、正面(+Z)を回した向きから求める（CharacterFigureと同じ）。
+				const Engine::Vector3 right(facing.z, 0.0f, -facing.x);
+				const bool wallOnRight = (-coverNormal).Dot(right) >= 0.0f;
+				const CharacterFigure::CoverExtent extent = m_figure->GetCoverExtent(wallOnRight, m_controller->IsCrouching());
+				outFront = (std::max)(outFront, extent.Front);
+				outBack = (std::max)(outBack, extent.Back);
 			}
-			// 体の右は、正面(+Z)を回した向きから求める（CharacterFigureと同じ）。
-			const Engine::Vector3 right(facing.z, 0.0f, -facing.x);
-			const bool wallOnRight = (-coverNormal).Dot(right) >= 0.0f;
-			const CharacterFigure::CoverExtent extent = m_figure->GetCoverExtent(wallOnRight, m_controller->IsCrouching());
-			outFront = (std::max)(outFront, extent.Front);
-			outBack = (std::max)(outBack, extent.Back);
+			// 端で止まる位置の余裕（調整値）。広がりを使う全ての判定（陰に入っているか・端か・端から出す距離・角の探し方）に同じ値が効く。
+			outFront = (std::max)(outFront + m_edgeMargin, MinBodyExtent);
+			outBack = (std::max)(outBack + m_edgeMargin, MinBodyExtent);
 		}
 
 		void PlayerCover::SetPositionAndRefollow(const Engine::Vector3& position)
@@ -653,6 +664,8 @@ namespace Game {
 				SetEnterParameters(reach, pushSeconds, maxAngle);
 			}
 			Engine::Editor::ReflectFloat(visitor, "sideSpeed", "壁に沿う速さ", m_sideSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSideSpeed(value); });
+			// 正で端の手前に止まり、負で端へ寄る。0で、見た目の体が全部壁の陰に入るぎりぎり。
+			Engine::Editor::ReflectFloat(visitor, "edgeMargin", "端で止まる位置の余裕", m_edgeMargin, { -20.0f, 40.0f, "%.1f" }, [this](float value) { SetEdgeMargin(value); });
 			float leanDistance = m_leanDistance;
 			float leanSeconds = m_leanSeconds;
 			bool leanChanged = visitor.Float("leanDistance", "端から出す距離", leanDistance, { 0.0f, 80.0f, "%.1f" });

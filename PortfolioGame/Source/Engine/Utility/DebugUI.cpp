@@ -42,6 +42,9 @@ namespace Engine {
 		// シーンエディタの窓をドッキングでき、窓はタイトルバー（タブ）でだけ動かす（シーン窓の中のドラッグで窓が動かないように）。
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 		io.ConfigWindowsMoveFromTitleBarOnly = true;
+		// 数値の欄（DragFloatなど）は、クリックして離すだけでキーボードで打てるようにする（ドラッグすれば値が動く）。
+		// シーンエディタのインスペクターで、値を直接打ち込むため。
+		io.ConfigDragClickToInputText = true;
 		// エディタはUnityのダークテーマに合わせた配色と寸法にする。
 		Editor::EditorStyle::Apply(ImGui::GetStyle());
 #else

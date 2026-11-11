@@ -50,6 +50,10 @@ namespace Game {
 			void SetLeanParameters(float distance, float seconds) noexcept;
 			// 角を回り込む時に動く速さ（units/s）。
 			void SetCornerSpeed(float speed) noexcept;
+			// 壁の端で止まる位置の余裕（ワールド単位）。体の前後の広がりへ足す。正なら端の手前で止まり、負なら端へ寄る（体が端から出る）。
+			// 0なら、見た目の体が全部壁の陰に入るぎりぎりの所で止まる。
+			void SetEdgeMargin(float margin) noexcept;
+			float GetEdgeMargin() const noexcept { return m_edgeMargin; }
 			// 見た目の人型。体が壁の陰に入るかを、その広がりでも確かめる。同じGameObjectが所有する（nullptrなら当たり判定の円だけ）。
 			void SetFigure(const CharacterFigure* figure) noexcept { m_figure = figure; }
 			// 主人公を追うカメラ。カメラのLateUpdateは主人公より先に走るので、LateUpdateで位置を直した時に追従し直させる。
@@ -125,6 +129,7 @@ namespace Game {
 			float m_leanOutDistance = 0.0f;
 			// 角の回り込み。押し続けた時間、途中か、通る道（今の位置→角の外→回った先）と進んだ距離。
 			float m_cornerSpeed = 180.0f;
+			float m_edgeMargin = 0.0f;	// 壁の端で止まる位置の余裕。体の前後の広がりへ足す
 			float m_cornerPushTimer = 0.0f;
 			bool m_isTurningCorner = false;
 			Engine::Vector3 m_cornerPath[3] = { Engine::Vector3::Zero, Engine::Vector3::Zero, Engine::Vector3::Zero };
