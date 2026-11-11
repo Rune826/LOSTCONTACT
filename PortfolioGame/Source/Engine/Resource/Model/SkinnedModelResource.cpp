@@ -59,31 +59,6 @@ namespace Engine {
 					CollectBones(node->mChildren[childIndex], index, bones, indices);
 				}
 			}
-
-			// 材質の画像を、モデルと同じフォルダの Textures/ → モデルと同じフォルダ の順に、同じファイル名で探す。
-			// モデルファイルに書かれているのは作った環境でのパスなので、ファイル名だけを使う。
-			std::filesystem::path FindTextureFile(
-				const std::filesystem::path& modelDirectory,
-				const aiString& texturePath)
-			{
-				std::string name = texturePath.C_Str();
-				std::replace(name.begin(), name.end(), '\\', '/');
-				const std::filesystem::path fileName = std::filesystem::path(name).filename();
-				if (fileName.empty()) {
-					return {};
-				}
-
-				std::error_code error;
-				const std::filesystem::path inTextures = modelDirectory / "Textures" / fileName;
-				if (std::filesystem::exists(inTextures, error)) {
-					return inTextures;
-				}
-				const std::filesystem::path beside = modelDirectory / fileName;
-				if (std::filesystem::exists(beside, error)) {
-					return beside;
-				}
-				return {};
-			}
 		}
 
 		bool SkinnedModelResource::Load(const std::filesystem::path& filePath)
@@ -148,7 +123,7 @@ namespace Engine {
 				if (sourceMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) != AI_SUCCESS) {
 					continue;
 				}
-				const std::filesystem::path textureFile = FindTextureFile(modelDirectory, texturePath);
+				const std::filesystem::path textureFile = AssimpConvert::FindTextureFile(modelDirectory, texturePath);
 				if (textureFile.empty()) {
 					LogWarning(std::string("スキンモデルの材質の画像が見つかりません（Textures/ に置く）: ") + texturePath.C_Str());
 					continue;

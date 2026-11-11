@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,8 @@
 
 namespace Engine {
 	namespace Resource {
+		class TextureResource;
+
 		// GPUへ送る静的モデル用の頂点データ。
 		// std::stringなどはGPUで扱えないため、数値データだけを持たせる。
 		struct ModelVertex {
@@ -69,6 +72,9 @@ namespace Engine {
 
 			// 範囲外の場合は、必ず存在する既定マテリアルを返す。
 			const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept;
+			// 材質の色の画像。モデルファイルの材質が画像を指していて、モデルと同じフォルダの Textures/（またはモデルと同じフォルダ）に
+			// 同じ名前のファイルがあった時だけ入る。無ければnullptr。部品ごとに違う画像を貼ったモデル（モジュール式のキットなど）で使う。
+			const std::shared_ptr<TextureResource>& GetDiffuseTexture(uint32_t materialIndex) const noexcept;
 
 		private:
 			// 頂点・インデックスから変更しないGPU Bufferを作り、メッシュとして追加する。失敗時はm_lastErrorを設定する。
@@ -82,6 +88,7 @@ namespace Engine {
 			std::string m_lastError;			// 最後に発生したエラーの内容
 			std::vector<ModelMesh> m_meshes;	// モデルのメッシュ情報
 			std::vector<MaterialResource> m_materials;	// モデルのマテリアル情報
+			std::vector<std::shared_ptr<TextureResource>> m_diffuseTextures;	// 材質ごとの色の画像（無ければnullptr）。m_materialsと同じ並び
 			ModelBounds m_bounds;				// 全メッシュを包むローカル境界
 			bool m_hasBounds = false;
 		};

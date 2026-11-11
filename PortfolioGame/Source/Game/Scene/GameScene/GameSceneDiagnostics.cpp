@@ -3,8 +3,11 @@
 // 遊ぶための組み立て（GameScene.cpp）と分けておく。どれも組み立てた物を全て参照するので、OnBuildの最後に作る。
 #include "GameScene.h"
 
+#include <cwchar>
 #include <memory>
 #include <utility>
+
+#include <Windows.h>
 
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../Component/CharacterFigure/CharacterFigure.h"
@@ -35,6 +38,18 @@ namespace Game {
 			constexpr float PreviewRight = 50.0f;		// 主人公の開始位置から右（+X）への、1体目までの距離
 			constexpr float PreviewSpacing = 55.0f;		// 並べる間隔
 			constexpr float PreviewSecondsPerClip = 3.0f;
+
+			// SFのモジュールキットの確認（--kitpreview）。ステージの外の離れた所に小部屋を組み、主人公をその中へ置く。
+			constexpr const wchar_t* KitPreviewArgument = L"--kitpreview";
+			const Engine::Vector3 KitPreviewOrigin(-1500.0f, 0.0f, 300.0f);
+			// 小部屋の中心から、主人公を置く所まで（南の開いた側の少し内側）。
+			const Engine::Vector3 KitPreviewPlayerOffset(0.0f, Prefab::PlayerStartHeight, -150.0f);
+
+			bool IsKitPreviewRequested() noexcept
+			{
+				const wchar_t* commandLine = GetCommandLineW();
+				return commandLine && std::wcsstr(commandLine, KitPreviewArgument) != nullptr;
+			}
 		}
 
 		void GameScene::InstallDiagnostics(const StageParts& parts)
@@ -43,6 +58,15 @@ namespace Game {
 			using Engine::Component::Transform;
 			auto* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
+
+			// --kitpreview 付きで起動した時は、SFのモジュールキットで組んだ小部屋をステージの外に置き、主人公をその中へ動かす。
+			// 見るだけの物で、エディタ（F1）も使える。ステージの配置（マップ）は変えない。
+			if (IsKitPreviewRequested()) {
+				for (auto& object : Prefab::CreateSciFiKitTrialRoom(KitPreviewOrigin)) {
+					Own(std::move(object));
+				}
+				playerTransform->SetPosition(KitPreviewOrigin + KitPreviewPlayerOffset);
+			}
 
 			// --charpreview 付きで起動した時は、骨で動かすモデルを主人公の前に並べ、モーションを順に再生する。
 			// 見るだけの物で、ほかの診断とも同時に置ける。主人公・鬼の見た目は変えない。

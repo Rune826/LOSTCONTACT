@@ -9,7 +9,11 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
+#include "AssimpConvert.h"
+#include "../Texture/TextureResource.h"
+#include "../../Manager/TextureManager/TextureManager.h"
 #include "../../Renderer/Renderer.h"
+#include "../../Utility/Debug.h"
 
 namespace Engine {
 	namespace Resource {
@@ -78,6 +82,7 @@ namespace Engine {
 			}
 
 			// Assimpのマテリアル色をRenderer用の形式へ変換する。
+			const std::filesystem::path modelDirectory = m_filePath.parent_path();
 			m_materials.reserve(scene->mNumMaterials > 0 ? scene->mNumMaterials : 1);
 			for (unsigned int materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex) {
 				const aiMaterial* sourceMaterial = scene->mMaterials[materialIndex];
@@ -107,11 +112,29 @@ namespace Engine {
 					material.SetShininess(shininess);
 				}
 
+				// 材質が色の画像を指していて、そのファイルが Textures/ にあれば読み込む。
+				// 見つからない時は、材質の色だけで描く（画像を同梱していないモデルもあるので、知らせない）。
+				// 材質の拡散色はここでは変えない（TextureRendererの画像を貼る今までのモデルの見た目を変えないため。
+				// 材質の画像を貼る時に白にするのは、ModelRenderer::Draw）。
+				std::shared_ptr<TextureResource> texture;
+				aiString texturePath;
+				if (sourceMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) == AI_SUCCESS) {
+					const std::filesystem::path textureFile = AssimpConvert::FindTextureFile(modelDirectory, texturePath);
+					if (!textureFile.empty()) {
+						texture = Manager::TextureManager::Instance().Load(textureFile);
+						if (!texture) {
+							LogWarning("モデルの材質の画像を読み込めません: " + Manager::TextureManager::Instance().GetLastError());
+						}
+					}
+				}
+
 				m_materials.push_back(material);
+				m_diffuseTextures.push_back(std::move(texture));
 			}
 
 			if (m_materials.empty()) {
 				m_materials.emplace_back();
+				m_diffuseTextures.emplace_back();
 			}
 
 			const float largestValue = (std::numeric_limits<float>::max)();
@@ -316,8 +339,18 @@ namespace Engine {
 			// ModelMesh内のComPtrがvector破棄と同時にGPU Buffer参照を解放する。
 			m_meshes.clear();
 			m_materials.clear();
+			m_diffuseTextures.clear();
 			m_bounds = {};
 			m_hasBounds = false;
+		}
+
+		const std::shared_ptr<TextureResource>& ModelResource::GetDiffuseTexture(uint32_t materialIndex) const noexcept
+		{
+			if (materialIndex < m_diffuseTextures.size()) {
+				return m_diffuseTextures[materialIndex];
+			}
+			static const std::shared_ptr<TextureResource> noTexture;
+			return noTexture;
 		}
 
 		const MaterialResource& ModelResource::GetMaterial(uint32_t materialIndex) const noexcept

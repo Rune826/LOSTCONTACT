@@ -48,6 +48,11 @@ namespace Game {
 			float goalHalfSize,
 			const std::vector<Game::Component::EnemyController*>& enemies);
 
+		// SFのモジュールキット（Assets/Stage/SciFiKit。Quaternius Modular Sci-Fi MegaKit、CC0）の確認用の小部屋（--kitpreview）。
+		// originを床の中心にして、3×3マス（1マス150）の部屋を組む。南（-Z）の壁は置かず、そこから中を見られる。
+		// 床の当たり判定だけ持つ（壁は見た目だけ）。名前と種類は付けないので、保存もヒエラルキーへの表示もされない。
+		std::vector<std::unique_ptr<Engine::GameObject>> CreateSciFiKitTrialRoom(const Engine::Vector3& origin);
+
 #ifdef _DEBUG
 		// 自己検証で使う灰色の箱。床の下へ退かして作り、自己検証が使う時だけ所定の位置へ動かす。名前と種類は付けない。
 		// 低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）。

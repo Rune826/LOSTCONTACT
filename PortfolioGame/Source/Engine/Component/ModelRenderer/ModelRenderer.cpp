@@ -14,6 +14,7 @@
 #include "../../Resource/Material/MaterialResource.h"
 #include "../../Resource/Model/ModelResource.h"
 #include "../../Resource/Shader/ShaderResource.h"
+#include "../../Resource/Texture/TextureResource.h"
 #include "../../Utility/Debug.h"
 #include "../../Utility/FrameProfiler.h"
 
@@ -91,9 +92,10 @@ namespace Engine {
 			TextureRenderer* textureRenderer = m_owner
 				? m_owner->GetComponent<TextureRenderer>()
 				: nullptr;
-			const bool textureEnabled =
+			// TextureRendererの画像は、モデル全体に貼る（材質ごとの画像より優先する）。
+			const bool hasOverrideTexture =
 				textureRenderer && textureRenderer->IsActive() && textureRenderer->Bind(0);
-			if (!textureEnabled) {
+			if (!hasOverrideTexture) {
 				TextureRenderer::Unbind(0);
 			}
 
@@ -108,6 +110,23 @@ namespace Engine {
 				// メッシュの材質へテクスチャ使用状態を反映してから描画する。
 				Resource::MaterialData material =
 					m_model->GetMaterial(mesh.MaterialIndex).GetData();
+				// TextureRendererが無ければ、モデルが材質ごとに持つ画像を貼る（部品ごとに違う画像を使うキットのモデル）。
+				// どちらも無ければ、材質の色だけで描く。
+				bool textureEnabled = hasOverrideTexture;
+				if (!hasOverrideTexture) {
+					const std::shared_ptr<Resource::TextureResource>& texture =
+						m_model->GetDiffuseTexture(mesh.MaterialIndex);
+					textureEnabled = texture && texture->Bind(0);
+					if (!textureEnabled) {
+						TextureRenderer::Unbind(0);
+					}
+					else {
+						// 材質の画像の色をそのまま出す（材質の拡散色を掛けない。スキンモデルと同じ扱い）。
+						material.Diffuse.x = 1.0f;
+						material.Diffuse.y = 1.0f;
+						material.Diffuse.z = 1.0f;
+					}
+				}
 				material.TextureEnabled = textureEnabled ? 1 : 0;
 				// 個体の拡散色が指定されていれば、RGBだけを置き換える。
 				if (m_hasDiffuseColorOverride) {

@@ -1,15 +1,18 @@
 ﻿#pragma once
 
+#include <algorithm>
 #include <filesystem>
+#include <string>
 #include <system_error>
 
 #include <assimp/matrix4x4.h>
 #include <assimp/quaternion.h>
+#include <assimp/types.h>
 #include <assimp/vector3.h>
 
 #include "../../Utility/CommonTypes.h"
 
-// Assimpの型をEngineの型へ直す、読み込み処理（スキンモデル・アニメーション）だけが使う補助。
+// Assimpの型をEngineの型へ直す、読み込み処理（モデル・スキンモデル・アニメーション）だけが使う補助。
 // このヘッダーはAssimpのヘッダーを引き込むので、読み込みを行うcppからだけインクルードする。
 namespace Engine {
 	namespace Resource {
@@ -50,6 +53,31 @@ namespace Engine {
 					if (std::filesystem::exists(projectRelativePath, error)) {
 						return projectRelativePath;
 					}
+				}
+				return {};
+			}
+
+			// 材質の画像を、モデルと同じフォルダの Textures/ → モデルと同じフォルダ の順に、同じファイル名で探す。
+			// モデルファイルに書かれているのは作った環境でのパスなので、ファイル名だけを使う。見つからなければ空のパスを返す。
+			inline std::filesystem::path FindTextureFile(
+				const std::filesystem::path& modelDirectory,
+				const aiString& texturePath)
+			{
+				std::string name = texturePath.C_Str();
+				std::replace(name.begin(), name.end(), '\\', '/');
+				const std::filesystem::path fileName = std::filesystem::path(name).filename();
+				if (fileName.empty()) {
+					return {};
+				}
+
+				std::error_code error;
+				const std::filesystem::path inTextures = modelDirectory / "Textures" / fileName;
+				if (std::filesystem::exists(inTextures, error)) {
+					return inTextures;
+				}
+				const std::filesystem::path beside = modelDirectory / fileName;
+				if (std::filesystem::exists(beside, error)) {
+					return beside;
 				}
 				return {};
 			}
