@@ -473,12 +473,17 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## ModelResource（`Source/Engine/Resource/Model/` — 89 / 333 行）
+## ModelResource（`Source/Engine/Resource/Model/` — 96 / 366 行）
 
 - **役割**: Assimp で静的モデルを読み込み、描画用 GPU バッファ（VB / IB）・マテリアル配列・
   ローカル境界を保持する。GameObject の位置・透明度・テクスチャなど個体の状態は持たない。
   `CreateFromMeshData(name, vertices, indices)` は、プログラムで作った三角形リストから既定マテリアル 1 つのモデルを作る
   （インデックスが頂点数を超える・3 の倍数でない時は失敗）。GPU バッファの作成はファイルからの読み込みと同じ `AddMesh` を通る。
+- **材質ごとの色の画像**（`GetDiffuseTexture(materialIndex)`）: モデルファイルの材質が色の画像を指していて、
+  モデルと同じフォルダの `Textures/`（無ければモデルと同じフォルダ）に同じファイル名の画像があれば、`TextureManager` で読み込んで材質ごとに持つ
+  （探し方はスキンモデルと同じ `AssimpConvert::FindTextureFile`。ファイルに書かれたパスは作った環境の物なので、ファイル名だけを使う）。
+  見つからない材質は `nullptr` で、知らせない（画像を同梱していないモデルもある）。材質の拡散色は変えない。
+  部品ごとに違う画像を貼ったモデル（SF のモジュールキットは 1 つの部品に 2〜3 枚）のために足した。
 - **データ構造**
 
   ```cpp

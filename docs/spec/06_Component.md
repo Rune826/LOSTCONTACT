@@ -69,7 +69,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 
 ---
 
-## ModelRenderer（`Component/ModelRenderer/` — 127 / 362 行）
+## ModelRenderer（`Component/ModelRenderer/` — 127 / 405 行）
 
 - **役割**: 共有 `ModelResource` を、所有 `GameObject` の Transform に合わせて描画する。
   既定では Engine 内蔵の標準シェーダー（平行光源付きの `ModelLit`）を使い、透明度や演出パラメータなど**個体固有の状態だけ**を持つ。
@@ -123,6 +123,9 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    Component の追加順に描画結果が左右されないようにするため（`GetComponent` が
    `dynamic_cast` の線形検索であることを承知の上での判断）。
    テクスチャが無ければ `TextureRenderer::Unbind(0)` で前の物体のテクスチャを消す。
+   **`TextureRenderer` が無い（または無効な）時は、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）をメッシュごとに貼る。**
+   その時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。どちらも無ければ材質の色だけで描く。
+   `TextureRenderer` の画像が優先なので、今までのモデル（1 枚の画像を全体に貼る Kenney のキットなど）の見た目は変わらない。
 4. メッシュごとのループ（`ModelRenderer.cpp:101-121`）
    - `IASetVertexBuffers`（stride = `sizeof(ModelVertex)` = 32）
    - `IASetIndexBuffer(DXGI_FORMAT_R32_UINT)`
