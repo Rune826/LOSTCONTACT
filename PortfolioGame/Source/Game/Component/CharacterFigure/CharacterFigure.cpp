@@ -36,6 +36,12 @@ namespace Game {
 			// 再生の速さの範囲。実際の速さがモーションの自然な速さと大きく違っても、止まって見えたり早回しになり過ぎたりしないようにする。
 			constexpr float MinPlaybackSpeed = 0.25f;
 			constexpr float MaxPlaybackSpeed = 3.0f;
+			// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数。
+			constexpr float CoverTurnSeconds = 0.2f;
+			// モデルの座標（左手座標系へ直した後）での向き。体の前は-Z、体の右は-X、体の左は+X。
+			const Engine::Vector3 ModelForward(0.0f, 0.0f, -1.0f);
+			const Engine::Vector3 ModelRight(-1.0f, 0.0f, 0.0f);
+			const Engine::Vector3 ModelLeft(1.0f, 0.0f, 0.0f);
 			// 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
 			// 影は床（Y=0）と重ならないよう、少しだけ浮かせる。
@@ -139,7 +145,12 @@ namespace Game {
 		Engine::Matrix4x4 CharacterFigure::MakeModelOffset() const noexcept
 		{
 			// Mixamoのモデルは左手座標系へ直すと-Zを向くので、GameObjectの前（+Z）を向くよう半回転させる。
-			return Engine::Matrix4x4::CreateScale(m_scale) * Engine::Matrix4x4::CreateRotationY(Engine::PI);
+			// 背中を壁に付けている間は、さらに壁と反対の向きへ回し（Transformは壁に沿って進む向きのまま）、壁の方へ寄せる。
+			// 壁はTransformから見て横（右が+X）にある。回した角度の符号が壁の側を表すので、同じ割合で横へずらす。
+			const float wallSide = -m_coverYaw / (0.5f * Engine::PI);
+			return Engine::Matrix4x4::CreateScale(m_scale) *
+				Engine::Matrix4x4::CreateRotationY(Engine::PI + m_coverYaw) *
+				Engine::Matrix4x4::CreateTranslation(wallSide * m_coverWallShift, 0.0f, 0.0f);
 		}
 
 		void CharacterFigure::LateUpdate(float deltaTime)
@@ -159,7 +170,13 @@ namespace Game {
 			m_previousPosition = position;
 			m_hasPreviousPosition = true;
 			const float speed = distance / deltaTime;
-			m_smoothedSpeed += (speed - m_smoothedSpeed) * (1.0f - std::exp(-deltaTime / SpeedSmoothingSeconds));
+			if (m_smoothedSpeed <= MovingSpeedThreshold && speed > MovingSpeedThreshold) {
+				// 動き出した瞬間は、均さずに今の速さから始める。0から均すと、追いつくまでの間だけ再生が遅くなり、足が滑る。
+				m_smoothedSpeed = speed;
+			}
+			else {
+				m_smoothedSpeed += (speed - m_smoothedSpeed) * (1.0f - std::exp(-deltaTime / SpeedSmoothingSeconds));
+			}
 
 			const MotionTargets targets = ReadTargets(speed);
 			const float step = deltaTime / (std::max)(m_tuning.BlendSeconds, 0.001f);
@@ -168,7 +185,8 @@ namespace Game {
 
 			// 全身のモーション。歩き・走りは、モーションの自然な速さと実際の速さの比で再生の速さを決める（足を滑らせない）。
 			bool isLocomotion = false;
-			const Clip& baseClip = SelectBaseClip(targets, isLocomotion);
+			bool isCoverPose = false;
+			const Clip& baseClip = SelectBaseClip(targets, isLocomotion, isCoverPose);
 			Animator::PlayOptions options;
 			options.FadeSeconds = m_tuning.BlendSeconds;
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
@@ -181,7 +199,18 @@ namespace Game {
 			}
 			m_animator->Play(baseClip, options);
 
-			// 重ねるモーションの強さ。カバー中は立ちへしゃがみ待機を少し混ぜて腰を落とし、構え中は上半身を構えのモーションにする。
+			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
+			// 壁の側は連続した値なので、カバーの中で向きを変える途中（壁の外を向いている時）は0を通り、体が一瞬で裏返らない。
+			const float targetYaw = isCoverPose ? -0.5f * Engine::PI * targets.WallSide : 0.0f;
+			m_coverYaw = Approach(m_coverYaw, targetYaw, deltaTime / CoverTurnSeconds * 0.5f * Engine::PI);
+			// 当たり判定の円は壁に付いているが、背中を付けた体の一番後ろは円の縁より内側にあるので、その差だけ壁へ寄せる。
+			// 立ちとしゃがみで差が違うので、姿勢が変わった時は同じ時間をかけて変える。
+			const float backDepth = targets.IsCrouching ? m_coverCrouchBackDepth : m_coverStandBackDepth;
+			const float targetShift = isCoverPose ? (std::max)(0.0f, m_bodyRadius - backDepth) : m_coverWallShift;
+			m_coverWallShift = Approach(m_coverWallShift, targetShift, deltaTime / CoverTurnSeconds * m_bodyRadius);
+			m_model->SetModelOffset(MakeModelOffset());
+
+			// 重ねるモーションの強さ。高い壁に沿って動く間は立ちへしゃがみ待機を少し混ぜて腰を落とし、構え中は上半身を構えのモーションにする。
 			if (m_coverLayer >= 0) {
 				m_animator->SetLayerWeight(m_coverLayer, m_cover * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
 			}
@@ -215,8 +244,20 @@ namespace Game {
 				targets.IsRunning = m_player->IsRunning();
 				targets.IsMoving = moving;
 				targets.Aim = m_player->IsAiming() ? 1.0f : 0.0f;
-				// 低い物陰ではもともとしゃがんでいる。構え中は腰を落とさず、立って（または低い物陰から立ち上がって）狙う。
-				targets.Cover = m_player->IsInCover() && !targets.IsCrouching && !m_player->IsAiming() ? 1.0f : 0.0f;
+				// 構え中はカバーの姿勢をやめ、立って（または低い物陰から立ち上がって）狙う。
+				targets.IsInCover = m_player->IsInCover() && !m_player->IsAiming();
+				if (targets.IsInCover && m_transform) {
+					// 壁が体の右（+1）か左（-1）か。体の右は、正面(+Z)を回した向きから求める（PlayerCoverと同じ）。
+					const Engine::Vector3 forward =
+						Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+					const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
+					targets.WallSide = std::clamp((-m_player->GetCoverNormal()).Dot(right), -1.0f, 1.0f);
+				}
+				// 高い壁のカバーでは腰を落とす。止まっていて背中を付けるモーションがあれば、そちらが腰を落とした姿勢なので混ぜない。
+				// 低い物陰ではもともとしゃがんでいる。
+				const bool hasCoverPose =
+					!targets.IsMoving && SelectCoverClip(targets.IsCrouching, targets.WallSide >= 0.0f) != nullptr;
+				targets.Cover = targets.IsInCover && !targets.IsCrouching && !hasCoverPose ? 1.0f : 0.0f;
 			}
 			else if (m_enemy) {
 				targets.IsSleeping = m_enemy->IsSleeping();
@@ -226,12 +267,30 @@ namespace Game {
 			return targets;
 		}
 
+		const CharacterFigure::Clip& CharacterFigure::SelectCoverClip(bool crouching, bool wallOnRight) const noexcept
+		{
+			// 壁が体の右にある時は、体を左へ向けて背中を付け、右（進む向き）へ顔を向ける。左にある時はその逆。
+			if (crouching) {
+				return wallOnRight ? m_clips.CoverCrouchRight : m_clips.CoverCrouchLeft;
+			}
+			return wallOnRight ? m_clips.CoverStandRight : m_clips.CoverStandLeft;
+		}
+
 		const CharacterFigure::Clip& CharacterFigure::SelectBaseClip(
-			const MotionTargets& targets, bool& outIsLocomotion) const noexcept
+			const MotionTargets& targets, bool& outIsLocomotion, bool& outIsCoverPose) const noexcept
 		{
 			outIsLocomotion = false;
+			outIsCoverPose = false;
 			if (targets.IsSleeping) {
 				return m_clips.Sleep ? m_clips.Sleep : m_clips.Idle;
+			}
+			// カバーで止まっている間は、背中を壁に付けた姿勢にする。壁に沿って動く間は、進む向きを向いて歩く（下の通常の選び方）。
+			if (targets.IsInCover && !targets.IsMoving) {
+				const Clip& coverClip = SelectCoverClip(targets.IsCrouching, targets.WallSide >= 0.0f);
+				if (coverClip) {
+					outIsCoverPose = true;
+					return coverClip;
+				}
 			}
 			if (targets.IsCrouching) {
 				if (targets.IsMoving && m_clips.CrouchWalk) {
@@ -300,10 +359,10 @@ namespace Game {
 
 		void CharacterFigure::MeasureCoverExtents()
 		{
-			// 止まっている姿勢（待機・しゃがみ待機）の骨の位置から、体の前後の一番遠い所を測る。
-			// モデルは-Zが前。手足の先まで、すべての骨を見る。
+			// 止まっている姿勢の骨の位置から、壁に沿って進む向きの前後の一番遠い所を測る。手足の先まで、すべての骨を見る。
+			// frontは、その姿勢で「進む向き」になるモデルの座標での向き。
 			const std::size_t boneCount = m_model->GetModel()->GetBones().size();
-			const auto measure = [&](const Clip& clip) {
+			const auto measure = [&](const Clip& clip, const Engine::Vector3& front) {
 				Animator::PlayOptions immediate;
 				immediate.FadeSeconds = 0.0f;
 				immediate.Restart = true;
@@ -311,25 +370,67 @@ namespace Game {
 				m_animator->Evaluate();
 				CoverExtent extent;
 				for (std::size_t bone = 0; bone < boneCount; ++bone) {
-					const float z = m_animator->GetBoneModelMatrix(static_cast<int>(bone)).Translation().z;
-					extent.Front = (std::max)(extent.Front, -z);
-					extent.Back = (std::max)(extent.Back, z);
+					const float along = m_animator->GetBoneModelMatrix(static_cast<int>(bone)).Translation().Dot(front);
+					extent.Front = (std::max)(extent.Front, along);
+					extent.Back = (std::max)(extent.Back, -along);
 				}
 				extent.Front = extent.Front * m_scale + BodyThickness;
 				extent.Back = extent.Back * m_scale + BodyThickness;
 				return extent;
 			};
-			m_standExtent = measure(m_clips.Idle);
-			m_crouchExtent = m_clips.CrouchIdle ? measure(m_clips.CrouchIdle) : m_standExtent;
+			// 直前にmeasureした姿勢のまま、体の一番後ろ（背中を付けた時に壁の側になる所）までの距離を測る。
+			const auto measureBackDepth = [&]() {
+				float depth = 0.0f;
+				for (std::size_t bone = 0; bone < boneCount; ++bone) {
+					depth = (std::max)(depth,
+						-m_animator->GetBoneModelMatrix(static_cast<int>(bone)).Translation().Dot(ModelForward));
+				}
+				return depth * m_scale + BodyThickness;
+			};
+			// 進む向きを向いて立つ・しゃがむ姿勢は、体の前が進む向き。
+			m_standExtent = measure(m_clips.Idle, ModelForward);
+			m_crouchExtent = m_clips.CrouchIdle ? measure(m_clips.CrouchIdle, ModelForward) : m_standExtent;
+			// 背中を壁に付けた姿勢は、顔を向けた側（右を向くモーションなら体の右）が進む向き。
+			// 左右のモーションは鏡写しなので、ある方を1つ測れば足りる。
+			if (m_clips.CoverStandRight) {
+				m_coverStandExtent = measure(m_clips.CoverStandRight, ModelRight);
+				m_hasCoverStandExtent = true;
+			}
+			else if (m_clips.CoverStandLeft) {
+				m_coverStandExtent = measure(m_clips.CoverStandLeft, ModelLeft);
+				m_hasCoverStandExtent = true;
+			}
+			if (m_hasCoverStandExtent) {
+				m_coverStandBackDepth = measureBackDepth();
+			}
+			if (m_clips.CoverCrouchRight) {
+				m_coverCrouchExtent = measure(m_clips.CoverCrouchRight, ModelRight);
+				m_hasCoverCrouchExtent = true;
+			}
+			else if (m_clips.CoverCrouchLeft) {
+				m_coverCrouchExtent = measure(m_clips.CoverCrouchLeft, ModelLeft);
+				m_hasCoverCrouchExtent = true;
+			}
+			if (m_hasCoverCrouchExtent) {
+				m_coverCrouchBackDepth = measureBackDepth();
+			}
 		}
 
 		CharacterFigure::CoverExtent CharacterFigure::GetCoverExtent(bool wallOnRight, bool crouching) const noexcept
 		{
-			(void)wallOnRight;	// モーションは壁の側で姿勢を変えないので、左右で同じ
+			// 止まると背中を壁に付ける。そのモーションがある側は、その姿勢の広がりを返す（左右は鏡写しなので同じ値）。
+			if (SelectCoverClip(crouching, wallOnRight)) {
+				if (crouching && m_hasCoverCrouchExtent) {
+					return m_coverCrouchExtent;
+				}
+				if (!crouching && m_hasCoverStandExtent) {
+					return m_coverStandExtent;
+				}
+			}
 			if (crouching) {
 				return m_crouchExtent;
 			}
-			// 高い壁では、立ちへしゃがみ待機を混ぜて腰を落としている。広がりも同じ割合で混ぜる。
+			// 背中を付けるモーションが無い高い壁では、立ちへしゃがみ待機を混ぜて腰を落としている。広がりも同じ割合で混ぜる。
 			const float depth = std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f);
 			return {
 				m_standExtent.Front + (m_crouchExtent.Front - m_standExtent.Front) * depth,

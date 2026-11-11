@@ -79,6 +79,11 @@ namespace Game {
 				const char* CrouchWalk = nullptr;
 				const char* Aim = nullptr;
 				const char* Sleep = nullptr;
+				// カバーで止まった時の、背中を壁に付けた姿勢。Left・Rightは顔を向ける向き。
+				const char* CoverStandLeft = nullptr;
+				const char* CoverStandRight = nullptr;
+				const char* CoverCrouchLeft = nullptr;
+				const char* CoverCrouchRight = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -88,13 +93,17 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Crouch Idle.fbx",
 				"Assets/Characters/AlienSoldier/Crouch Walking.fbx",
 				"Assets/Characters/AlienSoldier/Pistol Idle.fbx",
-				nullptr };
-			// 追跡の走りは、追跡の速さ（毎秒70）に近い Rifle Run (1) を使う（(2) は自然な速さが約2倍で、遅回しになり過ぎる）。
+				nullptr,
+				"Assets/Characters/AlienSoldier/Cover Stand Look Left.fbx",
+				"Assets/Characters/AlienSoldier/Cover Stand Look Right.fbx",
+				"Assets/Characters/AlienSoldier/Cover Crouch Look Left.fbx",
+				"Assets/Characters/AlienSoldier/Cover Crouch Look Right.fbx" };
+			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
 				"Assets/Characters/GasMask/Rifle Idle.fbx",
 				"Assets/Characters/GasMask/Walk With Rifle.fbx",
-				"Assets/Characters/GasMask/Rifle Run (1).fbx",
+				"Assets/Characters/GasMask/Rifle Run Slow.fbx",
 				nullptr,
 				nullptr,
 				nullptr,
@@ -173,6 +182,10 @@ namespace Game {
 				clips.CrouchWalk = LoadMotion(assets.CrouchWalk, false);
 				clips.Aim = LoadMotion(assets.Aim, false);
 				clips.Sleep = LoadMotion(assets.Sleep, false);
+				clips.CoverStandLeft = LoadMotion(assets.CoverStandLeft, false);
+				clips.CoverStandRight = LoadMotion(assets.CoverStandRight, false);
+				clips.CoverCrouchLeft = LoadMotion(assets.CoverCrouchLeft, false);
+				clips.CoverCrouchRight = LoadMotion(assets.CoverCrouchRight, false);
 
 				ModelRenderer* shadow = nullptr;
 				if (auto shadowModel = GetShadowDiscModel()) {
@@ -192,6 +205,7 @@ namespace Game {
 				auto* figure = object.AddComponent<Game::Component::CharacterFigure>(
 					model, animator, shadow, weapon, std::move(clips), PlayerHeight);
 				figure->SetWeaponShape(Matrix4x4::CreateScale(WeaponSize / WeaponModelSize));
+				figure->SetBodyRadius(PlayerRadius);
 				return figure;
 			}
 		}

@@ -59,6 +59,11 @@ namespace Game {
 					"Assets/Characters/AlienSoldier/Running.fbx",
 					"Assets/Characters/AlienSoldier/Crouch Idle.fbx",
 					"Assets/Characters/AlienSoldier/Crouch Walking.fbx",
+					"Assets/Characters/AlienSoldier/Pistol Idle.fbx",
+					"Assets/Characters/AlienSoldier/Cover Stand Look Left.fbx",
+					"Assets/Characters/AlienSoldier/Cover Stand Look Right.fbx",
+					"Assets/Characters/AlienSoldier/Cover Crouch Look Left.fbx",
+					"Assets/Characters/AlienSoldier/Cover Crouch Look Right.fbx",
 				};
 				alien.SecondsPerClip = PreviewSecondsPerClip;
 
@@ -69,8 +74,9 @@ namespace Game {
 				guard.ClipPaths = {
 					"Assets/Characters/GasMask/Rifle Idle.fbx",
 					"Assets/Characters/GasMask/Walk With Rifle.fbx",
-					"Assets/Characters/GasMask/Rifle Run (1).fbx",
-					"Assets/Characters/GasMask/Rifle Run (2).fbx",
+					"Assets/Characters/GasMask/Rifle Run Slow.fbx",
+					"Assets/Characters/GasMask/Rifle Run Fast.fbx",
+					"Assets/Characters/GasMask/Sitting Dazed.fbx",
 				};
 				guard.SecondsPerClip = PreviewSecondsPerClip;
 
@@ -149,7 +155,11 @@ namespace Game {
 			// --perf 付きで起動した時（Debug・Releaseどちらでも）は、性能の計測を置く。自己検証・ステージの検査とは同時に行わない。
 			if (Game::Component::PerfProbe::IsRequested()) {
 				auto perfProbe = std::make_unique<GameObject>();
-				perfProbe->AddComponent<Game::Component::PerfProbe>(playerController);
+				std::vector<Game::Component::EnemyVision*> enemyVisions;
+				for (GameObject* enemy : parts.Enemies) {
+					enemyVisions.push_back(enemy->GetComponent<Game::Component::EnemyVision>());
+				}
+				perfProbe->AddComponent<Game::Component::PerfProbe>(playerController, std::move(enemyVisions));
 				m_diagnostics = Own(std::move(perfProbe));
 			}
 		}

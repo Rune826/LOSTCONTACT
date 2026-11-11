@@ -335,7 +335,7 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 			} });
 			// カバー。区画の間の壁の南（壁の面まで22.5）から北へ押し続ける。
-			m_cases.push_back({ "壁へ0.2秒押すとカバーに入り、肩を壁に付けて壁に沿った向きを向く", CaseKind::CoverEnter, [this]() {
+			m_cases.push_back({ "壁へ0.2秒押すとカバーに入り、背中を壁に付けて腰を落とし、Transformは壁に沿った向きを向く", CaseKind::CoverEnter, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });

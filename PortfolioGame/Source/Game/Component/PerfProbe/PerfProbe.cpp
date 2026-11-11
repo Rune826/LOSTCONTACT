@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <cwchar>
 #include <fstream>
+#include <utility>
 
+#include "../EnemyVision/EnemyVision.h"
 #include "../PlayerController/PlayerController.h"
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -22,7 +24,7 @@ namespace Game {
 			constexpr float WarmupSeconds = 2.0f;
 			constexpr float IdleSeconds = 10.0f;
 			constexpr float WalkSeconds = 10.0f;
-			// 歩く段階で、入力の向きが1周する秒数（歩き60で半径約38の円を描く）。
+			// 歩く段階で、入力の向きが1周する秒数（歩き90で半径約57の円を描く）。
 			constexpr float WalkCircleSeconds = 4.0f;
 
 			std::string Format(const char* format, double a, double b = 0.0, double c = 0.0)
@@ -39,8 +41,9 @@ namespace Game {
 			return commandLine && std::wcsstr(commandLine, PerfArgument) != nullptr;
 		}
 
-		PerfProbe::PerfProbe(PlayerController* playerControl) noexcept
-			: m_playerControl(playerControl)
+		PerfProbe::PerfProbe(PlayerController* playerControl, std::vector<EnemyVision*> enemyVisions) noexcept
+			: m_playerControl(playerControl),
+			m_enemyVisions(std::move(enemyVisions))
 		{
 		}
 
@@ -51,6 +54,13 @@ namespace Game {
 				SetActive(false);
 				return;
 			}
+			// 計測の途中で見つかって捕まると、操作が止まって「歩く」段階の負荷が変わってしまう。
+			// 鬼は巡回させたまま（足音を聞けば調べにも来る）、主人公だけを見えない扱いにする。
+			for (EnemyVision* vision : m_enemyVisions) {
+				if (vision) {
+					vision->SetTarget(nullptr);
+				}
+			}
 			// 手で触った入力を読まず、主人公は止まった入力から始める。
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			m_playerControl->SetScriptedInput(0.0f, 0.0f, false, true);
@@ -60,7 +70,7 @@ namespace Game {
 #else
 			m_lines.push_back("性能の計測（Releaseビルド）");
 #endif
-			m_lines.push_back("場所: 企画書のステージ。鬼3体は巡回、消音、手で触った入力は読まない");
+			m_lines.push_back("場所: 企画書のステージ。鬼3体は巡回（主人公は見えない扱い。足音は聞く）、消音、手で触った入力は読まない");
 			Engine::LogInfo("性能の計測を開始します。");
 		}
 
@@ -113,6 +123,7 @@ namespace Game {
 			Engine::FrameProfiler::Instance().StopRecording();
 			Engine::FrameProfiler::Instance().SetEnabled(false);
 			m_playerControl = nullptr;
+			m_enemyVisions.clear();
 		}
 
 		void PerfProbe::AppendSummary(const char* title)

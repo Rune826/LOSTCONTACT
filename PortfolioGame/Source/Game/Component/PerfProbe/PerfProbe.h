@@ -7,6 +7,7 @@
 
 namespace Game {
 	namespace Component {
+		class EnemyVision;
 		class PlayerController;
 
 		// 性能の計測（`--perf`。Debug・Releaseのどちらでも動く）。企画書のステージで、決まった操作をしながら
@@ -18,8 +19,8 @@ namespace Game {
 			// 起動引数に --perf があるか。
 			static bool IsRequested() noexcept;
 
-			// playerControlは主人公の操作。Sceneが所有し、このComponentより長く生存させる。
-			explicit PerfProbe(PlayerController* playerControl) noexcept;
+			// playerControlは主人公の操作、enemyVisionsは全ての鬼の視界。Sceneが所有し、このComponentより長く生存させる。
+			PerfProbe(PlayerController* playerControl, std::vector<EnemyVision*> enemyVisions) noexcept;
 
 			void Init() override;
 			void LateUpdate(float deltaTime) override;
@@ -38,6 +39,7 @@ namespace Game {
 			void Finish();
 
 			PlayerController* m_playerControl = nullptr;	// 所有権は持たない。
+			std::vector<EnemyVision*> m_enemyVisions;		// 所有権は持たない。
 			Phase m_phase = Phase::Warmup;
 			float m_phaseTime = 0.0f;
 			std::vector<std::string> m_lines;

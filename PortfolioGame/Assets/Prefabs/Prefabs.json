@@ -29,7 +29,7 @@
 				"maxVerticalDeltaTime": 0.033333335
 			},
 			"PlayerCover": { "reach": 12.0, "pushSeconds": 0.2, "maxAngle": 35.0, "sideSpeed": 60.0, "leanDistance": 32.0, "leanSeconds": 0.15, "cornerSpeed": 180.0 },
-			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3 },
+			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "weaponOffset": [0.0, 14.0, 4.0], "weaponPitch": 0.0, "weaponYaw": 0.0, "weaponRoll": 0.0 },
 			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.5, "runStepVolume": 1.0 },
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},

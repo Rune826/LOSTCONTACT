@@ -19,8 +19,10 @@ namespace Engine {
 		// 同じGameObjectのSkinnedModelRendererへ、アニメーションクリップから作った姿勢を毎フレーム渡すコンポーネント。
 		//  - クリップの切り替えは、切り替える直前の姿勢から新しいクリップへ、指定の秒数で混ぜる（クロスフェード）。
 		//  - レイヤーを足すと、指定した骨から先だけを別のクリップで上書きできる（歩きながら上半身だけ構える、など）。
-		// 位置は動かさない（Transformはゲーム側が動かす）。押し戻し後の状態で決めた動きを映すためLateUpdateで動くので、
-		// どのクリップを再生するか決めるComponentは、このComponentより先に追加する。
+		// 位置は動かさない（Transformはゲーム側が動かす）。押し戻し後の状態で決めた動きを映すためLateUpdateで動く。
+		// どのクリップを再生するかをLateUpdateで決めるComponentは、このComponentより先に追加すれば同じフレームに反映される。
+		// 後に追加すると切り替えが1フレーム遅れるが、そのフレームの骨の行列（GetBoneModelMatrix）を読める
+		// （手に物を持たせるComponentは、ずれないよう後に追加する）。
 		class Animator : public Component {
 		public:
 			struct PlayOptions {

@@ -33,7 +33,8 @@ namespace Game {
 			using Clip = std::shared_ptr<Engine::Resource::AnimationClipResource>;
 
 			// 状態ごとのモーション。Idleは必須。ほかは無ければ近いモーションで代用する
-			// （走り→歩き→待機、しゃがみ歩き→しゃがみ待機→待機、構え→腕はそのまま、眠り→待機のまま体を暗くする）。
+			// （走り→歩き→待機、しゃがみ歩き→しゃがみ待機→待機、構え→腕はそのまま、眠り→待機のまま体を暗くする、
+			//   カバーで止まった姿勢→立ちへしゃがみ待機を混ぜて腰を落とす）。
 			struct Clips {
 				Clip Idle;
 				Clip Walk;
@@ -42,6 +43,12 @@ namespace Game {
 				Clip CrouchWalk;
 				Clip Aim;	// 上半身だけに重ねる
 				Clip Sleep;
+				// カバーで止まっている時の、背中を壁に付けた姿勢（高い壁で立った姿勢と、低い物陰でしゃがんだ姿勢）。
+				// Left・Rightは顔を向ける（覗く）向き。壁が体の右にある時はRight、左にある時はLeftを使う。
+				Clip CoverStandLeft;
+				Clip CoverStandRight;
+				Clip CoverCrouchLeft;
+				Clip CoverCrouchRight;
 			};
 
 			// 調整値。ここの初期値の上から、保存データ（Assets/Prefabs/Prefabs.json）の値を読み込む。
@@ -49,7 +56,8 @@ namespace Game {
 			struct Tuning {
 				// 企画書「見た目（初版の値）」：約0.1秒で滑らかに混ぜる。
 				float BlendSeconds = 0.1f;
-				// カバー中（構えていない時）に腰を落とす深さ。立ちのモーションへ、しゃがみ待機をこの割合で混ぜる。
+				// 高い壁のカバーで、壁に沿って動いている間（と、背中を付けるモーションが無い時）に腰を落とす深さ。
+				// 立ちのモーションへ、しゃがみ待機をこの割合で混ぜる。
 				float CoverCrouchDepth = 0.3f;
 				// 右手の骨から見た、麻酔銃の位置（モデルの単位）と向き（ラジアン）。
 				Engine::Vector3 WeaponOffset = Engine::Vector3(0.0f, 14.0f, 4.0f);
@@ -85,13 +93,17 @@ namespace Game {
 			// 進まないモーション（待機など）は0。自己検証が、実際の速さと合っているかを確かめる。
 			float GetMotionGroundSpeed() const noexcept { return m_motionGroundSpeed; }
 			// カバーで落ち着いた姿勢（止まっていて構えていない）の見た目の体が、Transformの位置から
-			// 体の向きの前・後ろへどこまで出ているか（ワールド単位）。crouchingは低い物陰でしゃがんでいる時。
+			// Transformの向き（壁に沿って進む向き）の前・後ろへどこまで出ているか（ワールド単位）。crouchingは低い物陰でしゃがんでいる時。
 			// カバーで体が全部壁の陰に入る所を決める時に使う。姿勢が移り変わる途中の広がりは使わない（止まる位置が揺れないように）。
 			struct CoverExtent {
 				float Front = 0.0f;
 				float Back = 0.0f;
 			};
 			CoverExtent GetCoverExtent(bool wallOnRight, bool crouching) const noexcept;
+
+			// 体の当たり判定の半径（ワールド単位）。カバーで背中を壁に付ける時、見た目の体をこの円の縁（壁に付く所）まで寄せる。
+			// 渡さなければ寄せない。組み立てる時に渡す。
+			void SetBodyRadius(float radius) noexcept { m_bodyRadius = radius; }
 
 			// 麻酔銃のモデルを、モデルの単位での銃の形にする行列（箱のモデルを銃の大きさへ伸縮する）。組み立てる時に渡す。
 			void SetWeaponShape(const Engine::Matrix4x4& shape) noexcept { m_weaponShape = shape; }
@@ -106,13 +118,18 @@ namespace Game {
 				bool IsRunning = false;
 				bool IsCrouching = false;
 				bool IsSleeping = false;
+				bool IsInCover = false;	// カバー中で、構えていない
 				float Aim = 0.0f;
-				float Cover = 0.0f;
+				float Cover = 0.0f;		// 立ちへしゃがみ待機を混ぜて腰を落とす度合い
+				float WallSide = 0.0f;	// 壁が体の右（+1）か左（-1）か。向きを変える途中は間の値
 			};
 
 			MotionTargets ReadTargets(float horizontalSpeed) const noexcept;
 			// 状態に合った全身のモーションを選ぶ（無い物は代用する）。outIsLocomotionは、歩き・走りのように進むモーションか。
-			const Clip& SelectBaseClip(const MotionTargets& targets, bool& outIsLocomotion) const noexcept;
+			// outIsCoverPoseは、背中を壁に付けた姿勢のモーションを選んだか（体を壁と反対へ向ける）。
+			const Clip& SelectBaseClip(const MotionTargets& targets, bool& outIsLocomotion, bool& outIsCoverPose) const noexcept;
+			// カバーで止まっている時の、背中を壁に付けた姿勢のモーション。無ければ空。
+			const Clip& SelectCoverClip(bool crouching, bool wallOnRight) const noexcept;
 			// クリップが足を滑らせずに進む速さ（ワールド単位/秒、等倍で再生した時）。進まないクリップは0。
 			float GetNaturalSpeed(const Clip& clip) const noexcept;
 			void ApplyVisibility();
@@ -140,6 +157,11 @@ namespace Game {
 			// 重ねる度合い（0〜1）。目標へ一定の速さで近づけて、切り替えを滑らかにする。
 			float m_aim = 0.0f;
 			float m_cover = 0.0f;
+			// 見た目の体をTransformの向きから回している角度（ラジアン）。背中を壁に付ける時に、壁と反対を向ける。
+			float m_coverYaw = 0.0f;
+			// 背中を壁に付けた時に、見た目の体を壁の方へ寄せている距離（ワールド単位）。
+			float m_coverWallShift = 0.0f;
+			float m_bodyRadius = 0.0f;
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ
 			Engine::Matrix4x4 m_weaponShape = Engine::Matrix4x4::Identity;
 			Engine::Vector3 m_previousPosition = Engine::Vector3::Zero;
@@ -148,9 +170,17 @@ namespace Game {
 			bool m_isSleeping = false;
 			float m_headTopHeight = 0.0f;
 			float m_motionGroundSpeed = 0.0f;
-			// 待機・しゃがみ待機の姿勢の広がり。高い壁のカバーの広がりは、腰の深さでこの2つを混ぜて求める。
+			// 待機・しゃがみ待機の姿勢の広がり。背中を付けるモーションが無い時の高い壁のカバーの広がりは、腰の深さでこの2つを混ぜて求める。
 			CoverExtent m_standExtent;
 			CoverExtent m_crouchExtent;
+			// 背中を壁に付けた姿勢（立ち・しゃがみ）の、進む向きの前後の広がり。モーションが無ければ使わない。
+			CoverExtent m_coverStandExtent;
+			CoverExtent m_coverCrouchExtent;
+			bool m_hasCoverStandExtent = false;
+			bool m_hasCoverCrouchExtent = false;
+			// 背中を壁に付けた姿勢（立ち・しゃがみ）で、体の一番後ろ（壁の側）がTransformの位置からどこまで出ているか。
+			float m_coverStandBackDepth = 0.0f;
+			float m_coverCrouchBackDepth = 0.0f;
 		};
 	} // namespace Component
 } // namespace Game
