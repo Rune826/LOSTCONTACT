@@ -603,8 +603,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `AlienSoldier/Running.fbx` | 0.667 | 362.4 |
   | `AlienSoldier/Crouch Walking.fbx` | 1.167 | 146.4 |
   | `GasMask/Walk With Rifle.fbx` | 3.367 | 425.9 |
-  | `GasMask/Rifle Run (1).fbx` | 0.867 | 200.0 |
-  | `GasMask/Rifle Run (2).fbx` | 0.667 | 284.7 |
+  | `GasMask/Rifle Run Slow.fbx` | 0.867 | 200.0 |
+  | `GasMask/Rifle Run Fast.fbx` | 0.667 | 284.7 |
 
 ## ShaderResource（`Source/Engine/Resource/Shader/` — 48 / 240 行）
 
