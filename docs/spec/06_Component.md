@@ -186,7 +186,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - モデルの縮尺と向きは `SetModelOffset` で合わせ、`Transform` の Scale は 1 のままにする（当たり判定などへ影響させない）。
     Mixamo のモデルは左手座標系へ直すと -Z を向くので、`CreateScale(背丈 ÷ モデルの背丈) × CreateRotationY(π)` を渡す。
 
-## Animator（`Component/Animator/` — 113 / 326 行）
+## Animator（`Component/Animator/` — 143 / 419 行）
 
 - **役割**: 同じ `GameObject` の `SkinnedModelRenderer` へ、アニメーションクリップから作った姿勢を毎フレーム渡す。位置は動かさない。
 - **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
@@ -217,7 +217,14 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
     長い切り替えでは前の動きが止まって見える。途中で何度切り替えても、その時に見えている姿勢から始まるので姿勢は飛ばない。
   - `GetBoneModelMatrix` はモデルの座標（`ModelOffset` と `Transform` を掛ける前）。手に物を持たせる時は
     `骨の行列 × ModelOffset × Transform` でワールドの行列になる。
-  - 編集モード中は `LateUpdate` が呼ばれないので、姿勢は止まったまま描かれる。
+  - シーンエディタで止めている間は `LateUpdate` が呼ばれないので、姿勢は止まったまま描かれる。
+- **確かめ用の再生**（シーンエディタの「モーション」の窓。→ [13](13_シーンエディタと保存データ.md)）:
+  `BeginPreview(clip)` / `AdvancePreview(deltaTime, loop)` / `SetPreviewTime(seconds)` / `EndPreview()` / `IsPreviewing()` /
+  `GetPreviewClip()` / `GetPreviewTime()` / `SetPreviewFadeSeconds(seconds)`。
+  確かめている間は、専用のレイヤー（`m_preview`）1 つだけで全身の姿勢を作り、元のレイヤー（再生位置・切り替えの途中・重み）には触らない
+  （`Evaluate` が、確かめ中は元のレイヤーを飛ばす）。`BeginPreview` は、今見えている姿勢（`m_finalPose`）から `SetPreviewFadeSeconds` の秒数で混ぜて始める。
+  `EndPreview` で元のレイヤーの姿勢へ戻る。**ゲームが進むと（`LateUpdate` が呼ばれると）自動で終わる。**
+  エディタ用に `GetModel()` / `GetLayerCount()` / `GetTime(layer)` / `GetSpeed(layer)` も持つ。
 
 ## DebugRenderer（`Component/DebugRenderer/` — 60 / 433 行）
 

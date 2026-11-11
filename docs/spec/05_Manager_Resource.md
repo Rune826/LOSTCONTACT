@@ -207,12 +207,13 @@ flowchart LR
 
 ---
 
-## AnimationManager（`Source/Engine/Manager/AnimationManager/` — 48 / 65 行）
+## AnimationManager（`Source/Engine/Manager/AnimationManager/` — 52 / 77 行）
 
 - **役割**: 骨で動かすモデル（`SkinnedModelResource`）と、その動き（`AnimationClipResource`）を、ファイルパスをキーに共有する。
   同じキャラクターが何体いても、メッシュ・骨・キーの読み込みは 1 回で済む。
 - **公開 API**: `Instance()` / `LoadModel(path)` / `LoadClip(path)`（どちらも失敗時は `nullptr`、理由は `GetLastError()`）/
-  `Clear()` / `GetModelCount()` / `GetClipCount()`
+  `Clear()` / `GetModelCount()` / `GetClipCount()` /
+  `GetLoadedClips()`（読み込み済みのクリップを全て返す。順は決まっていない。シーンエディタの「モーション」の窓が、確かめるモーションの一覧に使う）
 - **キャッシュ**: `m_models` と `m_clips` の 2 つの `unordered_map<wstring, shared_ptr<...>>`。キーは `MakeResourceKey`（ほかの Manager と同じ）。
 - **依存**: `SkinnedModelResource` / `AnimationClipResource` / `Utility/ResourcePath`
 - **被参照**: `SkinnedModelRenderer::Init`（`LoadModel`）、`CharacterPrefabs.cpp` の `LoadMotion` と `CreateCharacterPreview`（`LoadClip`）、`Game::Uninit`（`Clear`）
