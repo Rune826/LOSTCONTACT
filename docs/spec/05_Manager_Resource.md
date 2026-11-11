@@ -261,8 +261,9 @@ flowchart LR
 - **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
   - `Assets/Models/SampleCube.obj`（隠れ場所・物陰の箱・目標地点、`GameScene.cpp` の `PlayerModelPath`）
   - 人型の足元の影の円盤（`CreateFromMeshData`、名前 `Generated/CharacterShadow`。全員で共有）
-  - `Assets/BuildingKit/FBX/` + ファイル名（`CreateKitPiece`）。
-    実値は `wall.fbx` / `wall-window-square.fbx` / `floor.fbx` / `column-thin.fbx` の **4 種のみ**
+  - `Assets/Stage/SciFiKit/` + 部品名 + `.fbx`（`StagePrefabs.cpp` の `AddSciFiKitModel` / `CreateSciFiKitPiece`）。
+    ステージでは `WallAstra_Straight_Flat` / `WallAstra_Straight_Flat_Window` / `TopSimple_Straight` / `Platform_Metal` /
+    `Column_Round` / `Prop_Crate3` の 6 種。以前の `Assets/BuildingKit/FBX/` は読まなくなった
 
 ---
 
@@ -332,8 +333,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   **再チェックはしない**（`TextureManager.cpp:45-58`）。
 - **呼び出し元**: `TextureRenderer::SetTexture`（`TextureRenderer.cpp:46`）
 - **読み込まれる実パス**
-  - `Assets/BuildingKit/FBX/Textures/colormap.png`（`GameScene.cpp:91` の `KitTexture`、
-    全 kit ピースへ付与）
+  - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む。`TextureRenderer` は使わない）。
+    以前の `Assets/BuildingKit/FBX/Textures/colormap.png` は読まなくなった
   - 未使用: `Ground.png` / `BuildingKit/Textures/variation-a.png` /
     `Effects/Textures/SoftDot.png`（未使用の `SampleBurst.json` だけが参照）
 
