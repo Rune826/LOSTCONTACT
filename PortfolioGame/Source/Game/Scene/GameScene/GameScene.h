@@ -27,6 +27,7 @@ namespace Game {
 			void OnBuild() override;
 			void OnDestroyed() override;
 			bool ShouldRegisterEditor() const override;
+			bool ShouldApplySavedKindValues() const override;
 
 		private:
 			// 自己検証・ステージの検査・性能の計測へ渡す、組み立てた物。

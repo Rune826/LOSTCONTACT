@@ -151,6 +151,18 @@ namespace Game {
 			return m_player && !m_diagnostics;
 		}
 
+		bool GameScene::ShouldApplySavedKindValues() const
+		{
+			// 自己検証は、コードの初期値で動かす。調整値（Prefabs.json）はエディタで頻繁に変えるので、
+			// それに左右されず、いつも同じ条件で「仕組みが壊れていないか」を確かめる。
+#ifdef _DEBUG
+			if (Game::Component::SelfTest::IsRequested()) {
+				return false;
+			}
+#endif
+			return true;
+		}
+
 		void GameScene::OnDestroyed()
 		{
 			m_camera = nullptr;

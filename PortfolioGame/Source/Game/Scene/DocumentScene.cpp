@@ -84,10 +84,12 @@ namespace Game {
 		{
 			object->SetName(record.Name);
 			object->SetKind(record.Kind);
-			const Json& kindValues = Prefab::PrefabValues::Instance().GetKindValues();
-			const auto kind = kindValues.find(record.Kind);
-			if (kind != kindValues.end()) {
-				Engine::Editor::ReadObjectValues(*object, *kind, Engine::Editor::PropertyScopeFilter::KindOnly);
+			if (ShouldApplySavedKindValues()) {
+				const Json& kindValues = Prefab::PrefabValues::Instance().GetKindValues();
+				const auto kind = kindValues.find(record.Kind);
+				if (kind != kindValues.end()) {
+					Engine::Editor::ReadObjectValues(*object, *kind, Engine::Editor::PropertyScopeFilter::KindOnly);
+				}
 			}
 			Engine::Editor::ReadObjectValues(*object, record.Values, Engine::Editor::PropertyScopeFilter::InstanceOnly);
 			return Own(std::move(object));

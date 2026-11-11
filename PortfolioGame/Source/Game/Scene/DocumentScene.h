@@ -68,11 +68,14 @@ namespace Game {
 			virtual void OnDestroyed() {}
 			// エディタへ登録するか（OnBuildの後に聞く）。自己検証など、決まった配置で測る間はfalseにする。
 			virtual bool ShouldRegisterEditor() const { return true; }
+			// 種類ごとの調整値（Assets/Prefabs/Prefabs.json）を、作った物へ読み込むか。falseなら、コードの初期値のまま使う。
+			// 自己検証は、調整値をどう変えても同じ条件で仕組みを確かめられるよう、falseにする。
+			virtual bool ShouldApplySavedKindValues() const { return true; }
 
 			// 今のマップの置いてある物の一覧（Init〜Uninitの間）。
 			const std::vector<Map::MapObjectRecord>& GetRecords() const;
 
-			// 作った物へ名前と種類を付け、種類ごとの調整値、1体ごとの値の順に読み込み、所有する。
+			// 作った物へ名前と種類を付け、種類ごとの調整値（ShouldApplySavedKindValuesがtrueの時）、1体ごとの値の順に読み込み、所有する。
 			Engine::GameObject* Spawn(std::unique_ptr<Engine::GameObject> object, const Map::MapObjectRecord& record);
 			// マップに無い物（自己検証用の箱など）を所有する。名前と種類を付けなければ、保存もヒエラルキーへの表示もしない。
 			Engine::GameObject* Own(std::unique_ptr<Engine::GameObject> object);
