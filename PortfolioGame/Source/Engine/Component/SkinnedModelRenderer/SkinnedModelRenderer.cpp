@@ -82,6 +82,10 @@ namespace Engine {
 			Renderer::SetBoneMatrices(m_skinMatrices.data(), static_cast<uint32_t>(m_skinMatrices.size()));
 
 			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			// 骨で形が変わるので、物を包む球を決めにくい。数が少ない（人物だけ）ので、全部の明かりを調べさせる。
+			if (!Renderer::IsShadowPass()) {
+				Renderer::SetAllObjectLights();
+			}
 
 			constexpr UINT stride = sizeof(Resource::SkinnedVertex);
 			constexpr UINT offset = 0;
@@ -89,6 +93,13 @@ namespace Engine {
 				ID3D11Buffer* vertexBuffer = mesh.VertexBuffer.Get();
 				context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
 				context->IASetIndexBuffer(mesh.IndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
+				// 影の地図へ描いている間は、光からの距離（深度）だけが要る。画像と材質は使われないので、設定しない。
+				if (Renderer::IsShadowPass()) {
+					context->DrawIndexed(mesh.IndexCount, 0, 0);
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
+					continue;
+				}
 
 				// 材質ごとの画像を貼る。画像が無い材質は、前の描画の画像が残らないよう外してから材質の色だけで描く。
 				const std::shared_ptr<Resource::TextureResource>& texture =
@@ -109,9 +120,6 @@ namespace Engine {
 				Renderer::SetMaterial(material);
 				context->DrawIndexed(mesh.IndexCount, 0, 0);
 				FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
-				if (Renderer::IsShadowPass()) {
-					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
-				}
 			}
 		}
 

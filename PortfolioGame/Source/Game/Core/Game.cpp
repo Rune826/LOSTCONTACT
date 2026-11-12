@@ -19,6 +19,7 @@
 #include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Renderer/GraphicsSettings.h"
 #include "../../Engine/Renderer/Renderer.h"
+#include "../../Engine/Resource/Model/ModelResource.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../../Engine/Utility/DirectInput.h"
 #include "../../Engine/Utility/DebugUI.h"
@@ -160,6 +161,32 @@ namespace {
 		return std::find(list.begin(), list.end(), &object) != list.end();
 	}
 
+	// 影を落とさせる動かない物か。描画設定で「薄い物は影を落とさない」にしている時は、床に張り付いた薄い物
+	// （ケーブル・通気口・床の板。床の近くに置かれていて、高さがこれより低い物）を外す。影がほとんど見えないのに、
+	// 焼く時に描く数が増えるため。宙に浮いた薄い物（照明器具）は、影が床や壁へ離れて落ちて目に付くので、外さない。
+	bool IsStaticShadowCaster(GameObject& object)
+	{
+		constexpr float ThinObjectHeight = 12.0f;
+		constexpr float ThinObjectMaxBaseHeight = 20.0f;
+		if (!IsInList(s_renderLists.StaticObjects, object)) {
+			return false;
+		}
+		if (GraphicsSettings::Instance().Get().ThinObjectsCastShadow) {
+			return true;
+		}
+		const auto* model = object.GetComponent<Engine::Component::ModelRenderer>();
+		const auto* transform = object.GetComponent<Engine::Component::Transform>();
+		if (!model || !transform || !model->GetModel() || !model->GetModel()->HasBounds() ||
+			transform->GetPosition().y > ThinObjectMaxBaseHeight) {
+			return true;
+		}
+		// 見た目用の追加の拡大（小物は部品を縮めて置く）も含めた、ワールドでの高さ。
+		const Matrix4x4& pose = model->GetPoseOffset();
+		const float poseScaleY = Vector3(pose._21, pose._22, pose._23).Length();
+		const float height = model->GetModel()->GetBounds().Size.y * poseScaleY * std::abs(transform->GetScale().y);
+		return height >= ThinObjectHeight;
+	}
+
 	// 平行光源の影。動かない物は、配置・光の向き・範囲が変わった時だけ焼く。動く物は毎フレーム、焼いた地図の上へ描き足す
 	// （前のフレームで描いた所だけを焼いた地図から戻してから描くので、地図全体を描き直さない）。
 	void UpdateDirectionalShadow()
@@ -176,7 +203,7 @@ namespace {
 		}
 		if (Renderer::NeedsStaticShadowBake() && Renderer::BeginStaticShadowPass()) {
 			GameObjectManager::Instance().DrawShadowCasters([](GameObject& object) {
-				return IsInList(s_renderLists.StaticObjects, object);
+				return IsStaticShadowCaster(object);
 			});
 			Renderer::EndShadowPass();
 		}
@@ -214,6 +241,9 @@ namespace {
 		// 動く物の、照らす範囲からの余裕（体の幅と、伸ばした腕の分）。
 		constexpr float MovingCasterMargin = 45.0f;
 		const std::uint32_t sceneVersion = Renderer::GetStaticSceneVersion();
+		const GraphicsSettingsData& graphics = GraphicsSettings::Instance().Get();
+		// カメラの位置（直前に描いた時の物）。
+		const Vector3 eye = Renderer::GetCurrentViewMatrix().Invert().Translation();
 
 		for (LocalLight* light : s_renderLists.Lights) {
 			Matrix4x4 view;
@@ -225,7 +255,7 @@ namespace {
 			if (light->NeedsShadowUpdate(sceneVersion) &&
 				Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Static, view, projection)) {
 				GameObjectManager::Instance().DrawShadowCasters([&](GameObject& object) {
-					if (!IsInList(s_renderLists.StaticObjects, object)) {
+					if (!IsStaticShadowCaster(object)) {
 						return false;
 					}
 					const auto* transform = object.GetComponent<Transform>();
@@ -239,12 +269,24 @@ namespace {
 				Renderer::EndLocalShadowPass();
 				light->MarkShadowDrawn(sceneVersion);
 			}
-			// 照らす範囲へ入っている動く物。
+			// 照らす範囲へ入っている動く物。描画設定で絞っている時は、カメラから遠い明かりと、照らす範囲が画面に映っていない
+			// 明かりには描き足さない（人物の影が見えない・ほとんど見えない所）。
 			static std::vector<GameObject*> nearMovers;
 			nearMovers.clear();
+			bool drawsMovers = true;
+			if (graphics.MovingShadowDistance > 0.0f &&
+				Vector3::Distance(eye, light->GetPosition()) > graphics.MovingShadowDistance) {
+				drawsMovers = false;
+			}
+			if (drawsMovers && graphics.MovingShadowOnlyOnScreen) {
+				Vector3 litCenter;
+				float litRadius = 0.0f;
+				light->GetLitSphere(litCenter, litRadius);
+				drawsMovers = Renderer::IsSphereInView(litCenter, litRadius);
+			}
 			for (GameObject* object : s_renderLists.MovingObjects) {
 				const auto* transform = object->GetComponent<Transform>();
-				if (transform && light->IsNearCone(transform->GetPosition(), MovingCasterMargin)) {
+				if (drawsMovers && transform && light->IsNearCone(transform->GetPosition(), MovingCasterMargin)) {
 					nearMovers.push_back(object);
 				}
 			}
@@ -266,10 +308,9 @@ namespace {
 
 		// 明かりの値を集めて渡す（影を描いた後なので、影の地図の番号と行列も入る）。
 		const std::size_t maximumLights = static_cast<std::size_t>((std::min)(
-			static_cast<int>(Renderer::MaxLocalLights), GraphicsSettings::Instance().Get().MaxLocalLights));
+			static_cast<int>(Renderer::MaxLocalLights), graphics.MaxLocalLights));
 		static std::vector<std::pair<float, LocalLightData>> entries;
 		entries.clear();
-		const Vector3 eye = Renderer::GetCurrentViewMatrix().Invert().Translation();
 		for (const LocalLight* light : s_renderLists.Lights) {
 			LocalLightData data;
 			if (light->BuildLightData(data)) {

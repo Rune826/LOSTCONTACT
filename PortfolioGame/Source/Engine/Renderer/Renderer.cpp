@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <d3dcompiler.h>
 #include "renderer.h"
@@ -57,6 +58,9 @@ namespace Engine {
     uint32_t Renderer::m_AppliedGraphicsVersion = 0;
     ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
+    ComPtr<ID3D11Buffer> Renderer::m_ObjectLightBuffer;
+    std::array<LocalLightData, 32> Renderer::m_LocalLights;
+    uint32_t Renderer::m_LocalLightCount = 0;
     std::array<Renderer::GpuTimingQueries, 6> Renderer::m_GpuTimingQueries;
     uint32_t Renderer::m_GpuTimingFrame = 0;
     int Renderer::m_GpuTimingActive = -1;
@@ -86,6 +90,13 @@ namespace Engine {
     bool Renderer::m_HasCameraOverride = false;
     bool Renderer::m_IsShadowPass = false;
     bool Renderer::m_IsVSyncEnabled = true;
+    const void* Renderer::m_BoundShader = nullptr;
+    bool Renderer::m_IsBoundShaderDepthOnly = false;
+    const void* Renderer::m_BoundTexture = nullptr;
+    bool Renderer::m_HasBoundTexture = false;
+    bool Renderer::m_HasLastMaterial = false;
+    Vector4 Renderer::m_FrustumPlanes[6];
+    bool Renderer::m_IsFrustumDirty = true;
     Matrix4x4 Renderer::m_SavedViewMatrix = Matrix4x4::Identity;
     Matrix4x4 Renderer::m_SavedProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_IsShadowEnabled = true;
@@ -114,6 +125,14 @@ namespace Engine {
             int32_t Padding[3];
             LocalLightData Lights[Renderer::MaxLocalLights];
         };
+        // HLSLのObjectLightBuffer(b8)と同じ並び。
+        struct ObjectLightConstants {
+            int32_t Count;		// 調べる明かりの数。負なら、全部の明かりを調べる
+            int32_t Padding[3];
+            int32_t Indices[Renderer::MaxObjectLights];	// 明かりの番号（LocalLightsの添字）
+        };
+        // 最後に送った物ごとの明かりの一覧（同じ中身なら送り直さない）。
+        ObjectLightConstants g_lastObjectLights{ -2, {}, {} };
         // 余裕は、ワールド単位で決めて、光の描画距離で割って深度の値へ直す。
         constexpr float ShadowDepthBiasUnits = 1.5f;
         constexpr float ShadowNormalOffsetUnits = 1.5f;
@@ -121,8 +140,14 @@ namespace Engine {
         constexpr float ShadowLightMargin = 200.0f;
 
         // 描画先の左上を原点とし、全体を覆うビューポートを設定する。
+        // 今のビューポートの高さ（画面上での物の大きさを画素で出すために覚える）。
+        float g_viewportHeight = 720.0f;
+        // 最後に送った材質（同じ中身なら送り直さない）。
+        Resource::MaterialData g_lastMaterial{};
+
         void SetFullViewport(ID3D11DeviceContext* context, uint32_t width, uint32_t height)
         {
+            g_viewportHeight = static_cast<float>(height);
             D3D11_VIEWPORT viewport{};
             viewport.Width = static_cast<FLOAT>(width);
             viewport.Height = static_cast<FLOAT>(height);
@@ -392,6 +417,8 @@ namespace Engine {
         localLightDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         localLightDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         check(m_Device->CreateBuffer(&localLightDesc, nullptr, m_LocalLightBuffer.GetAddressOf()), "定数バッファ（LocalLight）");
+        bufferDesc.ByteWidth = sizeof(ObjectLightConstants);
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ObjectLightBuffer.GetAddressOf()), "定数バッファ（ObjectLight）");
 
         // --- 場所ごとの明かりの影 ---
         if (!CreateLocalShadowMaps(graphics.LocalShadowMapSize)) {
@@ -454,6 +481,8 @@ namespace Engine {
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
+        m_ObjectLightBuffer.Reset();
+        m_LocalLightCount = 0;
         for (GpuTimingQueries& queries : m_GpuTimingQueries) {
             queries = GpuTimingQueries{};
         }
@@ -510,6 +539,7 @@ namespace Engine {
     {
 		// オフスクリーンへ描いた後でもBackBufferへ描けるよう、毎フレーム描画先を戻してから消す。
         BindBackBuffer();
+        InvalidateStateCache();
         m_DeviceContext->ClearRenderTargetView(m_RenderTargetView.Get(), SceneClearColor);
         m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
     }
@@ -528,6 +558,7 @@ namespace Engine {
         }
         m_DeviceContext->OMSetRenderTargets(1, target.m_RenderTargetView.GetAddressOf(), target.m_DepthStencilView.Get());
         SetFullViewport(m_DeviceContext.Get(), target.m_Width, target.m_Height);
+        InvalidateStateCache();
         m_DeviceContext->ClearRenderTargetView(target.m_RenderTargetView.Get(), SceneClearColor);
         m_DeviceContext->ClearDepthStencilView(target.m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
         return true;
@@ -645,6 +676,7 @@ namespace Engine {
 		// Cameraが作った行列をHLSLのViewBuffer(b1)へ渡す。
         // エディタの自由カメラが上書きしている間は、渡された行列の代わりに上書きの行列を使う。
         m_CurrentViewMatrix = m_HasCameraOverride ? m_OverrideViewMatrix : *ViewMatrix;
+        m_IsFrustumDirty = true;
         Matrix4x4 mat = m_CurrentViewMatrix.Transpose();
         m_DeviceContext->UpdateSubresource(m_ViewBuffer.Get(), 0, nullptr, &mat, 0, 0);
     }
@@ -667,6 +699,7 @@ namespace Engine {
     {
 		// Cameraが作った行列をHLSLのProjectionBuffer(b2)へ渡す。
         m_CurrentProjectionMatrix = m_HasCameraOverride ? m_OverrideProjectionMatrix : *ProjectionMatrix;
+        m_IsFrustumDirty = true;
         Matrix4x4 mat = m_CurrentProjectionMatrix.Transpose();
         m_DeviceContext->UpdateSubresource(m_ProjectionBuffer.Get(), 0, nullptr, &mat, 0, 0);
     }
@@ -677,6 +710,12 @@ namespace Engine {
      */
     void Renderer::SetMaterial(const Resource::MaterialData& Material)
     {
+		// 直前に送った材質と同じ中身なら、送り直さない（同じ材質の物が続くことが多い）。
+        if (m_HasLastMaterial && std::memcmp(&g_lastMaterial, &Material, sizeof(Resource::MaterialData)) == 0) {
+            return;
+        }
+        g_lastMaterial = Material;
+        m_HasLastMaterial = true;
 		// C++とHLSLで同じ配置にしたMaterialDataをb3へそのまま転送する。
         m_DeviceContext->UpdateSubresource(m_MaterialBuffer.Get(), 0, nullptr, &Material, 0, 0);
     }
@@ -725,6 +764,74 @@ namespace Engine {
     LIGHT Renderer::GetLight()
     {
         return m_Light;
+    }
+
+    // -----------------------------------------------------------------------------
+    // 同じ設定の繰り返しを省く / 見えない物を描かない
+    // -----------------------------------------------------------------------------
+    void Renderer::InvalidateStateCache() noexcept
+    {
+        m_BoundShader = nullptr;
+        m_HasBoundTexture = false;
+    }
+
+    void Renderer::UpdateFrustumPlanes()
+    {
+        // 「ビュー × 射影」の行列から、見える範囲を囲む6枚の面を取り出す（左・右・下・上・手前・奥）。
+        // 面の式は、行列の4列目と各列の和・差になる。法線は内向きで、長さを1にそろえる。
+        const Matrix4x4 m = m_CurrentViewMatrix * m_CurrentProjectionMatrix;
+        const Vector4 column1(m._11, m._21, m._31, m._41);
+        const Vector4 column2(m._12, m._22, m._32, m._42);
+        const Vector4 column3(m._13, m._23, m._33, m._43);
+        const Vector4 column4(m._14, m._24, m._34, m._44);
+        m_FrustumPlanes[0] = column4 + column1;
+        m_FrustumPlanes[1] = column4 - column1;
+        m_FrustumPlanes[2] = column4 + column2;
+        m_FrustumPlanes[3] = column4 - column2;
+        m_FrustumPlanes[4] = column3;
+        m_FrustumPlanes[5] = column4 - column3;
+        for (Vector4& plane : m_FrustumPlanes) {
+            const float length = std::sqrt(plane.x * plane.x + plane.y * plane.y + plane.z * plane.z);
+            if (length > 1.0e-8f) {
+                plane /= length;
+            }
+        }
+        m_IsFrustumDirty = false;
+    }
+
+    bool Renderer::IsSphereInView(const Vector3& center, float radius)
+    {
+        if (m_IsFrustumDirty) {
+            UpdateFrustumPlanes();
+        }
+        for (const Vector4& plane : m_FrustumPlanes) {
+            if (plane.x * center.x + plane.y * center.y + plane.z * center.z + plane.w < -radius) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    Renderer::Visibility Renderer::TestSphereVisibility(const Vector3& center, float radius)
+    {
+        if (!IsSphereInView(center, radius)) {
+            return Visibility::OutOfView;
+        }
+        // 画面上での大きさ。影の地図へ描いている時と、遠近の無い投影の時は調べない。
+        const float minimumPixels = GraphicsSettings::Instance().Get().MinScreenPixels;
+        if (minimumPixels > 0.0f && !m_IsShadowPass && m_CurrentProjectionMatrix._44 == 0.0f) {
+            // カメラから見た奥行き。球の中にカメラがあるほど近い時は、必ず描く。
+            const float depth = center.x * m_CurrentViewMatrix._13 + center.y * m_CurrentViewMatrix._23 +
+                center.z * m_CurrentViewMatrix._33 + m_CurrentViewMatrix._43;
+            if (depth > radius) {
+                // 球の直径が、画面の縦に対して何画素になるか。
+                const float pixels = radius * m_CurrentProjectionMatrix._22 * g_viewportHeight / depth;
+                if (pixels < minimumPixels) {
+                    return Visibility::TooSmall;
+                }
+            }
+        }
+        return Visibility::Visible;
     }
 
     // -----------------------------------------------------------------------------
@@ -829,7 +936,9 @@ namespace Engine {
         auto* constants = static_cast<LocalLightConstants*>(mapped.pData);
         const uint32_t sendCount = lights ? (std::min)(count, MaxLocalLights) : 0;
         constants->Count = static_cast<int32_t>(sendCount);
+        m_LocalLightCount = sendCount;
         for (uint32_t index = 0; index < sendCount; ++index) {
+            m_LocalLights[index] = lights[index];
             constants->Lights[index] = lights[index];
             // ほかの行列と同じく、HLSL側の行列配置に合わせて転置して送る。
             constants->Lights[index].ShadowViewProjection = lights[index].ShadowViewProjection.Transpose();
@@ -839,6 +948,69 @@ namespace Engine {
         // 明かりごとの影の地図（t2）。比較用のサンプラー（s1）は、平行光源の影と同じ物を使う。
         m_DeviceContext->PSSetShaderResources(2, 1, m_LocalShadowResourceView.GetAddressOf());
         m_DeviceContext->PSSetSamplers(1, 1, m_ShadowSampler.GetAddressOf());
+        // 物ごとの一覧は、明かりの並びが変わったので「全部を調べる」へ戻しておく（物を描く時に選び直す）。
+        SetAllObjectLights();
+    }
+
+    // -----------------------------------------------------------------------------
+    // 物ごとの明かりの一覧
+    // -----------------------------------------------------------------------------
+    void Renderer::SetAllObjectLights()
+    {
+        if (!m_ObjectLightBuffer || g_lastObjectLights.Count == -1) {
+            return;
+        }
+        g_lastObjectLights = ObjectLightConstants{};
+        g_lastObjectLights.Count = -1;
+        m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &g_lastObjectLights, 0, 0);
+        m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
+    }
+
+    void Renderer::SetObjectLights(const Vector3& center, float radius)
+    {
+        if (!m_ObjectLightBuffer) {
+            return;
+        }
+        ObjectLightConstants constants{};
+        for (uint32_t index = 0; index < m_LocalLightCount; ++index) {
+            const LocalLightData& light = m_LocalLights[index];
+            const Vector3 toCenter(center.x - light.PositionRange.x, center.y - light.PositionRange.y, center.z - light.PositionRange.z);
+            const float range = light.PositionRange.w;
+            // 届く距離の外なら、届かない。
+            const float reach = range + radius;
+            if (toCenter.LengthSquared() > reach * reach) {
+                continue;
+            }
+            // スポットは、照らす円すいの外なら届かない（球の半径の分だけ、円すいを広げて調べる）。
+            // 縁の角度がほぼ真横（cosが0に近い）より広い時は、円すいで絞らない（絞ると、届く物を落としかねない）。
+            if (light.Params.y > 0.5f && light.DirectionCosOuter.w > 0.05f) {
+                const Vector3 direction(light.DirectionCosOuter.x, light.DirectionCosOuter.y, light.DirectionCosOuter.z);
+                const float cosOuter = light.DirectionCosOuter.w;
+                const float sinOuter = std::sqrt((std::max)(1.0f - cosOuter * cosOuter, 0.0f));
+                const float along = toCenter.Dot(direction);
+                if (along < -radius) {
+                    continue;
+                }
+                const float away = (toCenter - direction * along).Length();
+                // 円すいの面から球の中心までの距離が、半径より大きければ外。
+                if (away * cosOuter - along * sinOuter > radius) {
+                    continue;
+                }
+            }
+            if (constants.Count >= static_cast<int32_t>(MaxObjectLights)) {
+                // 入り切らないので、全部の明かりを調べさせる。
+                SetAllObjectLights();
+                return;
+            }
+            constants.Indices[constants.Count++] = static_cast<int32_t>(index);
+        }
+        // 直前の物と同じ一覧なら、送り直さない。
+        if (std::memcmp(&g_lastObjectLights, &constants, sizeof(ObjectLightConstants)) == 0) {
+            return;
+        }
+        g_lastObjectLights = constants;
+        m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &constants, 0, 0);
+        m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
     // -----------------------------------------------------------------------------
@@ -876,9 +1048,10 @@ namespace Engine {
         m_DeviceContext->RSSetState(m_RasterizerStateScissor.Get());
         m_DeviceContext->RSSetScissorRects(1, &full);
         m_DeviceContext->Draw(3, 0);
-        // 設定を元へ戻す（シェーダーと頂点の並びは、この後の各物体のDrawが付け直す）。
+        // 設定を元へ戻す（シェーダーと頂点の並びは、この後の各物体のDrawが付け直す。覚えも捨てる）。
         ID3D11ShaderResourceView* none = nullptr;
         m_DeviceContext->PSSetShaderResources(0, 1, &none);
+        InvalidateStateCache();
         m_DeviceContext->RSSetState(m_RasterizerState.Get());
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
     }
@@ -1226,6 +1399,7 @@ namespace Engine {
         SetCameraOverride(m_ShadowView, m_ShadowProjection);
         m_IsShadowPass = true;
         m_IsStaticShadowPass = true;
+        InvalidateStateCache();
         return true;
     }
 
@@ -1247,9 +1421,10 @@ namespace Engine {
             m_DeviceContext->RSSetScissorRects(1, &rect);
             m_DeviceContext->Draw(3, 0);
         }
-        // 設定を元へ戻す（シェーダーと頂点の並びは、この後の各物体のDrawが付け直す）。
+        // 設定を元へ戻す（シェーダーと頂点の並びは、この後の各物体のDrawが付け直す。覚えも捨てる）。
         ID3D11ShaderResourceView* none = nullptr;
         m_DeviceContext->PSSetShaderResources(0, 1, &none);
+        InvalidateStateCache();
         m_DeviceContext->RSSetState(m_RasterizerState.Get());
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
     }

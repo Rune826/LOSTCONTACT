@@ -69,33 +69,79 @@ namespace Engine {
 				return;
 			}
 
-			// 個体が選んだShaderをBindし、以降のBuffer・Texture・Materialを組み合わせて描く。
 			ID3D11DeviceContext* context = Renderer::GetDeviceContext();
-			const std::shared_ptr<Resource::ShaderResource> activeShader =
-				GetActiveShader();
-			if (!context || !activeShader || !activeShader->Bind()) {
+			if (!context) {
 				return;
 			}
 
-			// Transformで作られた位置・回転・Scaleの行列をGPUへ送る。
+			// Transformで作られた位置・回転・Scaleの行列。
 			// モデルだけの補正回転、見た目用の追加行列、GameObjectのTransformの順に適用する。
 			const Matrix4x4 rotationOffsetMatrix =
 				Matrix4x4::CreateFromQuaternion(m_rotationOffset);
 			Matrix4x4 worldMatrix =
 				rotationOffsetMatrix * m_poseOffset * m_transform->GetMatrix();
+
+			// 物を包む球（明かりを選ぶのにも使う）。境界が無いモデルは、半径0（＝全部の明かりを調べる）。
+			Vector3 sphereCenter = Vector3::Zero;
+			float sphereRadius = 0.0f;
+			// 見えない物は描かない。モデルを包む箱を、ワールドの球（中心と半径）へ直して、今のカメラ（影の地図へ描いている時は、
+			// その光）から映る範囲に入っているかを調べる。映っても、画面上で小さすぎる物は描かない（描画設定）。
+			if (m_model->HasBounds()) {
+				const Resource::ModelBounds& bounds = m_model->GetBounds();
+				const Vector3 center = Vector3::Transform(bounds.Center, worldMatrix);
+				// 拡大率は、行列の3つの軸の長さのうち一番大きい物（球が物をはみ出さないように）。
+				const float scale = std::sqrt((std::max)({
+					worldMatrix._11 * worldMatrix._11 + worldMatrix._12 * worldMatrix._12 + worldMatrix._13 * worldMatrix._13,
+					worldMatrix._21 * worldMatrix._21 + worldMatrix._22 * worldMatrix._22 + worldMatrix._23 * worldMatrix._23,
+					worldMatrix._31 * worldMatrix._31 + worldMatrix._32 * worldMatrix._32 + worldMatrix._33 * worldMatrix._33 }));
+				sphereCenter = center;
+				sphereRadius = bounds.Size.Length() * 0.5f * scale;
+				switch (Renderer::TestSphereVisibility(sphereCenter, sphereRadius)) {
+				case Renderer::Visibility::OutOfView:
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::CulledOutOfView);
+					return;
+				case Renderer::Visibility::TooSmall:
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::CulledTooSmall);
+					return;
+				default:
+					break;
+				}
+			}
+
+			// 個体が選んだShaderをBindし、以降のBuffer・Texture・Materialを組み合わせて描く。
+			const std::shared_ptr<Resource::ShaderResource> activeShader =
+				GetActiveShader();
+			if (!activeShader || !activeShader->Bind()) {
+				return;
+			}
 			Renderer::SetWorldMatrix(&worldMatrix);
 
 			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
+			// 影の地図へ描いている間は、光からの距離（深度）だけが要る。画像と材質は使われないので、設定しない。
+			const bool isShadowPass = Renderer::IsShadowPass();
+			// この物へ光が届く明かりだけを、画素の計算に使わせる。
+			if (!isShadowPass) {
+				if (sphereRadius > 0.0f) {
+					Renderer::SetObjectLights(sphereCenter, sphereRadius);
+				}
+				else {
+					Renderer::SetAllObjectLights();
+				}
+			}
+
 			// 同じGameObjectにTextureRendererがあれば、その画像をモデル表面へ貼り付ける。
-			// 毎回取得することで、Componentを追加する順番に描画結果が左右されないようにする。
-			TextureRenderer* textureRenderer = m_owner
-				? m_owner->GetComponent<TextureRenderer>()
-				: nullptr;
+			// Componentを追加する順番に描画結果が左右されないよう、Componentの数が変わったら探し直す
+			// （毎回探すと、描画のたびに全Componentの型を調べることになる）。
+			if (m_owner && m_cachedComponentCount != m_owner->GetComponents().size()) {
+				m_cachedComponentCount = m_owner->GetComponents().size();
+				m_cachedTextureRenderer = m_owner->GetComponent<TextureRenderer>();
+			}
+			TextureRenderer* textureRenderer = m_owner ? m_cachedTextureRenderer : nullptr;
 			// TextureRendererの画像は、モデル全体に貼る（材質ごとの画像より優先する）。
-			const bool hasOverrideTexture =
+			const bool hasOverrideTexture = !isShadowPass &&
 				textureRenderer && textureRenderer->IsActive() && textureRenderer->Bind(0);
-			if (!hasOverrideTexture) {
+			if (!hasOverrideTexture && !isShadowPass) {
 				TextureRenderer::Unbind(0);
 			}
 
@@ -106,6 +152,12 @@ namespace Engine {
 				ID3D11Buffer* vertexBuffer = mesh.VertexBuffer.Get();
 				context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
 				context->IASetIndexBuffer(mesh.IndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
+				if (isShadowPass) {
+					context->DrawIndexed(mesh.IndexCount, 0, 0);
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
+					continue;
+				}
 
 				// メッシュの材質へテクスチャ使用状態を反映してから描画する。
 				Resource::MaterialData material =
@@ -146,9 +198,6 @@ namespace Engine {
 				Renderer::SetMaterial(material);
 				context->DrawIndexed(mesh.IndexCount, 0, 0);
 				FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
-				if (Renderer::IsShadowPass()) {
-					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
-				}
 			}
 		}
 

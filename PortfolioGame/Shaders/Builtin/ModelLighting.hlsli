@@ -94,6 +94,15 @@ cbuffer LocalLightBuffer : register(b7)
     LocalLight LocalLights[MAX_LOCAL_LIGHTS];
 }
 
+// Rendererがb8へ設定する、今描いている物へ光が届く明かりの番号。C++側のObjectLightConstantsと同じ並びで宣言する。
+// 数が負の時は、送った全部の明かりを調べる。
+cbuffer ObjectLightBuffer : register(b8)
+{
+    int ObjectLightCount;
+    int3 ObjectLightPadding;
+    int4 ObjectLightIndices[2];
+}
+
 // 明かりごとの影の地図（明かり1つにつき1層）。比較用のサンプラーは、平行光源の影と同じ物（s1）を使う。
 // 地図1画素の幅と、縁をならす数は、平行光源の影と同じ定数バッファ（b6）から読む。
 Texture2DArray LocalShadowMaps : register(t2);
@@ -147,8 +156,11 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
 float3 GetLocalLighting(float3 worldPosition, float3 normal)
 {
     float3 total = float3(0.0f, 0.0f, 0.0f);
-    for (int index = 0; index < LocalLightCount; ++index)
+    // 今描いている物へ光が届く明かりだけを調べる（Rendererが物ごとに選んで渡す）。選んでいない時は、全部を調べる。
+    int count = ObjectLightCount < 0 ? LocalLightCount : ObjectLightCount;
+    for (int entry = 0; entry < count; ++entry)
     {
+        int index = ObjectLightCount < 0 ? entry : ObjectLightIndices[entry >> 2][entry & 3];
         LocalLight light = LocalLights[index];
         float3 toLight = light.PositionRange.xyz - worldPosition;
         float distance = length(toLight);

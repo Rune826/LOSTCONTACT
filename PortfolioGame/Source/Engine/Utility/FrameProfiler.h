@@ -38,6 +38,8 @@ namespace Engine {
 			RaycastTargets,		// レイが形状まで調べたColliderの数（全レイの合計）
 			DrawCalls,			// DrawIndexedの回数（影の地図へ描いた分を含む）
 			ShadowDrawCalls,	// そのうち、影の地図（平行光源・照明）へ描いた回数
+			CulledOutOfView,	// 画面（影の地図では、その地図に映る範囲）の外にあって、描かなかった物の数
+			CulledTooSmall,		// 画面上で小さすぎて、描かなかった物の数（描画設定）
 			Count
 		};
 		// GPUが描くのに掛かった時間の区切り（Game::Draw の中の順）。

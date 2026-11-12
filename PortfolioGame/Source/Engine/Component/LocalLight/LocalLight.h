@@ -40,6 +40,9 @@ namespace Engine {
 			void SetHasMovingShadow(bool hasMovingShadow) noexcept { m_hasMovingShadow = hasMovingShadow; }
 			// pointが、照らす範囲（スポットの円すい。届く距離まで）からmargin以内にあるか。影へ描く物を選ぶのに使う。
 			bool IsNearCone(const Vector3& point, float margin) const noexcept;
+			// 照らす範囲を包む球（明かりの位置から照らす向きへ、届く距離の半分だけ進んだ点を中心にした球）。
+			// 照らす範囲が画面に映っているかを調べるのに使う。
+			void GetLitSphere(Vector3& outCenter, float& outRadius) const noexcept;
 
 			// 明かりの位置と、照らす範囲（スポットは床に落ちる円、点光源は届く距離の円）を描く。
 			void OnDrawGizmos() override;

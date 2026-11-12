@@ -226,9 +226,17 @@ namespace Engine {
 				return false;
 			}
 
+			// 影の地図へ描いている間は、光からの距離（深度）だけが要るので、ピクセルシェーダーを付けない
+			// （色は捨てられるのに、画素ごとの光の計算を走らせないため）。
+			const bool depthOnly = Renderer::IsShadowPass();
+			// 直前と同じシェーダーなら、設定し直さない。
+			if (Renderer::IsShaderBound(this, depthOnly)) {
+				return true;
+			}
 			context->IASetInputLayout(m_inputLayout.Get());
 			context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
-			context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+			context->PSSetShader(depthOnly ? nullptr : m_pixelShader.Get(), nullptr, 0);
+			Renderer::SetBoundShader(this, depthOnly);
 			return true;
 		}
 

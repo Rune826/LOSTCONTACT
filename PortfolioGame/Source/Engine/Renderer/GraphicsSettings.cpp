@@ -79,7 +79,7 @@ namespace Engine {
 			data.MovingShadowDistance = 1200.0f;
 			data.MovingShadowOnlyOnScreen = true;
 			data.MinScreenPixels = 4.0f;
-			data.ThinObjectsCastShadow = false;
+			// 薄い物（ケーブルなど）の影は、近くで見ると消えたのが分かるので、「標準」では残す（「低」だけ省く）。
 			break;
 		default:
 			break;

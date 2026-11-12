@@ -105,6 +105,12 @@ namespace Engine {
 			m_drawnRange = m_range;
 		}
 
+		void LocalLight::GetLitSphere(Vector3& outCenter, float& outRadius) const noexcept
+		{
+			outRadius = m_range * 0.5f;
+			outCenter = GetPosition() + GetDirection() * outRadius;
+		}
+
 		bool LocalLight::IsNearCone(const Vector3& point, float margin) const noexcept
 		{
 			if (!m_transform) {

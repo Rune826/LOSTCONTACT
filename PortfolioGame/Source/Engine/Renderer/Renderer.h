@@ -225,6 +225,10 @@ namespace Engine {
         static ComPtr<ID3D11SamplerState> m_ShadowSampler;
         // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
+        // 物ごとの明かりの一覧（b8）と、今のフレームに送った明かり（物ごとに選ぶ時に読む）。
+        static ComPtr<ID3D11Buffer> m_ObjectLightBuffer;
+        static std::array<LocalLightData, 32> m_LocalLights;
+        static uint32_t m_LocalLightCount;
         // GPUの時間を測る問い合わせ。結果が出るまで数フレーム掛かるので、何組かを順に使い回す。
         struct GpuTimingQueries {
             ComPtr<ID3D11Query> Disjoint;				// 測っている間に時計が乱れなかったか（乱れたフレームは捨てる）
@@ -304,6 +308,32 @@ namespace Engine {
 
         static LIGHT GetLight();
 
+        // --- 同じ設定の繰り返しを省く ---
+        // 描画1回ごとに、シェーダーと画像を必ず設定し直していたのをやめ、直前と同じなら飛ばす。
+        // シェーダーは ShaderResource::Bind、画像（t0）は TextureResource::Bind / Unbind が、ここへ尋ねてから設定する。
+        // それ以外の所でシェーダーや画像を直接変えた後は、InvalidateStateCacheで覚えを捨てる。
+        static void InvalidateStateCache() noexcept;
+        static bool IsShaderBound(const void* shader, bool depthOnly) noexcept {
+            return m_BoundShader == shader && m_IsBoundShaderDepthOnly == depthOnly;
+        }
+        static void SetBoundShader(const void* shader, bool depthOnly) noexcept {
+            m_BoundShader = shader;
+            m_IsBoundShaderDepthOnly = depthOnly;
+        }
+        static bool IsTextureBound(const void* view) noexcept { return m_HasBoundTexture && m_BoundTexture == view; }
+        static void SetBoundTexture(const void* view) noexcept {
+            m_BoundTexture = view;
+            m_HasBoundTexture = true;
+        }
+
+        // --- 見えない物を描かない ---
+        // 物を包む球（ワールドの中心と半径）が、今のカメラ（影の地図へ描いている時は、その光）から見えるか。
+        // OutOfView：映る範囲の外。TooSmall：映るが、画面上で描画設定の画素数より小さい（影の地図へ描いている時は調べない）。
+        enum class Visibility { Visible, OutOfView, TooSmall };
+        static Visibility TestSphereVisibility(const Vector3& center, float radius);
+        // 映る範囲の中か（大きさは見ない）。
+        static bool IsSphereInView(const Vector3& center, float radius);
+
         // 画面へ出す時に、垂直同期を待つか。切ると、1フレームに掛かる本当の時間（CPUとGPUの遅い方）を測れる（--perf --uncapped）。
         static void SetVSyncEnabled(bool enabled) noexcept { m_IsVSyncEnabled = enabled; }
         static bool IsVSyncEnabled() noexcept { return m_IsVSyncEnabled; }
@@ -321,6 +351,15 @@ namespace Engine {
         // lightsがnullptrかcountが0なら、明かり無しにする。
         static constexpr uint32_t MaxLocalLights = 32;
         static void SetLocalLights(const LocalLightData* lights, uint32_t count);
+
+        // --- 物ごとの明かりの一覧 ---
+        // 今まで：どの画素も、送った全部の明かり（最大32個）を1つずつ調べていた。
+        // 変更後：描く物ごとに、その物を包む球へ光が届く明かりの番号だけを選んで渡し（b8）、画素はその分だけ調べる。
+        // 選び方は「届くかもしれない物は必ず入れる」ので、絵は変わらない。入り切らない時（9個以上）は、全部を調べさせる。
+        static constexpr uint32_t MaxObjectLights = 8;
+        static void SetObjectLights(const Vector3& center, float radius);
+        // 物の大きさが分からない時など、全部の明かりを調べさせる。
+        static void SetAllObjectLights();
 
         // --- 場所ごとの明かりの影（明かり1つにつき1枚のシャドウマップ） ---
         // 明かりの位置から照らす向きを見た距離を、明かりごとの1枚（配列テクスチャの1層）へ描いておき、ふつうの描画のシェーダーが
@@ -408,6 +447,16 @@ namespace Engine {
         static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
         static bool m_IsShadowPass;
         static bool m_IsVSyncEnabled;
+        // 同じ設定の繰り返しを省くための覚え（最後に設定したシェーダー・t0の画像・材質）。
+        static const void* m_BoundShader;
+        static bool m_IsBoundShaderDepthOnly;
+        static const void* m_BoundTexture;
+        static bool m_HasBoundTexture;
+        static bool m_HasLastMaterial;
+        // 今のカメラから見える範囲を囲む6枚の面（法線は内向き、xyzが法線・wが距離）。行列が変わったら作り直す。
+        static Vector4 m_FrustumPlanes[6];
+        static bool m_IsFrustumDirty;
+        static void UpdateFrustumPlanes();
         // 影を描く前のカメラの行列（影を描き終えたら戻す）。
         static Matrix4x4 m_SavedViewMatrix;
         static Matrix4x4 m_SavedProjectionMatrix;

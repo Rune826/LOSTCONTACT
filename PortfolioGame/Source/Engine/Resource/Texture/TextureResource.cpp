@@ -141,6 +141,13 @@ namespace Engine {
 
 			// Texture本体ではなく、Shaderから参照できるViewを指定したtスロットへ設定する。
 			ID3D11ShaderResourceView* shaderResourceView = m_shaderResourceView.Get();
+			// t0は、直前と同じ画像なら設定し直さない（同じ画像の物が続くことが多い）。
+			if (slot == 0) {
+				if (Renderer::IsTextureBound(shaderResourceView)) {
+					return true;
+				}
+				Renderer::SetBoundTexture(shaderResourceView);
+			}
 			context->PSSetShaderResources(slot, 1, &shaderResourceView);
 			return true;
 		}
@@ -154,6 +161,12 @@ namespace Engine {
 
 			// nullptrで上書きし、次の描画が前のTextureを意図せず参照するのを防ぐ。
 			ID3D11ShaderResourceView* emptyResource = nullptr;
+			if (slot == 0) {
+				if (Renderer::IsTextureBound(nullptr)) {
+					return;
+				}
+				Renderer::SetBoundTexture(nullptr);
+			}
 			context->PSSetShaderResources(slot, 1, &emptyResource);
 		}
 	} // namespace Resource
