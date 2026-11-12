@@ -1,5 +1,7 @@
 ﻿#include "AnimationManager.h"
 
+#include "../../Utility/FrameProfiler.h"
+
 #include "../../Resource/Animation/AnimationClipResource.h"
 #include "../../Resource/Model/SkinnedModelResource.h"
 #include "../../Utility/ResourcePath.h"
@@ -9,6 +11,7 @@ namespace Engine {
 		std::shared_ptr<Resource::SkinnedModelResource> AnimationManager::LoadModel(
 			const std::filesystem::path& filePath)
 		{
+			ScopedStartupTimer startupTimer("骨で動かすモデルの読み込み（材質の画像を含む）");
 			if (filePath.empty()) {
 				m_lastError = "スキンモデルのファイルパスが空です。";
 				return nullptr;
@@ -34,6 +37,7 @@ namespace Engine {
 		std::shared_ptr<Resource::AnimationClipResource> AnimationManager::LoadClip(
 			const std::filesystem::path& filePath)
 		{
+			ScopedStartupTimer startupTimer("モーションの読み込み");
 			if (filePath.empty()) {
 				m_lastError = "アニメーションのファイルパスが空です。";
 				return nullptr;

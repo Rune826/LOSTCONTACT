@@ -58,8 +58,51 @@ namespace Engine {
 		m_sectionSamples.clear();
 		m_counterSamples.clear();
 		m_frameIntervals.clear();
+		m_gpuSamples.clear();
 		m_lastFrameInterval = 0.0;
 		m_isRecording = true;
+	}
+
+	void FrameProfiler::AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds)
+	{
+		if (m_isEnabled && m_isRecording) {
+			m_gpuSamples.push_back(milliseconds);
+		}
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetGpuSummary(GpuSection section) const
+	{
+		std::vector<double> values;
+		values.reserve(m_gpuSamples.size());
+		for (const auto& sample : m_gpuSamples) {
+			values.push_back(sample[static_cast<std::size_t>(section)]);
+		}
+		return Summarize(std::move(values));
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetGpuTotalSummary() const
+	{
+		std::vector<double> values;
+		values.reserve(m_gpuSamples.size());
+		for (const auto& sample : m_gpuSamples) {
+			double total = 0.0;
+			for (const double value : sample) {
+				total += value;
+			}
+			values.push_back(total);
+		}
+		return Summarize(std::move(values));
+	}
+
+	void FrameProfiler::AddStartupTime(const char* label, double milliseconds)
+	{
+		for (auto& entry : m_startupTimes) {
+			if (entry.first == label) {
+				entry.second += milliseconds;
+				return;
+			}
+		}
+		m_startupTimes.emplace_back(label, milliseconds);
 	}
 
 	FrameProfiler::Summary FrameProfiler::Summarize(std::vector<double> values)
@@ -149,6 +192,17 @@ namespace Engine {
 		case Counter::Raycasts: return "レイの本数";
 		case Counter::RaycastTargets: return "レイが形状まで調べたCollider";
 		case Counter::DrawCalls: return "DrawIndexedの回数";
+		case Counter::ShadowDrawCalls: return "うち、影の地図へ描いた回数";
+		default: return "?";
+		}
+	}
+
+	const char* FrameProfiler::GetGpuSectionName(GpuSection section) noexcept
+	{
+		switch (section) {
+		case GpuSection::Shadow: return "影の地図";
+		case GpuSection::Scene: return "本番の描画";
+		case GpuSection::UI: return "ImGui";
 		default: return "?";
 		}
 	}

@@ -3,12 +3,16 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace Engine {
 	// 1フレームの処理ごとの時間と、衝突・レイ・描画の回数を数える（`--perf` の計測用）。
 	// 時間は有効にした時だけ測る。回数は常に数える（足すだけなので軽い）。
 	// 記録中（StartRecording〜StopRecording）のフレームだけを集計に使う。
+	// GPUが描くのに掛かった時間は、Rendererが数フレーム遅れで受け取って足す（AddGpuSample）。
+	// 起動時の読み込みの時間（シェーダーのコンパイルなど）は、有効かどうかに関係なく、いつも測って覚える。
 	class FrameProfiler {
 	public:
 		// 1フレームの処理の区切り（Game::Update / Draw の呼び出し順）。
@@ -32,9 +36,18 @@ namespace Engine {
 			Contacts,			// 実際に接触していた組
 			Raycasts,			// レイの本数
 			RaycastTargets,		// レイが形状まで調べたColliderの数（全レイの合計）
-			DrawCalls,			// DrawIndexedの回数
+			DrawCalls,			// DrawIndexedの回数（影の地図へ描いた分を含む）
+			ShadowDrawCalls,	// そのうち、影の地図（平行光源・照明）へ描いた回数
 			Count
 		};
+		// GPUが描くのに掛かった時間の区切り（Game::Draw の中の順）。
+		enum class GpuSection : int {
+			Shadow,		// 影の地図（平行光源と、照明ごと）
+			Scene,		// 本番の描画（画面の消去と全Component）
+			UI,			// ImGui
+			Count
+		};
+		static constexpr int GpuSectionCount = static_cast<int>(GpuSection::Count);
 		static constexpr int SectionCount = static_cast<int>(Section::Count);
 		static constexpr int CounterCount = static_cast<int>(Counter::Count);
 
@@ -71,8 +84,20 @@ namespace Engine {
 		Summary GetFrameIntervalSummary() const;
 		Summary GetCounterSummary(Counter counter) const;
 
+		// GPUの時間（ミリ秒）を1フレーム分足す。記録中だけ集計に入る。測れたフレームだけ来る（数フレーム遅れ）。
+		void AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds);
+		std::size_t GetGpuSampleCount() const noexcept { return m_gpuSamples.size(); }
+		Summary GetGpuSummary(GpuSection section) const;
+		// 3つの区切りを足した、GPUの1フレームの時間。
+		Summary GetGpuTotalSummary() const;
+
+		// 起動時の読み込みの時間。同じ名前は足し合わせる。
+		void AddStartupTime(const char* label, double milliseconds);
+		const std::vector<std::pair<std::string, double>>& GetStartupTimes() const noexcept { return m_startupTimes; }
+
 		static const char* GetSectionName(Section section) noexcept;
 		static const char* GetCounterName(Counter counter) noexcept;
+		static const char* GetGpuSectionName(GpuSection section) noexcept;
 
 	private:
 		using Clock = std::chrono::steady_clock;
@@ -90,6 +115,25 @@ namespace Engine {
 		std::vector<std::array<double, SectionCount>> m_sectionSamples;
 		std::vector<std::array<std::uint32_t, CounterCount>> m_counterSamples;
 		std::vector<double> m_frameIntervals;
+		std::vector<std::array<double, GpuSectionCount>> m_gpuSamples;
+		std::vector<std::pair<std::string, double>> m_startupTimes;
+	};
+
+	// 囲んだ範囲の時間を、起動時の読み込みの時間として足す（FrameProfiler::AddStartupTime）。
+	class ScopedStartupTimer {
+	public:
+		explicit ScopedStartupTimer(const char* label) noexcept
+			: m_label(label), m_start(std::chrono::steady_clock::now()) {
+		}
+		~ScopedStartupTimer() {
+			FrameProfiler::Instance().AddStartupTime(m_label,
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count());
+		}
+		ScopedStartupTimer(const ScopedStartupTimer&) = delete;
+		ScopedStartupTimer& operator=(const ScopedStartupTimer&) = delete;
+	private:
+		const char* m_label;
+		std::chrono::steady_clock::time_point m_start;
 	};
 
 	// 囲んだ範囲の時間を、FrameProfilerの1つの区切りとして測る。

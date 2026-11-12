@@ -196,6 +196,17 @@ namespace Engine {
         static ComPtr<ID3D11SamplerState> m_ShadowSampler;
         // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
+        // GPUの時間を測る問い合わせ。結果が出るまで数フレーム掛かるので、何組かを順に使い回す。
+        struct GpuTimingQueries {
+            ComPtr<ID3D11Query> Disjoint;				// 測っている間に時計が乱れなかったか（乱れたフレームは捨てる）
+            ComPtr<ID3D11Query> Timestamps[4];			// 始まりと、3つの区切りの終わりの時刻
+            bool IsPending = false;						// 結果待ちか
+        };
+        static constexpr uint32_t GpuTimingQueryCount = 6;
+        static std::array<GpuTimingQueries, 6> m_GpuTimingQueries;
+        static uint32_t m_GpuTimingFrame;
+        static int m_GpuTimingActive;					// 今のフレームで使っている組（測っていなければ-1）
+        static void ResolveGpuTiming();
         // 場所ごとの明かりの影：使う地図（配列テクスチャ）と、層ごとの書く側のView、全体を読む側のView。番号の貸し出しの有無。
         // 焼いた地図（動かない物だけ）と、その層ごとの書く側のView。描いている途中の番号と種類。
         static ComPtr<ID3D11Texture2D> m_LocalShadowTexture;
@@ -258,6 +269,14 @@ namespace Engine {
         }
 
         static LIGHT GetLight();
+
+        // --- GPUが描くのに掛かった時間（--perf の計測用。FrameProfilerが有効な時だけ測る） ---
+        // 1フレームの流れ：BeginGpuTiming → 影の地図を描く → MarkGpuTiming(Shadow) → 本番の描画 → MarkGpuTiming(Scene) →
+        // ImGui → MarkGpuTiming(UI) → EndGpuTiming。結果は数フレーム遅れて出るので、出た分からFrameProfilerへ足す。
+        enum class GpuTimingMark : int { Shadow, Scene, UI, Count };
+        static void BeginGpuTiming();
+        static void MarkGpuTiming(GpuTimingMark mark);
+        static void EndGpuTiming();
 
         // --- 場所ごとの明かり（点光源・スポットライト） ---
         // 1フレームに描く明かりを、まとめてシェーダー（b7）へ送る。countがMaxLocalLightsを超えた分は送らない。

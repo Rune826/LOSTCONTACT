@@ -146,6 +146,9 @@ namespace Engine {
 				Renderer::SetMaterial(material);
 				context->DrawIndexed(mesh.IndexCount, 0, 0);
 				FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
+				if (Renderer::IsShadowPass()) {
+					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
+				}
 			}
 		}
 

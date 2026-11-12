@@ -1,4 +1,6 @@
 #include "TextureManager.h"
+
+#include "../../Utility/FrameProfiler.h"
 #include "../../Utility/ResourcePath.h"
 
 #include <algorithm>
@@ -14,6 +16,7 @@ namespace Engine {
 		std::shared_ptr<Resource::TextureResource> TextureManager::Load(
 			const std::filesystem::path& filePath)
 		{
+			ScopedStartupTimer startupTimer("画像の読み込み");
 			if (filePath.empty()) {
 				m_lastError = "テクスチャのファイルパスが空です。";
 				return nullptr;

@@ -1,8 +1,11 @@
 ﻿#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <string>
 #include <utility>
 #include <vector>
 #include "Game.h"
@@ -232,6 +235,9 @@ namespace Game {
 		// プレイヤーが1歩で壁(厚み15)をすり抜けない長さに抑える。60×0.1=6は抜ける境目の約13より十分短い。
 		constexpr float MaxDeltaTime = 0.1f;
 
+		// 起動を始めた時刻（起動の内訳を出すために覚える）。
+		std::chrono::steady_clock::time_point s_startupBegin{};
+
 		// 起動引数に指定の文字列が含まれているか。
 		bool HasCommandLineOption(const wchar_t* option) noexcept
 		{
@@ -243,8 +249,14 @@ namespace Game {
 	void Game::Init()
 	{
 		// GPU、入力、UI、Sceneの順に、後段が必要とする基盤から初期化する。
+		// 起動に掛かった時間の内訳を覚える（最初のフレームを描き終えた時に、ログへ出す）。
+		s_startupBegin = std::chrono::steady_clock::now();
 		// レンダラーの初期化。作れなければ描けないので、知らせて閉じる（理由はコンソールへ出ている）。
-		if (!Renderer::Init()) {
+		const bool isRendererReady = [] {
+			ScopedStartupTimer startupTimer("Rendererの初期化");
+			return Renderer::Init();
+		}();
+		if (!isRendererReady) {
 			MessageBoxW(Application::GetWindowHandle(),
 				L"Direct3D 11 の初期化に失敗したので、終了します。", L"初期化の失敗", MB_OK | MB_ICONERROR);
 			PostMessage(Application::GetWindowHandle(), WM_CLOSE, 0, 0);
@@ -278,7 +290,10 @@ namespace Game {
 #endif
 
 		// シーンマネージャー初期化
-		SceneManager::Instance().Init();
+		{
+			ScopedStartupTimer startupTimer("Sceneの組み立て（下の読み込みを含む）");
+			SceneManager::Instance().Init();
+		}
 		m_isInitialized = true;
 	}
 
@@ -341,6 +356,8 @@ namespace Game {
 	{
 		// 3Dシーンの後へDebugUIを重ね、最後にバックバッファを画面へ表示する。
 		using Section = FrameProfiler::Section;
+		// GPUが描くのに掛かった時間は、--perf の計測中だけRendererが測る（それ以外は何もしない）。
+		Renderer::BeginGpuTiming();
 		{
 			ScopedProfileSection section(Section::SceneDraw);
 			// 影：ふつうの描画の前に、光から見た距離だけをシャドウマップへ描く。
@@ -359,6 +376,7 @@ namespace Game {
 			}
 			// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
 			UpdateLocalLights();
+			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Shadow);
 			// レンダリング前処理
 			Renderer::Begin();
 
@@ -376,13 +394,16 @@ namespace Game {
 				// シーンマネージャー描画
 				SceneManager::Instance().Draw();
 			}
+			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Scene);
 		}
 
 		// デバッグUIの描画
 		{
 			ScopedProfileSection section(Section::DebugUI);
 			DebugUI::Render();
+			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::UI);
 		}
+		Renderer::EndGpuTiming();
 
 		// レンダリング後処理（垂直同期を待つ）
 		{
@@ -491,6 +512,21 @@ namespace Game {
 			Draw();			// ゲームの描画処理
 		}
 		FrameProfiler::Instance().EndFrame();
+
+		// 最初のフレームを描き終えたら、起動に掛かった時間の内訳をログへ出す（1回だけ）。
+		static bool s_hasReportedStartup = false;
+		if (!s_hasReportedStartup) {
+			s_hasReportedStartup = true;
+			FrameProfiler::Instance().AddStartupTime("起動から最初のフレームを描き終えるまで",
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s_startupBegin).count());
+			std::string text = "起動の内訳（ms）:";
+			for (const auto& entry : FrameProfiler::Instance().GetStartupTimes()) {
+				char buffer[160];
+				std::snprintf(buffer, sizeof(buffer), " %s %.0f /", entry.first.c_str(), entry.second);
+				text += buffer;
+			}
+			LogInfo(text);
+		}
 
 		// 規定時間までWAIT
 		fpsrate.EndFrame();

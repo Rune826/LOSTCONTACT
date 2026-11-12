@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string>
 #include "renderer.h"
+#include "../Utility/FrameProfiler.h"
 #include "../Utility/Debug.h"
 #include "../Application/Application.h"
 #include "../Resource/Material/MaterialResource.h"
@@ -33,6 +34,9 @@ namespace Engine {
     ComPtr<ID3D11ShaderResourceView> Renderer::m_ShadowResourceView;
     ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
+    std::array<Renderer::GpuTimingQueries, 6> Renderer::m_GpuTimingQueries;
+    uint32_t Renderer::m_GpuTimingFrame = 0;
+    int Renderer::m_GpuTimingActive = -1;
     ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowTexture;
     std::array<ComPtr<ID3D11DepthStencilView>, 32> Renderer::m_LocalShadowDepthViews;
     ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowStaticTexture;
@@ -471,6 +475,10 @@ namespace Engine {
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
+        for (GpuTimingQueries& queries : m_GpuTimingQueries) {
+            queries = GpuTimingQueries{};
+        }
+        m_GpuTimingActive = -1;
         m_LocalShadowResourceView.Reset();
         for (ComPtr<ID3D11DepthStencilView>& view : m_LocalShadowDepthViews) {
             view.Reset();
@@ -722,6 +730,93 @@ namespace Engine {
     LIGHT Renderer::GetLight()
     {
         return m_Light;
+    }
+
+    // -----------------------------------------------------------------------------
+    // GPUが描くのに掛かった時間
+    // -----------------------------------------------------------------------------
+    void Renderer::ResolveGpuTiming()
+    {
+        // 結果の出ている組を、古い順に受け取る。まだの組は待たない（待つと、その分だけフレームが止まる）。
+        for (uint32_t offset = 1; offset <= GpuTimingQueryCount; ++offset) {
+            GpuTimingQueries& queries = m_GpuTimingQueries[(m_GpuTimingFrame + offset) % GpuTimingQueryCount];
+            if (!queries.IsPending) {
+                continue;
+            }
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
+            if (m_DeviceContext->GetData(queries.Disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+                continue;
+            }
+            UINT64 times[4] = {};
+            bool isReady = true;
+            for (int index = 0; index < 4; ++index) {
+                isReady = isReady && m_DeviceContext->GetData(
+                    queries.Timestamps[index].Get(), &times[index], sizeof(UINT64), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
+            }
+            if (!isReady) {
+                continue;
+            }
+            queries.IsPending = false;
+            if (disjoint.Disjoint || disjoint.Frequency == 0) {
+                continue;
+            }
+            std::array<double, FrameProfiler::GpuSectionCount> milliseconds{};
+            for (int index = 0; index < FrameProfiler::GpuSectionCount; ++index) {
+                milliseconds[static_cast<std::size_t>(index)] =
+                    static_cast<double>(times[index + 1] - times[index]) * 1000.0 / static_cast<double>(disjoint.Frequency);
+            }
+            FrameProfiler::Instance().AddGpuSample(milliseconds);
+        }
+    }
+
+    void Renderer::BeginGpuTiming()
+    {
+        m_GpuTimingActive = -1;
+        if (!FrameProfiler::Instance().IsEnabled() || !m_Device || !m_DeviceContext) {
+            return;
+        }
+        ResolveGpuTiming();
+        m_GpuTimingFrame = (m_GpuTimingFrame + 1) % GpuTimingQueryCount;
+        GpuTimingQueries& queries = m_GpuTimingQueries[m_GpuTimingFrame];
+        // 前の結果をまだ受け取れていない組は、今回は使わない（このフレームは測らない）。
+        if (queries.IsPending) {
+            return;
+        }
+        if (!queries.Disjoint) {
+            D3D11_QUERY_DESC disjointDesc{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
+            D3D11_QUERY_DESC timestampDesc{ D3D11_QUERY_TIMESTAMP, 0 };
+            bool isCreated = SUCCEEDED(m_Device->CreateQuery(&disjointDesc, queries.Disjoint.GetAddressOf()));
+            for (ComPtr<ID3D11Query>& timestamp : queries.Timestamps) {
+                isCreated = isCreated && SUCCEEDED(m_Device->CreateQuery(&timestampDesc, timestamp.GetAddressOf()));
+            }
+            if (!isCreated) {
+                queries = GpuTimingQueries{};
+                return;
+            }
+        }
+        m_GpuTimingActive = static_cast<int>(m_GpuTimingFrame);
+        m_DeviceContext->Begin(queries.Disjoint.Get());
+        m_DeviceContext->End(queries.Timestamps[0].Get());
+    }
+
+    void Renderer::MarkGpuTiming(GpuTimingMark mark)
+    {
+        if (m_GpuTimingActive < 0) {
+            return;
+        }
+        GpuTimingQueries& queries = m_GpuTimingQueries[static_cast<uint32_t>(m_GpuTimingActive)];
+        m_DeviceContext->End(queries.Timestamps[static_cast<int>(mark) + 1].Get());
+    }
+
+    void Renderer::EndGpuTiming()
+    {
+        if (m_GpuTimingActive < 0) {
+            return;
+        }
+        GpuTimingQueries& queries = m_GpuTimingQueries[static_cast<uint32_t>(m_GpuTimingActive)];
+        m_DeviceContext->End(queries.Disjoint.Get());
+        queries.IsPending = true;
+        m_GpuTimingActive = -1;
     }
 
     // -----------------------------------------------------------------------------

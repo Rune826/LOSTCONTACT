@@ -145,6 +145,22 @@ namespace Game {
 				m_lines.push_back(std::string("  ") + Engine::FrameProfiler::GetSectionName(section) +
 					Format(": %.3f / %.3f / %.3f", summary.Average, summary.Percentile95, summary.Max));
 			}
+			// GPUが描くのに掛かった時間。測れたフレームだけの集計（結果が数フレーム遅れて出るので、フレーム数は少し少ない）。
+			using GpuSection = Engine::FrameProfiler::GpuSection;
+			if (profiler.GetGpuSampleCount() > 0) {
+				const auto gpuTotal = profiler.GetGpuTotalSummary();
+				m_lines.push_back(Format("GPUが描くのに掛かった時間（ms。%.0f フレーム）: ", static_cast<double>(profiler.GetGpuSampleCount())) +
+					Format("平均 %.3f / 95%% %.3f / 最大 %.3f", gpuTotal.Average, gpuTotal.Percentile95, gpuTotal.Max));
+				for (int index = 0; index < Engine::FrameProfiler::GpuSectionCount; ++index) {
+					const GpuSection section = static_cast<GpuSection>(index);
+					const auto summary = profiler.GetGpuSummary(section);
+					m_lines.push_back(std::string("  ") + Engine::FrameProfiler::GetGpuSectionName(section) +
+						Format(": %.3f / %.3f / %.3f", summary.Average, summary.Percentile95, summary.Max));
+				}
+			}
+			else {
+				m_lines.push_back("GPUが描くのに掛かった時間: 測れなかった");
+			}
 			m_lines.push_back("1フレームあたりの回数: 平均 / 最大");
 			for (int index = 0; index < Engine::FrameProfiler::CounterCount; ++index) {
 				const Counter counter = static_cast<Counter>(index);
@@ -157,6 +173,11 @@ namespace Game {
 		void PerfProbe::Finish()
 		{
 			m_phase = Phase::Done;
+			m_lines.push_back("");
+			m_lines.push_back("起動の内訳（ms。読み込みは、同じ名前の分を足した合計）");
+			for (const auto& entry : Engine::FrameProfiler::Instance().GetStartupTimes()) {
+				m_lines.push_back(std::string("  ") + entry.first + Format(": %.0f", entry.second));
+			}
 			m_lines.push_back("");
 			m_lines.push_back(m_playerControl->IsControlEnabled()
 				? "計測の終わりまで操作できた（捕まっていない）"

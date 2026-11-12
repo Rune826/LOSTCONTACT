@@ -1,5 +1,7 @@
 ﻿#include "ShaderManager.h"
 
+#include "../../Utility/FrameProfiler.h"
+
 #include "../../Resource/Shader/ShaderResource.h"
 
 namespace Engine {
@@ -11,6 +13,7 @@ namespace Engine {
 			const std::string& vertexEntryPoint,
 			const std::string& pixelEntryPoint)
 		{
+			ScopedStartupTimer startupTimer("シェーダーのコンパイル");
 			// keyはHLSL Pathだけでなく、用途と入力レイアウトを含む識別名として扱う。
 			if (key.empty()) {
 				m_lastError = "シェーダーの管理キーが空です。";

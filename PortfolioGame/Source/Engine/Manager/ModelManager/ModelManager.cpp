@@ -1,4 +1,6 @@
 #include "ModelManager.h"
+
+#include "../../Utility/FrameProfiler.h"
 #include "../../Utility/ResourcePath.h"
 
 #include <algorithm>
@@ -11,6 +13,7 @@ namespace Engine {
 		std::shared_ptr<Resource::ModelResource> ModelManager::Load(
 			const std::filesystem::path& filePath)
 		{
+			ScopedStartupTimer startupTimer("モデルの読み込み（材質の画像を含む）");
 			if (filePath.empty()) {
 				m_lastError = "モデルのファイルパスが空です。";
 				return nullptr;
