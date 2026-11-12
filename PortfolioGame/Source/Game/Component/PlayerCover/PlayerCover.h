@@ -105,8 +105,10 @@ namespace Game {
 			void Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input);
 			void Exit();
 			void UpdateAim(float deltaTime);
-			// 端から体を出して構えている間、カメラが寄る肩の側を決める。体を出した側（と、壁から離れる側）が画面の左なら左肩、右なら右肩。
-			void UpdateAimShoulderSide();
+			// カバー中に、カメラが肩越しに寄せる側を決める。向いている側（端から体を出している間は、出した側）と、壁から離れる側が
+			// 画面の左なら左、右なら右。決めた側が変わった時だけカメラへ渡す（その後にプレイヤーがFで替えた側は、次に変わるまで残る）。
+			// カバーを出たら、プレイヤーが選んでいる側へ戻す。
+			void UpdateShoulderSide();
 			// 角：今の位置で、内側の角（前に壁）か外側の角（壁の端の向こうに側面）があり、回り込んだ先で体が全部隠れるなら始める。
 			bool TryTurnCorner(const Engine::Vector3& input);
 			// 内側の角。前の壁の法線と、回り込んだ先の位置を返す。
@@ -162,6 +164,8 @@ namespace Game {
 			float m_cornerTravel = 0.0f;
 			// 回り込んだ時の入力。同じ向きの入力が続く間は、新しい面から離れる方への入力として抜けない。
 			bool m_hasCornerHeldInput = false;
+			// カバー中に、カメラへ最後に渡した寄せる側（+1＝右、-1＝左、0＝まだ渡していない）。
+			float m_autoShoulderSide = 0.0f;
 			Engine::Vector3 m_cornerHeldInput = Engine::Vector3::Zero;
 		};
 	} // namespace Component

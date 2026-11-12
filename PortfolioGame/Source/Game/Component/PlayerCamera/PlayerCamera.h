@@ -16,8 +16,10 @@ namespace Game {
 		// Playerの位置へ追従し、Playerの旋回から独立して世界空間を周回するカメラ。
 		// Updateで入力を先に反映し、LateUpdateで衝突解決後のPlayer位置へ追従し直す。
 		// 壁との間にレイを飛ばし、遮蔽があれば手前へ寄って壁の向こう側を映さない。
-		// 麻酔銃を構えている間は、主人公の右肩の後ろへ寄る（注視点を画面の右へずらし、距離を縮める）。
-		// カバーから体を左へ出して構える時は、PlayerCoverの指示で左肩の後ろへ寄る（右のままだと、視点が壁の側に残って壁しか見えない）。
+		// いつも肩越しに少し横へ寄せる（注視点を画面の横へずらし、主人公を画面の反対の側へ寄せる。距離は変えない）。
+		// 寄せる側は右から始まり、Fキーで左右を替えられる。カバー中は、PlayerCoverの指示で向いている側へ寄る
+		// （右のままだと、壁の左の端では視点が壁の側に残って壁しか見えない）。
+		// 麻酔銃を構えている間は、同じ側の肩の後ろへさらに寄る（ずらす量を増やし、距離を縮める）。
 		class PlayerCamera final : public Engine::Component::CameraController {
 		public:
 			// targetは追従先の非所有Transform。シーン終了前にnullptrへ切り離す。
@@ -76,11 +78,18 @@ namespace Game {
 			bool IsAiming() const noexcept { return m_isAiming; }
 			// 肩越し視点への寄り具合（0＝通常、1＝構え）。
 			float GetAimBlend() const noexcept { return m_aimBlend; }
-			// 構えの肩越し視点で寄る肩の側（+1＝右、-1＝左）。構えていない時に寄り具合が0へ戻ると、右へ戻る。
-			// 寄り始める時はその側へ直接寄り、寄っている途中で変えた時は滑らかに移る。
-			void SetAimShoulderSide(float side) noexcept;
-			// 今の肩の側（-1〜+1。移っている途中は間の値）。
-			float GetAimShoulderSide() const noexcept { return m_aimSide; }
+			// 肩越しに寄せる側（+1＝右、-1＝左）の、向かう先を変える。今の側からは滑らかに移る。
+			// プレイヤーが選んでいる側は変えない（カバー中に、向いている側へ自動で寄せる時に使う）。
+			void SetShoulderSide(float side) noexcept;
+			// 寄せる側を反対へ替え、それをプレイヤーが選んだ側として覚える（Fキー）。
+			void ToggleShoulderSide() noexcept;
+			// 今の側（-1〜+1。移っている途中は間の値）。
+			float GetShoulderSide() const noexcept { return m_shoulderSide; }
+			// プレイヤーが選んでいる側（+1＝右、-1＝左）。カバーを出た時は、この側へ戻す。
+			float GetPreferredShoulderSide() const noexcept { return m_preferredShoulderSide; }
+			// 構えていない時に、注視点を横へずらす量。0なら主人公が画面の中央に来る。
+			void SetShoulderOffset(float offset) noexcept;
+			float GetShoulderOffset() const noexcept { return m_shoulderOffset; }
 			// 構えの時の、注視点からの距離・注視点を右へずらす量・切り替えの秒数。
 			void SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept;
 			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
@@ -107,7 +116,8 @@ namespace Game {
 				float desiredDistance);
 			// 構えの寄り具合を反映した希望距離。
 			float GetDesiredDistance() const noexcept;
-			// 肩越しに注視点を右へずらす量（左肩の時は負）。ずらす側に壁が近ければ壁の手前までにする。
+			// 肩越しに注視点を右へずらす量（左の時は負）。構えの寄り具合で、ふだんの量から構えの量へ増やす。
+			// ずらす側に壁が近ければ壁の手前までにする。
 			float CalculateShoulderOffset(
 				const Engine::Vector3& baseLookAt,
 				const Engine::Vector3& right);
@@ -139,9 +149,12 @@ namespace Game {
 			float m_aimDistance = 60.0f;
 			float m_aimShoulderOffset = 30.0f;
 			float m_aimBlendSeconds = 0.15f;
-			// 寄る肩の側（+1＝右、-1＝左）。今の値と、向かう先。
-			float m_aimSide = 1.0f;
-			float m_aimSideTarget = 1.0f;
+			// 構えていない時に、注視点を横へずらす量。
+			float m_shoulderOffset = 15.0f;
+			// 寄せる側（+1＝右、-1＝左）。今の値、向かう先、プレイヤーが選んでいる側。
+			float m_shoulderSide = 1.0f;
+			float m_shoulderSideTarget = 1.0f;
+			float m_preferredShoulderSide = 1.0f;
 
 			// 壁を避けて置ける距離（直前の遮蔽の判定の結果）。
 			float m_allowedDistance = 0.0f;

@@ -104,6 +104,12 @@ namespace Game {
 			// 樽へのカバー。1本目を高い箱と同じ所へ置いて南から押し、次に2本目を東隣へ隙間なく並べて、2本の真ん中へ押す。
 			// 並べる間隔は、ステージの下書きと同じ29（樽の幅30より少し詰めて、当たり判定を重ねる）。
 			constexpr float BarrelPairSpacing = 29.0f;
+			// 肩越しの寄せ方。置いてから落ち着くまで待つ秒数と、側を替えてから移り切るまで待つ秒数。
+			// 視点が横へ寄っているとみなす、カメラの横のずれの下限。距離が変わっていないとみなす許容。
+			constexpr float ShoulderSettleSeconds = 0.5f;
+			constexpr float ShoulderSwitchWaitSeconds = 0.7f;
+			constexpr float ShoulderMinLateral = 5.0f;
+			constexpr float ShoulderDistanceTolerance = 1.0f;
 			// 回った先の位置の許容（箱の東の面から体の半径＋隙間 = 345.5）。
 			constexpr float CornerOuterExpectedX = 330.0f + 15.0f + 0.5f;
 			constexpr float CornerPositionTolerance = 1.5f;
@@ -441,6 +447,11 @@ namespace Game {
 				m_targets.BarrelA->SetPosition(CornerBoxCenter);
 				PlacePlayer(CornerOuterStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			// 部屋の開けた所で北を向いて立つ（カメラの右は東）。構えない。
+			m_cases.push_back({ "構えていない時も視点が横へ寄り、側を替えると反対へ移る（距離は変わらない）", CaseKind::ShoulderSwitch, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 200.0f), false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 			} });
 			m_cases.push_back({ "しゃがみの速さ60", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -1163,9 +1174,11 @@ namespace Game {
 					m_phase = 3;
 				}
 				else if (m_phase == 3 && m_phaseTime >= CoverSlideTotalSeconds) {
-					// 端で押し続けて、PlayerCoverがLateUpdateで位置を戻しているフレーム。カメラの注視点が、戻した後の位置と水平に一致するか。
+					// 端で押し続けて、PlayerCoverがLateUpdateで位置を戻しているフレーム。カメラの注視点が、戻した後の位置に付いて来ているか。
+					// 注視点は肩越しに横へ寄せてあるので、その量だけ離れているのが正しい（遅れていれば、それより大きく・小さくずれる）。
 					const Engine::Vector3 lookAt = m_targets.Camera->GetLookAt();
-					const float cameraGap = HorizontalDistance(lookAt, position);
+					const float shoulderOffset = m_targets.Camera->GetShoulderOffset() * std::abs(m_targets.Camera->GetShoulderSide());
+					const float cameraGap = std::abs(HorizontalDistance(lookAt, position) - shoulderOffset);
 					const bool cameraOk = cameraGap <= CameraFollowTolerance;
 					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
@@ -1193,7 +1206,7 @@ namespace Game {
 						(player->IsInCover() ? "（カバーのまま）" : "（カバーが外れた）") +
 						(hiddenOk ? "、体の両端とも壁の陰" : "、体が壁からはみ出している") +
 						Format("（見た目の体の前 %.1f・後ろ %.1f）", front, back) +
-						Format("、端で押している間のカメラの注視点のずれ %.3f", cameraGap) +
+						Format("、端で押している間のカメラの注視点のずれ %.3f（肩越しの寄せ %.1f を除く）", cameraGap, shoulderOffset) +
 						Format("、足音を鳴らそうとした回数 %.0f", static_cast<double>(steps)));
 				}
 				break;
@@ -1232,7 +1245,7 @@ namespace Game {
 						Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit);
 					m_recordedDistance = (position.x - m_startPosition.x) * m_edgeDirection;	// 出した距離
 					// 視点は、体を出した側の肩越し（東の端は右肩＝正、西の端は左肩＝負）。右のままだと、西の端では壁しか見えない。
-					m_recordedSide = m_targets.Camera->GetAimShoulderSide();
+					m_recordedSide = m_targets.Camera->GetShoulderSide();
 					const bool shoulderOk = m_recordedSide * m_edgeDirection >= 0.99f;
 					m_toggleResult = exposed && shoulderOk && player->IsInCover() && m_targets.Tranquilizer->IsAiming() &&
 						m_targets.Cover->GetAimState() == PlayerCover::AimState::LeanOut;
@@ -1451,6 +1464,32 @@ namespace Game {
 					FinishCase(!m_toggleResult && wideInCover,
 						std::string(m_toggleResult ? "幅 42 でカバーに入ってしまった" : "幅 42 では入らない") +
 						(wideInCover ? "、幅 60 ではカバー中" : "、幅 60 でもカバーに入らない"));
+				}
+				break;
+			}
+			case CaseKind::ShoulderSwitch: {
+				// カメラは北を向いているので、カメラの位置のX（主人公から見た横のずれ）が正なら右、負なら左へ寄っている。
+				const float lateral = m_targets.Camera->GetViewPosition().x - m_targets.Player->GetPosition().x;
+				if (m_phase == 0 && m_caseTime >= ShoulderSettleSeconds) {
+					m_recordedSide = m_targets.Camera->GetShoulderSide();
+					m_recordedDistance = m_targets.Camera->GetCurrentDistance();
+					m_startPosition = Engine::Vector3(lateral, 0.0f, 0.0f);
+					m_targets.Camera->ToggleShoulderSide();
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= ShoulderSettleSeconds + ShoulderSwitchWaitSeconds) {
+					const float side = m_targets.Camera->GetShoulderSide();
+					const float distance = m_targets.Camera->GetCurrentDistance();
+					const bool rightOk = m_recordedSide >= 0.99f && m_startPosition.x >= ShoulderMinLateral;
+					const bool leftOk = side <= -0.99f && lateral <= -ShoulderMinLateral;
+					const bool distanceOk = std::abs(distance - m_recordedDistance) <= ShoulderDistanceTolerance &&
+						m_targets.Camera->GetAimBlend() <= 0.0f;
+					// 次の項目のために、右へ戻しておく。
+					m_targets.Camera->ToggleShoulderSide();
+					FinishCase(rightOk && leftOk && distanceOk,
+						Format("はじめは側 %.1f・横のずれ %.1f", m_recordedSide, m_startPosition.x) +
+						Format("、替えた後は側 %.1f・横のずれ %.1f", side, lateral) +
+						Format("、距離 %.1f → %.1f", m_recordedDistance, distance));
 				}
 				break;
 			}

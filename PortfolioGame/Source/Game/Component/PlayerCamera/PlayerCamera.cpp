@@ -33,10 +33,8 @@ namespace Game {
 			constexpr float MinFollowDistance = 2.0f;
 			// 離れる方向へ戻す速さ。Playerの移動速度より速くし、壁際を離れたら素早く復帰する。
 			constexpr float DistanceExtendSpeed = 200.0f;
-			// 構えの肩の側。寄り具合がこれ以下の間（寄り始め）は、向かう先の側へ直接合わせる（ずれがまだ小さく、飛んで見えない）。
-			// それより寄った後で側を変えた時は、右から左（-1〜+1）までをこの秒数で移る。
-			constexpr float ShoulderSideSnapBlend = 0.2f;
-			constexpr float ShoulderSideSwitchSeconds = 0.25f;
+			// 肩越しに寄せる側を替えた時に、右から左（-1〜+1）までを移る秒数。
+			constexpr float ShoulderSideSwitchSeconds = 0.3f;
 
 			// 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
 			constexpr Engine::LayerMask OcclusionQueryMask =
@@ -125,19 +123,11 @@ namespace Game {
 			// 構えの肩越し視点へ、一定の秒数をかけて寄る・戻る。
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				const float step = m_aimBlendSeconds > 0.0f ? deltaTime / m_aimBlendSeconds : 1.0f;
-				// 寄る肩の側。構えを離して戻り切ったら右へ戻す。寄り始めは向かう先へ直接合わせ、寄った後は滑らかに移る。
-				if (!m_isAiming && m_aimBlend <= 0.0f) {
-					m_aimSideTarget = 1.0f;
-				}
-				if (m_aimBlend <= ShoulderSideSnapBlend) {
-					m_aimSide = m_aimSideTarget;
-				}
-				else {
-					const float sideStep = 2.0f * deltaTime / ShoulderSideSwitchSeconds;
-					m_aimSide = m_aimSide < m_aimSideTarget
-						? (std::min)(m_aimSideTarget, m_aimSide + sideStep)
-						: (std::max)(m_aimSideTarget, m_aimSide - sideStep);
-				}
+				// 寄せる側は、向かう先へ滑らかに移る（途中はずらす量が小さくなり、中央を通って反対側へ出る）。
+				const float sideStep = 2.0f * deltaTime / ShoulderSideSwitchSeconds;
+				m_shoulderSide = m_shoulderSide < m_shoulderSideTarget
+					? (std::min)(m_shoulderSideTarget, m_shoulderSide + sideStep)
+					: (std::max)(m_shoulderSideTarget, m_shoulderSide - sideStep);
 				m_aimBlend = m_isAiming
 					? (std::min)(1.0f, m_aimBlend + step)
 					: (std::max)(0.0f, m_aimBlend - step);
@@ -158,6 +148,10 @@ namespace Game {
 				}
 			}
 			else {
+				// F：肩越しに寄せる側を、左右で替える。
+				if (input.IsKeyTriggered(DIK_F)) {
+					ToggleShoulderSide();
+				}
 				const float deltaX = static_cast<float>(input.GetMouseDeltaX());
 				const float deltaY = static_cast<float>(input.GetMouseDeltaY());
 
@@ -341,9 +335,22 @@ namespace Game {
 			return m_cameraTransform ? m_cameraTransform->GetPosition() : Engine::Vector3::Zero;
 		}
 
-		void PlayerCamera::SetAimShoulderSide(float side) noexcept
+		void PlayerCamera::SetShoulderSide(float side) noexcept
 		{
-			m_aimSideTarget = side < 0.0f ? -1.0f : 1.0f;
+			m_shoulderSideTarget = side < 0.0f ? -1.0f : 1.0f;
+		}
+
+		void PlayerCamera::ToggleShoulderSide() noexcept
+		{
+			m_shoulderSideTarget = -m_shoulderSideTarget;
+			m_preferredShoulderSide = m_shoulderSideTarget;
+		}
+
+		void PlayerCamera::SetShoulderOffset(float offset) noexcept
+		{
+			if (std::isfinite(offset) && offset >= 0.0f) {
+				m_shoulderOffset = offset;
+			}
 		}
 
 		float PlayerCamera::GetDesiredDistance() const noexcept
@@ -355,12 +362,14 @@ namespace Game {
 			const Engine::Vector3& baseLookAt,
 			const Engine::Vector3& right)
 		{
-			// 寄る肩の側（右は正、左は負）へずらす。側を移っている途中は、その分だけ小さくなる。
-			const float offset = m_aimShoulderOffset * m_aimBlend * std::abs(m_aimSide);
+			// ふだんの量から、構えの寄り具合で構えの量へ増やし、寄せる側（右は正、左は負）へずらす。
+			// 側を移っている途中は、その分だけ小さくなる。
+			const float amount = m_shoulderOffset + (m_aimShoulderOffset - m_shoulderOffset) * m_aimBlend;
+			const float offset = amount * std::abs(m_shoulderSide);
 			if (offset <= 0.0f || !IsFiniteVector(baseLookAt)) {
 				return 0.0f;
 			}
-			const float sign = m_aimSide < 0.0f ? -1.0f : 1.0f;
+			const float sign = m_shoulderSide < 0.0f ? -1.0f : 1.0f;
 			// ずらす側に壁が近ければ、注視点が壁へ入らないよう手前で止める。
 			Engine::Collision::RaycastHit hit;
 			if (Engine::Manager::ColliderManager::Instance().Raycast(
@@ -434,8 +443,8 @@ namespace Game {
 				Engine::Vector3::Transform(m_lookAtOffset, targetRotation);
 			Engine::Vector3 worldLookAt =
 				m_target->GetPosition() + rotatedLookAtOffset;
-			// 構え中は、注視点を画面の右（カメラの右方向）へずらし、主人公を画面の左へ寄せる。左肩の時は、その逆。
-			if (m_aimBlend > 0.0f) {
+			// 注視点を画面の横（カメラの右方向。左の時は逆）へずらし、主人公を画面の反対の側へ寄せる。構え中は、ずらす量が増える。
+			{
 				const Engine::Vector3 right(std::cos(m_orbitYaw), 0.0f, std::sin(m_orbitYaw));
 				worldLookAt += right * CalculateShoulderOffset(worldLookAt, right);
 			}
@@ -555,6 +564,8 @@ namespace Game {
 			if (visitor.Bool("occlusionAvoidance", "壁回避を有効", isAvoidanceEnabled)) {
 				SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
 			}
+			// 構えていない時の、肩越しの寄せ方。0で主人公が画面の中央に来る。
+			Engine::Editor::ReflectFloat(visitor, "shoulderOffset", "ふだん横へずらす量", m_shoulderOffset, { 0.0f, 60.0f, "%.1f" }, [this](float value) { SetShoulderOffset(value); });
 			float aimDistance = m_aimDistance;
 			float aimShoulderOffset = m_aimShoulderOffset;
 			float aimBlendSeconds = m_aimBlendSeconds;
