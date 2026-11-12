@@ -33,6 +33,10 @@ namespace Game {
 			constexpr float MinFollowDistance = 2.0f;
 			// 離れる方向へ戻す速さ。Playerの移動速度より速くし、壁際を離れたら素早く復帰する。
 			constexpr float DistanceExtendSpeed = 200.0f;
+			// 構えの肩の側。寄り具合がこれ以下の間（寄り始め）は、向かう先の側へ直接合わせる（ずれがまだ小さく、飛んで見えない）。
+			// それより寄った後で側を変えた時は、右から左（-1〜+1）までをこの秒数で移る。
+			constexpr float ShoulderSideSnapBlend = 0.2f;
+			constexpr float ShoulderSideSwitchSeconds = 0.25f;
 
 			// 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
 			constexpr Engine::LayerMask OcclusionQueryMask =
@@ -121,6 +125,19 @@ namespace Game {
 			// 構えの肩越し視点へ、一定の秒数をかけて寄る・戻る。
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				const float step = m_aimBlendSeconds > 0.0f ? deltaTime / m_aimBlendSeconds : 1.0f;
+				// 寄る肩の側。構えを離して戻り切ったら右へ戻す。寄り始めは向かう先へ直接合わせ、寄った後は滑らかに移る。
+				if (!m_isAiming && m_aimBlend <= 0.0f) {
+					m_aimSideTarget = 1.0f;
+				}
+				if (m_aimBlend <= ShoulderSideSnapBlend) {
+					m_aimSide = m_aimSideTarget;
+				}
+				else {
+					const float sideStep = 2.0f * deltaTime / ShoulderSideSwitchSeconds;
+					m_aimSide = m_aimSide < m_aimSideTarget
+						? (std::min)(m_aimSideTarget, m_aimSide + sideStep)
+						: (std::max)(m_aimSideTarget, m_aimSide - sideStep);
+				}
 				m_aimBlend = m_isAiming
 					? (std::min)(1.0f, m_aimBlend + step)
 					: (std::max)(0.0f, m_aimBlend - step);
@@ -324,6 +341,11 @@ namespace Game {
 			return m_cameraTransform ? m_cameraTransform->GetPosition() : Engine::Vector3::Zero;
 		}
 
+		void PlayerCamera::SetAimShoulderSide(float side) noexcept
+		{
+			m_aimSideTarget = side < 0.0f ? -1.0f : 1.0f;
+		}
+
 		float PlayerCamera::GetDesiredDistance() const noexcept
 		{
 			return m_orbitDistance + (m_aimDistance - m_orbitDistance) * m_aimBlend;
@@ -333,17 +355,19 @@ namespace Game {
 			const Engine::Vector3& baseLookAt,
 			const Engine::Vector3& right)
 		{
-			const float offset = m_aimShoulderOffset * m_aimBlend;
+			// 寄る肩の側（右は正、左は負）へずらす。側を移っている途中は、その分だけ小さくなる。
+			const float offset = m_aimShoulderOffset * m_aimBlend * std::abs(m_aimSide);
 			if (offset <= 0.0f || !IsFiniteVector(baseLookAt)) {
 				return 0.0f;
 			}
-			// 右に壁が近ければ、注視点が壁へ入らないよう手前で止める。
+			const float sign = m_aimSide < 0.0f ? -1.0f : 1.0f;
+			// ずらす側に壁が近ければ、注視点が壁へ入らないよう手前で止める。
 			Engine::Collision::RaycastHit hit;
 			if (Engine::Manager::ColliderManager::Instance().Raycast(
-				baseLookAt, right, offset + OcclusionMargin, OcclusionQueryMask, hit)) {
-				return std::clamp(hit.Distance - OcclusionMargin, 0.0f, offset);
+				baseLookAt, right * sign, offset + OcclusionMargin, OcclusionQueryMask, hit)) {
+				return sign * std::clamp(hit.Distance - OcclusionMargin, 0.0f, offset);
 			}
-			return offset;
+			return sign * offset;
 		}
 
 		void PlayerCamera::ResolveCameraTransform()
@@ -410,7 +434,7 @@ namespace Game {
 				Engine::Vector3::Transform(m_lookAtOffset, targetRotation);
 			Engine::Vector3 worldLookAt =
 				m_target->GetPosition() + rotatedLookAtOffset;
-			// 構え中は、注視点を画面の右（カメラの右方向）へずらし、主人公を画面の左へ寄せる。
+			// 構え中は、注視点を画面の右（カメラの右方向）へずらし、主人公を画面の左へ寄せる。左肩の時は、その逆。
 			if (m_aimBlend > 0.0f) {
 				const Engine::Vector3 right(std::cos(m_orbitYaw), 0.0f, std::sin(m_orbitYaw));
 				worldLookAt += right * CalculateShoulderOffset(worldLookAt, right);
@@ -535,7 +559,7 @@ namespace Game {
 			float aimShoulderOffset = m_aimShoulderOffset;
 			float aimBlendSeconds = m_aimBlendSeconds;
 			bool aimChanged = visitor.Float("aimDistance", "構えの距離", aimDistance, { 10.0f, 200.0f, "%.1f" });
-			aimChanged |= visitor.Float("aimShoulderOffset", "構えで右へずらす量", aimShoulderOffset, { 0.0f, 100.0f, "%.1f" });
+			aimChanged |= visitor.Float("aimShoulderOffset", "構えで横へずらす量", aimShoulderOffset, { 0.0f, 100.0f, "%.1f" });
 			aimChanged |= visitor.Float("aimBlendSeconds", "構えの切り替え秒数", aimBlendSeconds, { 0.0f, 1.0f, "%.2f" });
 			if (aimChanged) {
 				SetAimView(aimDistance, aimShoulderOffset, aimBlendSeconds);

@@ -1231,7 +1231,10 @@ namespace Game {
 						position + Engine::Vector3(0.0f, 45.0f, 0.0f), Engine::Vector3::UnitZ, 60.0f,
 						Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit);
 					m_recordedDistance = (position.x - m_startPosition.x) * m_edgeDirection;	// 出した距離
-					m_toggleResult = exposed && player->IsInCover() && m_targets.Tranquilizer->IsAiming() &&
+					// 視点は、体を出した側の肩越し（東の端は右肩＝正、西の端は左肩＝負）。右のままだと、西の端では壁しか見えない。
+					m_recordedSide = m_targets.Camera->GetAimShoulderSide();
+					const bool shoulderOk = m_recordedSide * m_edgeDirection >= 0.99f;
+					m_toggleResult = exposed && shoulderOk && player->IsInCover() && m_targets.Tranquilizer->IsAiming() &&
 						m_targets.Cover->GetAimState() == PlayerCover::AimState::LeanOut;
 					m_requestShotCount = m_targets.Tranquilizer->GetShotCount();
 					m_targets.Tranquilizer->RequestFire();
@@ -1271,7 +1274,8 @@ namespace Game {
 					FinishCase(m_toggleResult && leanOk && m_shotTime >= 1.0f && returned && facingOk,
 						Format("端 X=%.1f から %.1f 外へ出た", m_startPosition.x, m_recordedDistance) +
 						Format("（期待 %.1f）", expectedLean) +
-						(m_toggleResult ? "（体は壁の陰の外、構えている）" : "（出ていない）") +
+						(m_toggleResult ? "（体は壁の陰の外、構えている）" : "（出ていない・肩の側が違う）") +
+						Format("、視点の肩の側 %.1f（右が正）", m_recordedSide) +
 						Format("、撃った数 %.0f", m_shotTime) +
 						(returned ? Format("、離すと元の位置（ずれ %.2f）のカバーへ戻った", back) : Format("、元のカバーへ戻らない（ずれ %.2f", back) + Format("、カバー %.0f", player->IsInCover() ? 1.0f : 0.0f) + Format("、構え %.0f）", static_cast<float>(m_targets.Cover->GetAimState()))) +
 						Format("、戻った後の体の向きと、向くはずの側の内積 %.2f", facingDot) +

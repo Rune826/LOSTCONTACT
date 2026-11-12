@@ -105,6 +105,8 @@ namespace Game {
 			void Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input);
 			void Exit();
 			void UpdateAim(float deltaTime);
+			// 端から体を出して構えている間、カメラが寄る肩の側を決める。体を出した側（と、壁から離れる側）が画面の左なら左肩、右なら右肩。
+			void UpdateAimShoulderSide();
 			// 角：今の位置で、内側の角（前に壁）か外側の角（壁の端の向こうに側面）があり、回り込んだ先で体が全部隠れるなら始める。
 			bool TryTurnCorner(const Engine::Vector3& input);
 			// 内側の角。前の壁の法線と、回り込んだ先の位置を返す。

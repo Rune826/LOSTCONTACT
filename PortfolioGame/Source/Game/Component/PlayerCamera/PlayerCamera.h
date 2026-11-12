@@ -17,6 +17,7 @@ namespace Game {
 		// Updateで入力を先に反映し、LateUpdateで衝突解決後のPlayer位置へ追従し直す。
 		// 壁との間にレイを飛ばし、遮蔽があれば手前へ寄って壁の向こう側を映さない。
 		// 麻酔銃を構えている間は、主人公の右肩の後ろへ寄る（注視点を画面の右へずらし、距離を縮める）。
+		// カバーから体を左へ出して構える時は、PlayerCoverの指示で左肩の後ろへ寄る（右のままだと、視点が壁の側に残って壁しか見えない）。
 		class PlayerCamera final : public Engine::Component::CameraController {
 		public:
 			// targetは追従先の非所有Transform。シーン終了前にnullptrへ切り離す。
@@ -75,6 +76,11 @@ namespace Game {
 			bool IsAiming() const noexcept { return m_isAiming; }
 			// 肩越し視点への寄り具合（0＝通常、1＝構え）。
 			float GetAimBlend() const noexcept { return m_aimBlend; }
+			// 構えの肩越し視点で寄る肩の側（+1＝右、-1＝左）。構えていない時に寄り具合が0へ戻ると、右へ戻る。
+			// 寄り始める時はその側へ直接寄り、寄っている途中で変えた時は滑らかに移る。
+			void SetAimShoulderSide(float side) noexcept;
+			// 今の肩の側（-1〜+1。移っている途中は間の値）。
+			float GetAimShoulderSide() const noexcept { return m_aimSide; }
 			// 構えの時の、注視点からの距離・注視点を右へずらす量・切り替えの秒数。
 			void SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept;
 			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
@@ -101,7 +107,7 @@ namespace Game {
 				float desiredDistance);
 			// 構えの寄り具合を反映した希望距離。
 			float GetDesiredDistance() const noexcept;
-			// 肩越しに注視点を右へずらす量。壁が近ければ壁の手前までにする。
+			// 肩越しに注視点を右へずらす量（左肩の時は負）。ずらす側に壁が近ければ壁の手前までにする。
 			float CalculateShoulderOffset(
 				const Engine::Vector3& baseLookAt,
 				const Engine::Vector3& right);
@@ -133,6 +139,9 @@ namespace Game {
 			float m_aimDistance = 60.0f;
 			float m_aimShoulderOffset = 30.0f;
 			float m_aimBlendSeconds = 0.15f;
+			// 寄る肩の側（+1＝右、-1＝左）。今の値と、向かう先。
+			float m_aimSide = 1.0f;
+			float m_aimSideTarget = 1.0f;
 
 			// 壁を避けて置ける距離（直前の遮蔽の判定の結果）。
 			float m_allowedDistance = 0.0f;

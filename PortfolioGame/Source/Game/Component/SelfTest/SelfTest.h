@@ -153,6 +153,7 @@ namespace Game {
 			int m_phase = 0;
 			float m_phaseTime = 0.0f;
 			float m_recordedDistance = 0.0f;
+			float m_recordedSide = 0.0f;		// 構えた時の、視点の肩の側（右が正）
 			Engine::Vector3 m_startPosition = Engine::Vector3::Zero;
 			std::uint64_t m_startStepCount = 0;
 			std::uint64_t m_startPlayRequests = 0;

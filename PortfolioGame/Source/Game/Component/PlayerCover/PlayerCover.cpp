@@ -56,6 +56,9 @@ namespace Game {
 			constexpr float AimExitReenterDistance = 40.0f;
 			// 銃を向けていた向きの、壁に沿った成分がこれ以上なら、その側を向く（約15度）。それより壁の方を向いていたら、構える前の側のまま。
 			constexpr float AimFacingMinLateral = 0.26f;
+			// 端から体を出して構える時の、肩の側の決め方。体を出した向きと壁の外向きを足した向きが、画面の右・左のどちらへ
+			// これ以上寄っていれば、その側の肩にする（どちらとも言えない向きでは、今の側のまま。境目で行き来しないように）。
+			constexpr float ShoulderSideMinLateral = 0.2f;
 			// 面の幅を測る時に、壁に沿ってレイを飛ばす間隔。測った幅は、本当の幅よりこの2倍まで短くなる。
 			constexpr float CoverWidthStep = 1.0f;
 
@@ -557,6 +560,7 @@ namespace Game {
 					m_leanOutDistance = m_leanDistance + front - m_playerRadius;
 					m_leanBlend = 0.0f;
 					m_controller->SetCoverMovementLocked(true);
+					UpdateAimShoulderSide();
 				}
 				else {
 					// 壁の途中で構えたら、カバーを抜けて構える。構えを離して入り直す時に同じ側を向けるよう、向いていた側を覚える。
@@ -583,6 +587,10 @@ namespace Game {
 					// 構えを離したら、戻りながら、銃を向けていた側を向く（向けていた向きは離した後は変わらないので、毎フレーム同じ結果になる）。
 					m_controller->SetCoverFacing(GetFacingAfterAim(m_controller->GetCoverNormal(), m_controller->GetCoverFacing()));
 				}
+				else {
+					// 構えている間にカメラを回したら、肩の側も合わせる。
+					UpdateAimShoulderSide();
+				}
 				// 出した向きのまま戻る（戻る途中でカバーの向きが変わっても、元の位置へ戻る）。
 				Engine::Vector3 position = m_coverPosition + m_leanDirection * (m_leanOutDistance * m_leanBlend);
 				position.y = m_transform->GetPosition().y;
@@ -594,6 +602,29 @@ namespace Game {
 				}
 				return;
 			}
+			}
+		}
+
+		void PlayerCover::UpdateAimShoulderSide()
+		{
+			if (!m_camera) {
+				return;
+			}
+			Engine::Vector3 forward = m_camera->GetForward();
+			forward.y = 0.0f;
+			if (forward.LengthSquared() <= 1.0e-6f) {
+				return;
+			}
+			forward.Normalize();
+			// 画面の右（カメラの右方向）。体の右と同じ求め方。
+			const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
+			// 壁へ向かって見ている時は体を出した側、壁に沿って見ている時は壁から離れる側が、開けている側。両方を足して決める。
+			const float lateral = (m_leanDirection + m_controller->GetCoverNormal()).Dot(right);
+			if (lateral >= ShoulderSideMinLateral) {
+				m_camera->SetAimShoulderSide(1.0f);
+			}
+			else if (lateral <= -ShoulderSideMinLateral) {
+				m_camera->SetAimShoulderSide(-1.0f);
 			}
 		}
 
