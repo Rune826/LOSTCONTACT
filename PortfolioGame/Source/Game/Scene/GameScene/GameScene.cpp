@@ -88,6 +88,10 @@ namespace Game {
 			stage.GoalCenter = goalTransform->GetPosition();
 			stage.GoalHalfSize = Prefab::GoalHalfSize * (std::min)(goalTransform->GetScale().x, goalTransform->GetScale().z);
 			SpawnEach(Kind::Crate, [](const MapObjectRecord&) { return Prefab::CreateCrate(); });
+			// 小物（樽・端末・ケーブルなど）。表にある種類を、同じ作り方で置く。
+			for (const Prefab::PropDefinition& definition : Prefab::GetPropDefinitions()) {
+				SpawnEach(definition.Kind, [&](const MapObjectRecord&) { return Prefab::CreateProp(definition); });
+			}
 
 			// 隠れ場所を置き、主人公が出入りできるよう登録する。
 			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
@@ -166,7 +170,11 @@ namespace Game {
 
 		std::vector<std::string> GameScene::GetSpawnableKinds() const
 		{
-			return { Kind::Lamp, Kind::Crate, Kind::Locker, Kind::Wall, Kind::Pillar, Kind::Floor };
+			std::vector<std::string> kinds = { Kind::Lamp, Kind::Crate, Kind::Locker, Kind::Wall, Kind::Pillar, Kind::Floor };
+			for (const Prefab::PropDefinition& definition : Prefab::GetPropDefinitions()) {
+				kinds.emplace_back(definition.Kind);
+			}
+			return kinds;
 		}
 
 		Engine::Vector3 GameScene::AdjustAddPosition(std::string_view kind, const Engine::Vector3& position) const
@@ -200,6 +208,9 @@ namespace Game {
 			}
 			if (record.Kind == Kind::Floor) {
 				return Spawn(Prefab::CreateFloor(), record);
+			}
+			if (const Prefab::PropDefinition* definition = Prefab::FindPropDefinition(record.Kind)) {
+				return Spawn(Prefab::CreateProp(*definition), record);
 			}
 			if (record.Kind == Kind::Locker && m_player) {
 				// 隠れ場所は、プレイヤーが出入りできるよう登録する（OnBuildと同じ）。

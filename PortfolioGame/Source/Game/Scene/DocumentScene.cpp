@@ -115,6 +115,12 @@ namespace Game {
 			return Prefab::GetKindDisplayLabel(kind);
 		}
 
+		const char* DocumentScene::GetKindGroup(std::string_view kind) const
+		{
+			// 小物は種類が多いので、「足す」の一覧では1つの見出しにまとめる。
+			return Prefab::FindPropDefinition(kind) ? Prefab::PropGroupLabel : "";
+		}
+
 		bool DocumentScene::CanEdit() const
 		{
 			return m_map && !m_map->IsReadOnly();

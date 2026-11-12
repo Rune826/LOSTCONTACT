@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "PrefabKind.h"
 #include "PrefabSettings.h"
 #include "../../Engine/Component/Collider/BoxCollider/BoxCollider.h"
 #include "../../Engine/Component/DirectionalLight/DirectionalLight.h"
@@ -230,6 +231,32 @@ namespace Game {
 			return crate;
 		}
 
+		std::unique_ptr<GameObject> CreateProp(const PropDefinition& definition)
+		{
+			auto prop = std::make_unique<GameObject>();
+			prop->AddComponent<Transform>();
+			const Matrix4x4 scale = Matrix4x4::CreateScale(definition.Scale);
+			auto* model = AddSciFiKitModel(*prop, definition.Model, scale);
+			// 大きさは、読んだモデルから取る（部品ごとの数値を表に持たない）。読めなかった時は、見た目も当たり判定も無い物になる。
+			const auto& resource = model->GetModel();
+			if (!resource || !resource->HasBounds()) {
+				LogError(std::string("小物の部品を読み込めません: ") + definition.Model);
+				return prop;
+			}
+			const Engine::Resource::ModelBounds& bounds = resource->GetBounds();
+			// 底が原点より下にある部品（原点が中心の箱、床へ埋める通気口など）は、底が床に付くよう上げる。
+			const float lift = bounds.Min.y < 0.0f ? -bounds.Min.y * definition.Scale : 0.0f;
+			if (lift > 0.0f) {
+				model->SetPoseOffset(scale * Matrix4x4::CreateTranslation(0.0f, lift, 0.0f));
+			}
+			if (definition.IsSolid) {
+				auto* collider = prop->AddComponent<BoxCollider>(
+					bounds.Size * definition.Scale, bounds.Center * definition.Scale + Vector3(0.0f, lift, 0.0f));
+				ConfigureStaticWall(collider);
+			}
+			return prop;
+		}
+
 		std::unique_ptr<GameObject> CreateGoalMarker()
 		{
 			auto goal = std::make_unique<GameObject>();
@@ -341,14 +368,43 @@ namespace Game {
 			add("Column_Round", Vector3(-tile * 1.5f, 0.0f, -tile * 1.5f));
 			add("Column_Round", Vector3(tile * 1.5f, 0.0f, -tile * 1.5f));
 			add("Column_Pipes", Vector3(-tile * 0.5f, 0.0f, tile * 1.3f));
-			// 小物：箱（原点が箱の中心なので、半分の高さだけ上げる）、樽、端末、収納箱。
-			add("Prop_Crate3", Vector3(-110.0f, 0.5f * scale, 40.0f), 15.0f);
-			add("Prop_Crate3", Vector3(-150.0f, 0.5f * scale, 85.0f), -10.0f);
-			add("Prop_Crate4", Vector3(-110.0f, 1.5f * scale, 40.0f), 40.0f);
-			add("Prop_Barrel_Large", Vector3(150.0f, 0.0f, 150.0f));
-			add("Prop_Barrel_Large", Vector3(175.0f, 0.0f, 120.0f));
-			add("Prop_Computer", Vector3(60.0f, 0.0f, 190.0f), 180.0f);
-			add("Prop_Chest", Vector3(120.0f, 0.0f, -60.0f), -30.0f);
+			// 小物：表（PrefabKind）にある物を全部、ステージへ置く時と同じ作り方（CreateProp）で並べる。
+			// 見た目・大きさ・当たり判定（物陰として使えるか）を、ここでまとめて確かめられる。
+			struct PropPlacement {
+				const char* Kind;
+				Vector3 Offset;		// 部屋の中心から
+				float YawDegrees;
+			};
+			const PropPlacement placements[] = {
+				// 手前の列：当たり判定を持つ物
+				{ "PropBarrel", Vector3(-205.0f, 0.0f, -20.0f), 0.0f },
+				{ "PropComputer", Vector3(-140.0f, 0.0f, -20.0f), 180.0f },
+				{ "PropChest", Vector3(-65.0f, 0.0f, -20.0f), 180.0f },
+				{ "PropCrateLarge", Vector3(70.0f, 0.0f, -20.0f), 0.0f },
+				{ "PropItemHolder", Vector3(130.0f, 0.0f, -20.0f), 0.0f },
+				{ "PropFan", Vector3(180.0f, 0.0f, -70.0f), 0.0f },
+				// 奥の列：飾り（当たり判定を持たない物）
+				{ "PropCable", Vector3(-190.0f, 0.0f, 80.0f), 0.0f },
+				{ "PropVent", Vector3(-100.0f, 0.0f, 80.0f), 0.0f },
+				{ "PropAccessPoint", Vector3(0.0f, 0.0f, 80.0f), 90.0f },
+				{ "PropVentBig", Vector3(95.0f, 0.0f, 80.0f), 0.0f },
+				{ "PropVentSmall", Vector3(185.0f, 0.0f, 80.0f), 0.0f },
+				// 幅のある物
+				{ "PropPipeHolder", Vector3(0.0f, 0.0f, 165.0f), 0.0f },
+				{ "PropCableLong", Vector3(0.0f, 0.0f, -85.0f), 90.0f },
+			};
+			for (const PropPlacement& placement : placements) {
+				const PropDefinition* definition = FindPropDefinition(placement.Kind);
+				if (!definition) {
+					continue;
+				}
+				auto prop = CreateProp(*definition);
+				auto* transform = prop->GetComponent<Transform>();
+				transform->SetPosition(origin + placement.Offset);
+				transform->SetRotation(
+					Quaternion::CreateFromYawPitchRoll(DirectX::XMConvertToRadians(placement.YawDegrees), 0.0f, 0.0f));
+				objects.push_back(std::move(prop));
+			}
 
 			// 床の当たり判定（南の外側にも立てるよう、部屋より広くする）。
 			{

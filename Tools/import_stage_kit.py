@@ -36,6 +36,8 @@ PIECES = [
     # 小物
     "Prop_Crate3", "Prop_Crate4", "Prop_Barrel_Large", "Prop_Computer", "Prop_Chest",
     "Prop_Light_Wide", "Prop_Light_Small", "Prop_Vent_Wide", "Prop_AccessPoint",
+    "Prop_Cable_1", "Prop_Cable_3", "Prop_Fan_Small", "Prop_ItemHolder", "Prop_PipeHolder",
+    "Prop_Vent_Big", "Prop_Vent_Small",
 ]
 
 # FBX が指している画像のうち、写す物（名前の終わり方）。色の画像だけ。

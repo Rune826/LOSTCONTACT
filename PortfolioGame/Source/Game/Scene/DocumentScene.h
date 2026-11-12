@@ -44,6 +44,7 @@ namespace Game {
 
 			// シーンエディタから頼まれる処理（ISceneEditorHost）。
 			const char* GetKindLabel(std::string_view kind) const override;
+			const char* GetKindGroup(std::string_view kind) const override;
 			bool CanEdit() const override;
 			// 種類ごとの調整値を、今のシーンから調整値（PrefabValues）へ写す。
 			bool CaptureKindValues() override;

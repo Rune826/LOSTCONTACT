@@ -20,6 +20,8 @@ namespace Game {
 	}
 
 	namespace Prefab {
+		struct PropDefinition;
+
 		// 部屋の物の組み立て方。どれも原点に、その種類の初期の拡大率で作る。
 		// 位置・向き・拡大率は、作った後にマップの値（Transform）で決まる。
 
@@ -39,6 +41,9 @@ namespace Game {
 		std::unique_ptr<Engine::GameObject> CreateHidingSpot();
 		// 平行光源。位置を持たず、Rendererの光を調整するだけ。
 		std::unique_ptr<Engine::GameObject> CreateLight();
+		// 小物（PrefabKind.hの表の1行）。キットの部品を1つ、表の拡大率で置く。底が原点より下にある部品は、底が床に付くよう上げる。
+		// 当たり判定を持つ小物は、読んだモデルを包む箱を、壁や箱と同じ設定で付ける。
+		std::unique_ptr<Engine::GameObject> CreateProp(const PropDefinition& definition);
 		// 照明（場所ごとの明かり）。置いた位置から真下を照らすスポットライトと、照明器具の見た目。当たり判定は持たない。
 		std::unique_ptr<Engine::GameObject> CreateLamp();
 
@@ -54,7 +59,8 @@ namespace Game {
 
 		// SFのモジュールキット（Assets/Stage/SciFiKit。Quaternius Modular Sci-Fi MegaKit、CC0）の確認用の小部屋（--kitpreview）。
 		// originを床の中心にして、3×3マス（1マス150）の部屋を組む。南（-Z）の壁は置かず、そこから中を見られる。
-		// 床の当たり判定だけ持つ（壁は見た目だけ）。名前と種類は付けないので、保存もヒエラルキーへの表示もされない。
+		// 小物は、表（PrefabKind）にある物を全部並べる（ステージへ置く時と同じ作りなので、当たり判定を持つ小物は物陰として試せる）。
+		// 壁は見た目だけで、ほかに床の当たり判定を持つ。名前と種類は付けないので、保存もヒエラルキーへの表示もされない。
 		std::vector<std::unique_ptr<Engine::GameObject>> CreateSciFiKitTrialRoom(const Engine::Vector3& origin);
 
 #ifdef _DEBUG

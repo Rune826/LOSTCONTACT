@@ -170,12 +170,10 @@ namespace Engine {
 					}
 					ImGui::Separator();
 					// 足す：シーン窓のカメラが見ている床へ置く。
-					const std::vector<std::string> addableKinds = m_host->GetAddableKinds();
-					if (ImGui::BeginMenu("足す", !addableKinds.empty())) {
-						for (const std::string& kind : addableKinds) {
-							if (ImGui::MenuItem(m_host->GetKindLabel(kind))) {
-								AddObject(kind);
-							}
+					if (ImGui::BeginMenu("足す", !m_host->GetAddableKinds().empty())) {
+						const std::string kind = DrawAddMenuItems();
+						if (!kind.empty()) {
+							AddObject(kind);
 						}
 						ImGui::EndMenu();
 					}
@@ -453,6 +451,41 @@ namespace Engine {
 		// =====================================================================================
 		// ヒエラルキー
 		// =====================================================================================
+		std::string SceneEditor::DrawAddMenuItems()
+		{
+			const std::vector<std::string> kinds = m_host->GetAddableKinds();
+			std::string selected;
+			// 見出しの無い種類を先に、そのまま並べる。
+			std::vector<std::string> groups;
+			for (const std::string& kind : kinds) {
+				const std::string group = m_host->GetKindGroup(kind);
+				if (group.empty()) {
+					if (ImGui::MenuItem(m_host->GetKindLabel(kind))) {
+						selected = kind;
+					}
+				}
+				else if (std::find(groups.begin(), groups.end(), group) == groups.end()) {
+					groups.push_back(group);
+				}
+			}
+			// 見出しのある種類は、見出しごとの下の段にまとめる（出てきた順）。
+			if (!groups.empty()) {
+				ImGui::Separator();
+			}
+			for (const std::string& group : groups) {
+				if (!ImGui::BeginMenu(group.c_str())) {
+					continue;
+				}
+				for (const std::string& kind : kinds) {
+					if (group == m_host->GetKindGroup(kind) && ImGui::MenuItem(m_host->GetKindLabel(kind))) {
+						selected = kind;
+					}
+				}
+				ImGui::EndMenu();
+			}
+			return selected;
+		}
+
 		void SceneEditor::DrawHierarchy(GameObject* selected)
 		{
 			if (!m_showHierarchy) {
@@ -474,11 +507,7 @@ namespace Engine {
 					ImGui::SetTooltip("物を足す：シーン窓のカメラが見ている床へ置く\n複製は Ctrl+D、消すのは Delete");
 				}
 				if (ImGui::BeginPopup("##AddObject")) {
-					for (const std::string& kind : addableKinds) {
-						if (ImGui::MenuItem(m_host->GetKindLabel(kind))) {
-							kindToAdd = kind;
-						}
-					}
+					kindToAdd = DrawAddMenuItems();
 					ImGui::EndPopup();
 				}
 				ImGui::SameLine();

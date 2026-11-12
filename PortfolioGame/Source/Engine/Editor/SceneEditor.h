@@ -25,6 +25,8 @@ namespace Engine {
 
 			// ヒエラルキーの見出しに出す、種類の表示名。
 			virtual const char* GetKindLabel(std::string_view kind) const = 0;
+			// 「足す」の一覧で、この種類をまとめる見出し（「小物」など）。空なら、一覧へそのまま出す。
+			virtual const char* GetKindGroup(std::string_view /*kind*/) const { return ""; }
 			// 編集できるSceneか。falseの時は値を変えられず、保存もしない（読み取り専用のマップなど）。
 			virtual bool CanEdit() const = 0;
 			// 種類ごとの調整値を、今のSceneから保存データへ写す。保存データが変わったらtrue。
@@ -146,6 +148,9 @@ namespace Engine {
 			void RemoveSelected();
 			// 物を足す位置：シーン窓のカメラが見ている床（Y=0）の点。床を見ていない時は、カメラの前方。
 			Vector3 GetAddPosition() const;
+			// 「足す」の一覧（足せる種類。見出しのある種類は、見出しの下にまとめる）を描く。選ばれた種類を返す（選ばれなければ空）。
+			// メニューかポップアップの中で呼ぶ。
+			std::string DrawAddMenuItems();
 			void Save();
 			void Revert();
 			void Undo();
