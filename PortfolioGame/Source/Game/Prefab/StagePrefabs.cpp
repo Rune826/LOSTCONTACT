@@ -378,8 +378,8 @@ namespace Game {
 			const PropPlacement placements[] = {
 				// 手前の列：当たり判定を持つ物
 				{ "PropBarrel", Vector3(-205.0f, 0.0f, -20.0f), 0.0f },
-				{ "PropComputer", Vector3(-140.0f, 0.0f, -20.0f), 180.0f },
-				{ "PropChest", Vector3(-65.0f, 0.0f, -20.0f), 180.0f },
+				{ "PropComputer", Vector3(-140.0f, 0.0f, -20.0f), 0.0f },
+				{ "PropChest", Vector3(-65.0f, 0.0f, -20.0f), 0.0f },
 				{ "PropCrateLarge", Vector3(70.0f, 0.0f, -20.0f), 0.0f },
 				{ "PropItemHolder", Vector3(130.0f, 0.0f, -20.0f), 0.0f },
 				{ "PropFan", Vector3(180.0f, 0.0f, -70.0f), 0.0f },
