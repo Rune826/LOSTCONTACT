@@ -243,7 +243,9 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **公開 API**: `Init` / `Uninit` / `bool BuildLightData(LocalLightData&) const`（Renderer へ渡す形にする。無効・明るさ 0 なら false）/
   `GetPosition()` / `OnDrawGizmos()` / `GetTypeName()`（`"LocalLight"`）/ `Reflect` /
   影: `GetShadowSlot()` / `bool BuildShadowView(view, projection) const`（影を落とさない明かりは false）/ `NeedsShadowUpdate(配置の版)` /
-  `MarkShadowDrawn(配置の版)` / `HasMovingShadow()` / `SetHasMovingShadow(bool)` / `IsNearCone(point, margin)`（照らす円すいの近くか）
+  `MarkShadowDrawn(配置の版)` / `HasMovingShadow()` / `SetHasMovingShadow(bool)` / `IsNearCone(point, margin)`（照らす円すいの近くか）/
+  `GetLitSphere(center, radius)`（照らす範囲を全部包む一番小さい球。画面に映っているかを調べるのに使う）/
+  `static ComputeLitSphere(位置, 向き, 届く距離, 角度, スポットか, center, radius)`（その計算だけ。自己検証が使う）
 - **向き**: スポットライトは、`Transform` を回していない時に真下（−Y）を照らし、回転で傾ける（天井の照明を想定）。
 - **値**（`Reflect`）
 

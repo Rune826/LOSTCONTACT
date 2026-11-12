@@ -613,14 +613,16 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `GasMask/Rifle Run Slow.fbx` | 0.867 | 200.0 |
   | `GasMask/Rifle Run Fast.fbx` | 0.667 | 284.7 |
 
-## ShaderResource（`Source/Engine/Resource/Shader/` — 48 / 240 行）
+## ShaderResource（`Source/Engine/Resource/Shader/` — 48 / 394 行）
 
 - **役割**: 1 つの HLSL ファイルから VS / PS をコンパイルし、入力レイアウトと合わせて
   3 点セットで保持する。個体の状態は持たず、複数の `ModelRenderer` から共有される。
 - **保持するもの**: `ComPtr<ID3D11VertexShader> m_vertexShader` /
   `ComPtr<ID3D11PixelShader> m_pixelShader` / `ComPtr<ID3D11InputLayout> m_inputLayout` +
   パス・エントリポイント名・`m_lastError`。
-  **`ID3DBlob` は保持しない**（生成後に破棄。コンパイル済みバイナリのキャッシュはない）。
+  **`ID3DBlob` は保持しない**（生成後に破棄）。コンパイル結果は、実行フォルダの `Cache/Shaders` へ保存して、次の起動から読むだけにする
+  （HLSL の中身から作ったハッシュを名前に入れる。→ [08 コンパイル結果の保存](08_描画とシェーダー.md)）。
+- **`Bind()`**: 直前と同じシェーダーなら何もしない（`Renderer::IsShaderBound`）。影の地図へ描いている間は、ピクセルシェーダーを付けない（深度だけを書く）。
 - **公開 API**
   - `bool Load(const std::filesystem::path& filePath,
     const std::vector<D3D11_INPUT_ELEMENT_DESC>& inputElements,
@@ -656,7 +658,9 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## TextureResource（`Source/Engine/Resource/Texture/` — 49 / 160 行）
+## TextureResource（`Source/Engine/Resource/Texture/` — 49 / 173 行）
+
+`Bind(0)` / `Unbind(0)` は、`t0` が直前と同じなら設定し直さない（`Renderer::IsTextureBound`。→ [08](08_描画とシェーダー.md)「1 回の描画を軽くする仕組み」）。
 
 - **役割**: 画像ファイルから D3D11 テクスチャと SRV を作って保持する。
   個体の状態は持たず、`TextureManager` 経由で共有される。
