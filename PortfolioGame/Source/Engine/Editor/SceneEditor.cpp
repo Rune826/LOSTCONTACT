@@ -544,6 +544,8 @@ namespace Engine {
 			if (!m_host->HasUnsavedChanges()) {
 				return true;
 			}
+			// 確認の窓を押せるよう、ゲームがマウスを取り込んでいれば放す（取り込んだままだと、カーソルが見えず窓の中に閉じ込められている）。
+			Manager::InputManager::Instance().SetMouseLocked(false);
 			const int answer = MessageBoxW(Application::GetWindowHandle(),
 				L"保存していない変更があります。保存してから閉じますか？",
 				L"シーンエディタ", MB_YESNOCANCEL | MB_ICONWARNING);

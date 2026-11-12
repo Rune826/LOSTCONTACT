@@ -90,6 +90,9 @@ namespace Game {
 			// 構えていない時に、注視点を横へずらす量。0なら主人公が画面の中央に来る。
 			void SetShoulderOffset(float offset) noexcept;
 			float GetShoulderOffset() const noexcept { return m_shoulderOffset; }
+			// 寄せる側を替えた時に、右から左までを移る秒数。0なら一瞬で替わる。
+			void SetShoulderSwitchSeconds(float seconds) noexcept;
+			float GetShoulderSwitchSeconds() const noexcept { return m_shoulderSwitchSeconds; }
 			// 構えの時の、注視点からの距離・注視点を右へずらす量・切り替えの秒数。
 			void SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept;
 			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
@@ -151,6 +154,8 @@ namespace Game {
 			float m_aimBlendSeconds = 0.15f;
 			// 構えていない時に、注視点を横へずらす量。
 			float m_shoulderOffset = 15.0f;
+			// 寄せる側を替えた時に、右から左までを移る秒数（短くして、きびきび替わるようにしてある）。
+			float m_shoulderSwitchSeconds = 0.12f;
 			// 寄せる側（+1＝右、-1＝左）。今の値、向かう先、プレイヤーが選んでいる側。
 			float m_shoulderSide = 1.0f;
 			float m_shoulderSideTarget = 1.0f;

@@ -33,8 +33,6 @@ namespace Game {
 			constexpr float MinFollowDistance = 2.0f;
 			// 離れる方向へ戻す速さ。Playerの移動速度より速くし、壁際を離れたら素早く復帰する。
 			constexpr float DistanceExtendSpeed = 200.0f;
-			// 肩越しに寄せる側を替えた時に、右から左（-1〜+1）までを移る秒数。
-			constexpr float ShoulderSideSwitchSeconds = 0.3f;
 
 			// 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
 			constexpr Engine::LayerMask OcclusionQueryMask =
@@ -124,7 +122,8 @@ namespace Game {
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				const float step = m_aimBlendSeconds > 0.0f ? deltaTime / m_aimBlendSeconds : 1.0f;
 				// 寄せる側は、向かう先へ滑らかに移る（途中はずらす量が小さくなり、中央を通って反対側へ出る）。
-				const float sideStep = 2.0f * deltaTime / ShoulderSideSwitchSeconds;
+				// 右から左（-1〜+1）までを、決めた秒数で移る。0秒なら一瞬で替える。
+				const float sideStep = m_shoulderSwitchSeconds > 0.0f ? 2.0f * deltaTime / m_shoulderSwitchSeconds : 2.0f;
 				m_shoulderSide = m_shoulderSide < m_shoulderSideTarget
 					? (std::min)(m_shoulderSideTarget, m_shoulderSide + sideStep)
 					: (std::max)(m_shoulderSideTarget, m_shoulderSide - sideStep);
@@ -344,6 +343,13 @@ namespace Game {
 		{
 			m_shoulderSideTarget = -m_shoulderSideTarget;
 			m_preferredShoulderSide = m_shoulderSideTarget;
+		}
+
+		void PlayerCamera::SetShoulderSwitchSeconds(float seconds) noexcept
+		{
+			if (std::isfinite(seconds) && seconds >= 0.0f) {
+				m_shoulderSwitchSeconds = seconds;
+			}
 		}
 
 		void PlayerCamera::SetShoulderOffset(float offset) noexcept
@@ -566,6 +572,7 @@ namespace Game {
 			}
 			// 構えていない時の、肩越しの寄せ方。0で主人公が画面の中央に来る。
 			Engine::Editor::ReflectFloat(visitor, "shoulderOffset", "ふだん横へずらす量", m_shoulderOffset, { 0.0f, 60.0f, "%.1f" }, [this](float value) { SetShoulderOffset(value); });
+			Engine::Editor::ReflectFloat(visitor, "shoulderSwitchSeconds", "寄せる側を替える秒数", m_shoulderSwitchSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetShoulderSwitchSeconds(value); });
 			float aimDistance = m_aimDistance;
 			float aimShoulderOffset = m_aimShoulderOffset;
 			float aimBlendSeconds = m_aimBlendSeconds;
