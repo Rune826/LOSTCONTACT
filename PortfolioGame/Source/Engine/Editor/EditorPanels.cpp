@@ -19,9 +19,11 @@
 #include "../GameObject/GameObject.h"
 #include "../Manager/AnimationManager/AnimationManager.h"
 #include "../Manager/GameObjectManager/GameObjectManager.h"
+#include "../Renderer/GraphicsSettings.h"
 #include "../Resource/Animation/AnimationClipResource.h"
 #include "../Resource/Model/SkinnedModelResource.h"
 #include "../Utility/Debug.h"
+#include "../Utility/FrameProfiler.h"
 #include "../../Library/Imgui/imgui_internal.h"
 
 namespace Engine {
@@ -33,6 +35,7 @@ namespace Engine {
 			constexpr const char* SceneWindow = "シーン###Scene";
 			constexpr const char* ConsoleWindow = "コンソール###Console";
 			constexpr const char* MotionWindow = "モーション###Motion";
+			constexpr const char* GraphicsWindow = "描画設定###Graphics";
 			constexpr const char* RevertPopup = "保存した状態へ戻す###RevertScene";
 			constexpr const char* RemovePopup = "物を消す###RemoveObject";
 
@@ -206,6 +209,7 @@ namespace Engine {
 					ImGui::MenuItem("シーン", nullptr, &m_showScene);
 					ImGui::MenuItem("モーション", nullptr, &m_showMotion);
 					ImGui::MenuItem("コンソール", nullptr, &m_showConsole);
+					ImGui::MenuItem("描画設定", nullptr, &m_showGraphics);
 					ImGui::Separator();
 					if (ImGui::MenuItem("レイアウトを初期化")) {
 						m_shouldResetLayout = true;
@@ -797,6 +801,125 @@ namespace Engine {
 				}
 			}
 			ImGui::EndDisabled();
+			ImGui::End();
+		}
+
+		// =====================================================================================
+		// 描画設定
+		// =====================================================================================
+		namespace {
+			// 決まった値の中から1つ選ぶ（影の地図の大きさ・縁をならす数）。変えたらtrue。
+			template <typename T, std::size_t N>
+			bool ChoiceCombo(const char* label, T& value, const T(&choices)[N], const char* const(&names)[N])
+			{
+				int current = 0;
+				for (int index = 0; index < static_cast<int>(N); ++index) {
+					if (choices[index] == value) {
+						current = index;
+					}
+				}
+				if (!ImGui::Combo(label, &current, names, static_cast<int>(N))) {
+					return false;
+				}
+				value = choices[current];
+				return true;
+			}
+		} // namespace
+
+		void SceneEditor::DrawGraphicsSettings()
+		{
+			if (!m_showGraphics) {
+				return;
+			}
+			ImGui::SetNextWindowSize(ImVec2(400.0f, 0.0f), ImGuiCond_FirstUseEver);
+			if (!ImGui::Begin(GraphicsWindow, &m_showGraphics)) {
+				ImGui::End();
+				return;
+			}
+			GraphicsSettings& settings = GraphicsSettings::Instance();
+
+			// 段階：選ぶと、その段階の値へ全部そろう。下の項目を1つでも変えると「個別」になる。
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("段階");
+			for (const GraphicsQuality quality : { GraphicsQuality::Low, GraphicsQuality::Standard, GraphicsQuality::High }) {
+				ImGui::SameLine();
+				if (ImGui::RadioButton(GraphicsSettings::GetQualityLabel(quality), settings.GetQuality() == quality)) {
+					settings.SetQuality(quality);
+				}
+			}
+			if (settings.GetQuality() == GraphicsQuality::Custom) {
+				ImGui::SameLine();
+				ImGui::TextDisabled("（個別）");
+			}
+
+			GraphicsSettingsData data = settings.Get();
+			bool isChanged = false;
+			ImGui::PushItemWidth(150.0f);
+
+			ImGui::SeparatorText("平行光源の影");
+			{
+				static const std::uint32_t sizes[] = { 1024, 2048, 4096 };
+				static const char* const sizeNames[] = { "1024", "2048", "4096" };
+				isChanged |= ChoiceCombo("地図の一辺（画素）##directional", data.ShadowMapSize, sizes, sizeNames);
+				static const int taps[] = { 1, 4, 9 };
+				static const char* const tapNames[] = { "1か所（ならさない）", "4か所", "9か所" };
+				isChanged |= ChoiceCombo("縁をならす数##directional", data.ShadowFilterTaps, taps, tapNames);
+				isChanged |= ImGui::DragFloat("ならしを減らす距離", &data.ShadowFilterFadeDistance, 10.0f, 0.0f, 5000.0f, "%.0f");
+				ImGui::SetItemTooltip("カメラからこれより遠い画素は、1か所だけ比べる。0なら減らさない。");
+			}
+
+			ImGui::SeparatorText("照明の影");
+			{
+				isChanged |= ImGui::Checkbox("照明が影を落とす", &data.LocalShadowsEnabled);
+				ImGui::SetItemTooltip("切ると、照明の光が壁の向こうも照らす。");
+				static const std::uint32_t sizes[] = { 256, 512, 1024 };
+				static const char* const sizeNames[] = { "256", "512", "1024" };
+				isChanged |= ChoiceCombo("地図の一辺（画素）##local", data.LocalShadowMapSize, sizes, sizeNames);
+				static const int taps[] = { 1, 4 };
+				static const char* const tapNames[] = { "1か所（ならさない）", "4か所" };
+				isChanged |= ChoiceCombo("縁をならす数##local", data.LocalShadowFilterTaps, taps, tapNames);
+				isChanged |= ImGui::DragFloat("人物の影を描き足す距離", &data.MovingShadowDistance, 10.0f, 0.0f, 5000.0f, "%.0f");
+				ImGui::SetItemTooltip("カメラからこれより遠い照明には、人物の影を描き足さない。0なら制限なし。");
+				isChanged |= ImGui::Checkbox("画面に映る照明だけ、人物の影を描き足す", &data.MovingShadowOnlyOnScreen);
+			}
+
+			ImGui::SeparatorText("物を省く");
+			{
+				isChanged |= ImGui::SliderFloat("描かない大きさ（画素）", &data.MinScreenPixels, 0.0f, 64.0f, "%.0f");
+				ImGui::SetItemTooltip("画面上でこの画素数より小さくしか映らない物は描かない。0なら省かない。");
+				isChanged |= ImGui::Checkbox("床に張り付いた薄い物にも影を落とさせる", &data.ThinObjectsCastShadow);
+			}
+
+			ImGui::SeparatorText("照明");
+			isChanged |= ImGui::SliderInt("計算する明かりの上限", &data.MaxLocalLights, 1, 32);
+			ImGui::PopItemWidth();
+
+			if (isChanged) {
+				settings.Set(data);
+			}
+
+			// 設定ファイル（遊ぶ人ごとの設定なので、素材のフォルダとは別）。
+			ImGui::Separator();
+			if (ImGui::Button("保存")) {
+				SetStatus(settings.Save() ? std::string("描画設定を保存した: ") + GraphicsSettings::GetFilePath()
+					: std::string("描画設定を保存できなかった: ") + GraphicsSettings::GetFilePath());
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("ファイルから読み直す")) {
+				SetStatus(settings.Load() ? "描画設定を読み直した" : "描画設定のファイルが無い（「標準」のまま）");
+			}
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", GraphicsSettings::GetFilePath());
+
+			// 設定を変えた効果を、その場で確かめるための回数（直前のフレーム。エディタの窓へ描いた分も含む）。
+			ImGui::SeparatorText("直前のフレーム");
+			const FrameProfiler& profiler = FrameProfiler::Instance();
+			ImGui::Text("描いた回数 %u（うち影の地図 %u）",
+				profiler.GetLastCounter(FrameProfiler::Counter::DrawCalls),
+				profiler.GetLastCounter(FrameProfiler::Counter::ShadowDrawCalls));
+			ImGui::Text("省いた物：画面の外 %u ／ 小さすぎる %u",
+				profiler.GetLastCounter(FrameProfiler::Counter::CulledOutOfView),
+				profiler.GetLastCounter(FrameProfiler::Counter::CulledTooSmall));
 			ImGui::End();
 		}
 

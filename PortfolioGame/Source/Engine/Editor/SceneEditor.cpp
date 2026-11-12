@@ -268,6 +268,7 @@ namespace Engine {
 			DrawInspector(selected);
 			DrawMotion(selected);
 			DrawConsole();
+			DrawGraphicsSettings();
 
 			EndEditTracking();
 		}

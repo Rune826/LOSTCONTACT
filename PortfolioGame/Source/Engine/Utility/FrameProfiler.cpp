@@ -28,6 +28,7 @@ namespace Engine {
 
 	void FrameProfiler::EndFrame()
 	{
+		m_lastCounters = m_currentCounters;
 		// 記録を始めた直後のフレームは、前のフレームからの間隔が記録の外にまたがるので数えない。
 		if (!m_isEnabled || !m_isRecording || m_lastFrameInterval <= 0.0) {
 			return;

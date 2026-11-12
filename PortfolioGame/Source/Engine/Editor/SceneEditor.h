@@ -201,6 +201,8 @@ namespace Engine {
 			void DrawHierarchy(GameObject* selected);
 			void DrawSceneWindow(GameObject* selected);
 			void DrawConsole();
+			// 描画設定（質の段階と、項目ごとの値）を変える窓。
+			void DrawGraphicsSettings();
 			void DrawMotion(GameObject* selected);
 			// 窓の中に、使える大きさいっぱいの画像を描く。描いた位置と大きさをviewへ書く。
 			static void DrawViewImage(View& view, const ImVec2& available);
@@ -222,6 +224,7 @@ namespace Engine {
 			bool m_showScene = true;
 			bool m_showConsole = true;
 			bool m_showMotion = true;
+			bool m_showGraphics = false;
 			bool m_shouldResetLayout = false;
 			bool m_shouldFocusScene = false;
 

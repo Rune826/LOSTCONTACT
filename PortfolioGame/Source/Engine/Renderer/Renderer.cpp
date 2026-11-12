@@ -1304,6 +1304,8 @@ namespace Engine {
         }
         m_AppliedGraphicsVersion = settings.GetVersion();
         const GraphicsSettingsData& data = settings.Get();
+        // 焼いた影は、設定（薄い物に影を落とさせるか、など）で中身が変わるので、焼き直させる。
+        InvalidateLocalShadows();
         // 作り直しが要るのは、地図の大きさが変わった時だけ。ほかの値は、毎フレームの定数として読まれる。
         if (data.ShadowMapSize != m_ShadowMapSize) {
             // 読む側へ付けたままでは作り直せないので、外しておく。

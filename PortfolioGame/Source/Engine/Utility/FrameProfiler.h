@@ -85,6 +85,10 @@ namespace Engine {
 		// フレームの始まりから次の始まりまでの間隔。
 		Summary GetFrameIntervalSummary() const;
 		Summary GetCounterSummary(Counter counter) const;
+		// 直前に終わったフレームの回数（エディタの「描画設定」の窓が、設定を変えた効果をその場で見せるのに使う）。
+		std::uint32_t GetLastCounter(Counter counter) const noexcept {
+			return m_lastCounters[static_cast<std::size_t>(counter)];
+		}
 
 		// GPUの時間（ミリ秒）を1フレーム分足す。記録中だけ集計に入る。測れたフレームだけ来る（数フレーム遅れ）。
 		void AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds);
@@ -114,6 +118,7 @@ namespace Engine {
 		std::array<Clock::time_point, SectionCount> m_sectionStart{};
 		std::array<double, SectionCount> m_currentSections{};
 		std::array<std::uint32_t, CounterCount> m_currentCounters{};
+		std::array<std::uint32_t, CounterCount> m_lastCounters{};
 		std::vector<std::array<double, SectionCount>> m_sectionSamples;
 		std::vector<std::array<std::uint32_t, CounterCount>> m_counterSamples;
 		std::vector<double> m_frameIntervals;
