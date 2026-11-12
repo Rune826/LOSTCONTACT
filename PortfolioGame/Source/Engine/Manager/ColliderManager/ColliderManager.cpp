@@ -52,28 +52,54 @@ namespace Engine {
 
 			FrameProfiler& profiler = FrameProfiler::Instance();
 			profiler.Add(FrameProfiler::Counter::Colliders, static_cast<std::uint32_t>(activeColliders.size()));
-			// 大まかな判定で調べる組は、有効なColliderの全組み合わせ（同じGameObject・レイヤーで外す組も含む）。
-			profiler.Add(FrameProfiler::Counter::BroadPairs,
-				static_cast<std::uint32_t>(activeColliders.size() * (activeColliders.size() > 0 ? activeColliders.size() - 1 : 0) / 2));
 
 			// Broad Phase（大まかな判定）:
 			// OBBを包む軽量なAABB判定を使い、負荷の高い詳細判定を行う組を絞り込む。
+			//
+			// 固定（動かない）Colliderどうしの組は調べない。どちらも動かないので押し戻しは起きず（Solverも飛ばす）、
+			// 接触の通知も出さない決まりにする。ステージの壁・床・小物はほとんどが固定なので、調べる組は
+			// 「全部の組み合わせ（約230個で約2.6万組）」から「動く物を含む組（数百組）」へ減る。
+			// 候補の並び（＝Solverが解く順）は変えないよう、同じ二重ループの順のまま、固定どうしの組だけを飛ばす。
+			std::vector<size_t> movingIndices;
+			for (size_t index = 0; index < activeColliders.size(); ++index) {
+				if (!activeColliders[index]->IsStatic()) {
+					movingIndices.push_back(index);
+				}
+			}
+			std::uint32_t testedPairs = 0;
 			std::vector<Collision::CollisionPair> candidates;
+			const auto testPair = [&](Component::Collider* first, Component::Collider* second) {
+				++testedPairs;
+				// 同じGameObjectに付いた形状同士は、自己衝突として扱わない。
+				if (first->GetOwner() == second->GetOwner() || !PassesLayerFilter(*first, *second)) {
+					return;
+				}
+				if (AabbOverlaps(first->GetBroadPhaseBounds(), second->GetBroadPhaseBounds())) {
+					candidates.push_back(MakePair(first, second));
+				}
+			};
+			// 自分より後ろにある「動くCollider」の、movingIndicesの中での位置。
+			size_t nextMoving = 0;
 			for (size_t firstIndex = 0; firstIndex < activeColliders.size(); ++firstIndex) {
 				Component::Collider* first = activeColliders[firstIndex];
-				for (size_t secondIndex = firstIndex + 1; secondIndex < activeColliders.size(); ++secondIndex) {
-					Component::Collider* second = activeColliders[secondIndex];
-
-					// 同じGameObjectに付いた形状同士は、自己衝突として扱わない。
-					if (first->GetOwner() == second->GetOwner() || !PassesLayerFilter(*first, *second)) {
-						continue;
+				while (nextMoving < movingIndices.size() && movingIndices[nextMoving] <= firstIndex) {
+					++nextMoving;
+				}
+				if (first->IsStatic()) {
+					// 固定の物は、自分より後ろの「動く物」とだけ調べる。
+					for (size_t moving = nextMoving; moving < movingIndices.size(); ++moving) {
+						testPair(first, activeColliders[movingIndices[moving]]);
 					}
-
-					if (AabbOverlaps(first->GetBroadPhaseBounds(), second->GetBroadPhaseBounds())) {
-						candidates.push_back(MakePair(first, second));
+				}
+				else {
+					// 動く物は、自分より後ろの全部と調べる。
+					for (size_t secondIndex = firstIndex + 1; secondIndex < activeColliders.size(); ++secondIndex) {
+						testPair(first, activeColliders[secondIndex]);
 					}
 				}
 			}
+			// 大まかな判定で実際に調べた組（同じGameObject・レイヤーで外す組も含む）。
+			profiler.Add(FrameProfiler::Counter::BroadPairs, testedPairs);
 
 			profiler.Add(FrameProfiler::Counter::NarrowCandidates, static_cast<std::uint32_t>(candidates.size()));
 
