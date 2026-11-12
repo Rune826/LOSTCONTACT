@@ -24,6 +24,7 @@ namespace Engine {
 			LateUpdate,		// 全ComponentのLateUpdate
 			Audio,			// AudioManager::Update
 			SceneDraw,		// 画面の消去と全Componentの描画
+			DrawPrepare,	// そのうち、描く物の一覧作りと、影の地図・明かりの準備（SceneDrawの内訳。合計には足さない）
 			DebugUI,		// ImGuiの描画
 			Present,		// 画面へ出す（垂直同期を待つ時間を含む）
 			Count

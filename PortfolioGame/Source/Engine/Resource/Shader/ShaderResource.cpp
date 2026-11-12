@@ -1,5 +1,9 @@
 ﻿#include "ShaderResource.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <utility>
@@ -44,6 +48,140 @@ namespace Engine {
 				return stream.str();
 			}
 
+			// ---------------------------------------------------------------------------------
+			// コンパイル結果の保存
+			// 今まで：起動のたびに、全部のHLSLをコンパイルしていた（起動時間のうち約0.3秒）。
+			// 変更後：コンパイル結果を実行フォルダの Cache/Shaders へ保存し、次の起動からは、それを読むだけにする。
+			// ・保存したファイルの名前に、HLSLの中身から作った値（ハッシュ）を入れる。HLSLを1文字でも変えると名前が変わるので、
+			//   古い結果を使ってしまう事は無い。
+			// ・#include した先の変更も拾えるよう、ハッシュは「同じフォルダにある全部の .hlsl / .hlsli」から作る。
+			// ・保存できない（書き込めないフォルダ）・読めない・壊れている時は、今までどおりコンパイルする。
+			// ---------------------------------------------------------------------------------
+			constexpr const char* ShaderCacheFolder = "Cache/Shaders";
+
+			void HashBytes(std::uint64_t& hash, const void* data, std::size_t size) noexcept
+			{
+				// FNV-1a（64ビット）。
+				const auto* bytes = static_cast<const unsigned char*>(data);
+				for (std::size_t index = 0; index < size; ++index) {
+					hash ^= bytes[index];
+					hash *= 1099511628211ull;
+				}
+			}
+
+			// シェーダーのフォルダにある全部のHLSLと、コンパイルの条件から、保存するファイルの名前を作る。作れなければ空。
+			std::filesystem::path MakeShaderCachePath(
+				const std::filesystem::path& shaderPath, const char* entryPoint, const char* target, UINT compileFlags)
+			{
+				std::error_code error;
+				std::vector<std::filesystem::path> sources;
+				for (const auto& entry : std::filesystem::directory_iterator(shaderPath.parent_path(), error)) {
+					const std::filesystem::path extension = entry.path().extension();
+					if (entry.is_regular_file(error) && (extension == ".hlsl" || extension == ".hlsli")) {
+						sources.push_back(entry.path());
+					}
+				}
+				if (error || sources.empty()) {
+					return {};
+				}
+				// フォルダを読む順は決まっていないので、名前の順にそろえる。
+				std::sort(sources.begin(), sources.end());
+
+				std::uint64_t hash = 14695981039346656037ull;
+				for (const std::filesystem::path& source : sources) {
+					std::ifstream file(source, std::ios::binary);
+					if (!file) {
+						return {};
+					}
+					std::ostringstream content;
+					content << file.rdbuf();
+					const std::string text = content.str();
+					const std::string name = source.filename().string();
+					HashBytes(hash, name.data(), name.size());
+					HashBytes(hash, text.data(), text.size());
+				}
+				HashBytes(hash, entryPoint, std::strlen(entryPoint));
+				HashBytes(hash, target, std::strlen(target));
+				HashBytes(hash, &compileFlags, sizeof(compileFlags));
+				// コンパイラの版が変わった時も、作り直す。
+				const int compilerVersion = D3D_COMPILER_VERSION;
+				HashBytes(hash, &compilerVersion, sizeof(compilerVersion));
+
+				char hashText[17]{};
+				std::snprintf(hashText, sizeof(hashText), "%016llx", static_cast<unsigned long long>(hash));
+				return std::filesystem::path(ShaderCacheFolder) /
+					(shaderPath.stem().string() + "_" + entryPoint + "_" + target + "_" + hashText + ".cso");
+			}
+
+			// 保存してあるコンパイル結果を読む。無い・壊れている時はfalse。
+			bool LoadCachedShader(const std::filesystem::path& cachePath, Microsoft::WRL::ComPtr<ID3DBlob>& shaderBlob)
+			{
+				std::ifstream file(cachePath, std::ios::binary | std::ios::ate);
+				if (!file) {
+					return false;
+				}
+				const std::streamsize size = file.tellg();
+				// コンパイル結果（DXBC）は、先頭が "DXBC" で、24バイト目から全体の大きさが入っている。
+				constexpr std::streamsize HeaderSize = 28;
+				if (size < HeaderSize) {
+					return false;
+				}
+				std::vector<char> bytes(static_cast<std::size_t>(size));
+				file.seekg(0, std::ios::beg);
+				if (!file.read(bytes.data(), size)) {
+					return false;
+				}
+				std::uint32_t storedSize = 0;
+				std::memcpy(&storedSize, bytes.data() + 24, sizeof(storedSize));
+				if (std::memcmp(bytes.data(), "DXBC", 4) != 0 || storedSize != static_cast<std::uint32_t>(size)) {
+					return false;
+				}
+				Microsoft::WRL::ComPtr<ID3DBlob> blob;
+				if (FAILED(D3DCreateBlob(bytes.size(), blob.GetAddressOf()))) {
+					return false;
+				}
+				std::memcpy(blob->GetBufferPointer(), bytes.data(), bytes.size());
+				shaderBlob = std::move(blob);
+				return true;
+			}
+
+			// コンパイル結果を保存する。同じシェーダーの古い結果（HLSLを変える前の物）は消す。失敗しても何もしない。
+			void SaveCachedShader(const std::filesystem::path& cachePath, ID3DBlob* shaderBlob)
+			{
+				std::error_code error;
+				std::filesystem::create_directories(cachePath.parent_path(), error);
+				if (error) {
+					return;
+				}
+				// 名前は「シェーダー名_入口_種類_ハッシュ.cso」。ハッシュより前が同じ物が、古い結果。
+				const std::string fileName = cachePath.filename().string();
+				const std::string prefix = fileName.substr(0, fileName.size() - (16 + 4));
+				for (const auto& entry : std::filesystem::directory_iterator(cachePath.parent_path(), error)) {
+					const std::string other = entry.path().filename().string();
+					if (other != fileName && other.size() == fileName.size() && other.compare(0, prefix.size(), prefix) == 0) {
+						std::error_code removeError;
+						std::filesystem::remove(entry.path(), removeError);
+					}
+				}
+				// 書いている途中で止まっても、半端なファイルを読まないよう、別の名前で書いてから名前を変える。
+				std::filesystem::path temporaryPath = cachePath;
+				temporaryPath += ".tmp";
+				{
+					std::ofstream file(temporaryPath, std::ios::binary | std::ios::trunc);
+					if (!file || !file.write(static_cast<const char*>(shaderBlob->GetBufferPointer()),
+						static_cast<std::streamsize>(shaderBlob->GetBufferSize()))) {
+						file.close();
+						std::filesystem::remove(temporaryPath, error);
+						return;
+					}
+				}
+				std::filesystem::rename(temporaryPath, cachePath, error);
+				if (error) {
+					std::error_code removeError;
+					std::filesystem::remove(temporaryPath, removeError);
+				}
+			}
+
 			bool CompileShader(
 				const std::filesystem::path& shaderPath,
 				const char* entryPoint,
@@ -51,6 +189,16 @@ namespace Engine {
 				Microsoft::WRL::ComPtr<ID3DBlob>& shaderBlob,
 				std::string& errorMessage)
 			{
+				UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS;
+#if defined(_DEBUG)
+				compileFlags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+#endif
+				// 保存してあるコンパイル結果があれば、それを使う。
+				const std::filesystem::path cachePath = MakeShaderCachePath(shaderPath, entryPoint, target, compileFlags);
+				if (!cachePath.empty() && LoadCachedShader(cachePath, shaderBlob)) {
+					return true;
+				}
+
 				// ファイル内容を明示的に読み込み、Debug用フラグとコンパイルエラーを一元管理する。
 				std::ifstream shaderFile(shaderPath, std::ios::binary | std::ios::ate);
 				if (!shaderFile) {
@@ -80,11 +228,6 @@ namespace Engine {
 					sourceOffset = 3;
 				}
 
-				UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS;
-#if defined(_DEBUG)
-				compileFlags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
-#endif
-
 				const std::string shaderName = shaderPath.string();
 				Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
 				const HRESULT result = D3DCompile(
@@ -101,6 +244,9 @@ namespace Engine {
 					errorBlob.GetAddressOf());
 
 				if (SUCCEEDED(result)) {
+					if (!cachePath.empty()) {
+						SaveCachedShader(cachePath, shaderBlob.Get());
+					}
 					return true;
 				}
 

@@ -479,13 +479,16 @@ namespace Game {
 		Renderer::BeginGpuTiming();
 		{
 			ScopedProfileSection section(Section::SceneDraw);
-			// 描画設定が変わっていれば、影の地図を作り直す。
-			Renderer::ApplyGraphicsSettings();
-			// 影：ふつうの描画の前に、光から見た距離だけを影の地図へ描く（描き直すのは、変わった所だけ）。
-			GatherRenderLists();
-			UpdateDirectionalShadow();
-			// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
-			UpdateLocalLights();
+			{
+				ScopedProfileSection prepareSection(Section::DrawPrepare);
+				// 描画設定が変わっていれば、影の地図を作り直す。
+				Renderer::ApplyGraphicsSettings();
+				// 影：ふつうの描画の前に、光から見た距離だけを影の地図へ描く（描き直すのは、変わった所だけ）。
+				GatherRenderLists();
+				UpdateDirectionalShadow();
+				// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
+				UpdateLocalLights();
+			}
 			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Shadow);
 			// レンダリング前処理
 			Renderer::Begin();

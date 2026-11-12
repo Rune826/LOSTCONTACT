@@ -143,7 +143,8 @@ namespace Engine {
 		for (const auto& sample : m_sectionSamples) {
 			double total = 0.0;
 			for (int index = 0; index < SectionCount; ++index) {
-				if (index != static_cast<int>(Section::Present)) {
+				// 垂直同期の待ちと、ほかの区切りの内訳（二重に数えてしまう）は足さない。
+				if (index != static_cast<int>(Section::Present) && index != static_cast<int>(Section::DrawPrepare)) {
 					total += sample[static_cast<std::size_t>(index)];
 				}
 			}
@@ -177,6 +178,7 @@ namespace Engine {
 		case Section::LateUpdate: return "LateUpdate";
 		case Section::Audio: return "音";
 		case Section::SceneDraw: return "描画（消去・全Component）";
+		case Section::DrawPrepare: return "  うち、一覧作りと影・明かりの準備";
 		case Section::DebugUI: return "ImGui";
 		case Section::Present: return "画面へ出す（垂直同期の待ちを含む）";
 		default: return "?";
