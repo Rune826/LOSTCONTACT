@@ -56,6 +56,8 @@ namespace Game {
 			constexpr float AimExitReenterDistance = 40.0f;
 			// 銃を向けていた向きの、壁に沿った成分がこれ以上なら、その側を向く（約15度）。それより壁の方を向いていたら、構える前の側のまま。
 			constexpr float AimFacingMinLateral = 0.26f;
+			// 面の幅を測る時に、壁に沿ってレイを飛ばす間隔。測った幅は、本当の幅よりこの2倍まで短くなる。
+			constexpr float CoverWidthStep = 1.0f;
 
 			Engine::Vector3 TangentOf(const Engine::Vector3& normal) noexcept
 			{
@@ -282,6 +284,13 @@ namespace Game {
 			}
 		}
 
+		void PlayerCover::SetMinCoverWidth(float width) noexcept
+		{
+			if (std::isfinite(width)) {
+				m_minCoverWidth = (std::max)(width, 0.0f);
+			}
+		}
+
 		void PlayerCover::SetLeanParameters(float distance, float seconds) noexcept
 		{
 			if (std::isfinite(distance) && distance >= 0.0f && std::isfinite(seconds) && seconds > 0.0f) {
@@ -354,6 +363,37 @@ namespace Game {
 				}
 			}
 			return true;
+		}
+
+		float PlayerCover::MeasureCoverWidth(
+			const Engine::Vector3& position, const Engine::Vector3& coverNormal, float limit) const
+		{
+			// 背中側に同じ向きの壁があるかを、壁に沿って少しずつずらして確かめる。外れた所（面の端・隙間・別の向きの面）で止める。
+			const Engine::Vector3 tangent = TangentOf(coverNormal);
+			const auto hasWallAt = [&](float offset) {
+				Engine::Vector3 normal;
+				float distance = 0.0f;
+				return FindWall(position + tangent * offset, -coverNormal, GetFollowHeight(),
+					m_playerRadius + FollowRayMargin, normal, distance) &&
+					normal.Dot(coverNormal) >= SameWallCosine;
+			};
+			if (!hasWallAt(0.0f)) {
+				return 0.0f;
+			}
+			float width = 0.0f;
+			for (const float side : { 1.0f, -1.0f }) {
+				for (float offset = CoverWidthStep; width < limit && hasWallAt(side * offset); offset += CoverWidthStep) {
+					width += CoverWidthStep;
+				}
+			}
+			return width;
+		}
+
+		bool PlayerCover::IsCoverWideEnough(const Engine::Vector3& position, const Engine::Vector3& coverNormal) const
+		{
+			// 測った幅は本当の幅より少し短い（両端でレイの間隔の分）ので、その分を見込んで比べる。
+			return m_minCoverWidth <= 0.0f ||
+				MeasureCoverWidth(position, coverNormal, m_minCoverWidth) >= m_minCoverWidth - CoverWidthStep * 2.0f;
 		}
 
 		bool PlayerCover::FindCoveredPosition(
@@ -453,10 +493,12 @@ namespace Game {
 				m_controller->SetCrouching(true);
 			}
 			// 体が全部壁の陰に入る位置を、壁に沿って体の広がり（前後の大きい方）の範囲で探す。見つからない（体より細い柱など）なら入らない。
+			// 見つかっても、面の幅が足りない（樽1本など、体の幅と変わらない物）なら入らない。
 			float front = 0.0f;
 			float back = 0.0f;
 			GetBodyExtents(wallNormal, facing, front, back);
-			if (!FindCoveredPosition(position, wallNormal, facing, (std::max)(front, back))) {
+			if (!FindCoveredPosition(position, wallNormal, facing, (std::max)(front, back)) ||
+				!IsCoverWideEnough(position, wallNormal)) {
 				if (m_isLowCover && !m_wasCrouching) {
 					m_controller->SetCrouching(false);
 				}
@@ -662,7 +704,9 @@ namespace Game {
 			float front = 0.0f;
 			float back = 0.0f;
 			GetBodyExtents(normal, facing, front, back);
-			if (FindCoveredPosition(position, normal, facing, (std::max)(front, back) * CoverSearchRadiusScale)) {
+			// 回り込んだ先も、カバーできる幅のある面だけ（箱の狭い側面へは回らない）。
+			if (FindCoveredPosition(position, normal, facing, (std::max)(front, back) * CoverSearchRadiusScale) &&
+				IsCoverWideEnough(position, normal)) {
 				return true;
 			}
 			m_isLowCover = wasLowCover;
@@ -722,6 +766,8 @@ namespace Game {
 			Engine::Editor::ReflectFloat(visitor, "sideSpeed", "壁に沿う速さ", m_sideSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSideSpeed(value); });
 			// 正で端の手前に止まり、負で端へ寄る。0で、見た目の体が全部壁の陰に入るぎりぎり。
 			Engine::Editor::ReflectFloat(visitor, "edgeMargin", "端で止まる位置の余裕", m_edgeMargin, { -20.0f, 40.0f, "%.1f" }, [this](float value) { SetEdgeMargin(value); });
+			// これより狭い面（樽1本など）にはカバーしない。0で幅を見ない。
+			Engine::Editor::ReflectFloat(visitor, "minCoverWidth", "カバーできる面の最小の幅", m_minCoverWidth, { 0.0f, 150.0f, "%.0f" }, [this](float value) { SetMinCoverWidth(value); });
 			float leanDistance = m_leanDistance;
 			float leanSeconds = m_leanSeconds;
 			bool leanChanged = visitor.Float("leanDistance", "端から出す距離", leanDistance, { 0.0f, 80.0f, "%.1f" });

@@ -137,6 +137,14 @@ namespace Game {
 				// 自己検証が使う時だけ所定の位置へ動かす灰色の箱。マップには無いので、名前と種類を付けずに所有する。
 				GameObject* cover = Own(Prefab::CreateSelfTestLowCover());
 				GameObject* cornerBox = Own(Prefab::CreateSelfTestCornerBox());
+				// ステージへ置く時と同じ作りの樽を2本（細い物へのカバーの確認用）。使う時まで床の下へ退かしておく。
+				Transform* barrels[2] = { nullptr, nullptr };
+				if (const Prefab::PropDefinition* barrel = Prefab::FindPropDefinition("PropBarrel")) {
+					for (Transform*& transform : barrels) {
+						transform = Own(Prefab::CreateProp(*barrel))->GetComponent<Transform>();
+						transform->SetPosition(Engine::Vector3(0.0f, -1000.0f, 0.0f));
+					}
+				}
 				Game::Component::SelfTest::Targets targets;
 				targets.Player = playerTransform;
 				targets.PlayerControl = playerController;
@@ -155,6 +163,8 @@ namespace Game {
 				targets.Stage = parts.Flow;
 				targets.LowCover = cover->GetComponent<Transform>();
 				targets.CornerBox = cornerBox->GetComponent<Transform>();
+				targets.BarrelA = barrels[0];
+				targets.BarrelB = barrels[1];
 				auto selfTest = std::make_unique<GameObject>();
 				selfTest->AddComponent<Game::Component::SelfTest>(std::move(targets));
 				m_diagnostics = Own(std::move(selfTest));

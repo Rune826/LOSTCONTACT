@@ -19,6 +19,8 @@ namespace Game {
 
 		// 主人公のカバー（企画書「カバー（初版の値）」。操作感はメタルギアソリッドVが手本）。
 		// 壁・柱・箱・ロッカー（Wallレイヤー）へ向かって移動入力を押し続けると（走っている間は除く）、肩を壁に付けてカバーに入る。
+		// 入れるのは、体より広い面だけ（面の幅が「カバーできる面の最小の幅」以上）。樽1本のような細い物には入らず、
+		// 2本を隙間なく並べた所のように、同じ向きの面が続いていれば入れる。
 		// カバー中はPlayerControllerが壁に沿って動かして進む向きを向かせ、このComponentが体が全部壁の陰に入る所で止める。
 		// 「体」は当たり判定の円だけでなく、見た目の人型（腰を落として前かがみになった頭・肩・腕）の広がりも含む。
 		// 壁の端で構えると端の外へ体を出し、腰の高さの箱で構えると立ち上がって狙える。構えを離すと元のカバーへ戻る。
@@ -54,6 +56,9 @@ namespace Game {
 			// 0なら、見た目の体が全部壁の陰に入るぎりぎりの所で止まる。
 			void SetEdgeMargin(float margin) noexcept;
 			float GetEdgeMargin() const noexcept { return m_edgeMargin; }
+			// カバーできる面の最小の幅（ワールド単位）。面（同じ向きの壁が隙間なく続く範囲）がこれより狭い物にはカバーしない。0なら幅を見ない。
+			void SetMinCoverWidth(float width) noexcept;
+			float GetMinCoverWidth() const noexcept { return m_minCoverWidth; }
 			// 見た目の人型。体が壁の陰に入るかを、その広がりでも確かめる。同じGameObjectが所有する（nullptrなら当たり判定の円だけ）。
 			void SetFigure(const CharacterFigure* figure) noexcept { m_figure = figure; }
 			// 主人公を追うカメラ。カメラのLateUpdateは主人公より先に走るので、LateUpdateで位置を直した時に追従し直させる。
@@ -91,6 +96,11 @@ namespace Game {
 			// positionから壁に沿って1ずつ左右交互に、maxOffsetまでずらして、体が全部壁の陰に入る一番近い位置を探す。
 			bool FindCoveredPosition(
 				Engine::Vector3& position, const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float maxOffset) const;
+			// positionの背中側（-coverNormal）にある面が、壁に沿ってどれだけ続いているか（positionを含む、隙間の無い範囲の幅）。
+			// 別々の物でも、同じ向きの面が隙間なく並んでいれば続きとして数える。limitまで測ったら打ち切る。
+			float MeasureCoverWidth(const Engine::Vector3& position, const Engine::Vector3& coverNormal, float limit) const;
+			// positionの背中側の面が、カバーできる幅（m_minCoverWidth以上）を持つか。
+			bool IsCoverWideEnough(const Engine::Vector3& position, const Engine::Vector3& coverNormal) const;
 			float GetFollowHeight() const noexcept;
 			void Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input);
 			void Exit();
@@ -143,6 +153,7 @@ namespace Game {
 			// 角の回り込み。押し続けた時間、途中か、通る道（今の位置→角の外→回った先）と進んだ距離。
 			float m_cornerSpeed = 180.0f;
 			float m_edgeMargin = 0.0f;	// 壁の端で止まる位置の余裕。体の前後の広がりへ足す
+			float m_minCoverWidth = 45.0f;	// カバーできる面の最小の幅（体の幅30の1.5倍。樽1本32・端末1台44には入らず、箱60・ロッカー50には入る）
 			float m_cornerPushTimer = 0.0f;
 			bool m_isTurningCorner = false;
 			Engine::Vector3 m_cornerPath[3] = { Engine::Vector3::Zero, Engine::Vector3::Zero, Engine::Vector3::Zero };

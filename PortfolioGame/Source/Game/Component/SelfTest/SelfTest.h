@@ -54,6 +54,8 @@ namespace Game {
 				StageFlow* Stage = nullptr;
 				Engine::Component::Transform* LowCover = nullptr;	// 低い物陰。使わない間は床の下へ退かす
 				Engine::Component::Transform* CornerBox = nullptr;	// 角を回り込む確認用の高い箱。使わない間は床の下へ退かす
+				Engine::Component::Transform* BarrelA = nullptr;	// 小物の樽（ステージと同じ作り）。使わない間は床の下へ退かす
+				Engine::Component::Transform* BarrelB = nullptr;	// 2本目の樽
 			};
 
 			// 起動引数に --selftest が付いているか。
@@ -84,6 +86,8 @@ namespace Game {
 				CoverLowExit,	// 低い物陰ではしゃがんでカバーし、構えると立ち上がり、離すとしゃがみに戻り、離れる方へ入力すると抜けることを確かめる。
 				CoverCornerInner,	// 内側の角でさらに押すと、前の壁へ移って向きを変えることを確かめる。
 				CoverCornerOuter,	// 箱の角でさらに押すと、角を回って側面へ移り、同じ入力を続けても抜けないことを確かめる。
+				CoverNarrow,	// 体の幅と変わらない細い物にはカバーに入らず、同じ物を体より広くすると入ることを確かめる。
+				CoverBarrels,	// 小物の樽1本にはカバーに入らず、2本を隙間なく並べると入ることを確かめる。
 				ChaseEscape,	// 追跡されてから走ると、鬼との距離が開くことを確かめる。
 				Capture,		// 追跡中に立ち止まると捕まることを確かめる。
 				NoiseRange,		// 足音の物音が、決めた半径の内側には届き、外側には届かないことを確かめる。

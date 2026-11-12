@@ -96,6 +96,14 @@ namespace Game {
 			const Engine::Vector3 CornerBoxCenter(300.0f, 0.0f, 330.0f);
 			const Engine::Vector3 CornerOuterStartPosition(300.0f, 0.0f, 282.0f);
 			constexpr float CornerCheckSeconds = 4.0f;
+			// 細い物へのカバー。高い箱（60×110×60）を0.7倍に縮めて幅42（体は陰に入るが、カバーできる幅45には足りない）にし、南から押す。
+			// 細いままで押し続ける秒数と、元の幅へ戻してから押し続ける秒数。
+			constexpr float NarrowCoverScale = 0.7f;
+			constexpr float NarrowCoverPushSeconds = 1.0f;
+			constexpr float WideCoverPushSeconds = 1.0f;
+			// 樽へのカバー。1本目を高い箱と同じ所へ置いて南から押し、次に2本目を東隣へ隙間なく並べて、2本の真ん中へ押す。
+			// 並べる間隔は、ステージの下書きと同じ29（樽の幅30より少し詰めて、当たり判定を重ねる）。
+			constexpr float BarrelPairSpacing = 29.0f;
 			// 回った先の位置の許容（箱の東の面から体の半径＋隙間 = 345.5）。
 			constexpr float CornerOuterExpectedX = 330.0f + 15.0f + 0.5f;
 			constexpr float CornerPositionTolerance = 1.5f;
@@ -216,7 +224,7 @@ namespace Game {
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
 				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure || !m_targets.Cover ||
 				m_targets.Enemies.size() < 2 ||
-				!m_targets.Stage || !m_targets.LowCover || !m_targets.CornerBox) {
+				!m_targets.Stage || !m_targets.LowCover || !m_targets.CornerBox || !m_targets.BarrelA || !m_targets.BarrelB) {
 				Game::Utility::DiagnosticRun::Abort("自己検証に必要な主人公・鬼2体・StageFlow・低い物陰が揃っていません。");
 				SetActive(false);
 				return;
@@ -421,6 +429,18 @@ namespace Game {
 				m_targets.CornerBox->SetPosition(CornerBoxCenter);
 				PlacePlayer(CornerOuterStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.3f, false, true);
+			} });
+			// 高い箱を幅42へ縮めて、南の面へまっすぐ押す。入らないのを見てから、箱を元の幅60へ戻して押し直す。
+			m_cases.push_back({ "細い物（幅42）にはカバーせず、同じ物が幅60ならカバーする", CaseKind::CoverNarrow, [this]() {
+				m_targets.CornerBox->SetPosition(CornerBoxCenter);
+				m_targets.CornerBox->SetScale(Engine::Vector3(NarrowCoverScale, 1.0f, NarrowCoverScale));
+				PlacePlayer(CornerOuterStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "樽1本にはカバーせず、2本を並べるとカバーする", CaseKind::CoverBarrels, [this]() {
+				m_targets.BarrelA->SetPosition(CornerBoxCenter);
+				PlacePlayer(CornerOuterStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			m_cases.push_back({ "しゃがみの速さ60", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -1411,6 +1431,44 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::CoverNarrow: {
+				PlayerController* player = m_targets.PlayerControl;
+				// 段階0: 細い箱へ押し続けても入らないのを確かめ、箱を元の幅へ戻して置き直す → 1: 押し続けて入るのを確かめる。
+				if (m_phase == 0 && m_caseTime >= NarrowCoverPushSeconds) {
+					m_toggleResult = player->IsInCover();
+					player->ExitCover();
+					m_targets.CornerBox->SetScale(Engine::Vector3::One);
+					PlacePlayer(CornerOuterStartPosition, false);
+					player->SetScriptedInput(1.0f, 0.0f, false, true);
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= NarrowCoverPushSeconds + WideCoverPushSeconds) {
+					const bool wideInCover = player->IsInCover();
+					FinishCase(!m_toggleResult && wideInCover,
+						std::string(m_toggleResult ? "幅 42 でカバーに入ってしまった" : "幅 42 では入らない") +
+						(wideInCover ? "、幅 60 ではカバー中" : "、幅 60 でもカバーに入らない"));
+				}
+				break;
+			}
+			case CaseKind::CoverBarrels: {
+				PlayerController* player = m_targets.PlayerControl;
+				// 段階0: 樽1本へ押し続けても入らないのを確かめ、2本目を東隣へ並べて、2本の真ん中の南へ置き直す → 1: 押し続けて入るのを確かめる。
+				if (m_phase == 0 && m_caseTime >= NarrowCoverPushSeconds) {
+					m_toggleResult = player->IsInCover();
+					player->ExitCover();
+					m_targets.BarrelB->SetPosition(CornerBoxCenter + Engine::Vector3(BarrelPairSpacing, 0.0f, 0.0f));
+					PlacePlayer(CornerOuterStartPosition + Engine::Vector3(BarrelPairSpacing * 0.5f, 0.0f, 0.0f), false);
+					player->SetScriptedInput(1.0f, 0.0f, false, true);
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= NarrowCoverPushSeconds + WideCoverPushSeconds) {
+					const bool pairInCover = player->IsInCover();
+					FinishCase(!m_toggleResult && pairInCover,
+						std::string(m_toggleResult ? "樽 1 本でカバーに入ってしまった" : "樽 1 本では入らない") +
+						(pairInCover ? "、2 本並べるとカバー中" : "、2 本並べてもカバーに入らない"));
+				}
+				break;
+			}
 			case CaseKind::CoverCornerInner:
 			case CaseKind::CoverCornerOuter: {
 				const bool outer = current.Kind == CaseKind::CoverCornerOuter;
@@ -1838,6 +1896,10 @@ namespace Game {
 		{
 			m_targets.LowCover->SetPosition(HiddenCoverPosition);
 			m_targets.CornerBox->SetPosition(HiddenCoverPosition);
+			m_targets.BarrelA->SetPosition(HiddenCoverPosition);
+			m_targets.BarrelB->SetPosition(HiddenCoverPosition);
+			// 細い物の項目が縮めた大きさを、途中で終わった時も元へ戻す。
+			m_targets.CornerBox->SetScale(Engine::Vector3::One);
 		}
 
 		void SelfTest::ResetAllAwareness()
