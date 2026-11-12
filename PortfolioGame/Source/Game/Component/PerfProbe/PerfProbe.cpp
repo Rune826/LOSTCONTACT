@@ -75,6 +75,7 @@ namespace Game {
 #endif
 			m_lines.push_back("場所: 企画書のステージ。鬼3体は巡回（主人公は見えない扱い。足音は聞く）、消音、手で触った入力は読まない");
 			m_lines.push_back(Engine::GraphicsSettings::Instance().Describe());
+			m_lines.push_back("GPU: " + Engine::Renderer::GetAdapterName());
 			m_lines.push_back(Engine::Renderer::IsVSyncEnabled()
 				? "垂直同期あり（60FPSで待つ。フレームの間隔は16.67msになる）"
 				: "垂直同期なし（待たない。フレームの間隔が、1フレームに掛かる本当の時間）");

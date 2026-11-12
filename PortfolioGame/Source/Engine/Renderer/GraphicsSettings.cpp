@@ -170,7 +170,10 @@ namespace Engine {
 		}
 		// 段階を土台にして、書いてある項目だけを上書きする。
 		GraphicsQuality quality = GraphicsQuality::Standard;
-		const std::string qualityText = root.value("quality", std::string("standard"));
+		// 文字列でない値（手で書き換えて数にした、など）は読み飛ばす。型を確かめずに読むと、例外で起動できなくなる。
+		const auto qualityValue = root.find("quality");
+		const std::string qualityText = qualityValue != root.end() && qualityValue->is_string()
+			? qualityValue->get<std::string>() : std::string("standard");
 		for (const GraphicsQuality candidate : { GraphicsQuality::Low, GraphicsQuality::Standard, GraphicsQuality::High }) {
 			if (qualityText == QualityKey(candidate)) {
 				quality = candidate;

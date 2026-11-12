@@ -105,6 +105,17 @@ namespace {
 			for (const float value : { position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z }) {
 				mix(value);
 			}
+			// 置き方が同じでも、形が変われば影も変わる：モデルの差し替え・見た目だけの拡大や向き（エディタで小物の大きさを
+			// 変えた時など）・表示の入り切りも、しるしへ入れる。
+			if (const auto* model = object->GetComponent<Engine::Component::ModelRenderer>()) {
+				const std::uintptr_t modelAddress = reinterpret_cast<std::uintptr_t>(model->GetModel().get());
+				hash = (hash ^ static_cast<std::uint64_t>(modelAddress)) * 1099511628211ull;
+				hash = (hash ^ (model->IsActive() ? 1ull : 0ull)) * 1099511628211ull;
+				const Matrix4x4& pose = model->GetPoseOffset();
+				for (const float value : { pose._11, pose._12, pose._13, pose._21, pose._22, pose._23, pose._31, pose._32, pose._33, pose._41, pose._42, pose._43 }) {
+					mix(value);
+				}
+			}
 		}
 		return hash;
 	}
@@ -358,6 +369,10 @@ namespace Game {
 			GraphicsSettings::Instance().Load();
 		}
 		// --perf --uncapped：垂直同期と60FPSの待ちを切って、1フレームに掛かる本当の時間を測る。
+		// --gpudebug：Direct3Dのデバッグ層を付ける（使い方の間違いをログへ出す。重くなるので、調べる時だけ）。
+		if (HasCommandLineOption(L"--gpudebug")) {
+			Renderer::SetDebugLayerEnabled(true);
+		}
 		if (HasCommandLineOption(L"--perf") && HasCommandLineOption(L"--uncapped")) {
 			Renderer::SetVSyncEnabled(false);
 		}

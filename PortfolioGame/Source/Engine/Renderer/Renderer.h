@@ -69,8 +69,8 @@ namespace Engine {
      */
     struct LIGHT
     {
-        BOOL Enable;           ///< ライトの有効/無効フラグ
-        BOOL Dummy[3];         ///< パディング用（ダミー）
+        BOOL Enable = FALSE;   ///< ライトの有効/無効フラグ
+        BOOL Dummy[3] = {};    ///< パディング用（ダミー）
         Vector4 Direction;     ///< 光の方向
         Color Diffuse;         ///< 拡散光の色
         Color Ambient;         ///< 環境光の色
@@ -225,6 +225,10 @@ namespace Engine {
         static ComPtr<ID3D11SamplerState> m_ShadowSampler;
         // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
+        static bool m_IsDebugLayerRequested;
+        static uint32_t m_DebugLayerMessageCount;
+        // デバッグ層の知らせを受け取ってログへ出す（Endから毎フレーム呼ぶ）。
+        static void ReportDebugLayerMessages();
         // 物ごとの明かりの一覧（b8）と、今のフレームに送った明かり（物ごとに選ぶ時に読む）。
         static ComPtr<ID3D11Buffer> m_ObjectLightBuffer;
         static std::array<LocalLightData, 32> m_LocalLights;
@@ -337,6 +341,8 @@ namespace Engine {
         // 画面へ出す時に、垂直同期を待つか。切ると、1フレームに掛かる本当の時間（CPUとGPUの遅い方）を測れる（--perf --uncapped）。
         static void SetVSyncEnabled(bool enabled) noexcept { m_IsVSyncEnabled = enabled; }
         static bool IsVSyncEnabled() noexcept { return m_IsVSyncEnabled; }
+        // 描くのに使っているGPUの名前（性能の計測結果へ、測った時の条件として書く）。分からなければ空。
+        static std::string GetAdapterName();
 
         // --- GPUが描くのに掛かった時間（--perf の計測用。FrameProfilerが有効な時だけ測る） ---
         // 1フレームの流れ：BeginGpuTiming → 影の地図を描く → MarkGpuTiming(Shadow) → 本番の描画 → MarkGpuTiming(Scene) →
@@ -352,12 +358,22 @@ namespace Engine {
         static constexpr uint32_t MaxLocalLights = 32;
         static void SetLocalLights(const LocalLightData* lights, uint32_t count);
 
+        // --- Direct3Dのデバッグ層（起動引数 --gpudebug） ---
+        // 有効にすると、Direct3Dが使い方の間違い（描画先と読む側へ同じ画像を付けた、など）を調べて知らせる。
+        // 知らせは毎フレーム受け取ってログへ出す（同じ内容は1回だけ）。重くなるので、調べる時だけ付ける。
+        // Initより前に呼ぶ。デバッグ層が入っていないPCでは、付けずに起動する。
+        static void SetDebugLayerEnabled(bool enabled) noexcept { m_IsDebugLayerRequested = enabled; }
+        // デバッグ層から届いた知らせの数（種類ごとに1回と数える）。
+        static uint32_t GetDebugLayerMessageCount() noexcept { return m_DebugLayerMessageCount; }
+
         // --- 物ごとの明かりの一覧 ---
         // 今まで：どの画素も、送った全部の明かり（最大32個）を1つずつ調べていた。
         // 変更後：描く物ごとに、その物を包む球へ光が届く明かりの番号だけを選んで渡し（b8）、画素はその分だけ調べる。
         // 選び方は「届くかもしれない物は必ず入れる」ので、絵は変わらない。入り切らない時（9個以上）は、全部を調べさせる。
         static constexpr uint32_t MaxObjectLights = 8;
         static void SetObjectLights(const Vector3& center, float radius);
+        // 明かりの光が、球（中心と半径）へ届くかもしれないか。届く物を「届かない」と答えない（迷ったら届く、と答える）。
+        static bool DoesLightReachSphere(const LocalLightData& light, const Vector3& center, float radius) noexcept;
         // 物の大きさが分からない時など、全部の明かりを調べさせる。
         static void SetAllObjectLights();
 

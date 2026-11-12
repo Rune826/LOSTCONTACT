@@ -107,8 +107,33 @@ namespace Engine {
 
 		void LocalLight::GetLitSphere(Vector3& outCenter, float& outRadius) const noexcept
 		{
-			outRadius = m_range * 0.5f;
-			outCenter = GetPosition() + GetDirection() * outRadius;
+			ComputeLitSphere(GetPosition(), GetDirection(), m_range, GetOuterAngle(), m_isSpot, outCenter, outRadius);
+		}
+
+		void LocalLight::ComputeLitSphere(const Vector3& position, const Vector3& direction, float range, float angle, bool isSpot,
+			Vector3& outCenter, float& outRadius) noexcept
+		{
+			// 照らす範囲は「頂点が明かり・長さが届く距離・縁までの角度が広がり」の円すい（先は球の面）。
+			// それを全部包む、一番小さい球を返す。包み切れていないと、照らす範囲の縁だけが画面に映っている時に
+			// 「映っていない」と判定して、縁に立つ人物の影を描き足さなくなる。
+			if (!isSpot) {
+				// 点光源は、届く距離の球そのもの。
+				outRadius = range;
+				outCenter = position;
+				return;
+			}
+			float along = 0.0f;
+			if (angle <= DirectX::XM_PIDIV4) {
+				// 細い円すい：頂点と縁の円を通る球（中心は軸の上で、頂点と縁から同じ距離の点）。
+				outRadius = range / (2.0f * std::cos(angle));
+				along = outRadius;
+			}
+			else {
+				// 広い円すい：縁の円を大円にする球（頂点も先の球の面も、その中に入る）。
+				outRadius = range * std::sin(angle);
+				along = range * std::cos(angle);
+			}
+			outCenter = position + direction * along;
 		}
 
 		bool LocalLight::IsNearCone(const Vector3& point, float margin) const noexcept

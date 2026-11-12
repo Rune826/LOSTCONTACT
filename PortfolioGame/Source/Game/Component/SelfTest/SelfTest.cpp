@@ -22,6 +22,8 @@
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
+#include "../../../Engine/Component/LocalLight/LocalLight.h"
+#include "../../../Engine/Renderer/Renderer.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
@@ -293,6 +295,8 @@ namespace Game {
 		{
 			// 音は鳴らさず、読み込みと出力先の準備だけを確かめる。
 			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある（鳴らさない）", CaseKind::SoundAsset, nullptr });
+			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
+			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
 			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
 			m_cases.push_back({ "気づき・立ち・距離150で0.5秒", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
@@ -638,7 +642,7 @@ namespace Game {
 			m_targets.Tranquilizer->SetAmmo(m_targets.Tranquilizer->GetMaxAmmo());
 			m_targets.Tranquilizer->ResetCooldown();
 			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
-				current.Kind != CaseKind::SoundAsset) {
+				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling) {
 				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
 				// 眠っている鬼は起こしてから配置する（不審にはしない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -1825,6 +1829,74 @@ namespace Game {
 							Format("・%.0f バイト", static_cast<double>(sound->GetData().size())) +
 							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない")
 						: std::string("読み込めない: ") + audio.GetLastError());
+				break;
+			}
+			case CaseKind::LightCulling: {
+				// いろいろな広がりのスポットライトについて、光が届く点（円すいの中）を決まった順でたくさん取り、
+				// ・その点が「照らす範囲を包む球」に入っていること（入っていないと、画面に映っているのに人物の影を省く）
+				// ・その点にある小さな物へ「この明かりは届く」と答えること（答えないと、その物が照らされない）
+				// を確かめる。逆に、明らかに届かない点（明かりの真後ろ・届く距離の外）は「届かない」と答えることも確かめる
+				// （何でも「届く」と答える計算では、省けていないので不合格にする）。
+				using Engine::Vector3;
+				constexpr float Range = 420.0f;
+				constexpr float ObjectRadius = 1.0f;
+				const Vector3 position(120.0f, 300.0f, -80.0f);
+				Vector3 direction(0.3f, -1.0f, 0.2f);
+				direction.Normalize();
+				// 向きと直交する2本の軸（円すいの中の点を作るのに使う）。
+				Vector3 sideA = direction.Cross(Vector3::UnitX);
+				sideA.Normalize();
+				const Vector3 sideB = direction.Cross(sideA);
+				int insideCount = 0;
+				int missedBySphere = 0;
+				int missedByReach = 0;
+				int outsideCount = 0;
+				int wronglyReached = 0;
+				float worstSphereRatio = 0.0f;
+				for (const float degrees : { 5.0f, 20.0f, 37.8f, 45.0f, 46.0f, 60.0f, 80.0f }) {
+					const float angle = DirectX::XMConvertToRadians(degrees);
+					Engine::LocalLightData light{};
+					light.PositionRange = Engine::Vector4(position.x, position.y, position.z, Range);
+					light.DirectionCosOuter = Engine::Vector4(direction.x, direction.y, direction.z, std::cos(angle));
+					light.Params = Engine::Vector4(std::cos(angle * 0.7f), 1.0f, 0.0f, 0.0f);
+					Vector3 sphereCenter;
+					float sphereRadius = 0.0f;
+					Engine::Component::LocalLight::ComputeLitSphere(position, direction, Range, angle, true, sphereCenter, sphereRadius);
+					worstSphereRatio = (std::max)(worstSphereRatio, sphereRadius / Range);
+					// 円すいの中の点：距離を8段、軸からの角度を6段、軸まわりを12等分（縁と先の端を含む）。
+					for (int distanceStep = 1; distanceStep <= 8; ++distanceStep) {
+						for (int angleStep = 0; angleStep <= 5; ++angleStep) {
+							for (int turnStep = 0; turnStep < 12; ++turnStep) {
+								const float distance = Range * static_cast<float>(distanceStep) / 8.0f;
+								const float offAxis = angle * static_cast<float>(angleStep) / 5.0f;
+								const float turn = DirectX::XM_2PI * static_cast<float>(turnStep) / 12.0f;
+								const Vector3 point = position +
+									direction * (distance * std::cos(offAxis)) +
+									(sideA * std::cos(turn) + sideB * std::sin(turn)) * (distance * std::sin(offAxis));
+								++insideCount;
+								if (Vector3::Distance(point, sphereCenter) > sphereRadius + 0.05f) {
+									++missedBySphere;
+								}
+								if (!Engine::Renderer::DoesLightReachSphere(light, point, ObjectRadius)) {
+									++missedByReach;
+								}
+							}
+						}
+					}
+					// 明らかに届かない点：明かりの真後ろと、届く距離の外。
+					for (const Vector3& point : { position - direction * 50.0f, position + direction * (Range + 50.0f),
+						position + sideA * (Range * 0.9f) - direction * 30.0f }) {
+						++outsideCount;
+						if (Engine::Renderer::DoesLightReachSphere(light, point, ObjectRadius)) {
+							++wronglyReached;
+						}
+					}
+				}
+				FinishCase(missedBySphere == 0 && missedByReach == 0 && wronglyReached == 0 && worstSphereRatio <= 1.0f,
+					Format("光の届く点 %.0f 個のうち、包む球から外れた %.0f 個・「届かない」とされた %.0f 個",
+						static_cast<double>(insideCount), static_cast<double>(missedBySphere), static_cast<double>(missedByReach)) +
+					Format("。届かない点 %.0f 個のうち「届く」とされた %.0f 個", static_cast<double>(outsideCount), static_cast<double>(wronglyReached)) +
+					Format("。包む球の半径は届く距離の %.2f 倍まで", worstSphereRatio));
 				break;
 			}
 			case CaseKind::MuteCheck: {

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 #include <d3dcompiler.h>
 #include "renderer.h"
 #include "GraphicsSettings.h"
@@ -58,6 +59,8 @@ namespace Engine {
     uint32_t Renderer::m_AppliedGraphicsVersion = 0;
     ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
+    bool Renderer::m_IsDebugLayerRequested = false;
+    uint32_t Renderer::m_DebugLayerMessageCount = 0;
     ComPtr<ID3D11Buffer> Renderer::m_ObjectLightBuffer;
     std::array<LocalLightData, 32> Renderer::m_LocalLights;
     uint32_t Renderer::m_LocalLightCount = 0;
@@ -125,6 +128,9 @@ namespace Engine {
             int32_t Padding[3];
             LocalLightData Lights[Renderer::MaxLocalLights];
         };
+        // デバッグ層の知らせの受け口（--gpudebug の時だけある）と、もう出した知らせの番号。
+        ComPtr<ID3D11InfoQueue> g_debugInfoQueue;
+        std::vector<int> g_reportedDebugMessages;
         // HLSLのObjectLightBuffer(b8)と同じ並び。
         struct ObjectLightConstants {
             int32_t Count;		// 調べる明かりの数。負なら、全部の明かりを調べる
@@ -264,13 +270,47 @@ namespace Engine {
         swapChainDesc.SampleDesc.Quality = 0;
         swapChainDesc.Windowed = TRUE;
 
+        UINT deviceFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        if (m_IsDebugLayerRequested) {
+            deviceFlags |= D3D11_CREATE_DEVICE_DEBUG;
+        }
         hr = D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, deviceFlags,
             nullptr, 0, D3D11_SDK_VERSION, &swapChainDesc,
             m_SwapChain.GetAddressOf(),
             m_Device.GetAddressOf(),
             &m_FeatureLevel,
             m_DeviceContext.GetAddressOf());
+        if (FAILED(hr) && m_IsDebugLayerRequested) {
+            // デバッグ層が入っていないPC（Windowsの「グラフィックス ツール」が無い）。付けずに作り直す。
+            LogWarning("Direct3Dのデバッグ層を使えませんでした（Windowsのオプション機能「グラフィックス ツール」が要ります）。付けずに起動します。");
+            m_IsDebugLayerRequested = false;
+            hr = D3D11CreateDeviceAndSwapChain(
+                nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                nullptr, 0, D3D11_SDK_VERSION, &swapChainDesc,
+                m_SwapChain.ReleaseAndGetAddressOf(),
+                m_Device.ReleaseAndGetAddressOf(),
+                &m_FeatureLevel,
+                m_DeviceContext.ReleaseAndGetAddressOf());
+        }
+        if (SUCCEEDED(hr) && m_IsDebugLayerRequested && m_Device) {
+            if (SUCCEEDED(m_Device.As(&g_debugInfoQueue))) {
+                // 「知らせが0件」が、本当に問題が無いからなのか、受け取れていないだけなのかを見分けるため、
+                // わざと間違った呼び出し（大きさ0のバッファを作る。失敗するだけで害は無い）を1回して、知らせが届く事を確かめる。
+                D3D11_BUFFER_DESC invalidDesc{};
+                ComPtr<ID3D11Buffer> unused;
+                m_Device->CreateBuffer(&invalidDesc, nullptr, unused.GetAddressOf());
+                const bool receives = g_debugInfoQueue->GetNumStoredMessages() > 0;
+                g_debugInfoQueue->ClearStoredMessages();
+                if (receives) {
+                    LogInfo("Direct3Dのデバッグ層を付けて起動しました（知らせを受け取れる事を確かめた。知らせはログへ出ます）。");
+                }
+                else {
+                    LogWarning("Direct3Dのデバッグ層を付けましたが、知らせを受け取れていません（わざと起こした間違いが届かない）。");
+                    g_debugInfoQueue.Reset();
+                }
+            }
+        }
 
         if (FAILED(hr) || !m_SwapChain || !m_Device) {
             LogError("Direct3D 11 のデバイスとスワップチェーンを作れませんでした。");
@@ -482,6 +522,8 @@ namespace Engine {
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
         m_ObjectLightBuffer.Reset();
+        ReportDebugLayerMessages();
+        g_debugInfoQueue.Reset();
         m_LocalLightCount = 0;
         for (GpuTimingQueries& queries : m_GpuTimingQueries) {
             queries = GpuTimingQueries{};
@@ -624,6 +666,66 @@ namespace Engine {
                 static_cast<unsigned int>(result), static_cast<unsigned int>(reason));
             LogError(text);
         }
+        ReportDebugLayerMessages();
+    }
+
+    std::string Renderer::GetAdapterName()
+    {
+        // デバイス → DXGIのデバイス → アダプター（GPU）の順にたどって、説明の文字列を読む。
+        ComPtr<IDXGIDevice> dxgiDevice;
+        ComPtr<IDXGIAdapter> adapter;
+        DXGI_ADAPTER_DESC description{};
+        if (!m_Device || FAILED(m_Device.As(&dxgiDevice)) || FAILED(dxgiDevice->GetAdapter(adapter.GetAddressOf())) ||
+            FAILED(adapter->GetDesc(&description))) {
+            return {};
+        }
+        // ワイド文字をUTF-8へ直す。
+        const int length = WideCharToMultiByte(CP_UTF8, 0, description.Description, -1, nullptr, 0, nullptr, nullptr);
+        if (length <= 1) {
+            return {};
+        }
+        std::string name(static_cast<std::size_t>(length - 1), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, description.Description, -1, name.data(), length, nullptr, nullptr);
+        return name;
+    }
+
+    void Renderer::ReportDebugLayerMessages()
+    {
+        if (!g_debugInfoQueue) {
+            return;
+        }
+        const UINT64 count = g_debugInfoQueue->GetNumStoredMessages();
+        std::vector<char> storage;
+        for (UINT64 index = 0; index < count; ++index) {
+            SIZE_T length = 0;
+            if (FAILED(g_debugInfoQueue->GetMessage(index, nullptr, &length)) || length == 0) {
+                continue;
+            }
+            storage.resize(length);
+            auto* message = reinterpret_cast<D3D11_MESSAGE*>(storage.data());
+            if (FAILED(g_debugInfoQueue->GetMessage(index, message, &length))) {
+                continue;
+            }
+            // 同じ種類の知らせは、最初の1回だけ出す（毎フレーム出る物でログが埋まらないように）。
+            const int id = static_cast<int>(message->ID);
+            if (std::find(g_reportedDebugMessages.begin(), g_reportedDebugMessages.end(), id) != g_reportedDebugMessages.end()) {
+                continue;
+            }
+            g_reportedDebugMessages.push_back(id);
+            ++m_DebugLayerMessageCount;
+            const std::string text = std::string("[Direct3D] ") +
+                std::string(message->pDescription, message->DescriptionByteLength > 0 ? message->DescriptionByteLength - 1 : 0);
+            if (message->Severity == D3D11_MESSAGE_SEVERITY_ERROR || message->Severity == D3D11_MESSAGE_SEVERITY_CORRUPTION) {
+                LogError(text);
+            }
+            else if (message->Severity == D3D11_MESSAGE_SEVERITY_WARNING) {
+                LogWarning(text);
+            }
+            else {
+                LogInfo(text);
+            }
+        }
+        g_debugInfoQueue->ClearStoredMessages();
     }
 
     /**
@@ -966,6 +1068,34 @@ namespace Engine {
         m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
+    bool Renderer::DoesLightReachSphere(const LocalLightData& light, const Vector3& center, float radius) noexcept
+    {
+        const Vector3 toCenter(center.x - light.PositionRange.x, center.y - light.PositionRange.y, center.z - light.PositionRange.z);
+        const float range = light.PositionRange.w;
+        // 届く距離の外なら、届かない。
+        const float reach = range + radius;
+        if (toCenter.LengthSquared() > reach * reach) {
+            return false;
+        }
+        // スポットは、照らす円すいの外なら届かない（球の半径の分だけ、円すいを広げて調べる）。
+        // 縁の角度がほぼ真横（cosが0に近い）より広い時は、円すいで絞らない（絞ると、届く物を落としかねない）。
+        if (light.Params.y > 0.5f && light.DirectionCosOuter.w > 0.05f) {
+            const Vector3 direction(light.DirectionCosOuter.x, light.DirectionCosOuter.y, light.DirectionCosOuter.z);
+            const float cosOuter = light.DirectionCosOuter.w;
+            const float sinOuter = std::sqrt((std::max)(1.0f - cosOuter * cosOuter, 0.0f));
+            const float along = toCenter.Dot(direction);
+            if (along < -radius) {
+                return false;
+            }
+            const float away = (toCenter - direction * along).Length();
+            // 円すいの面から球の中心までの距離が、半径より大きければ外。
+            if (away * cosOuter - along * sinOuter > radius) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void Renderer::SetObjectLights(const Vector3& center, float radius)
     {
         if (!m_ObjectLightBuffer) {
@@ -973,29 +1103,8 @@ namespace Engine {
         }
         ObjectLightConstants constants{};
         for (uint32_t index = 0; index < m_LocalLightCount; ++index) {
-            const LocalLightData& light = m_LocalLights[index];
-            const Vector3 toCenter(center.x - light.PositionRange.x, center.y - light.PositionRange.y, center.z - light.PositionRange.z);
-            const float range = light.PositionRange.w;
-            // 届く距離の外なら、届かない。
-            const float reach = range + radius;
-            if (toCenter.LengthSquared() > reach * reach) {
+            if (!DoesLightReachSphere(m_LocalLights[index], center, radius)) {
                 continue;
-            }
-            // スポットは、照らす円すいの外なら届かない（球の半径の分だけ、円すいを広げて調べる）。
-            // 縁の角度がほぼ真横（cosが0に近い）より広い時は、円すいで絞らない（絞ると、届く物を落としかねない）。
-            if (light.Params.y > 0.5f && light.DirectionCosOuter.w > 0.05f) {
-                const Vector3 direction(light.DirectionCosOuter.x, light.DirectionCosOuter.y, light.DirectionCosOuter.z);
-                const float cosOuter = light.DirectionCosOuter.w;
-                const float sinOuter = std::sqrt((std::max)(1.0f - cosOuter * cosOuter, 0.0f));
-                const float along = toCenter.Dot(direction);
-                if (along < -radius) {
-                    continue;
-                }
-                const float away = (toCenter - direction * along).Length();
-                // 円すいの面から球の中心までの距離が、半径より大きければ外。
-                if (away * cosOuter - along * sinOuter > radius) {
-                    continue;
-                }
             }
             if (constants.Count >= static_cast<int32_t>(MaxObjectLights)) {
                 // 入り切らないので、全部の明かりを調べさせる。
