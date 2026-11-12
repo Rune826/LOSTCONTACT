@@ -409,3 +409,10 @@ ThirdParty/directxtk/lib/x64/Release/*
 
 # Mixamo などから落とした変換前の元データ（大きく、単体で配れないので入れない）。Tools/import_mixamo_character.py で Assets へ変換する。
 PortfolioGame/AssetSources/
+
+# 実行時に作られる物（描画設定の保存先と、シェーダーのコンパイル結果）。遊ぶ人・PCごとの物なので入れない。
+# Visual Studioから動かすと、作業フォルダ（プロジェクトのフォルダ）に出来る。
+/Cache/
+/Settings/
+PortfolioGame/Cache/
+PortfolioGame/Settings/
