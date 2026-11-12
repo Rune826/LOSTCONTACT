@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cstring>
 #include <filesystem>
 #include <system_error>
 #include <utility>
@@ -9,6 +10,7 @@
 #include "../Editor/EditorStyle.h"
 #include "../Editor/SceneEditor.h"
 #include "Debug.h"
+#include "../../Library/Imgui/imgui_internal.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 	HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -30,7 +32,7 @@ namespace Engine {
 	int DebugUI::m_fontAtlasWidth = 0;
 	int DebugUI::m_fontAtlasHeight = 0;
 
-    void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
+    void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* overlayTitleCharacters)
     {
 		// ImGui本体、Win32入力、Direct3D描画Backendを同じContextへ接続する。
 		m_mouseInputEnabled = true;
@@ -55,6 +57,8 @@ namespace Engine {
 #endif
 
         io.Fonts->Clear();
+		// 文字の画像の高さを、2の累乗へ切り上げない（切り上げると、最大で倍近くが空きになる）。
+		io.Fonts->Flags |= ImFontAtlasFlags_NoPowerOfTwoHeight;
 
         // フォントの読み込み設定
         ImFontConfig cfg;
@@ -73,8 +77,29 @@ namespace Engine {
 				io.Fonts->GetGlyphRangesJapanese());  // 日本語フォントのグリフ範囲を指定
 
 			// 製品用Overlayの大見出しは、拡大描画ではなく専用サイズで鮮明に表示する。
+			// 今まで：64pxでも日本語の全部の字（約3,000字）を作っていた。大見出しに出すのは数文字なのに、文字の画像の大半を占めていた。
+			// 変更後：英数字・句読点・ひらがな・カタカナと、呼び出し側が渡した字だけを作る（同じ字の絵は、今までと1画素も変わらない）。
+			static const ImWchar titleBaseRanges[] = {
+				0x0020, 0x007E,		// 英数字と記号
+				0x3000, 0x3002,		// 全角の空白・「、」「。」
+				0x300C, 0x300D,		// 「」
+				0x3041, 0x3096,		// ひらがな
+				0x30A1, 0x30FC,		// カタカナと「・」「ー」
+				0xFF01, 0xFF01,		// ！
+				0xFF1F, 0xFF1F,		// ？
+				0,
+			};
+			// 字の範囲は、文字の画像を組み立てるまでImGuiが参照するので、関数を出ても残る所へ置く。
+			static ImVector<ImWchar> titleRanges;
+			titleRanges.clear();
+			ImFontGlyphRangesBuilder titleBuilder;
+			titleBuilder.AddRanges(titleBaseRanges);
+			if (overlayTitleCharacters) {
+				titleBuilder.AddText(overlayTitleCharacters);
+			}
+			titleBuilder.BuildRanges(&titleRanges);
 			m_overlayTitleFont = io.Fonts->AddFontFromFileTTF(
-				JapaneseFontPath, 64.0f, &cfg, io.Fonts->GetGlyphRangesJapanese());
+				JapaneseFontPath, 64.0f, &cfg, titleRanges.Data);
 
 			// 操作案内は大見出しより小さい専用Fontで、情報の優先度を見分けやすくする。
 			m_overlayInstructionFont = io.Fonts->AddFontFromFileTTF(
@@ -102,6 +127,11 @@ namespace Engine {
         ImGui_ImplDX11_Init(device, context);
 		// 文字の画像を、ここでGPUへ渡しておく（渡さなければ、最初のフレームで渡される。起動の時間を測る時に、Fontの分をまとめて数えるため）。
 		ImGui_ImplDX11_CreateDeviceObjects();
+		// GPUへ渡した後は、CPU側の画像（1画素1バイトの物と4バイトの物）と、読み込んだFontファイルの中身は要らない。
+		// 今まで：持ったままだった（4096×4096の時、合わせて約80MBと、Fontファイル3回ぶん）。 変更後：捨てる。
+		// 捨てた後は、文字の画像を組み立て直せない（デバイスを作り直す時は、Initからやり直す）。
+		io.Fonts->ClearTexData();
+		io.Fonts->ClearInputData();
 		LogInfo("文字の画像: " + std::to_string(m_fontAtlasWidth) + " x " + std::to_string(m_fontAtlasHeight) + " 画素");
     }
 
@@ -137,6 +167,31 @@ namespace Engine {
 	ImFont* DebugUI::GetOverlayInstructionFont() noexcept
 	{
 		return m_overlayInstructionFont;
+	}
+
+	int DebugUI::CountMissingGlyphs(const ImFont* font, const char* text) noexcept
+	{
+		if (!font || !text) {
+			return 0;
+		}
+		int missing = 0;
+		const char* end = text + std::strlen(text);
+		while (text < end) {
+			unsigned int character = 0;
+			const int length = ImTextCharFromUtf8(&character, text, end);
+			if (length <= 0) {
+				break;
+			}
+			text += length;
+			// 改行は字として描かない。
+			if (character == '\n' || character == '\r') {
+				continue;
+			}
+			if (!font->FindGlyphNoFallback(static_cast<ImWchar>(character))) {
+				++missing;
+			}
+		}
+		return missing;
 	}
 
     void DebugUI::Render() {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "../StageFlow/StageFlow.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
@@ -24,6 +25,17 @@ namespace Game {
 			constexpr ImVec4 ClearedTitleColor(1.0f, 0.9f, 0.35f, 1.0f);
 		}
 
+		const char* StageResultOverlay::GetTitleText() noexcept
+		{
+			static const std::string text = std::string(CaughtMessage) + ClearedMessage;
+			return text.c_str();
+		}
+
+		const char* StageResultOverlay::GetInstructionText() noexcept
+		{
+			return RetryInstruction;
+		}
+
 		StageResultOverlay::StageResultOverlay(float fadeDuration) noexcept
 			: m_fadeDuration(
 				std::isfinite(fadeDuration) && fadeDuration > 0.0f
@@ -42,6 +54,15 @@ namespace Game {
 				Engine::LogError("StageResultOverlayには、先に追加したStageFlowが必要です。");
 				SetActive(false);
 				return;
+			}
+
+			// 大見出しのFontは字を絞っている。出す文言の字が入っていなければ、画面では代わりの字になるので知らせる
+			// （見出しに漢字を足して、GetTitleTextへ入れ忘れた時など）。
+			const int missingTitle = Engine::DebugUI::CountMissingGlyphs(Engine::DebugUI::GetOverlayTitleFont(), GetTitleText());
+			const int missingInstruction = Engine::DebugUI::CountMissingGlyphs(Engine::DebugUI::GetOverlayInstructionFont(), GetInstructionText());
+			if (missingTitle > 0 || missingInstruction > 0) {
+				Engine::LogError("結果の表示に、Fontが持っていない字があります（見出し " + std::to_string(missingTitle) +
+					" 字・案内 " + std::to_string(missingInstruction) + " 字）。見出しの字は、StageResultOverlay::GetTitleTextへ入れてください。");
 			}
 
 			// 製品表示専用リストへ登録し、Debug Windowとは独立した描画順で呼び出してもらう。

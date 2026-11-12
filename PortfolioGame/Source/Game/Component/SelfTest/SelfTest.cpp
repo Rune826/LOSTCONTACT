@@ -31,6 +31,7 @@
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/DebugUI.h"
 #include "../../Utility/DiagnosticRun.h"
 
 namespace Game {
@@ -297,6 +298,8 @@ namespace Game {
 			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある（鳴らさない）", CaseKind::SoundAsset, nullptr });
 			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
+			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
+			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
 			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
 			m_cases.push_back({ "気づき・立ち・距離150で0.5秒", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
@@ -642,7 +645,8 @@ namespace Game {
 			m_targets.Tranquilizer->SetAmmo(m_targets.Tranquilizer->GetMaxAmmo());
 			m_targets.Tranquilizer->ResetCooldown();
 			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
-				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling) {
+				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
+				current.Kind != CaseKind::OverlayGlyphs) {
 				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
 				// 眠っている鬼は起こしてから配置する（不審にはしない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -1897,6 +1901,25 @@ namespace Game {
 						static_cast<double>(insideCount), static_cast<double>(missedBySphere), static_cast<double>(missedByReach)) +
 					Format("。届かない点 %.0f 個のうち「届く」とされた %.0f 個", static_cast<double>(outsideCount), static_cast<double>(wronglyReached)) +
 					Format("。包む球の半径は届く距離の %.2f 倍まで", worstSphereRatio));
+				break;
+			}
+			case CaseKind::OverlayGlyphs: {
+				// 見出し（64px。字を絞ったFont）と案内（28px）について、出す文言の字のうち、Fontが持っていない字を数える。
+				// 持っていない字は、画面では代わりの字（?）になる。あわせて、見出しのFontが「絞れている」事（使わない漢字を
+				// 持っていない事）も確かめる。何でも持っているFontでは、メモリを減らせていないので不合格にする。
+				const ImFont* titleFont = Engine::DebugUI::GetOverlayTitleFont();
+				const ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
+				const int missingTitle = Engine::DebugUI::CountMissingGlyphs(titleFont, StageResultOverlay::GetTitleText());
+				const int missingInstruction = Engine::DebugUI::CountMissingGlyphs(instructionFont, StageResultOverlay::GetInstructionText());
+				// 見出しに使っていない漢字（3字）。見出しのFontには無く、案内のFontにはある。
+				constexpr const char* UnusedKanji = "\xE9\xBA\xBB\xE9\x85\x94\xE9\x8A\x83";	// 麻酔銃
+				const int unusedInTitle = 3 - Engine::DebugUI::CountMissingGlyphs(titleFont, UnusedKanji);
+				const int missingKanjiInInstruction = Engine::DebugUI::CountMissingGlyphs(instructionFont, UnusedKanji);
+				FinishCase(titleFont && instructionFont && titleFont != instructionFont &&
+					missingTitle == 0 && missingInstruction == 0 && unusedInTitle == 0 && missingKanjiInInstruction == 0,
+					Format("見出しに足りない字 %.0f・案内に足りない字 %.0f", static_cast<double>(missingTitle), static_cast<double>(missingInstruction)) +
+					Format("。見出しのFontが持つ「使わない漢字」 %.0f / 3（0 なら絞れている）、案内のFontに無い漢字 %.0f / 3",
+						static_cast<double>(unusedInTitle), static_cast<double>(missingKanjiInInstruction)));
 				break;
 			}
 			case CaseKind::MuteCheck: {

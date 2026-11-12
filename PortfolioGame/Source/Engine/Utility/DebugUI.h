@@ -47,8 +47,11 @@ namespace Engine {
 			std::vector<DebugFunctionEntry>& entries);
     public:
 
-		// デバッグUIの初期化
-        static void Init(ID3D11Device* device, ID3D11DeviceContext* context);
+		// デバッグUIの初期化。
+		// overlayTitleCharactersは、大見出し（64px）に使う文字（UTF-8。同じ字が何度あってもよい）。
+		// 大見出しのFontは、英数字・ひらがな・カタカナと、ここで渡した字だけを持つ（日本語の全部の字を64pxで持つと、
+		// 文字の画像の大半を、使わない字が占める）。漢字を大見出しに使う時は、ここへ渡す文字に入れる。
+        static void Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* overlayTitleCharacters = nullptr);
 
 		// ゲーム画面へ重ねる製品表示（HUD）を登録し、解除に使う一意なIDを返す。
 		// シーンエディタの編集モード中（ゲームが止まっている間）は描かない。
@@ -63,6 +66,10 @@ namespace Engine {
 
 		// 大見出しの下に添える操作案内用の28px日本語Fontを返す。
 		static ImFont* GetOverlayInstructionFont() noexcept;
+
+		// text（UTF-8）の字のうち、fontが持っていない字の数（持っていない字は、画面では「?」などの代わりの字になる）。
+		// 大見出しのFontは字を絞っているので、出す文言が全部入っているかを、これで確かめる。
+		static int CountMissingGlyphs(const ImFont* font, const char* text) noexcept;
 
 		// 文字の画像の大きさ（画素）。性能の計測結果へ、メモリの目安として書く（1画素4バイトでGPUに載る）。
 		static void GetFontAtlasSize(int& width, int& height) noexcept {

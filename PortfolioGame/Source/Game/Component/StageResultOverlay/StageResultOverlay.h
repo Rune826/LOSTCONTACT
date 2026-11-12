@@ -20,6 +20,12 @@ namespace Game {
 			void LateUpdate(float deltaTime) override;
 			void Uninit() override;
 
+			// 大見出しに出す文字を全部つないだ物（「つかまった」「クリア」）。大見出しのFontは字を絞っているので、
+			// Game::InitがDebugUI::Initへ渡して、この字を持たせる。見出しを足したら、ここへ入るようにする。
+			static const char* GetTitleText() noexcept;
+			// 案内に出す文字（「Rキーでリトライ」）。
+			static const char* GetInstructionText() noexcept;
+
 			// 暗転が終わり、リトライの案内を出しているか。RetryControllerの受付条件にも使う。
 			bool IsFadeComplete() const noexcept { return m_isVisible && m_opacity >= 1.0f; }
 
