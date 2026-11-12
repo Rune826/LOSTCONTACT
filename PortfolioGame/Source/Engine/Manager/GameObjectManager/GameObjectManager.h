@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <algorithm>
+#include <functional>
 #include <vector>
 #include "../../Utility/NonCopyable.h"
 
@@ -24,6 +25,8 @@ namespace Engine {
 			// 影を落とす物だけを描く（不透明の描画だけ。半透明の物・粒子は影を落とさない）。
 			// Renderer::BeginShadowPass と EndShadowPass の間で呼ぶ。
 			void DrawShadowCasters();
+			// filterがtrueを返した物だけを描く（明かりごとの影で、その明かりに関係する物だけを描くために使う）。
+			void DrawShadowCasters(const std::function<bool(GameObject&)>& filter);
 
 			// GameObjectのコンストラクターから登録する。同じPointerは重複登録しない。
 			void AddGameObject(GameObject* _obj) {

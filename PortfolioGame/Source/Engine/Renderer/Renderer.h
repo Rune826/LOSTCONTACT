@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <array>
 #include <d3d11.h>
 #include <io.h>
 #include <string>
@@ -82,6 +83,8 @@ namespace Engine {
 		Vector4 Color;				// rgb: 色 × 明るさ
 		Vector4 DirectionCosOuter;	// xyz: 照らす向き（スポット）、w: 縁の角度のcos
 		Vector4 Params;				// x: ぼかしが始まる角度のcos、y: 1ならスポット・0なら点光源
+		Matrix4x4 ShadowViewProjection;	// ワールドの位置を、この明かりから見た画面の位置へ直す行列（影を落とす明かりだけ）
+		Vector4 ShadowParams = Vector4(-1.0f, 0.0f, 0.0f, 0.0f);	// x: 影の地図の番号（負なら影なし）、y・z: 影を描いた時の近い面・遠い面の距離
 	};
 
     /**
@@ -193,6 +196,19 @@ namespace Engine {
         static ComPtr<ID3D11SamplerState> m_ShadowSampler;
         // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
+        // 場所ごとの明かりの影：使う地図（配列テクスチャ）と、層ごとの書く側のView、全体を読む側のView。番号の貸し出しの有無。
+        // 焼いた地図（動かない物だけ）と、その層ごとの書く側のView。描いている途中の番号と種類。
+        static ComPtr<ID3D11Texture2D> m_LocalShadowTexture;
+        static std::array<ComPtr<ID3D11DepthStencilView>, 32> m_LocalShadowDepthViews;
+        static ComPtr<ID3D11Texture2D> m_LocalShadowStaticTexture;
+        static std::array<ComPtr<ID3D11DepthStencilView>, 32> m_LocalShadowStaticDepthViews;
+        static int m_LocalShadowPassSlot;
+        static bool m_IsLocalShadowPassStatic;
+        // 焼いた地図の層を、使う地図の同じ層へ写す。
+        static void CopyLocalShadowFromStatic(int slot);
+        static ComPtr<ID3D11ShaderResourceView> m_LocalShadowResourceView;
+        static std::array<bool, 32> m_LocalShadowSlotUsed;
+        static uint32_t m_StaticSceneVersion;
 
         static ComPtr<ID3D11DepthStencilState> m_DepthStateEnable;
         static ComPtr<ID3D11DepthStencilState> m_DepthStateReadOnly;
@@ -245,9 +261,33 @@ namespace Engine {
 
         // --- 場所ごとの明かり（点光源・スポットライト） ---
         // 1フレームに描く明かりを、まとめてシェーダー（b7）へ送る。countがMaxLocalLightsを超えた分は送らない。
-        // lightsがnullptrかcountが0なら、明かり無しにする。影は落とさない。
+        // lightsがnullptrかcountが0なら、明かり無しにする。
         static constexpr uint32_t MaxLocalLights = 32;
         static void SetLocalLights(const LocalLightData* lights, uint32_t count);
+
+        // --- 場所ごとの明かりの影（明かり1つにつき1枚のシャドウマップ） ---
+        // 明かりの位置から照らす向きを見た距離を、明かりごとの1枚（配列テクスチャの1層）へ描いておき、ふつうの描画のシェーダーが
+        // 画素ごとに比べて、壁や物の向こうへ光を届かせない。描くのは必要な時だけ（→ Game::Draw の UpdateLocalLights）。
+        // 地図は2組ある。「焼いた地図」は動かない物だけを描いた物で、配置が変わるまで描き直さない。「使う地図」はシェーダーが読む物で、
+        // 焼いた地図を写した上へ、動く物（人物）だけを描き足す。人物が動くたびに壁や床まで描き直さないための分け方。
+        // 1フレームの流れ：BeginLocalShadowPass(番号, 種類) → 影を落とす物を描く → EndLocalShadowPass を、描き直す明かりの数だけ繰り返す。
+        static constexpr uint32_t LocalShadowMapSize = 512;
+        static constexpr uint32_t MaxLocalShadows = 32;
+        enum class LocalShadowPass {
+            Static,		// 動かない物を、焼いた地図へ描く（消してから描く。終わると、使う地図へ写す）
+            Moving,		// 焼いた地図を使う地図へ写してから、その上へ動く物を描き足す
+        };
+        // 影の地図の番号（層）を1つ借りる・返す。空きが無ければ-1（その明かりは影を落とさない）。
+        static int AcquireLocalShadowSlot() noexcept;
+        static void ReleaseLocalShadowSlot(int slot) noexcept;
+        // 番号slotの層へ、明かりから見た行列で描き始める。始められなければfalse。
+        static bool BeginLocalShadowPass(int slot, LocalShadowPass pass, const Matrix4x4& view, const Matrix4x4& projection);
+        static void EndLocalShadowPass();
+        // 番号slotの使う地図を、焼いた地図（動かない物だけ）へ戻す。動く物が照らす範囲から居なくなった時に使う。
+        static void RestoreLocalShadow(int slot);
+        // 動かない物の配置が変わった回数。変わったら、明かりが焼いておいた影を描き直す。
+        static uint32_t GetStaticSceneVersion() noexcept { return m_StaticSceneVersion; }
+        static void InvalidateLocalShadows() noexcept { ++m_StaticSceneVersion; }
 
         // --- 平行光源の影（シャドウマップ） ---
         // 1フレームの流れ：BeginShadowPass → 影を落とす物を描く（色は書かれず、光からの距離だけが残る）→ EndShadowPass →

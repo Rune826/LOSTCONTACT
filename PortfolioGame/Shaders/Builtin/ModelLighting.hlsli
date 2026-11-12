@@ -66,6 +66,8 @@ struct LocalLight
     float4 Color;             // rgb: 色 × 明るさ
     float4 DirectionCosOuter; // xyz: 照らす向き（スポット）、w: 縁の角度のcos
     float4 Params;            // x: ぼかしが始まる角度のcos、y: 1ならスポット・0なら点光源
+    matrix ShadowViewProjection; // ワールドの位置を、この明かりから見た画面の位置へ直す行列
+    float4 ShadowParams;      // x: 影の地図の番号（負なら影なし）、y・z: 影を描いた時の近い面・遠い面の距離
 };
 cbuffer LocalLightBuffer : register(b7)
 {
@@ -74,7 +76,54 @@ cbuffer LocalLightBuffer : register(b7)
     LocalLight LocalLights[MAX_LOCAL_LIGHTS];
 }
 
-// 場所ごとの明かりが、その位置の面へ足す明るさ（色つき）の合計。影は見ない（壁の向こうも照らす）。
+// 明かりごとの影の地図（明かり1つにつき1層）。比較用のサンプラーは、平行光源の影と同じ物（s1）を使う。
+Texture2DArray LocalShadowMaps : register(t2);
+// C++側のRenderer::LocalShadowMapSizeと合わせる。
+#define LOCAL_SHADOW_TEXEL_SIZE (1.0f / 512.0f)
+// 自分の面を自分の影にしないための余裕（ワールド単位）。面の外向きへずらす距離と、比べる距離から引く量。
+#define LOCAL_SHADOW_NORMAL_OFFSET 1.5f
+#define LOCAL_SHADOW_DEPTH_BIAS 1.5f
+
+// その位置に、この明かりの光が届く割合（1で全部届く、0で影の中）。
+// 明かりから見た位置を求め、その距離が影の地図の距離より遠ければ、手前に壁や物があるので影。周り4か所で比べてならす。
+float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 normal)
+{
+    if (light.ShadowParams.x < 0.0f)
+    {
+        return 1.0f;
+    }
+    float4 lightPosition = mul(float4(worldPosition + normal * LOCAL_SHADOW_NORMAL_OFFSET, 1.0f), light.ShadowViewProjection);
+    // 明かりの後ろ側は、照らす範囲の外。
+    if (lightPosition.w <= 0.0f)
+    {
+        return 1.0f;
+    }
+    float3 projected = lightPosition.xyz / lightPosition.w;
+    float2 uv = float2(projected.x * 0.5f + 0.5f, -projected.y * 0.5f + 0.5f);
+    if (uv.x < 0.0f || uv.x > 1.0f || uv.y < 0.0f || uv.y > 1.0f || projected.z > 1.0f)
+    {
+        return 1.0f;
+    }
+    // 遠近のある投影では、同じ距離の差でも、遠くほど深度の値の差が小さくなる。ワールド単位の余裕を、その場所の深度の値へ直す。
+    float nearDistance = light.ShadowParams.y;
+    float farDistance = light.ShadowParams.z;
+    float bias = LOCAL_SHADOW_DEPTH_BIAS * nearDistance * farDistance /
+        ((farDistance - nearDistance) * lightPosition.w * lightPosition.w);
+    float compareDepth = projected.z - bias;
+    float visibility = 0.0f;
+    for (int y = 0; y < 2; ++y)
+    {
+        for (int x = 0; x < 2; ++x)
+        {
+            float2 offset = (float2(x, y) - 0.5f) * LOCAL_SHADOW_TEXEL_SIZE;
+            visibility += LocalShadowMaps.SampleCmpLevelZero(
+                ShadowSampler, float3(uv + offset, light.ShadowParams.x), compareDepth);
+        }
+    }
+    return visibility * 0.25f;
+}
+
+// 場所ごとの明かりが、その位置の面へ足す明るさ（色つき）の合計。影を落とす明かりは、壁や物の向こうを照らさない。
 float3 GetLocalLighting(float3 worldPosition, float3 normal)
 {
     float3 total = float3(0.0f, 0.0f, 0.0f);
@@ -104,7 +153,12 @@ float3 GetLocalLighting(float3 worldPosition, float3 normal)
             float cosAngle = dot(-toLight, light.DirectionCosOuter.xyz);
             cone = smoothstep(light.DirectionCosOuter.w, light.Params.x, cosAngle);
         }
-        total += light.Color.rgb * (facing * falloff * cone);
+        float strength = facing * falloff * cone;
+        if (strength <= 0.0f)
+        {
+            continue;
+        }
+        total += light.Color.rgb * (strength * GetLocalShadowVisibility(light, worldPosition, normal));
     }
     return total;
 }

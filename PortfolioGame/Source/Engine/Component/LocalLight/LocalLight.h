@@ -12,7 +12,10 @@ namespace Engine {
 		//
 		// 色・明るさ・届く距離・スポットの角度は種類ごとの調整値（同じ種類の全ての明かりで同じ。全体の雰囲気をまとめて変えられる）、
 		// 「明るさの倍率」は1つごとの値（この明かりだけ暗くする・消す）。
-		// 描画のたびに、Game::Drawが全ての明かりを集めてRenderer::SetLocalLightsへ渡す。影は落とさない（壁の向こうも照らす）。
+		// 描画のたびに、Game::Drawが全ての明かりを集めてRenderer::SetLocalLightsへ渡す。
+		// スポットライトは影を落とす（壁や物の向こうへ光を届かせない）。明かりの位置から見た距離を、Rendererの影の地図の1枚へ描いておく。
+		// 動かない物の影は焼いたまま使い、動く物（人物）が照らす範囲へ入っている間だけ、毎フレーム描き直す（→ Game::Draw）。
+		// 全方向を照らす点光源は、影を落とさない（6方向ぶんの地図が要るため）。
 		class LocalLight final : public Component {
 		public:
 			void Init() override;
@@ -22,6 +25,21 @@ namespace Engine {
 			bool BuildLightData(LocalLightData& outData) const noexcept;
 			// 明かりの位置（集める時に、カメラに近い順へ並べるために使う）。
 			Vector3 GetPosition() const noexcept;
+
+			// --- 影 ---
+			// 影の地図の番号（Rendererから借りた層）。借りられなかった時は-1。
+			int GetShadowSlot() const noexcept { return m_shadowSlot; }
+			// 影を描く時の、明かりから見た行列。影を落とさない明かり（点光源・無効・番号なし・「影を落とす」が切）はfalse。
+			bool BuildShadowView(Matrix4x4& outView, Matrix4x4& outProjection) const noexcept;
+			// 焼いてある影（動かない物だけ）が古いか（まだ描いていない・動かない物の配置が変わった・明かりを動かした）。
+			bool NeedsShadowUpdate(uint32_t staticSceneVersion) const noexcept;
+			// 動かない物の影を焼いたことを覚える。
+			void MarkShadowDrawn(uint32_t staticSceneVersion) noexcept;
+			// 使う地図に、動く物（人物）の影を描き足してあるか。居なくなったら、焼いた地図へ戻すために覚える。
+			bool HasMovingShadow() const noexcept { return m_hasMovingShadow; }
+			void SetHasMovingShadow(bool hasMovingShadow) noexcept { m_hasMovingShadow = hasMovingShadow; }
+			// pointが、照らす範囲（スポットの円すい。届く距離まで）からmargin以内にあるか。影へ描く物を選ぶのに使う。
+			bool IsNearCone(const Vector3& point, float margin) const noexcept;
 
 			// 明かりの位置と、照らす範囲（スポットは床に落ちる円、点光源は届く距離の円）を描く。
 			void OnDrawGizmos() override;
@@ -38,8 +56,22 @@ namespace Engine {
 			bool m_isSpot = true;				// スポットライトか（falseなら全方向を照らす点光源）
 			float m_spotAngle = 0.66f;			// スポットの広がり（照らす向きから縁までの角度。ラジアン。約38°）
 			float m_spotSoftness = 0.3f;		// 縁のぼかし（0で縁がくっきり、1で中心から縁までなだらか）
+			bool m_castsShadow = true;			// 影を落とすか（スポットライトだけ）
 			// 1つごとの値。
 			float m_brightness = 1.0f;			// 明るさの倍率（0で消える）
+
+			// 照らす向き（回していない時は真下）と、スポットの縁の角度（上限つき）。
+			Vector3 GetDirection() const noexcept;
+			float GetOuterAngle() const noexcept;
+			// 影。借りた番号と、動かない物を最後に焼いた時の様子（配置の版・明かりの位置と向きと形）、動く物を描き足してあるか。
+			int m_shadowSlot = -1;
+			bool m_isShadowDrawn = false;
+			bool m_hasMovingShadow = false;
+			uint32_t m_drawnSceneVersion = 0;
+			Vector3 m_drawnPosition = Vector3::Zero;
+			Vector3 m_drawnDirection = Vector3::Zero;
+			float m_drawnAngle = 0.0f;
+			float m_drawnRange = 0.0f;
 		};
 	} // namespace Component
 } // namespace Engine

@@ -33,6 +33,15 @@ namespace Engine {
     ComPtr<ID3D11ShaderResourceView> Renderer::m_ShadowResourceView;
     ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
+    ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowTexture;
+    std::array<ComPtr<ID3D11DepthStencilView>, 32> Renderer::m_LocalShadowDepthViews;
+    ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowStaticTexture;
+    std::array<ComPtr<ID3D11DepthStencilView>, 32> Renderer::m_LocalShadowStaticDepthViews;
+    int Renderer::m_LocalShadowPassSlot = -1;
+    bool Renderer::m_IsLocalShadowPassStatic = false;
+    ComPtr<ID3D11ShaderResourceView> Renderer::m_LocalShadowResourceView;
+    std::array<bool, 32> Renderer::m_LocalShadowSlotUsed{};
+    uint32_t Renderer::m_StaticSceneVersion = 1;
 
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateEnable;
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateReadOnly;
@@ -369,6 +378,44 @@ namespace Engine {
         localLightDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         localLightDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         check(m_Device->CreateBuffer(&localLightDesc, nullptr, m_LocalLightBuffer.GetAddressOf()), "定数バッファ（LocalLight）");
+
+        // --- 場所ごとの明かりの影 ---
+        // 明かり1つにつき1層の配列テクスチャ。書く側のViewは層ごとに、読む側のViewは全体で1つ作る。
+        D3D11_TEXTURE2D_DESC localShadowDesc = shadowDesc;
+        localShadowDesc.Width = LocalShadowMapSize;
+        localShadowDesc.Height = LocalShadowMapSize;
+        localShadowDesc.ArraySize = MaxLocalShadows;
+        check(m_Device->CreateTexture2D(&localShadowDesc, nullptr, m_LocalShadowTexture.GetAddressOf()), "明かりのシャドウマップ");
+        // 焼いた地図（動かない物だけ）。同じ形で、もう1組作る。
+        check(m_Device->CreateTexture2D(&localShadowDesc, nullptr, m_LocalShadowStaticTexture.GetAddressOf()), "明かりのシャドウマップ（焼いた地図）");
+        if (m_LocalShadowTexture && m_LocalShadowStaticTexture) {
+            for (uint32_t slot = 0; slot < MaxLocalShadows; ++slot) {
+                D3D11_DEPTH_STENCIL_VIEW_DESC sliceDesc{};
+                sliceDesc.Format = DXGI_FORMAT_D32_FLOAT;
+                sliceDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
+                sliceDesc.Texture2DArray.FirstArraySlice = slot;
+                sliceDesc.Texture2DArray.ArraySize = 1;
+                check(m_Device->CreateDepthStencilView(m_LocalShadowTexture.Get(), &sliceDesc, m_LocalShadowDepthViews[slot].GetAddressOf()),
+                    "明かりのシャドウマップ（書く側）");
+                check(m_Device->CreateDepthStencilView(m_LocalShadowStaticTexture.Get(), &sliceDesc, m_LocalShadowStaticDepthViews[slot].GetAddressOf()),
+                    "明かりのシャドウマップ（焼いた地図・書く側）");
+                // 描かれるまでは、どこも「一番遠い」（影なし）にしておく。
+                if (m_LocalShadowDepthViews[slot]) {
+                    m_DeviceContext->ClearDepthStencilView(m_LocalShadowDepthViews[slot].Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+                }
+                if (m_LocalShadowStaticDepthViews[slot]) {
+                    m_DeviceContext->ClearDepthStencilView(m_LocalShadowStaticDepthViews[slot].Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+                }
+            }
+            D3D11_SHADER_RESOURCE_VIEW_DESC arrayDesc{};
+            arrayDesc.Format = DXGI_FORMAT_R32_FLOAT;
+            arrayDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+            arrayDesc.Texture2DArray.MipLevels = 1;
+            arrayDesc.Texture2DArray.ArraySize = MaxLocalShadows;
+            check(m_Device->CreateShaderResourceView(m_LocalShadowTexture.Get(), &arrayDesc, m_LocalShadowResourceView.GetAddressOf()),
+                "明かりのシャドウマップ（読む側）");
+        }
+        m_LocalShadowSlotUsed.fill(false);
         if (!succeeded) {
             return false;
         }
@@ -424,6 +471,16 @@ namespace Engine {
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
+        m_LocalShadowResourceView.Reset();
+        for (ComPtr<ID3D11DepthStencilView>& view : m_LocalShadowDepthViews) {
+            view.Reset();
+        }
+        for (ComPtr<ID3D11DepthStencilView>& view : m_LocalShadowStaticDepthViews) {
+            view.Reset();
+        }
+        m_LocalShadowTexture.Reset();
+        m_LocalShadowStaticTexture.Reset();
+        m_LocalShadowPassSlot = -1;
         m_ShadowSampler.Reset();
         m_ShadowResourceView.Reset();
         m_ShadowDepthView.Reset();
@@ -684,9 +741,104 @@ namespace Engine {
         constants->Count = static_cast<int32_t>(sendCount);
         for (uint32_t index = 0; index < sendCount; ++index) {
             constants->Lights[index] = lights[index];
+            // ほかの行列と同じく、HLSL側の行列配置に合わせて転置して送る。
+            constants->Lights[index].ShadowViewProjection = lights[index].ShadowViewProjection.Transpose();
         }
         m_DeviceContext->Unmap(m_LocalLightBuffer.Get(), 0);
         m_DeviceContext->PSSetConstantBuffers(7, 1, m_LocalLightBuffer.GetAddressOf());
+        // 明かりごとの影の地図（t2）。比較用のサンプラー（s1）は、平行光源の影と同じ物を使う。
+        m_DeviceContext->PSSetShaderResources(2, 1, m_LocalShadowResourceView.GetAddressOf());
+        m_DeviceContext->PSSetSamplers(1, 1, m_ShadowSampler.GetAddressOf());
+    }
+
+    // -----------------------------------------------------------------------------
+    // 場所ごとの明かりの影
+    // -----------------------------------------------------------------------------
+    int Renderer::AcquireLocalShadowSlot() noexcept
+    {
+        for (uint32_t slot = 0; slot < MaxLocalShadows; ++slot) {
+            if (!m_LocalShadowSlotUsed[slot] && m_LocalShadowDepthViews[slot] && m_LocalShadowStaticDepthViews[slot]) {
+                m_LocalShadowSlotUsed[slot] = true;
+                return static_cast<int>(slot);
+            }
+        }
+        return -1;
+    }
+
+    void Renderer::ReleaseLocalShadowSlot(int slot) noexcept
+    {
+        if (slot >= 0 && slot < static_cast<int>(MaxLocalShadows)) {
+            m_LocalShadowSlotUsed[static_cast<uint32_t>(slot)] = false;
+        }
+    }
+
+    void Renderer::CopyLocalShadowFromStatic(int slot)
+    {
+        const UINT subresource = D3D11CalcSubresource(0, static_cast<UINT>(slot), 1);
+        m_DeviceContext->CopySubresourceRegion(
+            m_LocalShadowTexture.Get(), subresource, 0, 0, 0, m_LocalShadowStaticTexture.Get(), subresource, nullptr);
+    }
+
+    void Renderer::RestoreLocalShadow(int slot)
+    {
+        if (slot < 0 || slot >= static_cast<int>(MaxLocalShadows) || !m_LocalShadowTexture || !m_LocalShadowStaticTexture) {
+            return;
+        }
+        // 写す間は、使う地図をテクスチャとして読ませない（次のSetLocalLightsが付け直す）。
+        ID3D11ShaderResourceView* none = nullptr;
+        m_DeviceContext->PSSetShaderResources(2, 1, &none);
+        CopyLocalShadowFromStatic(slot);
+    }
+
+    bool Renderer::BeginLocalShadowPass(int slot, LocalShadowPass pass, const Matrix4x4& view, const Matrix4x4& projection)
+    {
+        if (slot < 0 || slot >= static_cast<int>(MaxLocalShadows) ||
+            !m_LocalShadowDepthViews[static_cast<uint32_t>(slot)] || !m_LocalShadowStaticDepthViews[static_cast<uint32_t>(slot)]) {
+            return false;
+        }
+        // 書く間は、同じ画像をテクスチャとして読ませない（次のSetLocalLightsが付け直す）。
+        ID3D11ShaderResourceView* none = nullptr;
+        m_DeviceContext->PSSetShaderResources(2, 1, &none);
+        m_LocalShadowPassSlot = slot;
+        m_IsLocalShadowPassStatic = pass == LocalShadowPass::Static;
+        ID3D11DepthStencilView* depthView = nullptr;
+        if (m_IsLocalShadowPassStatic) {
+            // 動かない物：焼いた地図を消してから描く。
+            depthView = m_LocalShadowStaticDepthViews[static_cast<uint32_t>(slot)].Get();
+            m_DeviceContext->ClearDepthStencilView(depthView, D3D11_CLEAR_DEPTH, 1.0f, 0);
+        }
+        else {
+            // 動く物：焼いた地図を使う地図へ写し、消さずに、その上へ描き足す（近い方が残る）。
+            depthView = m_LocalShadowDepthViews[static_cast<uint32_t>(slot)].Get();
+            CopyLocalShadowFromStatic(slot);
+        }
+        m_DeviceContext->OMSetRenderTargets(0, nullptr, depthView);
+        SetFullViewport(m_DeviceContext.Get(), LocalShadowMapSize, LocalShadowMapSize);
+
+        // 平行光源の影と同じく、各物体のDrawは変えず、カメラの行列だけを明かりの行列へ差し替える。
+        m_SavedViewMatrix = m_CurrentViewMatrix;
+        m_SavedProjectionMatrix = m_CurrentProjectionMatrix;
+        SetCameraOverride(view, projection);
+        m_IsShadowPass = true;
+        return true;
+    }
+
+    void Renderer::EndLocalShadowPass()
+    {
+        if (!m_IsShadowPass) {
+            return;
+        }
+        m_IsShadowPass = false;
+        ClearCameraOverride();
+        SetViewMatrix(&m_SavedViewMatrix);
+        SetProjectionMatrix(&m_SavedProjectionMatrix);
+        // 深度の描画先から外す（描画先は、この後のBeginが戻す）。
+        m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
+        // 動かない物を焼いた時は、使う地図へ写しておく（描画先から外した後でないと写せない）。
+        if (m_IsLocalShadowPassStatic && m_LocalShadowPassSlot >= 0) {
+            CopyLocalShadowFromStatic(m_LocalShadowPassSlot);
+        }
+        m_LocalShadowPassSlot = -1;
     }
 
     // -----------------------------------------------------------------------------

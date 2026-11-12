@@ -1,6 +1,7 @@
 ﻿#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <cwchar>
 #include <utility>
 #include <vector>
@@ -8,6 +9,8 @@
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Component/Collider/Collider.h"
 #include "../../Engine/Component/LocalLight/LocalLight.h"
+#include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
+#include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Renderer/Renderer.h"
@@ -75,30 +78,148 @@ namespace {
 		return true;
 	}
 
-	// 全ての場所ごとの明かり（LocalLight）を集めて、Rendererへ渡す。
-	// 一度に描ける数（Renderer::MaxLocalLights）より多い時は、カメラに近い順に選ぶ（カメラの位置は、直前に描いた時の物）。
-	void UploadLocalLights()
+	// 動かない物の配置の「しるし」。位置・向き・大きさを全部まぜた値で、前のフレームと違えば、どれかが動いた・増えた・減った。
+	// 明かりが焼いておいた影を描き直すきっかけに使う（エディタで壁を動かした時など）。
+	std::uint64_t HashStaticScene(const std::vector<GameObject*>& staticObjects)
 	{
-		static std::vector<std::pair<float, LocalLightData>> lights;
+		std::uint64_t hash = 1469598103934665603ull;
+		const auto mix = [&hash](float value) {
+			std::uint32_t bits = 0;
+			std::memcpy(&bits, &value, sizeof(bits));
+			hash = (hash ^ bits) * 1099511628211ull;
+		};
+		for (GameObject* object : staticObjects) {
+			const auto* transform = object->GetComponent<Engine::Component::Transform>();
+			if (!transform) {
+				continue;
+			}
+			const Vector3 position = transform->GetPosition();
+			const Quaternion rotation = transform->GetRotation();
+			const Vector3 scale = transform->GetScale();
+			for (const float value : { position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z }) {
+				mix(value);
+			}
+		}
+		return hash;
+	}
+
+	// 全ての場所ごとの明かり（LocalLight）について、必要な影を描いてから、まとめてRendererへ渡す。
+	//
+	// 影：スポットライトごとに、明かりから見た距離を1枚の地図へ描く。壁や物の向こうへ光を届かせないため。
+	// ・動かない物（壁・床・柱・箱・小物）の影は、一度焼いたらそのまま使う。動かない物の配置が変わった時と、明かりを動かした時だけ焼き直す。
+	// ・動く物（当たり判定が「動かない」になっていない物＝プレイヤーと警備兵）が、明かりの照らす範囲へ入っている間は、
+	//   毎フレーム、焼いた地図を写した上へ、その動く物だけを描き足す（人物の影）。出て行ったら、焼いた地図へ戻す。
+	// ・焼く時は、その明かりの照らす範囲の近くにある物だけを描く。
+	//
+	// 一度に描ける数（Renderer::MaxLocalLights）より明かりが多い時は、カメラに近い順に選ぶ（カメラの位置は、直前に描いた時の物）。
+	void UpdateLocalLights()
+	{
+		using Engine::Component::LocalLight;
+		using Engine::Component::Transform;
+		// 動かない物の、照らす範囲からの余裕（物の中心から端までの長さの見込み。拡大した物は、その分だけ広げる）。
+		constexpr float StaticCasterMargin = 160.0f;
+		// 動く物の、照らす範囲からの余裕（体の幅と、伸ばした腕の分）。
+		constexpr float MovingCasterMargin = 45.0f;
+
+		static std::vector<LocalLight*> lights;
+		static std::vector<GameObject*> staticObjects;
+		static std::vector<GameObject*> movingObjects;
 		lights.clear();
-		const Vector3 eye = Renderer::GetCurrentViewMatrix().Invert().Translation();
+		staticObjects.clear();
+		movingObjects.clear();
 		for (GameObject* object : GameObjectManager::Instance().GetGameObjects()) {
 			if (!object) {
 				continue;
 			}
-			const auto* light = object->GetComponent<Engine::Component::LocalLight>();
-			LocalLightData data;
-			if (light && light->BuildLightData(data)) {
-				lights.emplace_back(Vector3::DistanceSquared(eye, light->GetPosition()), data);
+			if (auto* light = object->GetComponent<LocalLight>()) {
+				lights.push_back(light);
+			}
+			const auto* collider = object->GetComponent<Engine::Component::Collider>();
+			if (collider && collider->IsActive() && !collider->IsStatic()) {
+				movingObjects.push_back(object);
+			}
+			else if (object->GetComponent<Engine::Component::ModelRenderer>()) {
+				// 動かない物は、見た目のモデルを持つ物だけ（カメラや進行役のように、描かれない物は数えない。
+				// カメラは毎フレーム動くので、数えると、動くたびに全部の影を焼き直すことになる）。
+				staticObjects.push_back(object);
 			}
 		}
-		if (lights.size() > Renderer::MaxLocalLights) {
-			std::sort(lights.begin(), lights.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
-			lights.resize(Renderer::MaxLocalLights);
+
+		// 動かない物の配置が前のフレームと違えば、焼いた影を全部描き直させる。
+		static std::uint64_t lastStaticHash = 0;
+		const std::uint64_t staticHash = HashStaticScene(staticObjects);
+		if (staticHash != lastStaticHash) {
+			lastStaticHash = staticHash;
+			Renderer::InvalidateLocalShadows();
+		}
+		const std::uint32_t sceneVersion = Renderer::GetStaticSceneVersion();
+
+		for (LocalLight* light : lights) {
+			Matrix4x4 view;
+			Matrix4x4 projection;
+			if (!light->BuildShadowView(view, projection)) {
+				continue;
+			}
+			// 照らす範囲へ入っている動く物。
+			static std::vector<GameObject*> nearMovers;
+			nearMovers.clear();
+			for (GameObject* object : movingObjects) {
+				const auto* transform = object->GetComponent<Transform>();
+				if (transform && light->IsNearCone(transform->GetPosition(), MovingCasterMargin)) {
+					nearMovers.push_back(object);
+				}
+			}
+			// 動かない物を焼く（古くなった時だけ）。
+			if (light->NeedsShadowUpdate(sceneVersion) &&
+				Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Static, view, projection)) {
+				GameObjectManager::Instance().DrawShadowCasters([&](GameObject& object) {
+					if (std::find(staticObjects.begin(), staticObjects.end(), &object) == staticObjects.end()) {
+						return false;
+					}
+					const auto* transform = object.GetComponent<Transform>();
+					if (!transform) {
+						return false;
+					}
+					const Vector3 scale = transform->GetScale();
+					const float size = (std::max)({ 1.0f, std::abs(scale.x), std::abs(scale.y), std::abs(scale.z) });
+					return light->IsNearCone(transform->GetPosition(), StaticCasterMargin * size);
+				});
+				Renderer::EndLocalShadowPass();
+				light->MarkShadowDrawn(sceneVersion);
+			}
+			// 動く物を描き足す（照らす範囲に居る間は毎フレーム）。居なくなったら、焼いた地図へ戻す。
+			if (!nearMovers.empty()) {
+				if (Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Moving, view, projection)) {
+					GameObjectManager::Instance().DrawShadowCasters([&](GameObject& object) {
+						return std::find(nearMovers.begin(), nearMovers.end(), &object) != nearMovers.end();
+					});
+					Renderer::EndLocalShadowPass();
+					light->SetHasMovingShadow(true);
+				}
+			}
+			else if (light->HasMovingShadow()) {
+				Renderer::RestoreLocalShadow(light->GetShadowSlot());
+				light->SetHasMovingShadow(false);
+			}
+		}
+
+		// 明かりの値を集めて渡す（影を描いた後なので、影の地図の番号と行列も入る）。
+		static std::vector<std::pair<float, LocalLightData>> entries;
+		entries.clear();
+		const Vector3 eye = Renderer::GetCurrentViewMatrix().Invert().Translation();
+		for (const LocalLight* light : lights) {
+			LocalLightData data;
+			if (light->BuildLightData(data)) {
+				entries.emplace_back(Vector3::DistanceSquared(eye, light->GetPosition()), data);
+			}
+		}
+		if (entries.size() > Renderer::MaxLocalLights) {
+			std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
+			entries.resize(Renderer::MaxLocalLights);
 		}
 		static std::vector<LocalLightData> selected;
 		selected.clear();
-		for (const auto& entry : lights) {
+		for (const auto& entry : entries) {
 			selected.push_back(entry.second);
 		}
 		Renderer::SetLocalLights(selected.empty() ? nullptr : selected.data(), static_cast<uint32_t>(selected.size()));
@@ -236,8 +357,8 @@ namespace Game {
 					Renderer::BeginShadowPass(Vector3::Zero, 0.0f);
 				}
 			}
-			// 場所ごとの明かりを集めて、シェーダーへ渡す。
-			UploadLocalLights();
+			// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
+			UpdateLocalLights();
 			// レンダリング前処理
 			Renderer::Begin();
 

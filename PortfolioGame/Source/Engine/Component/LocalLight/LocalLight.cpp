@@ -7,6 +7,7 @@
 #include "../../Editor/Gizmos.h"
 #include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
+#include "../../Renderer/Renderer.h"
 
 namespace Engine {
 	namespace Component {
@@ -17,16 +18,102 @@ namespace Engine {
 			constexpr float MaxSpotAngle = 1.4f;
 			// ぼかしが始まる角度と縁の角度の、最小の差。
 			constexpr float MinimumSpotBlendAngle = 0.002f;
+			// 影を描く時の、近い面の距離と、スポットの縁の外へ足す画角の余裕（ラジアン。縁の画素が切れないように）。
+			constexpr float ShadowNearDistance = 4.0f;
+			constexpr float ShadowFovMargin = 0.12f;
+			// 明かりを動かしたとみなす、位置・向き・形の変化の下限。
+			constexpr float ShadowChangeEpsilon = 1.0e-4f;
 		}
 
 		void LocalLight::Init()
 		{
 			m_transform = m_owner ? m_owner->GetComponent<Transform>() : nullptr;
+			// 影の地図の1枚を借りる（空きが無ければ、この明かりは影を落とさない）。
+			m_shadowSlot = Renderer::AcquireLocalShadowSlot();
+			m_isShadowDrawn = false;
+			m_hasMovingShadow = false;
 		}
 
 		void LocalLight::Uninit()
 		{
+			Renderer::ReleaseLocalShadowSlot(m_shadowSlot);
+			m_shadowSlot = -1;
+			m_isShadowDrawn = false;
 			m_transform = nullptr;
+		}
+
+		Vector3 LocalLight::GetDirection() const noexcept
+		{
+			// 回していない時は真下を照らす。
+			Vector3 direction = m_transform
+				? Vector3::Transform(-Vector3::UnitY, m_transform->GetRotation())
+				: -Vector3::UnitY;
+			if (direction.LengthSquared() <= 1.0e-8f) {
+				direction = -Vector3::UnitY;
+			}
+			direction.Normalize();
+			return direction;
+		}
+
+		float LocalLight::GetOuterAngle() const noexcept
+		{
+			return std::clamp(m_spotAngle, 0.05f, MaxSpotAngle);
+		}
+
+		bool LocalLight::BuildShadowView(Matrix4x4& outView, Matrix4x4& outProjection) const noexcept
+		{
+			if (!m_transform || !IsActive() || !m_castsShadow || !m_isSpot || m_shadowSlot < 0 ||
+				!(m_intensity * m_brightness > 0.0f) || !(m_range > ShadowNearDistance)) {
+				return false;
+			}
+			const Vector3 position = m_transform->GetPosition();
+			const Vector3 direction = GetDirection();
+			// 真上・真下に近い向きでは、上向きの基準をZへ替える（視線と平行だと行列を作れない）。
+			const Vector3 up = std::abs(direction.y) > 0.99f ? Vector3::UnitZ : Vector3::UnitY;
+			// 照らす円すいが全部入る画角にする（縁の少し外まで）。
+			const float fieldOfView = (std::min)(GetOuterAngle() * 2.0f + ShadowFovMargin, DirectX::XM_PI - 0.1f);
+			outView = DirectX::XMMatrixLookToLH(position, direction, up);
+			outProjection = DirectX::XMMatrixPerspectiveFovLH(fieldOfView, 1.0f, ShadowNearDistance, m_range);
+			return true;
+		}
+
+		bool LocalLight::NeedsShadowUpdate(uint32_t staticSceneVersion) const noexcept
+		{
+			if (!m_isShadowDrawn || m_drawnSceneVersion != staticSceneVersion || !m_transform) {
+				return true;
+			}
+			return Vector3::DistanceSquared(m_drawnPosition, m_transform->GetPosition()) > ShadowChangeEpsilon ||
+				Vector3::DistanceSquared(m_drawnDirection, GetDirection()) > ShadowChangeEpsilon ||
+				std::abs(m_drawnAngle - GetOuterAngle()) > ShadowChangeEpsilon ||
+				std::abs(m_drawnRange - m_range) > ShadowChangeEpsilon;
+		}
+
+		void LocalLight::MarkShadowDrawn(uint32_t staticSceneVersion) noexcept
+		{
+			m_isShadowDrawn = true;
+			// 焼き直すと、使う地図も焼いた地図と同じになる（描き足してあった動く物は消える）。
+			m_hasMovingShadow = false;
+			m_drawnSceneVersion = staticSceneVersion;
+			m_drawnPosition = GetPosition();
+			m_drawnDirection = GetDirection();
+			m_drawnAngle = GetOuterAngle();
+			m_drawnRange = m_range;
+		}
+
+		bool LocalLight::IsNearCone(const Vector3& point, float margin) const noexcept
+		{
+			if (!m_transform) {
+				return false;
+			}
+			// 明かりの軸に沿った距離と、軸からの距離に分けて、円すいの中（とその周り）かを見る。
+			const Vector3 toPoint = point - m_transform->GetPosition();
+			const Vector3 direction = GetDirection();
+			const float along = toPoint.Dot(direction);
+			if (along < -margin || along > m_range + margin) {
+				return false;
+			}
+			const float away = (toPoint - direction * along).Length();
+			return away <= (std::max)(along, 0.0f) * std::tan(GetOuterAngle()) + margin;
 		}
 
 		Vector3 LocalLight::GetPosition() const noexcept
@@ -41,14 +128,8 @@ namespace Engine {
 				return false;
 			}
 			const Vector3 position = m_transform->GetPosition();
-			// 回していない時は真下を照らす。
-			Vector3 direction = Vector3::Transform(-Vector3::UnitY, m_transform->GetRotation());
-			if (direction.LengthSquared() <= 1.0e-8f) {
-				direction = -Vector3::UnitY;
-			}
-			direction.Normalize();
-
-			const float outerAngle = std::clamp(m_spotAngle, 0.05f, MaxSpotAngle);
+			const Vector3 direction = GetDirection();
+			const float outerAngle = GetOuterAngle();
 			// 縁のぼかし：中心からこの角度までは全部の明るさ、そこから縁までで0へ落ちる。
 			// ぼかし0でも、ぼかしが始まる角度を縁よりわずかに内側にする（シェーダーのsmoothstepは、両端が同じ値だと結果が決まらない）。
 			const float innerAngle = (std::min)(
@@ -57,6 +138,15 @@ namespace Engine {
 			outData.Color = Vector4(m_color.x * intensity, m_color.y * intensity, m_color.z * intensity, 0.0f);
 			outData.DirectionCosOuter = Vector4(direction.x, direction.y, direction.z, std::cos(outerAngle));
 			outData.Params = Vector4(std::cos(innerAngle), m_isSpot ? 1.0f : 0.0f, 0.0f, 0.0f);
+			// 影：描いてある時だけ、地図の番号と、描いた時と同じ行列を渡す。
+			outData.ShadowViewProjection = Matrix4x4::Identity;
+			outData.ShadowParams = Vector4(-1.0f, 0.0f, 0.0f, 0.0f);
+			Matrix4x4 view;
+			Matrix4x4 projection;
+			if (m_isShadowDrawn && BuildShadowView(view, projection)) {
+				outData.ShadowViewProjection = view * projection;
+				outData.ShadowParams = Vector4(static_cast<float>(m_shadowSlot), ShadowNearDistance, m_range, 0.0f);
+			}
 			return true;
 		}
 
@@ -88,6 +178,7 @@ namespace Engine {
 			visitor.Bool("spot", "スポットライト", m_isSpot);
 			visitor.Angle("spotAngle", "スポットの広がり", m_spotAngle, 5.0f, 80.0f);
 			visitor.Float("spotSoftness", "縁のぼかし", m_spotSoftness, { 0.0f, 1.0f, "%.2f" });
+			visitor.Bool("shadow", "影を落とす", m_castsShadow);
 
 			visitor.SetScope(Editor::PropertyScope::Instance);
 			visitor.Float("brightness", "明るさの倍率（この1つ）", m_brightness, { 0.0f, 3.0f, "%.2f" });

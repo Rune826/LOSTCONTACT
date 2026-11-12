@@ -51,11 +51,16 @@ namespace Engine {
 
 		void GameObjectManager::DrawShadowCasters()
 		{
+			DrawShadowCasters(nullptr);
+		}
+
+		void GameObjectManager::DrawShadowCasters(const std::function<bool(GameObject&)>& filter)
+		{
 			// 光からの距離（深度）を書くだけなので、不透明の描画だけを行う。
 			Renderer::SetBlendState(BS_NONE);
 			Renderer::SetDepthMode(DepthMode::ReadWrite);
 			for (const auto& obj : m_gameObjects) {
-				if (obj) {
+				if (obj && (!filter || filter(*obj))) {
 					obj->Draw(Component::RenderPass::Opaque);
 				}
 			}
