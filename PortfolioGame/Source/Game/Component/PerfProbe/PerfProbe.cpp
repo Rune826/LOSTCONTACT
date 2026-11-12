@@ -2,6 +2,7 @@
 
 #include "../../../Engine/Renderer/GraphicsSettings.h"
 #include "../../../Engine/Renderer/Renderer.h"
+#include "../../../Engine/Utility/DebugUI.h"
 
 #include <cmath>
 #include <cstdio>
@@ -76,6 +77,14 @@ namespace Game {
 			m_lines.push_back("場所: 企画書のステージ。鬼3体は巡回（主人公は見えない扱い。足音は聞く）、消音、手で触った入力は読まない");
 			m_lines.push_back(Engine::GraphicsSettings::Instance().Describe());
 			m_lines.push_back("GPU: " + Engine::Renderer::GetAdapterName());
+			{
+				int atlasWidth = 0;
+				int atlasHeight = 0;
+				Engine::DebugUI::GetFontAtlasSize(atlasWidth, atlasHeight);
+				m_lines.push_back(Format("文字の画像: %.0f x %.0f 画素（GPUで約 %.0f MB）",
+					static_cast<double>(atlasWidth), static_cast<double>(atlasHeight),
+					static_cast<double>(atlasWidth) * static_cast<double>(atlasHeight) * 4.0 / (1024.0 * 1024.0)));
+			}
 			m_lines.push_back(Engine::Renderer::IsVSyncEnabled()
 				? "垂直同期あり（60FPSで待つ。フレームの間隔は16.67msになる）"
 				: "垂直同期なし（待たない。フレームの間隔が、1フレームに掛かる本当の時間）");

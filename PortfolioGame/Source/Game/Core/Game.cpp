@@ -405,8 +405,11 @@ namespace Game {
 			LogError("DirectInputを初期化できませんでした。キーボード・マウスの入力が効かないことがあります。");
 		}
 
-		// デバッグUIの初期化
-		DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
+		// デバッグUIの初期化（ImGuiと、文字の画像の準備）
+		{
+			ScopedStartupTimer startupTimer("文字の画像の準備（ImGuiの初期化）");
+			DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext());
+		}
 
 		// 音の再生。--mute・--selftest・--stagecheck・--perf を付けて起動したら、初期化より前に消音して一度も鳴らさない。
 		AudioManager::Instance().SetMuted(

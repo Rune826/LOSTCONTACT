@@ -27,6 +27,8 @@ namespace Engine {
 	ImFont* DebugUI::m_overlayTitleFont = nullptr;
 	ImFont* DebugUI::m_overlayInstructionFont = nullptr;
 	bool DebugUI::m_mouseInputEnabled = true;
+	int DebugUI::m_fontAtlasWidth = 0;
+	int DebugUI::m_fontAtlasHeight = 0;
 
     void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context)
     {
@@ -92,10 +94,15 @@ namespace Engine {
 			m_overlayInstructionFont = io.FontDefault;
 		}
         io.Fonts->Build();
+		m_fontAtlasWidth = io.Fonts->TexWidth;
+		m_fontAtlasHeight = io.Fonts->TexHeight;
 
         // Setup Platform/Renderer backends
         ImGui_ImplWin32_Init(Application::GetWindowHandle());
         ImGui_ImplDX11_Init(device, context);
+		// 文字の画像を、ここでGPUへ渡しておく（渡さなければ、最初のフレームで渡される。起動の時間を測る時に、Fontの分をまとめて数えるため）。
+		ImGui_ImplDX11_CreateDeviceObjects();
+		LogInfo("文字の画像: " + std::to_string(m_fontAtlasWidth) + " x " + std::to_string(m_fontAtlasHeight) + " 画素");
     }
 
     void DebugUI::UninitUI() {

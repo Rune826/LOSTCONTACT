@@ -30,6 +30,9 @@ namespace Engine {
 		static ImFont* m_overlayTitleFont;
 		static ImFont* m_overlayInstructionFont;
 		static bool m_mouseInputEnabled;
+		// 文字の画像（全部のFontの字を1枚に並べた画像）の大きさ。
+		static int m_fontAtlasWidth;
+		static int m_fontAtlasHeight;
 
 		// 登録・解除・描画中の安全な走査。
 		static DebugFunctionId RegisterFunction(
@@ -60,6 +63,12 @@ namespace Engine {
 
 		// 大見出しの下に添える操作案内用の28px日本語Fontを返す。
 		static ImFont* GetOverlayInstructionFont() noexcept;
+
+		// 文字の画像の大きさ（画素）。性能の計測結果へ、メモリの目安として書く（1画素4バイトでGPUに載る）。
+		static void GetFontAtlasSize(int& width, int& height) noexcept {
+			width = m_fontAtlasWidth;
+			height = m_fontAtlasHeight;
+		}
 
 		// デバッグUIの描画
         static void Render();
