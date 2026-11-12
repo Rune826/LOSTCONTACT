@@ -17,7 +17,22 @@ cbuffer ShadowBuffer : register(b6)
     float ShadowTexelSize;       // シャドウマップ1画素の幅（UVで）
     float ShadowDepthBias;       // 自分の面を自分の影にしないための、距離の余裕
     float ShadowNormalOffset;    // 比べる位置を、面の外向きへずらす距離
-    float3 ShadowPadding;
+    float ShadowFilterTaps;      // 影の縁をならすために比べる数（1・4・9。描画設定）
+    float ShadowFilterFadeDistance; // カメラからこれより遠い画素は1か所だけ比べる（0なら減らさない。描画設定）
+    float LocalShadowTexelSize;  // 明かりごとの影の地図1画素の幅（UVで）
+    float LocalShadowFilterTaps; // 明かりごとの影で、縁をならすために比べる数（1・4。描画設定）
+    float3 ShadowCameraPosition; // カメラの位置（遠い画素のならしを減らすために、距離を測る）
+}
+
+// 影の縁をならすために、1辺に並べて比べる数（1・2・3）。比べる数（1・4・9）から決める。
+// カメラから遠い画素は、描画設定の距離を超えたら1か所だけにする（遠くでは、ならした差がほとんど見えない）。
+int GetShadowFilterSide(float taps, float3 worldPosition)
+{
+    if (ShadowFilterFadeDistance > 0.0f && distance(worldPosition, ShadowCameraPosition) > ShadowFilterFadeDistance)
+    {
+        return 1;
+    }
+    return taps >= 8.5f ? 3 : (taps >= 3.5f ? 2 : 1);
 }
 
 // シャドウマップ（光から見た距離）と、比較用のサンプラー。
@@ -26,7 +41,7 @@ SamplerComparisonState ShadowSampler : register(s1);
 
 // その位置に平行光源の光が届く割合（1で全部届く、0で影の中）。
 // 光から見た位置を求め、その距離がシャドウマップの距離より遠ければ、手前に何かがあるので影。
-// 輪郭のギザギザを和らげるため、周り3×3か所で比べて平均する。
+// 輪郭のギザギザを和らげるため、周りの何か所か（描画設定。初期値は3×3）で比べて平均する。
 float GetShadowVisibility(float3 worldPosition, float3 worldNormal)
 {
     if (ShadowEnable == 0.0f)
@@ -45,16 +60,19 @@ float GetShadowVisibility(float3 worldPosition, float3 worldNormal)
     }
 
     float compareDepth = projected.z - ShadowDepthBias;
+    // 1辺に並べる数が3なら、ずらす量は -1・0・+1 画素、2なら ±0.5 画素、1ならずらさない。
+    int side = GetShadowFilterSide(ShadowFilterTaps, worldPosition);
+    float center = (side - 1) * 0.5f;
     float visibility = 0.0f;
-    for (int y = -1; y <= 1; ++y)
+    for (int y = 0; y < side; ++y)
     {
-        for (int x = -1; x <= 1; ++x)
+        for (int x = 0; x < side; ++x)
         {
             visibility += ShadowMap.SampleCmpLevelZero(
-                ShadowSampler, uv + float2(x, y) * ShadowTexelSize, compareDepth);
+                ShadowSampler, uv + (float2(x, y) - center) * ShadowTexelSize, compareDepth);
         }
     }
-    visibility /= 9.0f;
+    visibility /= (float) (side * side);
     return lerp(1.0f, visibility, ShadowStrength);
 }
 
@@ -77,9 +95,8 @@ cbuffer LocalLightBuffer : register(b7)
 }
 
 // 明かりごとの影の地図（明かり1つにつき1層）。比較用のサンプラーは、平行光源の影と同じ物（s1）を使う。
+// 地図1画素の幅と、縁をならす数は、平行光源の影と同じ定数バッファ（b6）から読む。
 Texture2DArray LocalShadowMaps : register(t2);
-// C++側のRenderer::LocalShadowMapSizeと合わせる。
-#define LOCAL_SHADOW_TEXEL_SIZE (1.0f / 512.0f)
 // 自分の面を自分の影にしないための余裕（ワールド単位）。面の外向きへずらす距離と、比べる距離から引く量。
 #define LOCAL_SHADOW_NORMAL_OFFSET 1.5f
 #define LOCAL_SHADOW_DEPTH_BIAS 1.5f
@@ -110,17 +127,20 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
     float bias = LOCAL_SHADOW_DEPTH_BIAS * nearDistance * farDistance /
         ((farDistance - nearDistance) * lightPosition.w * lightPosition.w);
     float compareDepth = projected.z - bias;
+    // 1辺に並べる数が2なら、ずらす量は ±0.5 画素、1ならずらさない（地図の大きさと数は、描画設定）。
+    int side = min(GetShadowFilterSide(LocalShadowFilterTaps, worldPosition), 2);
+    float center = (side - 1) * 0.5f;
     float visibility = 0.0f;
-    for (int y = 0; y < 2; ++y)
+    for (int y = 0; y < side; ++y)
     {
-        for (int x = 0; x < 2; ++x)
+        for (int x = 0; x < side; ++x)
         {
-            float2 offset = (float2(x, y) - 0.5f) * LOCAL_SHADOW_TEXEL_SIZE;
+            float2 offset = (float2(x, y) - center) * LocalShadowTexelSize;
             visibility += LocalShadowMaps.SampleCmpLevelZero(
                 ShadowSampler, float3(uv + offset, light.ShadowParams.x), compareDepth);
         }
     }
-    return visibility * 0.25f;
+    return visibility / (float) (side * side);
 }
 
 // 場所ごとの明かりが、その位置の面へ足す明るさ（色つき）の合計。影を落とす明かりは、壁や物の向こうを照らさない。

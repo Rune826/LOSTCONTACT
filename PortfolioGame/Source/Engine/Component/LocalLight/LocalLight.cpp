@@ -7,6 +7,7 @@
 #include "../../Editor/Gizmos.h"
 #include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
+#include "../../Renderer/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
 
 namespace Engine {
@@ -62,6 +63,10 @@ namespace Engine {
 
 		bool LocalLight::BuildShadowView(Matrix4x4& outView, Matrix4x4& outProjection) const noexcept
 		{
+			// 描画設定で照明の影を切っている時は、どの明かりも影を落とさない。
+			if (!GraphicsSettings::Instance().Get().LocalShadowsEnabled) {
+				return false;
+			}
 			if (!m_transform || !IsActive() || !m_castsShadow || !m_isSpot || m_shadowSlot < 0 ||
 				!(m_intensity * m_brightness > 0.0f) || !(m_range > ShadowNearDistance)) {
 				return false;

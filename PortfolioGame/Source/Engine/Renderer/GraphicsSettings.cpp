@@ -1,0 +1,268 @@
+﻿#include "GraphicsSettings.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include <nlohmann/json.hpp>
+
+#include "../Utility/Debug.h"
+
+namespace Engine {
+	namespace {
+		constexpr const char* SettingsFilePath = "Settings/Graphics.json";
+
+		// 影の地図の一辺は、使える大きさ（2のべき）のうち一番近い物へ収める。
+		std::uint32_t SnapSize(std::uint32_t value, std::uint32_t minimum, std::uint32_t maximum) noexcept
+		{
+			std::uint32_t size = minimum;
+			while (size < maximum && size < value) {
+				size *= 2;
+			}
+			return size;
+		}
+
+		// ならす数は、決まった値（1・4・9）のうち、指定を超えない一番大きい物へ収める。
+		int SnapTaps(int value, bool allowNine) noexcept
+		{
+			if (allowNine && value >= 9) {
+				return 9;
+			}
+			return value >= 4 ? 4 : 1;
+		}
+
+		const char* QualityKey(GraphicsQuality quality) noexcept
+		{
+			switch (quality) {
+			case GraphicsQuality::Low: return "low";
+			case GraphicsQuality::Standard: return "standard";
+			case GraphicsQuality::High: return "high";
+			default: return "custom";
+			}
+		}
+	}
+
+	GraphicsSettings::GraphicsSettings()
+		: m_data(MakePreset(GraphicsQuality::Standard))
+	{
+	}
+
+	GraphicsSettings& GraphicsSettings::Instance()
+	{
+		static GraphicsSettings instance;
+		return instance;
+	}
+
+	GraphicsSettingsData GraphicsSettings::MakePreset(GraphicsQuality quality) noexcept
+	{
+		// 「高」は構造体の初期値そのまま（何も省かない）。
+		GraphicsSettingsData data;
+		switch (quality) {
+		case GraphicsQuality::Low:
+			// 弱いPC向け。影の地図を小さくし、縁のならしを減らし、人物の影は近くの明かりだけにする。
+			data.ShadowMapSize = 2048;
+			data.ShadowFilterTaps = 4;
+			data.ShadowFilterFadeDistance = 400.0f;
+			data.LocalShadowMapSize = 256;
+			data.LocalShadowFilterTaps = 1;
+			data.MovingShadowDistance = 500.0f;
+			data.MovingShadowOnlyOnScreen = true;
+			data.MinScreenPixels = 12.0f;
+			data.ThinObjectsCastShadow = false;
+			data.MaxLocalLights = 16;
+			break;
+		case GraphicsQuality::Standard:
+			// 目に付く所は「高」と同じ。ほとんど視界に入らない所だけ省く。
+			data.ShadowFilterFadeDistance = 900.0f;
+			data.MovingShadowDistance = 1200.0f;
+			data.MovingShadowOnlyOnScreen = true;
+			data.MinScreenPixels = 4.0f;
+			data.ThinObjectsCastShadow = false;
+			break;
+		default:
+			break;
+		}
+		return data;
+	}
+
+	const char* GraphicsSettings::GetQualityLabel(GraphicsQuality quality) noexcept
+	{
+		switch (quality) {
+		case GraphicsQuality::Low: return "低";
+		case GraphicsQuality::Standard: return "標準";
+		case GraphicsQuality::High: return "高";
+		default: return "個別";
+		}
+	}
+
+	const char* GraphicsSettings::GetFilePath() noexcept
+	{
+		return SettingsFilePath;
+	}
+
+	GraphicsSettingsData GraphicsSettings::Sanitize(GraphicsSettingsData data) noexcept
+	{
+		data.ShadowMapSize = SnapSize(data.ShadowMapSize, 1024, 4096);
+		data.ShadowFilterTaps = SnapTaps(data.ShadowFilterTaps, true);
+		data.ShadowFilterFadeDistance = (std::max)(data.ShadowFilterFadeDistance, 0.0f);
+		data.LocalShadowMapSize = SnapSize(data.LocalShadowMapSize, 256, 1024);
+		data.LocalShadowFilterTaps = SnapTaps(data.LocalShadowFilterTaps, false);
+		data.MovingShadowDistance = (std::max)(data.MovingShadowDistance, 0.0f);
+		data.MinScreenPixels = std::clamp(data.MinScreenPixels, 0.0f, 64.0f);
+		data.MaxLocalLights = std::clamp(data.MaxLocalLights, 1, 32);
+		return data;
+	}
+
+	void GraphicsSettings::SetQuality(GraphicsQuality quality)
+	{
+		if (quality == GraphicsQuality::Custom) {
+			m_quality = GraphicsQuality::Custom;
+			return;
+		}
+		const GraphicsSettingsData preset = MakePreset(quality);
+		if (m_quality == quality && m_data == preset) {
+			return;
+		}
+		m_quality = quality;
+		m_data = preset;
+		++m_version;
+	}
+
+	void GraphicsSettings::Set(const GraphicsSettingsData& data)
+	{
+		const GraphicsSettingsData sanitized = Sanitize(data);
+		// どれかの段階と同じ値なら、その段階として扱う。
+		GraphicsQuality quality = GraphicsQuality::Custom;
+		for (const GraphicsQuality candidate : { GraphicsQuality::High, GraphicsQuality::Standard, GraphicsQuality::Low }) {
+			if (sanitized == MakePreset(candidate)) {
+				quality = candidate;
+				break;
+			}
+		}
+		if (sanitized == m_data && quality == m_quality) {
+			return;
+		}
+		m_data = sanitized;
+		m_quality = quality;
+		++m_version;
+	}
+
+	bool GraphicsSettings::Load()
+	{
+		std::ifstream file(SettingsFilePath, std::ios::binary);
+		if (!file) {
+			return false;
+		}
+		std::stringstream buffer;
+		buffer << file.rdbuf();
+		std::string text = buffer.str();
+		// 先頭のBOMは読み飛ばす。
+		if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+			static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF) {
+			text.erase(0, 3);
+		}
+		const nlohmann::json root = nlohmann::json::parse(text, nullptr, false);
+		if (!root.is_object()) {
+			LogError(std::string(SettingsFilePath) + " を読めませんでした（JSONの形が正しくありません）。描画設定は「標準」のままにします。");
+			return false;
+		}
+		// 段階を土台にして、書いてある項目だけを上書きする。
+		GraphicsQuality quality = GraphicsQuality::Standard;
+		const std::string qualityText = root.value("quality", std::string("standard"));
+		for (const GraphicsQuality candidate : { GraphicsQuality::Low, GraphicsQuality::Standard, GraphicsQuality::High }) {
+			if (qualityText == QualityKey(candidate)) {
+				quality = candidate;
+			}
+		}
+		GraphicsSettingsData data = MakePreset(quality);
+		const auto values = root.find("values");
+		if (values != root.end() && values->is_object()) {
+			const auto readUnsigned = [&](const char* key, std::uint32_t& target) {
+				const auto found = values->find(key);
+				if (found != values->end() && found->is_number_unsigned()) {
+					target = found->get<std::uint32_t>();
+				}
+			};
+			const auto readInt = [&](const char* key, int& target) {
+				const auto found = values->find(key);
+				if (found != values->end() && found->is_number_integer()) {
+					target = found->get<int>();
+				}
+			};
+			const auto readFloat = [&](const char* key, float& target) {
+				const auto found = values->find(key);
+				if (found != values->end() && found->is_number()) {
+					target = found->get<float>();
+				}
+			};
+			const auto readBool = [&](const char* key, bool& target) {
+				const auto found = values->find(key);
+				if (found != values->end() && found->is_boolean()) {
+					target = found->get<bool>();
+				}
+			};
+			readUnsigned("shadowMapSize", data.ShadowMapSize);
+			readInt("shadowFilterTaps", data.ShadowFilterTaps);
+			readFloat("shadowFilterFadeDistance", data.ShadowFilterFadeDistance);
+			readBool("localShadowsEnabled", data.LocalShadowsEnabled);
+			readUnsigned("localShadowMapSize", data.LocalShadowMapSize);
+			readInt("localShadowFilterTaps", data.LocalShadowFilterTaps);
+			readFloat("movingShadowDistance", data.MovingShadowDistance);
+			readBool("movingShadowOnlyOnScreen", data.MovingShadowOnlyOnScreen);
+			readFloat("minScreenPixels", data.MinScreenPixels);
+			readBool("thinObjectsCastShadow", data.ThinObjectsCastShadow);
+			readInt("maxLocalLights", data.MaxLocalLights);
+		}
+		Set(data);
+		return true;
+	}
+
+	bool GraphicsSettings::Save() const
+	{
+		nlohmann::ordered_json values;
+		values["shadowMapSize"] = m_data.ShadowMapSize;
+		values["shadowFilterTaps"] = m_data.ShadowFilterTaps;
+		values["shadowFilterFadeDistance"] = m_data.ShadowFilterFadeDistance;
+		values["localShadowsEnabled"] = m_data.LocalShadowsEnabled;
+		values["localShadowMapSize"] = m_data.LocalShadowMapSize;
+		values["localShadowFilterTaps"] = m_data.LocalShadowFilterTaps;
+		values["movingShadowDistance"] = m_data.MovingShadowDistance;
+		values["movingShadowOnlyOnScreen"] = m_data.MovingShadowOnlyOnScreen;
+		values["minScreenPixels"] = m_data.MinScreenPixels;
+		values["thinObjectsCastShadow"] = m_data.ThinObjectsCastShadow;
+		values["maxLocalLights"] = m_data.MaxLocalLights;
+		nlohmann::ordered_json root;
+		root["version"] = 1;
+		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
+		root["quality"] = m_quality == GraphicsQuality::Custom ? "standard" : QualityKey(m_quality);
+		root["values"] = values;
+
+		std::error_code error;
+		std::filesystem::create_directories(std::filesystem::path(SettingsFilePath).parent_path(), error);
+		std::ofstream file(SettingsFilePath, std::ios::binary | std::ios::trunc);
+		if (!file) {
+			LogError(std::string(SettingsFilePath) + " へ書き込めませんでした。");
+			return false;
+		}
+		file << root.dump(1, '\t') << "\n";
+		return static_cast<bool>(file);
+	}
+
+	std::string GraphicsSettings::Describe() const
+	{
+		char buffer[512];
+		std::snprintf(buffer, sizeof(buffer),
+			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d",
+			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
+			static_cast<double>(m_data.ShadowFilterFadeDistance),
+			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
+			static_cast<double>(m_data.MovingShadowDistance),
+			m_data.MovingShadowOnlyOnScreen ? "画面に映る物だけ" : "全部",
+			static_cast<double>(m_data.MinScreenPixels),
+			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights);
+		return buffer;
+	}
+} // namespace Engine

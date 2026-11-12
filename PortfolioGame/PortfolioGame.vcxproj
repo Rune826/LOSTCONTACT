@@ -240,6 +240,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClCompile Include="Source\Game\Utility\DiagnosticRun.cpp" />
     <ClCompile Include="Source\Engine\Utility\ResourcePath.cpp" />
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp" />
+    <ClCompile Include="Source\Engine\Renderer\GraphicsSettings.cpp" />
     <ClCompile Include="Source\Engine\Renderer\Renderer.cpp" />
     <ClCompile Include="Source\Engine\Resource\Material\MaterialResource.cpp" />
     <ClCompile Include="Source\Engine\Resource\Model\SkinnedModelResource.cpp" />
@@ -340,6 +341,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Game\Utility\DiagnosticRun.h" />
     <ClInclude Include="Source\Engine\Utility\ResourcePath.h" />
     <ClInclude Include="Source\Engine\Utility\DebugUI.h" />
+    <ClInclude Include="Source\Engine\Renderer\GraphicsSettings.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />
     <ClInclude Include="Source\Engine\Resource\Model\SkinnedModelResource.h" />

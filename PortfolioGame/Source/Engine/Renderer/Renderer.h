@@ -192,6 +192,35 @@ namespace Engine {
         static ComPtr<ID3D11Texture2D> m_ShadowTexture;
         static ComPtr<ID3D11DepthStencilView> m_ShadowDepthView;
         static ComPtr<ID3D11ShaderResourceView> m_ShadowResourceView;
+        // 焼いた地図（動かない物だけ）と、その書く側・読む側のView。
+        static ComPtr<ID3D11Texture2D> m_ShadowStaticTexture;
+        static ComPtr<ID3D11DepthStencilView> m_ShadowStaticDepthView;
+        static ComPtr<ID3D11ShaderResourceView> m_ShadowStaticResourceView;
+        // 焼いた地図から、四角い範囲だけを使う地図へ戻すための道具（画面全体の三角形・深度をそのまま書く設定・範囲を切る設定）。
+        static ComPtr<ID3D11VertexShader> m_ShadowRestoreVertexShader;
+        static ComPtr<ID3D11PixelShader> m_ShadowRestorePixelShader;
+        static ComPtr<ID3D11DepthStencilState> m_DepthStateAlwaysWrite;
+        static ComPtr<ID3D11RasterizerState> m_RasterizerState;
+        static ComPtr<ID3D11RasterizerState> m_RasterizerStateScissor;
+        static uint32_t m_ShadowMapSize;
+        static uint32_t m_LocalShadowMapSize;
+        // 平行光源の影の、今のフレームの見え方と、焼いた時の様子。
+        static Matrix4x4 m_ShadowView;
+        static Matrix4x4 m_ShadowProjection;
+        static float m_ShadowDepthRange;
+        static float m_ShadowTexelsPerUnit;
+        static bool m_IsShadowPrepared;
+        static bool m_IsShadowBaked;
+        static bool m_IsStaticShadowPass;
+        static Matrix4x4 m_BakedShadowViewProjection;
+        static uint32_t m_BakedShadowSceneVersion;
+        // 前のフレームで動く物を描いた範囲（地図の画素）。次のフレームで、焼いた地図から戻す。
+        static std::vector<D3D11_RECT> m_ShadowMovingRects;
+        static uint32_t m_AppliedGraphicsVersion;
+        static bool CreateShadowMaps(uint32_t size);
+        static bool CreateLocalShadowMaps(uint32_t size);
+        static bool CreateShadowRestoreResources();
+        static void RestoreShadowRects(const std::vector<D3D11_RECT>& rects);
         // シャドウマップを「この距離より手前か」で読む、比較用のサンプラー（s1）。
         static ComPtr<ID3D11SamplerState> m_ShadowSampler;
         // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
@@ -213,10 +242,15 @@ namespace Engine {
         static std::array<ComPtr<ID3D11DepthStencilView>, 32> m_LocalShadowDepthViews;
         static ComPtr<ID3D11Texture2D> m_LocalShadowStaticTexture;
         static std::array<ComPtr<ID3D11DepthStencilView>, 32> m_LocalShadowStaticDepthViews;
+        // 焼いた地図を、層ごとに読む側のView（使う地図へ戻す時に読む）。
+        static std::array<ComPtr<ID3D11ShaderResourceView>, 32> m_LocalShadowStaticSliceViews;
+        static ComPtr<ID3D11PixelShader> m_ShadowRestoreArrayPixelShader;
         static int m_LocalShadowPassSlot;
         static bool m_IsLocalShadowPassStatic;
-        // 焼いた地図の層を、使う地図の同じ層へ写す。
-        static void CopyLocalShadowFromStatic(int slot);
+        // 焼いた地図の層を、使う地図の同じ層へ戻す。深度の画像を複製（Copy）すると重いので、
+        // 焼いた地図を読んで深度をそのまま書く三角形を1枚描く（平行光源の影を戻すのと同じ道具）。
+        // 使う地図の層を描画先にして、ビューポートを地図の大きさにしてから呼ぶ。
+        static void DrawLocalShadowFromStatic(int slot);
         static ComPtr<ID3D11ShaderResourceView> m_LocalShadowResourceView;
         static std::array<bool, 32> m_LocalShadowSlotUsed;
         static uint32_t m_StaticSceneVersion;
@@ -270,6 +304,10 @@ namespace Engine {
 
         static LIGHT GetLight();
 
+        // 画面へ出す時に、垂直同期を待つか。切ると、1フレームに掛かる本当の時間（CPUとGPUの遅い方）を測れる（--perf --uncapped）。
+        static void SetVSyncEnabled(bool enabled) noexcept { m_IsVSyncEnabled = enabled; }
+        static bool IsVSyncEnabled() noexcept { return m_IsVSyncEnabled; }
+
         // --- GPUが描くのに掛かった時間（--perf の計測用。FrameProfilerが有効な時だけ測る） ---
         // 1フレームの流れ：BeginGpuTiming → 影の地図を描く → MarkGpuTiming(Shadow) → 本番の描画 → MarkGpuTiming(Scene) →
         // ImGui → MarkGpuTiming(UI) → EndGpuTiming。結果は数フレーム遅れて出るので、出た分からFrameProfilerへ足す。
@@ -290,8 +328,9 @@ namespace Engine {
         // 地図は2組ある。「焼いた地図」は動かない物だけを描いた物で、配置が変わるまで描き直さない。「使う地図」はシェーダーが読む物で、
         // 焼いた地図を写した上へ、動く物（人物）だけを描き足す。人物が動くたびに壁や床まで描き直さないための分け方。
         // 1フレームの流れ：BeginLocalShadowPass(番号, 種類) → 影を落とす物を描く → EndLocalShadowPass を、描き直す明かりの数だけ繰り返す。
-        static constexpr uint32_t LocalShadowMapSize = 512;
         static constexpr uint32_t MaxLocalShadows = 32;
+        // 地図の一辺（画素）。描画設定（GraphicsSettings）の値で作る。
+        static uint32_t GetLocalShadowMapSize() noexcept { return m_LocalShadowMapSize; }
         enum class LocalShadowPass {
             Static,		// 動かない物を、焼いた地図へ描く（消してから描く。終わると、使う地図へ写す）
             Moving,		// 焼いた地図を使う地図へ写してから、その上へ動く物を描き足す
@@ -309,13 +348,34 @@ namespace Engine {
         static void InvalidateLocalShadows() noexcept { ++m_StaticSceneVersion; }
 
         // --- 平行光源の影（シャドウマップ） ---
-        // 1フレームの流れ：BeginShadowPass → 影を落とす物を描く（色は書かれず、光からの距離だけが残る）→ EndShadowPass →
-        // ふつうの描画（Begin以降）。ふつうの描画のシェーダーが、画素ごとに光からの距離をシャドウマップと比べて影を付ける。
-        static constexpr uint32_t ShadowMapSize = 4096;
-        // 影を落とす範囲（中心と半径の球）を、今の光の向きから見た平行投影で覆って、シャドウマップへの描画を始める。
-        // 始められない時（影が無効・光が無効・作れていない）はfalseを返し、影なしで描かれるようにする。
-        static bool BeginShadowPass(const Vector3& center, float radius);
+        // 光から見た距離だけを地図へ描いておき、ふつうの描画のシェーダーが、画素ごとに光からの距離を地図と比べて影を付ける。
+        // 地図は2枚ある。「焼いた地図」は動かない物だけを描いた物で、配置・光の向き・範囲が変わるまで描き直さない。
+        // 「使う地図」はシェーダーが読む物で、焼いた地図の上へ、動く物（人物）だけを毎フレーム描き足す。
+        // 描き足す前に、前のフレームで動く物を描いた所だけを焼いた地図から戻す（地図全体を写すと重いので、四角い範囲だけ戻す）。
+        // 1フレームの流れ：PrepareShadowPass → （古ければ）BeginStaticShadowPass → 動かない物を描く → EndShadowPass →
+        //   BeginMovingShadowPass → 動く物を描く → EndShadowPass → FinishShadowPass → ふつうの描画（Begin以降）。
+        // 地図の一辺（画素）。描画設定（GraphicsSettings）の値で作る。
+        static uint32_t GetShadowMapSize() noexcept { return m_ShadowMapSize; }
+        // 影を落とす範囲（中心と半径の球）と今の光の向きから、地図の見え方（平行投影）を決める。
+        // 影を付けられない時（影が無効・光が無効・作れていない）はfalseを返し、影なしで描かれるようにする。
+        static bool PrepareShadowPass(const Vector3& center, float radius);
+        // 焼いた地図が古いか（まだ焼いていない・見え方が変わった・動かない物の配置が変わった・地図を作り直した）。
+        static bool NeedsStaticShadowBake() noexcept;
+        // 焼いた地図を消して、動かない物を描き始める。EndShadowPassで、使う地図へ全体を写す。
+        static bool BeginStaticShadowPass();
+        // 動く物が居る球（ワールドの中心と半径）。
+        struct ShadowCaster {
+            Vector3 Center;
+            float Radius = 0.0f;
+        };
+        // 前のフレームで動く物を描いた所を焼いた地図から戻し、今のフレームの動く物を描き始める。
+        // 描く物が無い時（count が 0）は、戻すだけ行ってfalseを返す。
+        static bool BeginMovingShadowPass(const ShadowCaster* casters, uint32_t count);
         static void EndShadowPass();
+        // 影の描き込みを終えて、ふつうの描画のシェーダーが地図を読めるようにする。
+        static void FinishShadowPass();
+        // 描画設定（GraphicsSettings）が変わっていれば、影の地図を作り直す。毎フレーム、描く前に呼ぶ。
+        static void ApplyGraphicsSettings();
         // シャドウマップへ描いている途中か。影を落とさせたくない物（当たり判定の線など）は、Drawでこれを見て描かない。
         static bool IsShadowPass() noexcept { return m_IsShadowPass; }
         // 影の有無と濃さ（0〜1。1で、影の中は環境光だけになる）。
@@ -347,6 +407,7 @@ namespace Engine {
         // 影のシェーダー用の値（b6）を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
         static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
         static bool m_IsShadowPass;
+        static bool m_IsVSyncEnabled;
         // 影を描く前のカメラの行列（影を描き終えたら戻す）。
         static Matrix4x4 m_SavedViewMatrix;
         static Matrix4x4 m_SavedProjectionMatrix;

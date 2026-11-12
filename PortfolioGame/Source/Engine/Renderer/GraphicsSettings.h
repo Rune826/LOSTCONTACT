@@ -1,0 +1,80 @@
+﻿#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace Engine {
+	// 描画の質の段階。「高」は省かない（今後の強化もまずここへ入る）。「標準」は目に付く所を変えずに、
+	// ほとんど視界に入らない所だけ省く。「低」は弱いPC向けで、見て分かる差が出る代わりに軽い。
+	// 「個別」は、段階の値を1項目ずつ変えた状態。
+	enum class GraphicsQuality : int {
+		Low,
+		Standard,
+		High,
+		Custom,
+	};
+
+	// 描画の質に関わる値。質を上げ下げする所をコードの定数へ散らさず、ここへ集める。
+	// 新しい描画の機能を足す時は、ここへ項目を足し、MakePresetで段階ごとの値を決め、読む側（Renderer・シェーダー）へ渡す。
+	struct GraphicsSettingsData {
+		// --- 平行光源の影 ---
+		std::uint32_t ShadowMapSize = 4096;			// 影の地図の一辺（画素）
+		int ShadowFilterTaps = 9;					// 影の縁をならすために比べる数（1・4・9）
+		float ShadowFilterFadeDistance = 0.0f;		// カメラからこれより遠い画素は、1か所だけ比べる（0なら減らさない）
+
+		// --- 照明（場所ごとの明かり）の影 ---
+		bool LocalShadowsEnabled = true;			// 照明が影を落とすか（切ると、壁の向こうも照らす）
+		std::uint32_t LocalShadowMapSize = 512;		// 明かり1つの影の地図の一辺（画素）
+		int LocalShadowFilterTaps = 4;				// 影の縁をならすために比べる数（1・4）
+		float MovingShadowDistance = 0.0f;			// カメラからこれより遠い明かりには、動く物（人物）の影を描き足さない（0なら制限なし）
+		bool MovingShadowOnlyOnScreen = false;		// 照らす範囲が画面に映っている明かりにだけ、動く物の影を描き足す
+
+		// --- 物を省く ---
+		float MinScreenPixels = 0.0f;				// 画面上でこの画素数より小さくしか映らない物は描かない（0なら省かない）
+		bool ThinObjectsCastShadow = true;			// 床に張り付いた薄い物（ケーブル・通気口）にも影を落とさせるか
+
+		// --- 照明 ---
+		int MaxLocalLights = 32;					// 1フレームに計算する明かりの数の上限（1〜32）
+
+		bool operator==(const GraphicsSettingsData&) const = default;
+	};
+
+	// 今の描画設定を持つ窓口。Rendererとシェーダーへ渡す値は、毎フレームここから読む。
+	// 値を変えるとGetVersionが増えるので、作り直しが要る物（影の地図）は、それを見て作り直す。
+	class GraphicsSettings {
+	public:
+		static GraphicsSettings& Instance();
+
+		const GraphicsSettingsData& Get() const noexcept { return m_data; }
+		GraphicsQuality GetQuality() const noexcept { return m_quality; }
+		// 値が変わるたびに増える。
+		std::uint32_t GetVersion() const noexcept { return m_version; }
+
+		// 段階を選ぶ（その段階の値へ全部そろえる）。Customを渡した時は、今の値のまま「個別」にする。
+		void SetQuality(GraphicsQuality quality);
+		// 値を1項目ずつ変えた時に呼ぶ。範囲の外の値は収める。どの段階とも違えば「個別」になる。
+		void Set(const GraphicsSettingsData& data);
+
+		// 段階ごとの値。
+		static GraphicsSettingsData MakePreset(GraphicsQuality quality) noexcept;
+		static const char* GetQualityLabel(GraphicsQuality quality) noexcept;
+
+		// 設定ファイル（実行フォルダの Settings/Graphics.json）。素材（Assets）とは分ける（遊ぶ人ごとの設定なので）。
+		// 読めない・無い時は「標準」のままfalse。知らない項目は読み飛ばし、無い項目は段階の値を使う。
+		bool Load();
+		bool Save() const;
+		static const char* GetFilePath() noexcept;
+
+		// 今の値の説明（--perf の結果ファイルへ、測った時の条件として書く）。
+		std::string Describe() const;
+
+	private:
+		GraphicsSettings();
+		// 範囲の外の値を収める。
+		static GraphicsSettingsData Sanitize(GraphicsSettingsData data) noexcept;
+
+		GraphicsQuality m_quality = GraphicsQuality::Standard;
+		GraphicsSettingsData m_data;
+		std::uint32_t m_version = 1;
+	};
+} // namespace Engine

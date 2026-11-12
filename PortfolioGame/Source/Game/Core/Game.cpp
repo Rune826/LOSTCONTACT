@@ -13,9 +13,11 @@
 #include "../../Engine/Component/Collider/Collider.h"
 #include "../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
+#include "../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
+#include "../../Engine/Renderer/GraphicsSettings.h"
 #include "../../Engine/Renderer/Renderer.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../../Engine/Utility/DirectInput.h"
@@ -106,15 +108,103 @@ namespace {
 		return hash;
 	}
 
+	// 影を描くために、今のフレームの物を3つに分けて持つ。
+	//   明かり　　：LocalLightを持つ物
+	//   動く物　　：動く当たり判定を持つ物と、骨で動かすモデルの物（プレイヤー・警備兵）。毎フレーム位置や姿勢が変わる
+	//   動かない物：見た目のモデルを持つ、それ以外の物（壁・床・柱・箱・小物・照明器具）
+	// カメラや進行役のように、描かれない物はどれにも入れない（カメラは毎フレーム動くので、動かない物に数えると、
+	// 動くたびに全部の影を焼き直すことになる）。
+	struct RenderLists {
+		std::vector<Engine::Component::LocalLight*> Lights;
+		std::vector<GameObject*> StaticObjects;
+		std::vector<GameObject*> MovingObjects;
+	};
+	RenderLists s_renderLists;
+
+	// 動く物の、影を落とす範囲の球（足元から上へ上げた点を中心に、伸ばした腕や持ち物まで入る半径）。
+	constexpr float MovingCasterCenterHeight = 45.0f;
+	constexpr float MovingCasterRadius = 90.0f;
+
+	void GatherRenderLists()
+	{
+		s_renderLists.Lights.clear();
+		s_renderLists.StaticObjects.clear();
+		s_renderLists.MovingObjects.clear();
+		for (GameObject* object : GameObjectManager::Instance().GetGameObjects()) {
+			if (!object) {
+				continue;
+			}
+			if (auto* light = object->GetComponent<Engine::Component::LocalLight>()) {
+				s_renderLists.Lights.push_back(light);
+			}
+			const auto* collider = object->GetComponent<Engine::Component::Collider>();
+			if ((collider && collider->IsActive() && !collider->IsStatic()) ||
+				object->GetComponent<Engine::Component::SkinnedModelRenderer>()) {
+				s_renderLists.MovingObjects.push_back(object);
+			}
+			else if (object->GetComponent<Engine::Component::ModelRenderer>()) {
+				s_renderLists.StaticObjects.push_back(object);
+			}
+		}
+		// 動かない物の配置が前のフレームと違えば、焼いた影（平行光源・明かりごと）を全部描き直させる。
+		static std::uint64_t lastStaticHash = 0;
+		const std::uint64_t staticHash = HashStaticScene(s_renderLists.StaticObjects);
+		if (staticHash != lastStaticHash) {
+			lastStaticHash = staticHash;
+			Renderer::InvalidateLocalShadows();
+		}
+	}
+
+	bool IsInList(const std::vector<GameObject*>& list, const GameObject& object)
+	{
+		return std::find(list.begin(), list.end(), &object) != list.end();
+	}
+
+	// 平行光源の影。動かない物は、配置・光の向き・範囲が変わった時だけ焼く。動く物は毎フレーム、焼いた地図の上へ描き足す
+	// （前のフレームで描いた所だけを焼いた地図から戻してから描くので、地図全体を描き直さない）。
+	void UpdateDirectionalShadow()
+	{
+		Vector3 shadowCenter;
+		float shadowRadius = 0.0f;
+		// 始められない時（影が無効・光が無効・動かない物が無い）は、影なしで描かれる（前のフレームの地図も使わせない）。
+		if (!ComputeShadowRange(shadowCenter, shadowRadius)) {
+			Renderer::PrepareShadowPass(Vector3::Zero, 0.0f);
+			return;
+		}
+		if (!Renderer::PrepareShadowPass(shadowCenter, shadowRadius)) {
+			return;
+		}
+		if (Renderer::NeedsStaticShadowBake() && Renderer::BeginStaticShadowPass()) {
+			GameObjectManager::Instance().DrawShadowCasters([](GameObject& object) {
+				return IsInList(s_renderLists.StaticObjects, object);
+			});
+			Renderer::EndShadowPass();
+		}
+		static std::vector<Renderer::ShadowCaster> casters;
+		casters.clear();
+		for (GameObject* object : s_renderLists.MovingObjects) {
+			if (const auto* transform = object->GetComponent<Engine::Component::Transform>()) {
+				casters.push_back({ transform->GetPosition() + Vector3(0.0f, MovingCasterCenterHeight, 0.0f), MovingCasterRadius });
+			}
+		}
+		if (Renderer::BeginMovingShadowPass(casters.empty() ? nullptr : casters.data(), static_cast<uint32_t>(casters.size()))) {
+			GameObjectManager::Instance().DrawShadowCasters([](GameObject& object) {
+				return IsInList(s_renderLists.MovingObjects, object);
+			});
+			Renderer::EndShadowPass();
+		}
+		Renderer::FinishShadowPass();
+	}
+
 	// 全ての場所ごとの明かり（LocalLight）について、必要な影を描いてから、まとめてRendererへ渡す。
 	//
 	// 影：スポットライトごとに、明かりから見た距離を1枚の地図へ描く。壁や物の向こうへ光を届かせないため。
-	// ・動かない物（壁・床・柱・箱・小物）の影は、一度焼いたらそのまま使う。動かない物の配置が変わった時と、明かりを動かした時だけ焼き直す。
-	// ・動く物（当たり判定が「動かない」になっていない物＝プレイヤーと警備兵）が、明かりの照らす範囲へ入っている間は、
-	//   毎フレーム、焼いた地図を写した上へ、その動く物だけを描き足す（人物の影）。出て行ったら、焼いた地図へ戻す。
+	// ・動かない物の影は、一度焼いたらそのまま使う。動かない物の配置が変わった時と、明かりを動かした時だけ焼き直す。
+	// ・動く物が、明かりの照らす範囲へ入っている間は、毎フレーム、焼いた地図を写した上へ、その動く物だけを描き足す（人物の影）。
+	//   出て行ったら、焼いた地図へ戻す。
 	// ・焼く時は、その明かりの照らす範囲の近くにある物だけを描く。
 	//
-	// 一度に描ける数（Renderer::MaxLocalLights）より明かりが多い時は、カメラに近い順に選ぶ（カメラの位置は、直前に描いた時の物）。
+	// 一度に計算する数（描画設定の上限）より明かりが多い時は、カメラに近い順に選ぶ（カメラの位置は、直前に描いた時の物）。
 	void UpdateLocalLights()
 	{
 		using Engine::Component::LocalLight;
@@ -123,60 +213,19 @@ namespace {
 		constexpr float StaticCasterMargin = 160.0f;
 		// 動く物の、照らす範囲からの余裕（体の幅と、伸ばした腕の分）。
 		constexpr float MovingCasterMargin = 45.0f;
-
-		static std::vector<LocalLight*> lights;
-		static std::vector<GameObject*> staticObjects;
-		static std::vector<GameObject*> movingObjects;
-		lights.clear();
-		staticObjects.clear();
-		movingObjects.clear();
-		for (GameObject* object : GameObjectManager::Instance().GetGameObjects()) {
-			if (!object) {
-				continue;
-			}
-			if (auto* light = object->GetComponent<LocalLight>()) {
-				lights.push_back(light);
-			}
-			const auto* collider = object->GetComponent<Engine::Component::Collider>();
-			if (collider && collider->IsActive() && !collider->IsStatic()) {
-				movingObjects.push_back(object);
-			}
-			else if (object->GetComponent<Engine::Component::ModelRenderer>()) {
-				// 動かない物は、見た目のモデルを持つ物だけ（カメラや進行役のように、描かれない物は数えない。
-				// カメラは毎フレーム動くので、数えると、動くたびに全部の影を焼き直すことになる）。
-				staticObjects.push_back(object);
-			}
-		}
-
-		// 動かない物の配置が前のフレームと違えば、焼いた影を全部描き直させる。
-		static std::uint64_t lastStaticHash = 0;
-		const std::uint64_t staticHash = HashStaticScene(staticObjects);
-		if (staticHash != lastStaticHash) {
-			lastStaticHash = staticHash;
-			Renderer::InvalidateLocalShadows();
-		}
 		const std::uint32_t sceneVersion = Renderer::GetStaticSceneVersion();
 
-		for (LocalLight* light : lights) {
+		for (LocalLight* light : s_renderLists.Lights) {
 			Matrix4x4 view;
 			Matrix4x4 projection;
 			if (!light->BuildShadowView(view, projection)) {
 				continue;
 			}
-			// 照らす範囲へ入っている動く物。
-			static std::vector<GameObject*> nearMovers;
-			nearMovers.clear();
-			for (GameObject* object : movingObjects) {
-				const auto* transform = object->GetComponent<Transform>();
-				if (transform && light->IsNearCone(transform->GetPosition(), MovingCasterMargin)) {
-					nearMovers.push_back(object);
-				}
-			}
 			// 動かない物を焼く（古くなった時だけ）。
 			if (light->NeedsShadowUpdate(sceneVersion) &&
 				Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Static, view, projection)) {
 				GameObjectManager::Instance().DrawShadowCasters([&](GameObject& object) {
-					if (std::find(staticObjects.begin(), staticObjects.end(), &object) == staticObjects.end()) {
+					if (!IsInList(s_renderLists.StaticObjects, object)) {
 						return false;
 					}
 					const auto* transform = object.GetComponent<Transform>();
@@ -190,11 +239,20 @@ namespace {
 				Renderer::EndLocalShadowPass();
 				light->MarkShadowDrawn(sceneVersion);
 			}
+			// 照らす範囲へ入っている動く物。
+			static std::vector<GameObject*> nearMovers;
+			nearMovers.clear();
+			for (GameObject* object : s_renderLists.MovingObjects) {
+				const auto* transform = object->GetComponent<Transform>();
+				if (transform && light->IsNearCone(transform->GetPosition(), MovingCasterMargin)) {
+					nearMovers.push_back(object);
+				}
+			}
 			// 動く物を描き足す（照らす範囲に居る間は毎フレーム）。居なくなったら、焼いた地図へ戻す。
 			if (!nearMovers.empty()) {
 				if (Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Moving, view, projection)) {
 					GameObjectManager::Instance().DrawShadowCasters([&](GameObject& object) {
-						return std::find(nearMovers.begin(), nearMovers.end(), &object) != nearMovers.end();
+						return IsInList(nearMovers, object);
 					});
 					Renderer::EndLocalShadowPass();
 					light->SetHasMovingShadow(true);
@@ -207,18 +265,20 @@ namespace {
 		}
 
 		// 明かりの値を集めて渡す（影を描いた後なので、影の地図の番号と行列も入る）。
+		const std::size_t maximumLights = static_cast<std::size_t>((std::min)(
+			static_cast<int>(Renderer::MaxLocalLights), GraphicsSettings::Instance().Get().MaxLocalLights));
 		static std::vector<std::pair<float, LocalLightData>> entries;
 		entries.clear();
 		const Vector3 eye = Renderer::GetCurrentViewMatrix().Invert().Translation();
-		for (const LocalLight* light : lights) {
+		for (const LocalLight* light : s_renderLists.Lights) {
 			LocalLightData data;
 			if (light->BuildLightData(data)) {
 				entries.emplace_back(Vector3::DistanceSquared(eye, light->GetPosition()), data);
 			}
 		}
-		if (entries.size() > Renderer::MaxLocalLights) {
+		if (entries.size() > maximumLights) {
 			std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
-			entries.resize(Renderer::MaxLocalLights);
+			entries.resize(maximumLights);
 		}
 		static std::vector<LocalLightData> selected;
 		selected.clear();
@@ -251,6 +311,24 @@ namespace Game {
 		// GPU、入力、UI、Sceneの順に、後段が必要とする基盤から初期化する。
 		// 起動に掛かった時間の内訳を覚える（最初のフレームを描き終えた時に、ログへ出す）。
 		s_startupBegin = std::chrono::steady_clock::now();
+		// 描画設定。実行フォルダの設定ファイルを読む（無ければ「標準」）。自己検証とステージの検査は、設定ファイルに左右されないよう読まない。
+		// 起動引数 --quality=high / standard / low があれば、その段階にする（設定ファイルより優先。性能を段階ごとに測る時にも使う）。
+		if (!HasCommandLineOption(L"--selftest") && !HasCommandLineOption(L"--stagecheck")) {
+			GraphicsSettings::Instance().Load();
+		}
+		// --perf --uncapped：垂直同期と60FPSの待ちを切って、1フレームに掛かる本当の時間を測る。
+		if (HasCommandLineOption(L"--perf") && HasCommandLineOption(L"--uncapped")) {
+			Renderer::SetVSyncEnabled(false);
+		}
+		if (HasCommandLineOption(L"--quality=high")) {
+			GraphicsSettings::Instance().SetQuality(GraphicsQuality::High);
+		}
+		else if (HasCommandLineOption(L"--quality=standard")) {
+			GraphicsSettings::Instance().SetQuality(GraphicsQuality::Standard);
+		}
+		else if (HasCommandLineOption(L"--quality=low")) {
+			GraphicsSettings::Instance().SetQuality(GraphicsQuality::Low);
+		}
 		// レンダラーの初期化。作れなければ描けないので、知らせて閉じる（理由はコンソールへ出ている）。
 		const bool isRendererReady = [] {
 			ScopedStartupTimer startupTimer("Rendererの初期化");
@@ -360,20 +438,11 @@ namespace Game {
 		Renderer::BeginGpuTiming();
 		{
 			ScopedProfileSection section(Section::SceneDraw);
-			// 影：ふつうの描画の前に、光から見た距離だけをシャドウマップへ描く。
-			// 始められない時（影が無効・光が無効・動かない物が無い）は、影なしで描かれる。
-			{
-				Vector3 shadowCenter;
-				float shadowRadius = 0.0f;
-				if (ComputeShadowRange(shadowCenter, shadowRadius) && Renderer::BeginShadowPass(shadowCenter, shadowRadius)) {
-					GameObjectManager::Instance().DrawShadowCasters();
-					Renderer::EndShadowPass();
-				}
-				else {
-					// 範囲を決められなかった時も、前のフレームのシャドウマップを使わせない。
-					Renderer::BeginShadowPass(Vector3::Zero, 0.0f);
-				}
-			}
+			// 描画設定が変わっていれば、影の地図を作り直す。
+			Renderer::ApplyGraphicsSettings();
+			// 影：ふつうの描画の前に、光から見た距離だけを影の地図へ描く（描き直すのは、変わった所だけ）。
+			GatherRenderLists();
+			UpdateDirectionalShadow();
 			// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
 			UpdateLocalLights();
 			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Shadow);
@@ -528,7 +597,9 @@ namespace Game {
 			LogInfo(text);
 		}
 
-		// 規定時間までWAIT
-		fpsrate.EndFrame();
+		// 規定時間までWAIT。垂直同期を切って測っている時（--perf --uncapped）は待たない。
+		if (Renderer::IsVSyncEnabled()) {
+			fpsrate.EndFrame();
+		}
 	}
 } // namespace Game
