@@ -68,14 +68,40 @@ namespace Engine {
 
 		constexpr const char* JapaneseFontPath = "C:\\Windows\\Fonts\\meiryo.ttc";
 		std::error_code fontError;
-		if (std::filesystem::exists(JapaneseFontPath, fontError)) {
-			// シーンエディタの窓で使う日本語Fontを既定Fontとして登録する。
-			io.FontDefault = io.Fonts->AddFontFromFileTTF(
-				JapaneseFontPath,
-				DefaultFontSize,
-				&cfg,
-				io.Fonts->GetGlyphRangesJapanese());  // 日本語フォントのグリフ範囲を指定
 
+		// シーンエディタの窓で使う既定Font。Unityのエディタを日本語表示にした時と同じ書体にする。
+		// Unityは、Editor/Data/Resources/fontsettings.txt の「Japanese|Inter-Regular=Yu Gothic UI Regular, Meiryo UI, …」の順に、
+		// PCに入っている最初の書体を使う。同じ順で探す。.ttc は1つのファイルに複数の書体が入っているので、何番目かも指定する
+		// （Yu Gothic UI Regular は YuGothM.ttc の2番目、Meiryo UI は meiryo.ttc の3番目）。
+		// 製品の画面に出す字（下の大見出しと操作案内）は、今までどおりメイリオのまま変えない。
+		struct EditorFontCandidate {
+			const char* Path;
+			int FaceIndex;
+			float OffsetY;	// 字を上下へずらす量（画素）。書体ごとに、行の中での字の高さが違うのをそろえる
+		};
+		static constexpr EditorFontCandidate editorFontCandidates[] = {
+			{ "C:\\Windows\\Fonts\\YuGothM.ttc", 1, -1.0f },	// Yu Gothic UI Regular（そのままだと、行の中で少し下に寄る）
+			{ "C:\\Windows\\Fonts\\meiryo.ttc", 2, 0.0f },		// Meiryo UI
+			{ JapaneseFontPath, 0, 0.0f },						// メイリオ（以前の既定Font）
+		};
+		for (const EditorFontCandidate& candidate : editorFontCandidates) {
+			if (!std::filesystem::exists(candidate.Path, fontError)) {
+				continue;
+			}
+			ImFontConfig editorCfg = cfg;
+			editorCfg.FontNo = candidate.FaceIndex;
+			editorCfg.GlyphOffset.y = candidate.OffsetY;
+			io.FontDefault = io.Fonts->AddFontFromFileTTF(
+				candidate.Path,
+				DefaultFontSize,
+				&editorCfg,
+				io.Fonts->GetGlyphRangesJapanese());  // 日本語フォントのグリフ範囲を指定
+			if (io.FontDefault) {
+				break;
+			}
+		}
+
+		if (std::filesystem::exists(JapaneseFontPath, fontError)) {
 			// 製品用Overlayの大見出しは、拡大描画ではなく専用サイズで鮮明に表示する。
 			// 今まで：64pxでも日本語の全部の字（約3,000字）を作っていた。大見出しに出すのは数文字なのに、文字の画像の大半を占めていた。
 			// 変更後：英数字・句読点・ひらがな・カタカナと、呼び出し側が渡した字だけを作る（同じ字の絵は、今までと1画素も変わらない）。
