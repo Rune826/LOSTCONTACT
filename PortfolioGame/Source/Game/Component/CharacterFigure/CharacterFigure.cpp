@@ -247,6 +247,19 @@ namespace Game {
 			UpdateAttachments();
 		}
 
+		bool CharacterFigure::IsWeaponShown() const noexcept
+		{
+			return m_weapon && m_weapon->IsActive();
+		}
+
+		Engine::Vector3 CharacterFigure::GetWeaponDirection() const noexcept
+		{
+			if (!m_weapon || !m_transform) {
+				return Engine::Vector3::Zero;
+			}
+			return Engine::Vector3::Transform(m_weaponLocalDirection, m_transform->GetRotation());
+		}
+
 		bool CharacterFigure::IsPreviewingAim() const noexcept
 		{
 			return m_animator && m_clips.Aim && m_animator->IsPreviewing() && m_animator->GetPreviewClip() == m_clips.Aim;
@@ -355,8 +368,11 @@ namespace Game {
 				m_shadow->SetActive(m_isVisible);
 			}
 			if (m_weapon) {
-				// 麻酔銃は、構えている間だけ右手に持つ（エディタで構えのモーションを確かめている間も出して、持ち方を合わせられるようにする）。
-				m_weapon->SetActive(m_isVisible && (m_aim >= 0.5f || IsPreviewingAim()) && m_rightHandBone >= 0);
+				// プレイヤーの麻酔銃は、構えている間だけ右手に持つ（エディタで構えのモーションを確かめている間も出して、持ち方を合わせられるようにする）。
+				// 警備兵のライフルは、姿が見えていて起きている間ずっと持つ。眠っている間は出さない
+				// （座り込んでうなだれる姿勢では、手に付けたライフルが体や床にめり込む）。
+				const bool isHeld = (m_isWeaponAlwaysHeld && !m_isSleeping) || m_aim >= 0.5f || IsPreviewingAim();
+				m_weapon->SetActive(m_isVisible && isHeld && m_rightHandBone >= 0);
 			}
 		}
 
@@ -369,14 +385,18 @@ namespace Game {
 			if (m_headTopBone >= 0) {
 				m_headTopHeight = m_animator->GetBoneModelMatrix(m_headTopBone).Translation().y * m_scale;
 			}
-			// 麻酔銃を右手の骨に付ける。銃の形 → 手から見た向きと位置 → 手の骨 → モデルの縮尺と向き、の順に掛ける。
+			// 銃を右手の骨に付ける。銃の大きさ → 手から見た向きと位置 → 手の骨 → モデルの縮尺と向き、の順に掛ける。
 			if (m_weapon && m_rightHandBone >= 0) {
 				const Engine::Matrix4x4 grip =
 					Engine::Matrix4x4::CreateFromYawPitchRoll(
 						m_tuning.WeaponEuler.y, m_tuning.WeaponEuler.x, m_tuning.WeaponEuler.z) *
 					Engine::Matrix4x4::CreateTranslation(m_tuning.WeaponOffset);
-				m_weapon->SetPoseOffset(
-					m_weaponShape * grip * m_animator->GetBoneModelMatrix(m_rightHandBone) * MakeModelOffset());
+				const Engine::Matrix4x4 pose =
+					m_weaponShape * grip * m_animator->GetBoneModelMatrix(m_rightHandBone) * MakeModelOffset();
+				m_weapon->SetPoseOffset(pose);
+				// 銃のモデルは、銃口が+Xを向いている。
+				m_weaponLocalDirection = Engine::Vector3(pose._11, pose._12, pose._13);
+				m_weaponLocalDirection.Normalize();
 			}
 		}
 
@@ -467,8 +487,8 @@ namespace Game {
 			visitor.Float("coverCrouchDepth", "カバーの腰の深さ", m_tuning.CoverCrouchDepth, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
-			// 麻酔銃を持つ人型（プレイヤー）だけ、持ち方を出す。
-			if (m_weapon && visitor.BeginGroup("麻酔銃の持ち方")) {
+			// 銃を持つ人型だけ、持ち方を出す（プレイヤーは麻酔銃、警備兵はライフル）。
+			if (m_weapon && visitor.BeginGroup("銃の持ち方")) {
 				visitor.Vec3("weaponOffset", "右手からの位置", m_tuning.WeaponOffset, { -40.0f, 40.0f, "%.1f" });
 				// 角度は、ほかの調整値と同じく度で出す（中ではラジアンで持つ）。
 				visitor.Angle("weaponPitch", "向き（縦）", m_tuning.WeaponEuler.x, -180.0f, 180.0f);

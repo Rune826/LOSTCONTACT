@@ -59,7 +59,8 @@ namespace Game {
 				// 高い壁のカバーで、壁に沿って動いている間（と、背中を付けるモーションが無い時）に腰を落とす深さ。
 				// 立ちのモーションへ、しゃがみ待機をこの割合で混ぜる。
 				float CoverCrouchDepth = 0.3f;
-				// 右手の骨から見た、麻酔銃の位置（モデルの単位）と向き（ラジアン）。
+				// 右手の骨から見た、手に持つ銃（グリップの中心）の位置（モデルの単位）と向き（ラジアン）。
+				// 銃ごとの初期値は、組み立てる時にSetWeaponGripで渡す（プレイヤーの麻酔銃と、警備兵のライフルで違う）。
 				Engine::Vector3 WeaponOffset = Engine::Vector3(0.0f, 14.0f, 4.0f);
 				Engine::Vector3 WeaponEuler = Engine::Vector3::Zero;
 				// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数。
@@ -69,7 +70,7 @@ namespace Game {
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
-			// shadowは足元の丸い影、weaponは構えた時だけ右手に出す麻酔銃（どちらもなければnullptr）。
+			// shadowは足元の丸い影、weaponは右手に持つ銃（プレイヤーは構えた時だけ出す麻酔銃、警備兵はいつも持つライフル）。どちらもなければnullptr。
 			// heightは、立って待機している時の見た目の背丈（ワールド単位）。
 			CharacterFigure(
 				Engine::Component::SkinnedModelRenderer* model,
@@ -91,6 +92,12 @@ namespace Game {
 			void SetVisible(bool visible) noexcept;
 			bool IsVisible() const noexcept { return m_isVisible; }
 
+			// 手に持つ銃が、今見えているか（プレイヤーは構えている間だけ、警備兵は起きている間）。
+			bool IsWeaponShown() const noexcept;
+			// 直前のLateUpdateでの、銃口が向いている向き（ワールド。長さ1）。銃を持たない・まだ決まっていない時はゼロ。
+			// 自己検証が、構えた銃が前を向いている事を確かめる（モーションや持ち方の値を変えた時に、向きが狂っていないか）。
+			Engine::Vector3 GetWeaponDirection() const noexcept;
+
 			// 直前のLateUpdateでの、頭の上の高さ（Transformの位置から、ワールド単位）。
 			float GetHeadTopHeight() const noexcept { return m_headTopHeight; }
 			// 直前のLateUpdateで再生していた全身のモーションが、足を滑らせずに進む速さ（ワールド単位/秒）。
@@ -109,8 +116,15 @@ namespace Game {
 			// 渡さなければ寄せない。組み立てる時に渡す。
 			void SetBodyRadius(float radius) noexcept { m_bodyRadius = radius; }
 
-			// 麻酔銃のモデルを、モデルの単位での銃の形にする行列（箱のモデルを銃の大きさへ伸縮する）。組み立てる時に渡す。
+			// 銃のモデルを、モデルの単位での大きさにする行列（拡大率）。組み立てる時に渡す。
 			void SetWeaponShape(const Engine::Matrix4x4& shape) noexcept { m_weaponShape = shape; }
+			// 銃の持ち方の初期値（右手の骨から見たグリップの位置と、向き。向きはラジアンで、x：縦、y：横、z：ひねり）。組み立てる時に渡す。
+			void SetWeaponGrip(const Engine::Vector3& offset, const Engine::Vector3& euler) noexcept {
+				m_tuning.WeaponOffset = offset;
+				m_tuning.WeaponEuler = euler;
+			}
+			// 銃をいつも手に持つか。falseなら、構えている間だけ出す（プレイヤーの麻酔銃）。trueなら、姿が見えている間ずっと持つ（警備兵のライフル）。
+			void SetWeaponAlwaysHeld(bool alwaysHeld) noexcept { m_isWeaponAlwaysHeld = alwaysHeld; }
 
 			// 混ぜる秒数・カバーの腰の深さ・麻酔銃の持ち方などを、プレイヤー・警備兵それぞれの調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
@@ -174,6 +188,9 @@ namespace Game {
 			float m_bodyRadius = 0.0f;
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ
 			Engine::Matrix4x4 m_weaponShape = Engine::Matrix4x4::Identity;
+			bool m_isWeaponAlwaysHeld = false;
+			// 直前に決めた、銃口の向き（Transformから見た向き。長さ1）。
+			Engine::Vector3 m_weaponLocalDirection = Engine::Vector3::Zero;
 			Engine::Vector3 m_previousPosition = Engine::Vector3::Zero;
 			bool m_hasPreviousPosition = false;
 			bool m_isVisible = true;

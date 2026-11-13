@@ -416,3 +416,6 @@ PortfolioGame/AssetSources/
 /Settings/
 PortfolioGame/Cache/
 PortfolioGame/Settings/
+
+# 取り込んだ銃のモデル（OBJ）。*.obj はコンパイル生成物として除外されるため、このフォルダだけ戻す
+!PortfolioGame/Assets/Weapons/*.obj

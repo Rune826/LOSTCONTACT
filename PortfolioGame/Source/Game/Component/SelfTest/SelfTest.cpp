@@ -565,6 +565,14 @@ namespace Game {
 				m_targets.Tranquilizer->SetScriptedAim(false);
 				m_targets.Tranquilizer->RequestFire();
 			} });
+			// 手に持つ銃の見た目。主人公は北を向いて構える（撃たない）。鬼Bは起きたまま、離れた所に立たせる。
+			m_cases.push_back({ "構えると麻酔銃が手に出て前を向き、離すと消える。警備兵はライフルを持つ", CaseKind::WeaponModel, [this]() {
+				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
+				PlacePlayer(ShooterPosition, false);
+				m_viewYaw = FaceForward;
+				m_viewPitch = 0.0f;
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
 			m_cases.push_back({ "構えて撃つと鬼に当たって30秒眠り、眠る間は見ない（発射音は半径150）", CaseKind::TranqHit, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
 				PlacePlayer(ShooterPosition, false);
@@ -1769,6 +1777,43 @@ namespace Game {
 						shots == 2 && ammo == 0,
 						m_note + Format("、2発目は %.2f 秒後、弾 0 で撃とうとして撃った回数 %.0f", m_recordedDistance,
 							static_cast<double>(shots)) + Format("、残弾 %.0f", static_cast<double>(ammo)));
+				}
+				break;
+			}
+			case CaseKind::WeaponModel: {
+				// 構えの姿勢へ混ざり切るのを待ってから見る秒数と、離してから消えるのを待つ秒数。
+				constexpr float SettleSeconds = 0.6f;
+				// 銃口の向きと体の前の向きの内積の下限（約25°以内）と、上下の傾きの上限。
+				constexpr float MinimumForwardDot = 0.9f;
+				constexpr float MaximumVerticalTilt = 0.35f;
+				CharacterFigure* figure = m_targets.PlayerFigure;
+				if (!figure) {
+					FinishCase(false, "主人公の見た目（CharacterFigure）が無い");
+					break;
+				}
+				if (m_phase == 0 && m_caseTime >= SettleSeconds) {
+					// 段階0: 構えた銃が見えていて、体の前を向いているか。
+					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+					const Engine::Vector3 direction = figure->GetWeaponDirection();
+					m_recordedDistance = direction.Dot(forward);
+					m_minimumDistance = direction.y;
+					m_startShotCount = figure->IsWeaponShown() ? 1u : 0u;
+					m_targets.Tranquilizer->SetScriptedAim(false);
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= SettleSeconds * 2.0f) {
+					// 段階1: 離すと消えるか。警備兵は起きている間、ライフルを持っているか。
+					const bool shownWhileAiming = m_startShotCount == 1u;
+					const bool hiddenAfter = !figure->IsWeaponShown();
+					Engine::GameObject* guardObject = m_targets.Enemies[EnemyB].Body ? m_targets.Enemies[EnemyB].Body->GetOwner() : nullptr;
+					const CharacterFigure* guardFigure = guardObject ? guardObject->GetComponent<CharacterFigure>() : nullptr;
+					const bool guardHolds = guardFigure && guardFigure->IsWeaponShown();
+					FinishCase(shownWhileAiming && m_recordedDistance >= MinimumForwardDot &&
+						std::abs(m_minimumDistance) <= MaximumVerticalTilt && hiddenAfter && guardHolds,
+						std::string(shownWhileAiming ? "構えると銃が出た" : "構えても銃が出ない") +
+						Format("、銃口と体の前の向きの内積 %.2f（%.2f 以上で合格）、上下の傾き %.2f", m_recordedDistance, MinimumForwardDot, m_minimumDistance) +
+						(hiddenAfter ? "、離すと消えた" : "、離しても消えない") +
+						(guardHolds ? "、警備兵はライフルを持っている" : "、警備兵がライフルを持っていない"));
 				}
 				break;
 			}

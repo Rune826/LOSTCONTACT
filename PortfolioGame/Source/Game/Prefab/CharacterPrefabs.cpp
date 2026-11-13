@@ -109,11 +109,25 @@ namespace Game {
 				nullptr,
 				"Assets/Characters/GasMask/Sitting Dazed.fbx" };
 
-			// 麻酔銃の見た目。SampleCube（一辺20、原点中心）を、モデルの単位で細長い箱へ伸ばす。長い向き（Y）が手の先の向き。
-			constexpr const char* WeaponModelPath = "Assets/Models/SampleCube.obj";
-			constexpr float WeaponModelSize = 20.0f;
-			const Vector3 WeaponSize(5.0f, 22.0f, 7.0f);
-			const Color WeaponColor(0.28f, 0.28f, 0.30f, 1.0f);
+			// 手に持つ銃。Quaternius の Ultimate Gun Pack（CC0）から Tools/import_gun_pack.py で取り込んだモデル。
+			// モデルの向きは、銃口が+X、上が+Y、原点はグリップの中心。画像は無く、材質の色で塗られている。
+			struct WeaponSpec {
+				const char* ModelPath;
+				// モデルの1を、人型のモデルの単位（Mixamo。背丈が約180）でいくつにするか。
+				float Scale;
+				// 右手の骨から見た、グリップの中心の位置（人型のモデルの単位）と、向き（度。縦・横・ひねり）。
+				// 初期値。調整値として保存されていれば、そちらを使う（Prefabs.json の weaponOffset など）。
+				Vector3 GripOffset;
+				Vector3 GripDegrees;
+				// いつも手に持つか（falseなら、構えている間だけ出す）。
+				bool AlwaysHeld;
+			};
+			// プレイヤーの麻酔銃：サイレンサー付きのピストル。構えている間だけ右手に出す（企画書「見た目」）。
+			const WeaponSpec PlayerWeapon = {
+				"Assets/Weapons/TranquilizerPistol.obj", 9.5f, Vector3(0.0f, 9.0f, -3.0f), Vector3(11.0f, -178.0f, 93.0f), false };
+			// 警備兵のライフル：いつも持つ（見た目だけ。撃たない）。
+			const WeaponSpec GuardWeapon = {
+				"Assets/Weapons/GuardRifle.obj", 18.0f, Vector3(0.0f, 9.0f, -3.0f), Vector3(6.0f, -161.0f, 99.0f), true };
 
 			// 足元の丸い影の円盤（上向き、原点中心）。全員で1つのモデルを共有する。
 			std::shared_ptr<Engine::Resource::ModelResource> GetShadowDiscModel()
@@ -160,12 +174,12 @@ namespace Game {
 				return clip;
 			}
 
-			// 骨で動かす人型のモデル・Animator・足元の影（と麻酔銃）を足し、状態に合わせてモーションを選ぶCharacterFigureを最後に足す。
+			// 骨で動かす人型のモデル・Animator・足元の影・手に持つ銃を足し、状態に合わせてモーションを選ぶCharacterFigureを最後に足す。
 			// モデルや待機のモーションを読み込めなかった時はnullptr（理由はログへ出す）。
 			Game::Component::CharacterFigure* AddCharacterFigure(
 				GameObject& object,
 				const FigureAssets& assets,
-				bool hasWeapon)
+				const WeaponSpec& weaponSpec)
 			{
 				auto* model = object.AddComponent<SkinnedModelRenderer>(assets.Model);
 				if (!model->IsReady()) {
@@ -195,16 +209,23 @@ namespace Game {
 					shadow->SetDiffuseColorOverride(Color(0.0f, 0.0f, 0.0f, 1.0f));
 					shadow->SetOpacity(ShadowOpacity);
 				}
-				ModelRenderer* weapon = nullptr;
-				if (hasWeapon) {
-					weapon = object.AddComponent<ModelRenderer>(WeaponModelPath);
-					weapon->SetEditorHidden(true);
-					weapon->SetDiffuseColorOverride(WeaponColor);
+				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
+				ModelRenderer* weapon = object.AddComponent<ModelRenderer>(weaponSpec.ModelPath);
+				weapon->SetEditorHidden(true);
+				if (!weapon->IsReady()) {
+					Engine::LogError("銃のモデルを読み込めませんでした: " + weapon->GetLastError());
+					weapon->SetActive(false);
+					weapon = nullptr;
 				}
 
 				auto* figure = object.AddComponent<Game::Component::CharacterFigure>(
 					model, animator, shadow, weapon, std::move(clips), PlayerHeight);
-				figure->SetWeaponShape(Matrix4x4::CreateScale(WeaponSize / WeaponModelSize));
+				figure->SetWeaponShape(Matrix4x4::CreateScale(weaponSpec.Scale));
+				figure->SetWeaponGrip(weaponSpec.GripOffset, Vector3(
+					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.x),
+					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.y),
+					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.z)));
+				figure->SetWeaponAlwaysHeld(weaponSpec.AlwaysHeld);
 				figure->SetBodyRadius(PlayerRadius);
 				return figure;
 			}
@@ -254,7 +275,7 @@ namespace Game {
 			cover->SetCornerSpeed(CoverCornerSpeed);
 			cover->SetCamera(playerCamera);
 			// 見た目（黒い潜入スーツの人型のモデルと、構えた時だけ右手に持つ麻酔銃）。PlayerControllerの姿勢を読むため、その後に追加する。
-			auto* playerFigure = AddCharacterFigure(*parts.Player, PlayerAssets, true);
+			auto* playerFigure = AddCharacterFigure(*parts.Player, PlayerAssets, PlayerWeapon);
 			if (playerFigure) {
 				playerFigure->SetPlayerSource(pController);
 			}
@@ -308,8 +329,8 @@ namespace Game {
 			controller->SetChaseStopDistance(EnemyChaseStopDistance);
 			controller->SetWakeSuspicion(EnemyWakeSuspicion);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
-			// 見た目（戦闘服にガスマスクの人型のモデル）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
-			if (auto* figure = AddCharacterFigure(*enemy, GuardAssets, false)) {
+			// 見た目（戦闘服にガスマスクの人型のモデルと、いつも持つライフル）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
+			if (auto* figure = AddCharacterFigure(*enemy, GuardAssets, GuardWeapon)) {
 				figure->SetEnemySource(controller);
 			}
 			return enemy;
