@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -24,7 +25,7 @@ namespace Engine {
 			Vector2 TexCoord = Vector2::Zero;
 		};
 
-		// 1つのaiMeshから作成したGPU描画データ。MaterialIndexで材質一覧と対応付ける。
+		// モデルファイルのメッシュ1つから作成したGPU描画データ。MaterialIndexで材質一覧と対応付ける。
 		struct ModelMesh {
 			Microsoft::WRL::ComPtr<ID3D11Buffer> VertexBuffer;
 			Microsoft::WRL::ComPtr<ID3D11Buffer> IndexBuffer;
@@ -40,7 +41,8 @@ namespace Engine {
 			Vector3 Size = Vector3::Zero;
 		};
 
-		// Assimpで静的モデルを読み込み、描画用GPUバッファを保持する。
+		// 静的モデルを読み込み、描画用GPUバッファを保持する。
+		// 読むのは、変換ツール（Tools/AssetConverter）がFBX・OBJから作った自前形式のファイル（→ AssetBinaryFormat.h）。
 		// GameObjectの位置・透明度・Textureなど、描画個体ごとの状態は保持しない。
 		class ModelResource {
 		public:
@@ -50,7 +52,8 @@ namespace Engine {
 			ModelResource(const ModelResource&) = delete;
 			ModelResource& operator=(const ModelResource&) = delete;
 
-			// FBX・OBJなどを読み込み、頂点・インデックスバッファと全体境界を作成する。
+			// モデルを読み込み、頂点・インデックスバッファと全体境界を作成する。
+			// filePathは元のファイル（FBX・OBJ）のパス。実際に開くのは、それに .pgmdl を足した変換後のファイル。
 			bool Load(const std::filesystem::path& filePath);
 			// プログラムで作った頂点・インデックス（三角形リスト）から、既定マテリアル1つのモデルを作る。
 			// nameはファイルの代わりに管理と表示へ使う名前（ディスク上には無くてよい）。
@@ -78,10 +81,14 @@ namespace Engine {
 
 		private:
 			// 頂点・インデックスから変更しないGPU Bufferを作り、メッシュとして追加する。失敗時はm_lastErrorを設定する。
+			// verticesはModelVertexがvertexCount個、indicesはuint32_tがindexCount個並んだ領域
+			// （変換後のファイルから読んだ中身を、写さずにそのまま渡せるよう、ポインターで受け取る）。
 			bool AddMesh(
 				ID3D11Device* device,
-				const std::vector<ModelVertex>& vertices,
-				const std::vector<uint32_t>& indices,
+				const void* vertices,
+				std::size_t vertexCount,
+				const void* indices,
+				std::size_t indexCount,
 				uint32_t materialIndex);
 
 			std::filesystem::path m_filePath;	// 読み込んだモデルのファイルパス

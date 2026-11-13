@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -39,7 +40,8 @@ namespace Engine {
 			Matrix4x4 Offset = Matrix4x4::Identity;
 		};
 
-		// 骨で動かすモデル（スキンメッシュ）。Assimpでメッシュ・骨の階層・頂点ごとの重み・材質を読み、GPUバッファを持つ。
+		// 骨で動かすモデル（スキンメッシュ）。メッシュ・骨の階層・頂点ごとの重み・材質を読み、GPUバッファを持つ。
+		// 読むのは、変換ツール（Tools/AssetConverter）がFBXから作った自前形式のファイル（→ AssetBinaryFormat.h）。
 		// 姿勢・再生時刻・透明度など、個体ごとの状態は持たない（AnimatorとSkinnedModelRendererが持つ）。
 		class SkinnedModelResource {
 		public:
@@ -52,7 +54,8 @@ namespace Engine {
 			SkinnedModelResource(const SkinnedModelResource&) = delete;
 			SkinnedModelResource& operator=(const SkinnedModelResource&) = delete;
 
-			// FBXなどを読み込む。材質の画像は、モデルと同じフォルダの Textures/ から同じファイル名で探す。
+			// 読み込む。filePathは元のファイル（FBX）のパスで、実際に開くのは、それに .pgskn を足した変換後のファイル。
+			// 材質の画像は、モデルと同じフォルダの Textures/ から同じファイル名で探す。
 			bool Load(const std::filesystem::path& filePath);
 			void Unload() noexcept;
 
@@ -76,10 +79,14 @@ namespace Engine {
 			static const std::vector<D3D11_INPUT_ELEMENT_DESC>& GetInputLayout() noexcept;
 
 		private:
+			// verticesはSkinnedVertexがvertexCount個、indicesはuint32_tがindexCount個並んだ領域
+			// （変換後のファイルから読んだ中身を、写さずにそのまま渡す）。
 			bool AddMesh(
 				ID3D11Device* device,
-				const std::vector<SkinnedVertex>& vertices,
-				const std::vector<uint32_t>& indices,
+				const void* vertices,
+				std::size_t vertexCount,
+				const void* indices,
+				std::size_t indexCount,
 				uint32_t materialIndex);
 
 			std::filesystem::path m_filePath;

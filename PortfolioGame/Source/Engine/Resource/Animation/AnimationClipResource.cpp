@@ -1,24 +1,14 @@
 ﻿#include "AnimationClipResource.h"
 
 #include <algorithm>
+#include <cstdint>
 
-#include <assimp/Importer.hpp>
-#include <assimp/anim.h>
-#include <assimp/config.h>
-#include <assimp/postprocess.h>
-#include <assimp/scene.h>
-
-#include "../Model/AssimpConvert.h"
+#include "../Model/AssetBinaryFormat.h"
+#include "../Model/AssetBinaryLoader.h"
 
 namespace Engine {
 	namespace Resource {
 		namespace {
-			// ファイルに1秒あたりの刻み数が入っていない時の値（Assimpは0を返す）。
-			constexpr double DefaultTicksPerSecond = 30.0;
-			// 最初と最後のキーで、水平にこれより動いていれば「進んでいく動き」とみなす（モデルの単位）。
-			// その場の動き（待機の体の揺れなど）は、最初と最後が同じ位置に戻るので当たらない。
-			constexpr float RootTravelThreshold = 5.0f;
-
 			// times（昇順）の中で、timeを挟む2つのキーの番号と、その間の割合（0〜1）を求める。
 			// 範囲の外は端のキーに丸める。timesは空でないこと。
 			void FindKeys(
@@ -47,64 +37,57 @@ namespace Engine {
 			}
 		}
 
+		// 変換後のモーションのファイルを読み込む。
+		// 今まで：ここでAssimpを呼び、FBXを解析して、キーを秒へ直し、前へ進むぶんを取り除いていた（起動のたびに行っていた）。
+		// 変更後：そこまでを変換ツール（Tools/AssetConverter）がビルドの時に済ませる。ここでは、キーの並びを読むだけ。
 		bool AnimationClipResource::Load(const std::filesystem::path& filePath)
 		{
 			Unload();
 			m_filePath = filePath;
 
-			const std::filesystem::path resolvedPath = AssimpConvert::ResolveAssetPath(filePath);
-			if (resolvedPath.empty()) {
-				m_lastError = "アニメーションのファイルが見つかりません: " + filePath.string();
+			AssetBinary::BinaryReader reader;
+			std::filesystem::path sourcePath;
+			if (!OpenConvertedAsset(
+				filePath,
+				AssetBinary::AnimationClipExtension,
+				AssetBinary::AnimationClipMagic,
+				reader,
+				sourcePath,
+				m_lastError)) {
 				return false;
 			}
-			m_filePath = resolvedPath;
+			m_filePath = sourcePath;
 
-			Assimp::Importer importer;
-			// スキンモデルの読み込みと同じ設定にして、骨の名前と座標系を一致させる。
-			importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS, false);
-			const aiScene* scene = importer.ReadFile(m_filePath.string(), aiProcess_ConvertToLeftHanded);
-			if (!scene || scene->mNumAnimations == 0 || !scene->mAnimations[0]) {
-				m_lastError = "アニメーションを読み込めませんでした: " + m_filePath.string();
-				if (!scene) {
-					m_lastError += " / ";
-					m_lastError += importer.GetErrorString();
-				}
+			// 中身が途中で足りなくなった時（壊れたファイル）は、読んだ分を捨てて失敗にする。
+			const auto failBroken = [this]() {
+				m_lastError = MakeBrokenAssetError(m_filePath, AssetBinary::AnimationClipExtension);
+				Unload();
 				return false;
-			}
-
-			const aiAnimation* animation = scene->mAnimations[0];
-			const double ticksPerSecond =
-				animation->mTicksPerSecond > 0.0 ? animation->mTicksPerSecond : DefaultTicksPerSecond;
-			const auto toSeconds = [ticksPerSecond](double ticks) {
-				return static_cast<float>(ticks / ticksPerSecond);
 			};
 
-			m_tracks.reserve(animation->mNumChannels);
-			for (unsigned int channelIndex = 0; channelIndex < animation->mNumChannels; ++channelIndex) {
-				const aiNodeAnim* channel = animation->mChannels[channelIndex];
-				if (!channel) {
-					continue;
-				}
+			// キーの値は、Vector3・Quaternionと同じ並び（float 3つ・float 4つ）で入っている。
+			static_assert(sizeof(Vector3) == sizeof(float) * 3, "位置・拡大率のキーは、floatを3つ並べた物として読む");
+			static_assert(sizeof(Quaternion) == sizeof(float) * 4, "回転のキーは、floatを4つ（x y z w）並べた物として読む");
+			// キーの数、時刻（秒）、値の順に読む。
+			const auto readKeys = [&reader](std::vector<float>& times, auto& values) {
+				std::uint32_t keyCount = 0;
+				return reader.Read(keyCount) && reader.ReadArray(times, keyCount) && reader.ReadArray(values, keyCount);
+			};
 
+			AssetBinary::ClipRecord clip;
+			std::string rootTravelBone;
+			std::uint32_t trackCount = 0;
+			if (!reader.Read(clip) || !reader.ReadString(rootTravelBone) || !reader.Read(trackCount)) {
+				return failBroken();
+			}
+
+			for (std::uint32_t trackIndex = 0; trackIndex < trackCount; ++trackIndex) {
 				AnimationTrack track;
-				track.BoneName = channel->mNodeName.C_Str();
-				track.PositionTimes.reserve(channel->mNumPositionKeys);
-				track.Positions.reserve(channel->mNumPositionKeys);
-				for (unsigned int keyIndex = 0; keyIndex < channel->mNumPositionKeys; ++keyIndex) {
-					track.PositionTimes.push_back(toSeconds(channel->mPositionKeys[keyIndex].mTime));
-					track.Positions.push_back(AssimpConvert::ToVector3(channel->mPositionKeys[keyIndex].mValue));
-				}
-				track.RotationTimes.reserve(channel->mNumRotationKeys);
-				track.Rotations.reserve(channel->mNumRotationKeys);
-				for (unsigned int keyIndex = 0; keyIndex < channel->mNumRotationKeys; ++keyIndex) {
-					track.RotationTimes.push_back(toSeconds(channel->mRotationKeys[keyIndex].mTime));
-					track.Rotations.push_back(AssimpConvert::ToQuaternion(channel->mRotationKeys[keyIndex].mValue));
-				}
-				track.ScaleTimes.reserve(channel->mNumScalingKeys);
-				track.Scales.reserve(channel->mNumScalingKeys);
-				for (unsigned int keyIndex = 0; keyIndex < channel->mNumScalingKeys; ++keyIndex) {
-					track.ScaleTimes.push_back(toSeconds(channel->mScalingKeys[keyIndex].mTime));
-					track.Scales.push_back(AssimpConvert::ToVector3(channel->mScalingKeys[keyIndex].mValue));
+				if (!reader.ReadString(track.BoneName) ||
+					!readKeys(track.PositionTimes, track.Positions) ||
+					!readKeys(track.RotationTimes, track.Rotations) ||
+					!readKeys(track.ScaleTimes, track.Scales)) {
+					return failBroken();
 				}
 				m_tracks.push_back(std::move(track));
 			}
@@ -114,48 +97,12 @@ namespace Engine {
 				return false;
 			}
 
-			m_duration = toSeconds(animation->mDuration);
-			RemoveRootTravel();
+			// 歩き・走りの「前へ進むぶん」は、変換ツールが取り除いてある。取り除いた量と骨の名前だけを受け取る。
+			m_duration = clip.Duration;
+			m_rootTravel = Vector3(clip.RootTravel[0], clip.RootTravel[1], clip.RootTravel[2]);
+			m_rootTravelBone = std::move(rootTravelBone);
 			m_lastError.clear();
 			return true;
-		}
-
-		void AnimationClipResource::RemoveRootTravel()
-		{
-			// 最初と最後のキーの間で、水平に一番大きく進む骨を探す（人型なら腰）。
-			AnimationTrack* rootTrack = nullptr;
-			Vector3 travel = Vector3::Zero;
-			float longest = RootTravelThreshold;
-			for (AnimationTrack& track : m_tracks) {
-				if (track.Positions.size() < 2) {
-					continue;
-				}
-				Vector3 difference = track.Positions.back() - track.Positions.front();
-				difference.y = 0.0f;
-				const float length = difference.Length();
-				if (length > longest) {
-					longest = length;
-					travel = difference;
-					rootTrack = &track;
-				}
-			}
-			if (!rootTrack) {
-				return;
-			}
-
-			// 時刻に比例して進むぶんだけを引く。歩く時の左右の揺れや上下動は残り、最後のキーが最初のキーの位置へ戻るので、
-			// 繰り返しても継ぎ目で飛ばない。
-			const float startTime = rootTrack->PositionTimes.front();
-			const float span = rootTrack->PositionTimes.back() - startTime;
-			if (span <= 0.0f) {
-				return;
-			}
-			for (std::size_t keyIndex = 0; keyIndex < rootTrack->Positions.size(); ++keyIndex) {
-				const float ratio = (rootTrack->PositionTimes[keyIndex] - startTime) / span;
-				rootTrack->Positions[keyIndex] -= travel * ratio;
-			}
-			m_rootTravel = travel;
-			m_rootTravelBone = rootTrack->BoneName;
 		}
 
 		void AnimationClipResource::Unload() noexcept

@@ -19,7 +19,7 @@ namespace Engine {
 				return nullptr;
 			}
 
-			// 読み込み前のPathでも既存Resourceを見つけ、AssimpとGPU Buffer作成を省く。
+			// 読み込み前のPathでも既存Resourceを見つけ、ファイルの読み込みとGPU Buffer作成を省く。
 			const std::wstring key = CreateKey(filePath);
 			if (const auto found = m_models.find(key); found != m_models.end()) {
 				m_lastError.clear();

@@ -26,7 +26,7 @@ namespace Engine {
 		static_assert(sizeof(MaterialData) % 16 == 0, "MaterialDataは16バイト単位である必要があります");
 
 		// モデル表面の色・光沢・テクスチャ使用状態をまとめて管理するCPU側リソース。
-		// シェーダーとは分離し、Assimpから取得した材質情報だけを担当する。
+		// シェーダーとは分離し、モデルファイルから取得した材質情報だけを担当する。
 		class MaterialResource {
 		public:
 			MaterialResource() noexcept;

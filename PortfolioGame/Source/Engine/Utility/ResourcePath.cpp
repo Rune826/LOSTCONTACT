@@ -39,4 +39,26 @@ namespace Engine {
 		});
 		return key;
 	}
+
+	std::filesystem::path FindTextureFile(
+		const std::filesystem::path& modelDirectory,
+		std::string texturePath)
+	{
+		std::replace(texturePath.begin(), texturePath.end(), '\\', '/');
+		const std::filesystem::path fileName = std::filesystem::path(texturePath).filename();
+		if (fileName.empty()) {
+			return {};
+		}
+
+		std::error_code error;
+		const std::filesystem::path inTextures = modelDirectory / "Textures" / fileName;
+		if (std::filesystem::exists(inTextures, error)) {
+			return inTextures;
+		}
+		const std::filesystem::path beside = modelDirectory / fileName;
+		if (std::filesystem::exists(beside, error)) {
+			return beside;
+		}
+		return {};
+	}
 } // namespace Engine

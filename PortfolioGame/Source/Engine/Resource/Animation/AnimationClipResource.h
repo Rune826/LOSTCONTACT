@@ -21,7 +21,8 @@ namespace Engine {
 			std::vector<Vector3> Scales;
 		};
 
-		// 1本の動き（歩き・待機など）。モデルファイルの最初のアニメーションを読み、骨の名前ごとのキーとして持つ。
+		// 1本の動き（歩き・待機など）。モデルファイルの最初のアニメーションを、骨の名前ごとのキーとして持つ。
+		// 読むのは、変換ツール（Tools/AssetConverter）がFBXから作った自前形式のファイル（→ Model/AssetBinaryFormat.h）。
 		// 骨は名前で対応させるので、同じ骨格（同じ骨の名前と長さ）のモデルで共有できる。
 		// 再生時刻や混ぜ具合など、個体ごとの状態は持たない（Animatorが持つ）。
 		class AnimationClipResource {
@@ -32,6 +33,7 @@ namespace Engine {
 			AnimationClipResource(const AnimationClipResource&) = delete;
 			AnimationClipResource& operator=(const AnimationClipResource&) = delete;
 
+			// filePathは元のファイル（FBX）のパスで、実際に開くのは、それに .pganm を足した変換後のファイル。
 			bool Load(const std::filesystem::path& filePath);
 			void Unload() noexcept;
 
@@ -43,7 +45,7 @@ namespace Engine {
 			float GetDuration() const noexcept { return m_duration; }
 			const std::vector<AnimationTrack>& GetTracks() const noexcept { return m_tracks; }
 
-			// 歩き・走りのように、再生すると体ごと前へ進んでいく動き（ルートモーション）は、読み込む時に進むぶんを取り除き、
+			// 歩き・走りのように、再生すると体ごと前へ進んでいく動き（ルートモーション）は、変換ツールが進むぶんを取り除き、
 			// その場で動く形にしてある（位置はゲーム側のTransformが動かすため）。取り除いた、1周で水平に進む量（モデルの単位）。
 			// 進まない動きは0。「この動きが自然に見える速さ = 長さ ÷ GetDuration()」で、足が滑らない再生速度を決めるのに使う。
 			const Vector3& GetRootTravel() const noexcept { return m_rootTravel; }
@@ -60,9 +62,6 @@ namespace Engine {
 				Vector3& scale) const noexcept;
 
 		private:
-			// 一番大きく水平に進む骨の位置キーから、進むぶん（時刻に比例する移動）を取り除く。
-			void RemoveRootTravel();
-
 			std::filesystem::path m_filePath;
 			std::string m_lastError;
 			std::vector<AnimationTrack> m_tracks;

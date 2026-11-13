@@ -15,6 +15,8 @@ namespace AssetConverter {
 		std::vector<std::string> WrittenExtensions;
 		// 失敗した時の理由。
 		std::string Error;
+		// 変換はできたが、知らせておく事（使わなかったデータなど）。
+		std::vector<std::string> Warnings;
 	};
 
 	// sourcePath の中身に合わせて、同じフォルダへ「元の名前 + 拡張子」で書き出す。

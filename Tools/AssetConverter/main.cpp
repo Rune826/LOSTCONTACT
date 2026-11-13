@@ -195,6 +195,9 @@ int wmain(int argumentCount, wchar_t** arguments)
 			kinds += kinds.empty() ? extension : " " + extension;
 		}
 		Print("AssetConverter: 変換: " + ToUtf8(std::filesystem::relative(sourcePath, assetFolder, error)) + " -> " + kinds);
+		for (const std::string& warning : outcome.Warnings) {
+			Print("AssetConverter:   注意: " + warning);
+		}
 		++convertedCount;
 	}
 

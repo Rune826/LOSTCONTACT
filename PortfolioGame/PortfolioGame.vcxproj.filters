@@ -267,6 +267,9 @@
     <ClCompile Include="Source\Engine\Resource\Model\ModelResource.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Resource\Model\AssetBinaryLoader.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Resource\Effect\EffectResource.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -533,10 +536,10 @@
     <ClInclude Include="Source\Engine\Resource\Model\SkinnedModelResource.h">
       <Filter>Engine</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Engine\Resource\Model\AssimpConvert.h">
+    <ClInclude Include="Source\Engine\Resource\Model\AssetBinaryFormat.h">
       <Filter>Engine</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Engine\Resource\Model\AssetBinaryFormat.h">
+    <ClInclude Include="Source\Engine\Resource\Model\AssetBinaryLoader.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Resource\Animation\AnimationClipResource.h">

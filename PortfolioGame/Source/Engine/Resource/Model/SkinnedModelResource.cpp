@@ -1,27 +1,35 @@
 ﻿#include "SkinnedModelResource.h"
 
-#include <algorithm>
-#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <sstream>
 
-#include <assimp/Importer.hpp>
-#include <assimp/config.h>
-#include <assimp/material.h>
-#include <assimp/postprocess.h>
-#include <assimp/scene.h>
-
-#include "AssimpConvert.h"
+#include "AssetBinaryFormat.h"
+#include "AssetBinaryLoader.h"
 #include "../Texture/TextureResource.h"
 #include "../../Manager/TextureManager/TextureManager.h"
 #include "../../Renderer/Renderer.h"
 #include "../../Utility/Debug.h"
+#include "../../Utility/ResourcePath.h"
 
 namespace Engine {
 	namespace Resource {
 		namespace {
 			static_assert(SkinnedModelResource::MaxBoneCount == Renderer::MaxBoneMatrices,
 				"骨の上限は、シェーダーへ送るボーン行列の数と同じにする");
+
+			// 変換後のファイルには、頂点がSkinnedVertexと同じ並びで入っている（読んだ中身を、そのまま頂点バッファにする）。
+			// SkinnedVertexを変えた時は、変換ツール側（AssetBinaryFormat.h の SkinnedVertexRecord と FormatVersion）も直す。
+			static_assert(sizeof(SkinnedVertex) == sizeof(AssetBinary::SkinnedVertexRecord),
+				"SkinnedVertexと、変換後のファイルの頂点の大きさを同じにする");
+			static_assert(offsetof(SkinnedVertex, Normal) == offsetof(AssetBinary::SkinnedVertexRecord, Normal),
+				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
+			static_assert(offsetof(SkinnedVertex, TexCoord) == offsetof(AssetBinary::SkinnedVertexRecord, TexCoord),
+				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
+			static_assert(offsetof(SkinnedVertex, BoneIndices) == offsetof(AssetBinary::SkinnedVertexRecord, BoneIndices),
+				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
+			static_assert(offsetof(SkinnedVertex, BoneWeights) == offsetof(AssetBinary::SkinnedVertexRecord, BoneWeights),
+				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
 
 			std::string CreateHResultMessage(const char* operation, HRESULT result)
 			{
@@ -30,37 +38,12 @@ namespace Engine {
 					<< std::hex << std::uppercase << static_cast<unsigned long>(result);
 				return stream.str();
 			}
-
-			// ノード階層を親が先になる順（深さ優先）で骨の一覧へ並べる。
-			void CollectBones(
-				const aiNode* node,
-				int parent,
-				std::vector<SkeletonBone>& bones,
-				std::unordered_map<std::string, int>& indices)
-			{
-				aiVector3D scale;
-				aiQuaternion rotation;
-				aiVector3D translation;
-				node->mTransformation.Decompose(scale, rotation, translation);
-
-				SkeletonBone bone;
-				bone.Name = node->mName.C_Str();
-				bone.Parent = parent;
-				bone.BindTranslation = AssimpConvert::ToVector3(translation);
-				bone.BindRotation = AssimpConvert::ToQuaternion(rotation);
-				bone.BindScale = AssimpConvert::ToVector3(scale);
-
-				const int index = static_cast<int>(bones.size());
-				// 同じ名前のノードが複数あった時は、先に見つけた方を名前で引けるようにする。
-				indices.emplace(bone.Name, index);
-				bones.push_back(std::move(bone));
-
-				for (unsigned int childIndex = 0; childIndex < node->mNumChildren; ++childIndex) {
-					CollectBones(node->mChildren[childIndex], index, bones, indices);
-				}
-			}
 		}
 
+		// 変換後のスキンモデルのファイルを読み込み、骨の一覧・材質・頂点バッファを作る。
+		// 今まで：ここでAssimpを呼び、FBXを解析して、骨の階層を並べ、骨ごとの重みを頂点ごとへ並べ替えていた（起動のたびに行っていた）。
+		// 変更後：そこまでを変換ツール（Tools/AssetConverter）がビルドの時に済ませる。ここでは、変換後のファイルを丸ごと読み、
+		//         中に入っている頂点・インデックスを、そのままGPU Bufferにする。
 		bool SkinnedModelResource::Load(const std::filesystem::path& filePath)
 		{
 			Unload();
@@ -72,60 +55,92 @@ namespace Engine {
 				return false;
 			}
 
-			const std::filesystem::path resolvedPath = AssimpConvert::ResolveAssetPath(filePath);
-			if (resolvedPath.empty()) {
-				m_lastError = "スキンモデルのファイルが見つかりません: " + filePath.string();
+			AssetBinary::BinaryReader reader;
+			std::filesystem::path sourcePath;
+			if (!OpenConvertedAsset(
+				filePath,
+				AssetBinary::SkinnedModelExtension,
+				AssetBinary::SkinnedModelMagic,
+				reader,
+				sourcePath,
+				m_lastError)) {
 				return false;
 			}
-			m_filePath = resolvedPath;
+			m_filePath = sourcePath;
 
-			Assimp::Importer importer;
-			// FBXの軸の補正用ノード（名前に $AssimpFbx$ が付く物）を作らせず、ノード1つを骨1本に対応させる。
-			importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS, false);
-			// 静的モデルと違い、階層を頂点へ焼き込まない（PreTransformVerticesを付けない）。骨と重みを残すため。
-			// 1つの頂点へ影響する骨は4本までに絞る（頂点形式とシェーダーが4本ぶん）。
-			const unsigned int importFlags =
-				aiProcess_Triangulate |
-				aiProcess_GenSmoothNormals |
-				aiProcess_JoinIdenticalVertices |
-				aiProcess_ImproveCacheLocality |
-				aiProcess_LimitBoneWeights |
-				aiProcess_ConvertToLeftHanded;
-			const aiScene* scene = importer.ReadFile(m_filePath.string(), importFlags);
-			if (!scene || !scene->mRootNode || scene->mNumMeshes == 0) {
-				m_lastError = "Assimpでスキンモデルを読み込めませんでした: ";
-				m_lastError += importer.GetErrorString();
-				return false;
-			}
-
-			CollectBones(scene->mRootNode, -1, m_bones, m_boneIndices);
-			if (m_bones.size() > MaxBoneCount) {
-				m_lastError = "骨の数が上限（" + std::to_string(MaxBoneCount) + "）を超えています: " +
-					std::to_string(m_bones.size());
+			// 中身が途中で足りなくなった時（壊れたファイル）は、読んだ分を捨てて失敗にする。
+			const auto failBroken = [this]() {
+				m_lastError = MakeBrokenAssetError(m_filePath, AssetBinary::SkinnedModelExtension);
 				Unload();
 				return false;
+			};
+
+			// 骨。ファイルのノード階層を、親が先になる順（深さ優先）で並べてある。
+			std::uint32_t boneCount = 0;
+			if (!reader.Read(boneCount)) {
+				return failBroken();
+			}
+			if (boneCount > MaxBoneCount) {
+				m_lastError = "骨の数が上限（" + std::to_string(MaxBoneCount) + "）を超えています: " +
+					std::to_string(boneCount);
+				Unload();
+				return false;
+			}
+			m_bones.reserve(boneCount);
+			for (std::uint32_t boneIndex = 0; boneIndex < boneCount; ++boneIndex) {
+				AssetBinary::BoneRecord record;
+				SkeletonBone bone;
+				if (!reader.Read(record) || !reader.ReadString(bone.Name)) {
+					return failBroken();
+				}
+				// 親は必ず自分より前（姿勢の計算が、前から順に親の結果を使うため）。
+				if (record.Parent < -1 || record.Parent >= static_cast<std::int32_t>(boneIndex)) {
+					return failBroken();
+				}
+				bone.Parent = record.Parent;
+				bone.BindTranslation = Vector3(
+					record.BindTranslation[0], record.BindTranslation[1], record.BindTranslation[2]);
+				bone.BindRotation = Quaternion(
+					record.BindRotation[0], record.BindRotation[1], record.BindRotation[2], record.BindRotation[3]);
+				bone.BindScale = Vector3(record.BindScale[0], record.BindScale[1], record.BindScale[2]);
+				const float* offset = record.Offset;
+				bone.Offset = Matrix4x4(
+					offset[0], offset[1], offset[2], offset[3],
+					offset[4], offset[5], offset[6], offset[7],
+					offset[8], offset[9], offset[10], offset[11],
+					offset[12], offset[13], offset[14], offset[15]);
+
+				// 同じ名前のノードが複数あった時は、先に見つけた方を名前で引けるようにする。
+				m_boneIndices.emplace(bone.Name, static_cast<int>(boneIndex));
+				m_bones.push_back(std::move(bone));
 			}
 
 			// 材質。色の画像がある材質は、画像の色をそのまま出すため拡散色を白にする。
 			// 自己発光はファイルの値を使わない（発光用の画像を前提にした値が入っていて、そのまま足すと白く飛ぶ）。
 			const std::filesystem::path modelDirectory = m_filePath.parent_path();
-			const unsigned int materialCount = scene->mNumMaterials > 0 ? scene->mNumMaterials : 1;
-			m_materials.resize(materialCount);
-			m_diffuseTextures.resize(materialCount);
-			for (unsigned int materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex) {
-				const aiMaterial* sourceMaterial = scene->mMaterials[materialIndex];
-				aiColor4D color;
-				if (aiGetMaterialColor(sourceMaterial, AI_MATKEY_COLOR_DIFFUSE, &color) == AI_SUCCESS) {
-					m_materials[materialIndex].SetDiffuse(Color(color.r, color.g, color.b, 1.0f));
+			std::uint32_t materialCount = 0;
+			if (!reader.Read(materialCount)) {
+				return failBroken();
+			}
+			for (std::uint32_t materialIndex = 0; materialIndex < materialCount; ++materialIndex) {
+				AssetBinary::MaterialRecord record;
+				std::string texturePath;
+				if (!reader.Read(record) || !reader.ReadString(texturePath)) {
+					return failBroken();
 				}
+				m_materials.emplace_back();
+				m_diffuseTextures.emplace_back();
 
-				aiString texturePath;
-				if (sourceMaterial->GetTexture(aiTextureType_DIFFUSE, 0, &texturePath) != AI_SUCCESS) {
+				if (record.Flags & AssetBinary::MaterialHasDiffuse) {
+					m_materials[materialIndex].SetDiffuse(
+						Color(record.Diffuse[0], record.Diffuse[1], record.Diffuse[2], 1.0f));
+				}
+				if (!(record.Flags & AssetBinary::MaterialHasDiffuseTexture)) {
 					continue;
 				}
-				const std::filesystem::path textureFile = AssimpConvert::FindTextureFile(modelDirectory, texturePath);
+				const std::filesystem::path textureFile = FindTextureFile(modelDirectory, texturePath);
 				if (textureFile.empty()) {
-					LogWarning(std::string("スキンモデルの材質の画像が見つかりません（Textures/ に置く）: ") + texturePath.C_Str());
+					LogWarning("スキンモデルの材質の画像が見つかりません（Textures/ に置く）: " + texturePath);
 					continue;
 				}
 				auto texture = Manager::TextureManager::Instance().Load(textureFile);
@@ -138,99 +153,38 @@ namespace Engine {
 				m_materials[materialIndex].SetDiffuse(Color(1.0f, 1.0f, 1.0f, 1.0f));
 				m_materials[materialIndex].SetTextureEnabled(true);
 			}
+			if (m_materials.empty()) {
+				m_materials.emplace_back();
+				m_diffuseTextures.emplace_back();
+			}
 
-			const float largestValue = (std::numeric_limits<float>::max)();
-			Vector3 minimumPosition(largestValue, largestValue, largestValue);
-			Vector3 maximumPosition(-largestValue, -largestValue, -largestValue);
-			std::vector<bool> hasOffset(m_bones.size(), false);
-
-			m_meshes.reserve(scene->mNumMeshes);
-			for (unsigned int meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex) {
-				const aiMesh* sourceMesh = scene->mMeshes[meshIndex];
-				if (!sourceMesh || sourceMesh->mNumVertices == 0 || sourceMesh->mNumFaces == 0) {
-					continue;
+			// メッシュ。頂点（骨の番号と重みつき）とインデックスは、ファイルから読んだ中身をそのままGPU Bufferへ渡す。
+			std::uint32_t meshCount = 0;
+			if (!reader.Read(meshCount)) {
+				return failBroken();
+			}
+			for (std::uint32_t meshIndex = 0; meshIndex < meshCount; ++meshIndex) {
+				AssetBinary::MeshRecord record;
+				const void* vertices = nullptr;
+				const void* indices = nullptr;
+				if (!reader.Read(record) ||
+					!reader.ReadBlock(static_cast<std::size_t>(record.VertexCount) * sizeof(SkinnedVertex), vertices) ||
+					!reader.ReadBlock(static_cast<std::size_t>(record.IndexCount) * sizeof(uint32_t), indices)) {
+					return failBroken();
 				}
 
-				std::vector<SkinnedVertex> vertices(sourceMesh->mNumVertices);
-				for (unsigned int vertexIndex = 0; vertexIndex < sourceMesh->mNumVertices; ++vertexIndex) {
-					SkinnedVertex& vertex = vertices[vertexIndex];
-					vertex.Position = AssimpConvert::ToVector3(sourceMesh->mVertices[vertexIndex]);
-					minimumPosition = Vector3::Min(minimumPosition, vertex.Position);
-					maximumPosition = Vector3::Max(maximumPosition, vertex.Position);
-					if (sourceMesh->HasNormals()) {
-						vertex.Normal = AssimpConvert::ToVector3(sourceMesh->mNormals[vertexIndex]);
-					}
-					if (sourceMesh->HasTextureCoords(0)) {
-						const aiVector3D& texCoord = sourceMesh->mTextureCoords[0][vertexIndex];
-						vertex.TexCoord = Vector2(texCoord.x, texCoord.y);
-					}
-				}
-
-				// 骨ごとの「どの頂点をどれだけ動かすか」を、頂点ごとの「どの骨にどれだけ動かされるか」へ並べ替える。
-				std::vector<int> influenceCounts(sourceMesh->mNumVertices, 0);
-				for (unsigned int boneIndex = 0; boneIndex < sourceMesh->mNumBones; ++boneIndex) {
-					const aiBone* sourceBone = sourceMesh->mBones[boneIndex];
-					const auto found = m_boneIndices.find(sourceBone->mName.C_Str());
-					if (found == m_boneIndices.end()) {
-						LogWarning(std::string("頂点の重みが指す骨が、ノード階層にありません: ") + sourceBone->mName.C_Str());
-						continue;
-					}
-					const int skeletonIndex = found->second;
-					const Matrix4x4 offset = AssimpConvert::ToMatrix(sourceBone->mOffsetMatrix);
-					if (!hasOffset[skeletonIndex]) {
-						m_bones[skeletonIndex].Offset = offset;
-						hasOffset[skeletonIndex] = true;
-					}
-
-					for (unsigned int weightIndex = 0; weightIndex < sourceBone->mNumWeights; ++weightIndex) {
-						const aiVertexWeight& weight = sourceBone->mWeights[weightIndex];
-						if (weight.mVertexId >= sourceMesh->mNumVertices || weight.mWeight <= 0.0f) {
-							continue;
-						}
-						int& count = influenceCounts[weight.mVertexId];
-						if (count >= 4) {
-							continue;
-						}
-						SkinnedVertex& vertex = vertices[weight.mVertexId];
-						vertex.BoneIndices[count] = static_cast<uint32_t>(skeletonIndex);
-						vertex.BoneWeights[count] = weight.mWeight;
-						++count;
-					}
-				}
-				for (SkinnedVertex& vertex : vertices) {
-					const float total =
-						vertex.BoneWeights[0] + vertex.BoneWeights[1] + vertex.BoneWeights[2] + vertex.BoneWeights[3];
-					if (total > 1.0e-6f) {
-						for (float& weight : vertex.BoneWeights) {
-							weight /= total;
-						}
-					}
-					else {
-						// どの骨にも付いていない頂点は、根（番号0）にだけ付けて、モデル全体と一緒に動かす。
-						vertex.BoneIndices[0] = 0;
-						vertex.BoneWeights[0] = 1.0f;
-					}
-				}
-
-				std::vector<uint32_t> indices;
-				indices.reserve(static_cast<size_t>(sourceMesh->mNumFaces) * 3);
-				for (unsigned int faceIndex = 0; faceIndex < sourceMesh->mNumFaces; ++faceIndex) {
-					const aiFace& face = sourceMesh->mFaces[faceIndex];
-					if (face.mNumIndices != 3) {
-						continue;
-					}
-					indices.push_back(face.mIndices[0]);
-					indices.push_back(face.mIndices[1]);
-					indices.push_back(face.mIndices[2]);
-				}
-
-				const uint32_t materialIndex = sourceMesh->mMaterialIndex < m_materials.size()
-					? sourceMesh->mMaterialIndex
+				const uint32_t materialIndex = record.MaterialIndex < m_materials.size()
+					? record.MaterialIndex
 					: 0;
-				if (!AddMesh(device, vertices, indices, materialIndex)) {
+				if (!AddMesh(device, vertices, record.VertexCount, indices, record.IndexCount, materialIndex)) {
 					Unload();
 					return false;
 				}
+			}
+
+			AssetBinary::BoundsRecord bounds;
+			if (!reader.Read(bounds)) {
+				return failBroken();
 			}
 
 			if (m_meshes.empty()) {
@@ -239,6 +193,8 @@ namespace Engine {
 				return false;
 			}
 
+			const Vector3 minimumPosition(bounds.Min[0], bounds.Min[1], bounds.Min[2]);
+			const Vector3 maximumPosition(bounds.Max[0], bounds.Max[1], bounds.Max[2]);
 			m_bounds.Min = minimumPosition;
 			m_bounds.Max = maximumPosition;
 			m_bounds.Center = (minimumPosition + maximumPosition) * 0.5f;
@@ -249,13 +205,15 @@ namespace Engine {
 
 		bool SkinnedModelResource::AddMesh(
 			ID3D11Device* device,
-			const std::vector<SkinnedVertex>& vertices,
-			const std::vector<uint32_t>& indices,
+			const void* vertices,
+			std::size_t vertexCount,
+			const void* indices,
+			std::size_t indexCount,
 			uint32_t materialIndex)
 		{
-			if (indices.empty() ||
-				vertices.size() > (std::numeric_limits<UINT>::max)() / sizeof(SkinnedVertex) ||
-				indices.size() > (std::numeric_limits<UINT>::max)() / sizeof(uint32_t)) {
+			if (vertexCount == 0 || indexCount == 0 ||
+				vertexCount > (std::numeric_limits<UINT>::max)() / sizeof(SkinnedVertex) ||
+				indexCount > (std::numeric_limits<UINT>::max)() / sizeof(uint32_t)) {
 				m_lastError = "スキンモデルのデータが空、またはGPUバッファへ収まらない大きさです。";
 				return false;
 			}
@@ -263,12 +221,12 @@ namespace Engine {
 			// 頂点はGPU側（頂点シェーダー）で動かすので、作成後にCPUから書き替えないIMMUTABLE Bufferでよい。
 			ModelMesh mesh;
 			D3D11_BUFFER_DESC vertexBufferDesc{};
-			vertexBufferDesc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(SkinnedVertex));
+			vertexBufferDesc.ByteWidth = static_cast<UINT>(vertexCount * sizeof(SkinnedVertex));
 			vertexBufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
 			vertexBufferDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 
 			D3D11_SUBRESOURCE_DATA vertexData{};
-			vertexData.pSysMem = vertices.data();
+			vertexData.pSysMem = vertices;
 			HRESULT result = device->CreateBuffer(&vertexBufferDesc, &vertexData, mesh.VertexBuffer.GetAddressOf());
 			if (FAILED(result)) {
 				m_lastError = CreateHResultMessage("スキンモデルの頂点バッファの作成", result);
@@ -276,19 +234,19 @@ namespace Engine {
 			}
 
 			D3D11_BUFFER_DESC indexBufferDesc{};
-			indexBufferDesc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+			indexBufferDesc.ByteWidth = static_cast<UINT>(indexCount * sizeof(uint32_t));
 			indexBufferDesc.Usage = D3D11_USAGE_IMMUTABLE;
 			indexBufferDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
 
 			D3D11_SUBRESOURCE_DATA indexData{};
-			indexData.pSysMem = indices.data();
+			indexData.pSysMem = indices;
 			result = device->CreateBuffer(&indexBufferDesc, &indexData, mesh.IndexBuffer.GetAddressOf());
 			if (FAILED(result)) {
 				m_lastError = CreateHResultMessage("スキンモデルのインデックスバッファの作成", result);
 				return false;
 			}
 
-			mesh.IndexCount = static_cast<uint32_t>(indices.size());
+			mesh.IndexCount = static_cast<uint32_t>(indexCount);
 			mesh.MaterialIndex = materialIndex;
 			m_meshes.push_back(std::move(mesh));
 			return true;

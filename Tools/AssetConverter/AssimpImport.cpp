@@ -321,6 +321,7 @@ namespace AssetConverter {
 		bool ConvertSkinnedModel(
 			const std::filesystem::path& sourcePath,
 			const SourceStamp& stamp,
+			std::vector<std::string>& warnings,
 			std::string& error)
 		{
 			Assimp::Importer importer;
@@ -400,6 +401,8 @@ namespace AssetConverter {
 					const auto found = boneIndices.find(sourceBone->mName.C_Str());
 					if (found == boneIndices.end()) {
 						// ノード階層に無い骨の重みは使わない（今までのゲームの読み方と同じ）。
+						warnings.push_back(
+							std::string("頂点の重みが指す骨が、ノード階層にありません: ") + sourceBone->mName.C_Str());
 						continue;
 					}
 					const int skeletonIndex = found->second;
@@ -678,7 +681,7 @@ namespace AssetConverter {
 			outcome.WrittenExtensions.push_back(StaticModelExtension);
 		}
 		if (hasMeshes && hasBones) {
-			if (!ConvertSkinnedModel(sourcePath, stamp, outcome.Error)) {
+			if (!ConvertSkinnedModel(sourcePath, stamp, outcome.Warnings, outcome.Error)) {
 				return outcome;
 			}
 			outcome.WrittenExtensions.push_back(SkinnedModelExtension);
