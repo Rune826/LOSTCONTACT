@@ -63,6 +63,21 @@ namespace Engine {
 			return static_cast<uint64_t>(delta_us);
 		}
 
+		// 目標の1フレームの長さ（マイクロ秒）を変える。0は無視する。
+		void SetFrameMicroseconds(uint64_t microseconds) noexcept
+		{
+			if (microseconds > 0) {
+				m_MicrosecondsPerFrame = microseconds;
+			}
+		}
+
+		// このフレームを始めてから（StartFrameから）経った時間（マイクロ秒）。
+		uint64_t GetElapsedMicroseconds() const
+		{
+			return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+				std::chrono::steady_clock::now() - m_frameStartTime).count());
+		}
+
 		// 処理が早く終わった場合だけ待機し、目標フレーム時間へ近づける。
 		void EndFrame() const
 		{

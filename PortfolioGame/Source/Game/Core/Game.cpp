@@ -22,6 +22,7 @@
 #include "../../Engine/Resource/Model/ModelResource.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../../Engine/Utility/DirectInput.h"
+#include "../../Engine/Utility/DisplayPacer.h"
 #include "../../Engine/Utility/DebugUI.h"
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
@@ -357,6 +358,24 @@ namespace Game {
 			const wchar_t* commandLine = GetCommandLineW();
 			return commandLine && std::wcsstr(commandLine, option) != nullptr;
 		}
+
+		// 起動引数 --fps=N（1〜1000）の N。無い・範囲の外なら0。
+		// 付けると、画面のリフレッシュレートに合わせるのをやめ、毎秒 N コマになるよう待つ（コマの数で動きが変わらない事を確かめる時に使う）。
+		int ReadRequestedFps() noexcept
+		{
+			constexpr const wchar_t* Option = L"--fps=";
+			const wchar_t* commandLine = GetCommandLineW();
+			const wchar_t* found = commandLine ? std::wcsstr(commandLine, Option) : nullptr;
+			if (!found) {
+				return 0;
+			}
+			const long value = std::wcstol(found + std::wcslen(Option), nullptr, 10);
+			return value >= 1 && value <= 1000 ? static_cast<int>(value) : 0;
+		}
+
+		// このコマを始めた時刻と、このコマで画面へ出す前までに働いた時間（秒）。出す間隔を決めるのに使う（Engine::DisplayPacer）。
+		std::chrono::steady_clock::time_point s_frameBegin{};
+		double s_frameWorkSeconds = 0.0;
 	}
 
 	void Game::Init()
@@ -541,6 +560,7 @@ namespace Game {
 		// レンダリング後処理（垂直同期を待つ）
 		{
 			ScopedProfileSection section(Section::Present);
+			s_frameWorkSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - s_frameBegin).count();
 			Renderer::End();
 		}
 	}
@@ -602,14 +622,41 @@ namespace Game {
 
 	void Game::RunFrame()
 	{
-		// 前フレームの実測時間を使い、60FPSを目標に1フレームを進める。
+		// コマを進める速さは、画面のリフレッシュレートに合わせる（垂直同期の Present が、絵の替わる時まで待つ）。
+		// 以前は、これに加えて60FPSになるよう待っていた。144Hzの画面では、60コマが「2回ぶん・3回ぶん」と不ぞろいに映って、動きがカクついていた。
+		// 起動引数 --fps=N を付けた時だけ、毎秒 N コマになるよう待つ（試験用）。
 		static FpsController fpsrate(60);
+		static const int s_requestedFps = ReadRequestedFps();
+		// 画面のリフレッシュレート。ウィンドウを別の画面へ動かす事があるので、時々聞き直す（OSへ問い合わせるので、毎フレームは聞かない）。
+		static double s_refreshRate = 60.0;
+		static int s_refreshCheckCountdown = 0;
+		constexpr int RefreshCheckFrames = 240;
+		if (--s_refreshCheckCountdown <= 0) {
+			s_refreshCheckCountdown = RefreshCheckFrames;
+			s_refreshRate = Renderer::GetDisplayRefreshRate();
+			fpsrate.SetFrameMicroseconds(static_cast<uint64_t>(
+				1'000'000.0 / (s_requestedFps > 0 ? static_cast<double>(s_requestedFps) : s_refreshRate)));
+		}
+		// 絵の替わる時まで待つのは、Present の中ではなく、コマの終わりで自分で行う（Renderer::WaitForDisplayRefresh）。
+		// Present に待たせると、戻って来る時刻が絵の替わる時からずれて、コマの始まりがそろわなかった。待てなかったら、Present に待たせる方式へ戻す。
+		static bool s_canWaitForRefresh = true;
+		const bool isPacedByDisplay = Renderer::IsVSyncEnabled() && s_requestedFps <= 0;
+		Renderer::SetWaitInPresent(!(isPacedByDisplay && s_canWaitForRefresh));
 
 		// FpsControllerのマイクロ秒を、ゲーム内で扱いやすい秒へ一度だけ変換する。
+		// 画面に合わせて進めている時は、絵が替わる間隔の整数倍へそろえる。
 		// 長く止まった分はゲーム内では遅れとして捨て、全システムへ上限内の時間だけを渡す。
-		float deltaTime = (std::min)(
-			static_cast<float>(fpsrate.StartFrame()) / 1'000'000.0f,
-			MaxDeltaTime);
+		// 1コマの処理が間に合わない時は、出す間隔を延ばして、全部のコマが同じ長さだけ映るようにする（144Hzなら72コマ）。
+		static DisplayPacer s_pacer;
+		double measuredSeconds = static_cast<double>(fpsrate.StartFrame()) / 1'000'000.0;
+		s_frameBegin = std::chrono::steady_clock::now();
+		if (isPacedByDisplay) {
+			const double period = 1.0 / s_refreshRate;
+			s_pacer.ReportFrame(s_frameWorkSeconds, measuredSeconds, period);
+			measuredSeconds = s_pacer.AlignDeltaTime(measuredSeconds, period);
+		}
+		s_frameWorkSeconds = 0.0;
+		float deltaTime = (std::min)(static_cast<float>(measuredSeconds), MaxDeltaTime);
 		// 起動直後の1フレーム目は、前回の時刻が無いのでほぼ0になる。0で割る処理へ渡さないよう、1フレーム分とする。
 		if (!(deltaTime > 0.0f)) {
 			deltaTime = 1.0f / 60.0f;
@@ -661,8 +708,26 @@ namespace Game {
 			LogInfo(text);
 		}
 
-		// 規定時間までWAIT。垂直同期を切って測っている時（--perf --uncapped）は待たない。
-		if (Renderer::IsVSyncEnabled()) {
+		// 待つのは、次の時だけ。垂直同期を切って測っている時（--perf --uncapped）は待たない。
+		//  - --fps=N を付けた時：毎秒 N コマになるまで待つ。
+		//  - 垂直同期が待ってくれなかった時（最小化して描いていない・ドライバーの設定で切られている）：
+		//    絵が替わる間隔の半分も掛からずに1コマが終わったら、その間隔まで待つ（全力で回り続けないように）。
+		if (s_requestedFps > 0) {
+			fpsrate.EndFrame();
+		}
+		else if (isPacedByDisplay && s_canWaitForRefresh) {
+			// 絵を出した後、絵が替わる時まで待ってから次のコマを始める（始まりがそろうので、どのコマも同じ回数ぶん映る）。
+			// 1コマの処理が間に合わない時は、全部のコマを「絵が替わる間隔の n 回ぶん」にそろえる（n は s_pacer が決める）。
+			const double wantedMicroseconds = (static_cast<double>(s_pacer.GetSyncInterval()) - 0.5) * 1'000'000.0 / s_refreshRate;
+			do {
+				if (!Renderer::WaitForDisplayRefresh()) {
+					s_canWaitForRefresh = false;
+					break;
+				}
+			} while (static_cast<double>(fpsrate.GetElapsedMicroseconds()) < wantedMicroseconds);
+		}
+		else if (Renderer::IsVSyncEnabled() &&
+			static_cast<double>(fpsrate.GetElapsedMicroseconds()) < 0.5 * 1'000'000.0 / s_refreshRate) {
 			fpsrate.EndFrame();
 		}
 	}

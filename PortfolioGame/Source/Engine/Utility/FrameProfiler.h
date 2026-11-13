@@ -85,6 +85,11 @@ namespace Engine {
 		Summary GetWorkSummary() const;
 		// フレームの始まりから次の始まりまでの間隔。
 		Summary GetFrameIntervalSummary() const;
+		// 画面へ出し終えた時刻（Presentから戻った時刻）の間隔（ミリ秒）。垂直同期を待っている時は、絵が画面に出ていた長さの目安になる。
+		// フレームの始まりの間隔がそろっていても、こちらが不ぞろいなら、動きはカクついて見える（60コマを144Hzの画面へ出す時など）。
+		const std::vector<double>& GetPresentIntervals() const noexcept { return m_presentIntervals; }
+		// 直前の2回の「画面へ出し終えた時刻」の間隔（ミリ秒）。まだ2回出していなければ0。記録中でなくても測る。
+		double GetLastPresentInterval() const noexcept { return m_lastPresentInterval; }
 		Summary GetCounterSummary(Counter counter) const;
 		// 直前に終わったフレームの回数（エディタの「描画設定」の窓が、設定を変えた効果をその場で見せるのに使う）。
 		std::uint32_t GetLastCounter(Counter counter) const noexcept {
@@ -123,6 +128,10 @@ namespace Engine {
 		std::vector<std::array<double, SectionCount>> m_sectionSamples;
 		std::vector<std::array<std::uint32_t, CounterCount>> m_counterSamples;
 		std::vector<double> m_frameIntervals;
+		bool m_hasPresentEnd = false;
+		Clock::time_point m_presentEnd{};
+		double m_lastPresentInterval = 0.0;
+		std::vector<double> m_presentIntervals;
 		std::vector<std::array<double, GpuSectionCount>> m_gpuSamples;
 		std::vector<std::pair<std::string, double>> m_startupTimes;
 	};

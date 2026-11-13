@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 #include <d3dcompiler.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
 #include "renderer.h"
 #include "GraphicsSettings.h"
 #include "../Utility/FrameProfiler.h"
@@ -93,6 +95,7 @@ namespace Engine {
     bool Renderer::m_HasCameraOverride = false;
     bool Renderer::m_IsShadowPass = false;
     bool Renderer::m_IsVSyncEnabled = true;
+    bool Renderer::m_WaitsInPresent = true;
     const void* Renderer::m_BoundShader = nullptr;
     bool Renderer::m_IsBoundShaderDepthOnly = false;
     const void* Renderer::m_BoundTexture = nullptr;
@@ -655,7 +658,7 @@ namespace Engine {
     void Renderer::End()
     {
         // 垂直同期を待たずに出す設定（性能の計測用）の時は、待ち間隔0で出す。
-        const HRESULT result = m_SwapChain->Present(m_IsVSyncEnabled ? 1 : 0, 0);
+        const HRESULT result = m_SwapChain->Present(m_IsVSyncEnabled && m_WaitsInPresent ? 1 : 0, 0);
         // デバイスが失われた時などは画面が更新されない。毎フレーム出さないよう、最初の1回だけ知らせる。
         static bool hasReportedFailure = false;
         if (FAILED(result) && !hasReportedFailure) {
@@ -667,6 +670,60 @@ namespace Engine {
             LogError(text);
         }
         ReportDebugLayerMessages();
+    }
+
+    bool Renderer::WaitForDisplayRefresh() noexcept
+    {
+        return SUCCEEDED(DwmFlush());
+    }
+
+    double Renderer::GetDisplayRefreshRate()
+    {
+        constexpr double FallbackRate = 60.0;
+        constexpr double MinimumRate = 20.0;
+        constexpr double MaximumRate = 1000.0;
+        MONITORINFOEXW monitorInfo{};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        const HMONITOR monitor = MonitorFromWindow(Application::GetWindowHandle(), MONITOR_DEFAULTTONEAREST);
+        if (!monitor || !GetMonitorInfoW(monitor, &monitorInfo)) {
+            return FallbackRate;
+        }
+        // 端数まで分かる方法（画面の構成を問い合わせる）を先に試す。ウィンドウが乗っている画面を、名前で探す。
+        UINT32 pathCount = 0;
+        UINT32 modeCount = 0;
+        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) == ERROR_SUCCESS && pathCount > 0) {
+            std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+            std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+            if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount,
+                modeCount > 0 ? modes.data() : nullptr, nullptr) == ERROR_SUCCESS) {
+                for (UINT32 index = 0; index < pathCount; ++index) {
+                    DISPLAYCONFIG_SOURCE_DEVICE_NAME sourceName{};
+                    sourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+                    sourceName.header.size = sizeof(sourceName);
+                    sourceName.header.adapterId = paths[index].sourceInfo.adapterId;
+                    sourceName.header.id = paths[index].sourceInfo.id;
+                    if (DisplayConfigGetDeviceInfo(&sourceName.header) != ERROR_SUCCESS ||
+                        std::wcscmp(sourceName.viewGdiDeviceName, monitorInfo.szDevice) != 0) {
+                        continue;
+                    }
+                    const DISPLAYCONFIG_RATIONAL& rate = paths[index].targetInfo.refreshRate;
+                    if (rate.Numerator > 0 && rate.Denominator > 0) {
+                        const double hertz = static_cast<double>(rate.Numerator) / static_cast<double>(rate.Denominator);
+                        if (hertz >= MinimumRate && hertz <= MaximumRate) {
+                            return hertz;
+                        }
+                    }
+                }
+            }
+        }
+        // 分からなければ、整数のHzで聞く（143.98Hzは143と返る）。
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(monitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+            mode.dmDisplayFrequency >= static_cast<DWORD>(MinimumRate) && mode.dmDisplayFrequency <= static_cast<DWORD>(MaximumRate)) {
+            return static_cast<double>(mode.dmDisplayFrequency);
+        }
+        return FallbackRate;
     }
 
     std::string Renderer::GetAdapterName()

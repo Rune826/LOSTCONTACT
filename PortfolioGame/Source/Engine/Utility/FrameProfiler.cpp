@@ -49,8 +49,20 @@ namespace Engine {
 	{
 		if (m_isEnabled) {
 			const std::size_t index = static_cast<std::size_t>(section);
+			const Clock::time_point now = Clock::now();
 			m_currentSections[index] +=
-				std::chrono::duration<double, std::milli>(Clock::now() - m_sectionStart[index]).count();
+				std::chrono::duration<double, std::milli>(now - m_sectionStart[index]).count();
+			// 画面へ出し終えた時刻の間隔を残す。
+			if (section == Section::Present) {
+				if (m_hasPresentEnd) {
+					m_lastPresentInterval = std::chrono::duration<double, std::milli>(now - m_presentEnd).count();
+					if (m_isRecording) {
+						m_presentIntervals.push_back(m_lastPresentInterval);
+					}
+				}
+				m_presentEnd = now;
+				m_hasPresentEnd = true;
+			}
 		}
 	}
 
@@ -59,6 +71,7 @@ namespace Engine {
 		m_sectionSamples.clear();
 		m_counterSamples.clear();
 		m_frameIntervals.clear();
+		m_presentIntervals.clear();
 		m_gpuSamples.clear();
 		m_lastFrameInterval = 0.0;
 		m_isRecording = true;

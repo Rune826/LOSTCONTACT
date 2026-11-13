@@ -303,6 +303,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Engine\Component\ModelRenderer\ModelRenderer.h" />
     <ClInclude Include="Source\Engine\Component\TextureRenderer\TextureRenderer.h" />
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h" />
+    <ClInclude Include="Source\Engine\Utility\DisplayPacer.h" />
     <ClInclude Include="Source\Engine\Utility\FpsController.h" />
     <ClInclude Include="Source\Engine\Utility\FrameProfiler.h" />
     <ClInclude Include="Source\Engine\Utility\DirectInput.h" />

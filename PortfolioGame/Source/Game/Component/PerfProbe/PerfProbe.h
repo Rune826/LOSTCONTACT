@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "../../../Engine/Component/Component.h"
+#include "../../../Engine/Utility/CommonTypes.h"
 
 namespace Game {
 	namespace Component {
@@ -36,6 +37,8 @@ namespace Game {
 
 			// 記録した段階の集計を、結果の行へ足す。
 			void AppendSummary(const char* title);
+			// カメラの「見かけの速さ」（1コマで動いた量 ÷ その絵が画面に出ていた長さ）を1つ記録する。
+			void RecordApparentCameraSpeed();
 			void Finish();
 
 			PlayerController* m_playerControl = nullptr;	// 所有権は持たない。
@@ -43,6 +46,13 @@ namespace Game {
 			Phase m_phase = Phase::Warmup;
 			float m_phaseTime = 0.0f;
 			std::vector<std::string> m_lines;
+			// カメラの見かけの速さの記録（歩く段階）。直前の2コマのカメラの位置を覚えておく。
+			std::vector<double> m_apparentSpeeds;
+			Engine::Vector3 m_previousViewPosition = Engine::Vector3::Zero;
+			Engine::Vector3 m_olderViewPosition = Engine::Vector3::Zero;
+			int m_viewPositionCount = 0;
+			// 測った時の、画面のリフレッシュレート（Hz）。
+			double m_refreshRate = 60.0;
 		};
 	} // namespace Component
 } // namespace Game

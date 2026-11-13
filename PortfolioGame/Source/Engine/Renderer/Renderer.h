@@ -341,8 +341,18 @@ namespace Engine {
         // 画面へ出す時に、垂直同期を待つか。切ると、1フレームに掛かる本当の時間（CPUとGPUの遅い方）を測れる（--perf --uncapped）。
         static void SetVSyncEnabled(bool enabled) noexcept { m_IsVSyncEnabled = enabled; }
         static bool IsVSyncEnabled() noexcept { return m_IsVSyncEnabled; }
+        // 画面の絵が次に替わる時まで待つ（ウィンドウを画面へ合成する仕組み＝DWMの、次の合成まで）。待てなければfalse。
+        // 1コマの処理が「絵が替わる間隔」に間に合わない時に、コマの始まりを絵の替わる時へそろえるのに使う（Engine::DisplayPacer が決めた回数ぶん待つ）。
+        // Present の待ち間隔を2以上にする方法は、ウィンドウ表示（今のスワップチェーンの方式）では守られなかったので使わない。
+        static bool WaitForDisplayRefresh() noexcept;
+        // 垂直同期を待つ設定の時に、Present の中で待つか（既定はtrue）。falseなら、Present はすぐ戻る。
+        // 呼ぶ側が WaitForDisplayRefresh で絵の替わる時まで待つ時に、falseにする（二重に待たない。ウィンドウ表示では、DWMが合成するので絵は裂けない）。
+        static void SetWaitInPresent(bool wait) noexcept { m_WaitsInPresent = wait; }
         // 描くのに使っているGPUの名前（性能の計測結果へ、測った時の条件として書く）。分からなければ空。
         static std::string GetAdapterName();
+        // ウィンドウが乗っている画面のリフレッシュレート（Hz。143.98のような端数まで返す）。分からなければ60。
+        // 垂直同期で絵が画面に出る間隔（1÷この値）を知るのに使う。毎フレーム呼ぶ物ではない（OSへ問い合わせる）。
+        static double GetDisplayRefreshRate();
 
         // --- GPUが描くのに掛かった時間（--perf の計測用。FrameProfilerが有効な時だけ測る） ---
         // 1フレームの流れ：BeginGpuTiming → 影の地図を描く → MarkGpuTiming(Shadow) → 本番の描画 → MarkGpuTiming(Scene) →
@@ -463,6 +473,7 @@ namespace Engine {
         static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
         static bool m_IsShadowPass;
         static bool m_IsVSyncEnabled;
+        static bool m_WaitsInPresent;
         // 同じ設定の繰り返しを省くための覚え（最後に設定したシェーダー・t0の画像・材質）。
         static const void* m_BoundShader;
         static bool m_IsBoundShaderDepthOnly;
