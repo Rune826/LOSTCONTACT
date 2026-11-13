@@ -187,14 +187,16 @@ flowchart LR
   - `struct KeyInfo { bool isPressed; bool wasPressed; DWORD pressStartTime;
     DWORD pressDuration; DWORD lastHoldTime; }`（`InputManager.h:17-24`）
   - `KeyInfo m_keys[256]{}` / `KeyInfo m_mouseButtons[8]{}`（実使用は 3）/ `bool m_isMouseLocked` /
-    `bool m_ignoreNextMouseDelta`（ロック切替・再配置直後の移動量を捨てる）
+    `bool m_ignoreNextMouseDelta`（マウスを捕まえた・放した直後の 1 フレームの移動量を捨てる）
 - **`Update()` はフレーム 1 回厳守**（`InputManager.cpp:110` にコメント）。
   2 回呼ぶと `Triggered` / `Released` が失われる。
 - **設計意図 / 注意点**
   - `Update()` 冒頭で `Application::GetWindowHandle()` と `GetForegroundWindow()` を比較し、
     フォーカスを失ったら自動でカーソルロックを解除する（`InputManager.cpp:113-119`）。Alt + Tab 対策。
-  - DirectInput の状態取得後、カーソル捕捉中にクライアント領域端から 32 px 以内へ来たら中央へ戻し、
-    端到達と再配置直後の相対移動量を捨てる（`InputManager.cpp:126-137`）。
+  - DirectInput の状態取得後、カーソル捕捉中にクライアント領域端から 32 px 以内へ来たら中央へ戻す。
+    **この時、相対移動量は捨てない。** 移動量は DirectInput が機器から直接読む相対値で、カーソルを置き直しても変わらない
+    （一定の速さでマウスを動かし続けて測ると、置き直したフレームも次のフレームも、ほかのフレームと同じ値だった）。
+    以前は、端へ着いたフレームと次のフレームの移動量を捨てていて、視点を回し続けると、端へ着くたびに視点が 2 フレーム止まっていた（第 68 段階で直した）。
   - 時刻源は `GetTickCount()`（`InputManager.cpp:139`）。
   - キー系は `keyCode < 0 || >= 256` を範囲外として `false` / `0` を返す。
     **マウス系は範囲チェックなし**（enum 前提）。
