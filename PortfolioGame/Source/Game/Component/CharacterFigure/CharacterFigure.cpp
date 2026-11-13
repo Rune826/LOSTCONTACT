@@ -25,6 +25,9 @@ namespace Game {
 			constexpr const char* HeadTopBone = "mixamorig:HeadTop_End";
 			constexpr const char* HeadBone = "mixamorig:Head";
 			constexpr const char* RightHandBone = "mixamorig:RightHand";
+			constexpr const char* LeftArmBone = "mixamorig:LeftArm";
+			constexpr const char* LeftForeArmBone = "mixamorig:LeftForeArm";
+			constexpr const char* LeftHandBone = "mixamorig:LeftHand";
 			constexpr const char* UpperBodyBone = "mixamorig:Spine";
 
 			// これより速く動いていれば歩いているとみなす（units/s）。押し合いでわずかに動いた時は歩かない。
@@ -86,6 +89,9 @@ namespace Game {
 				m_headTopBone = m_animator->FindBone(HeadBone);
 			}
 			m_rightHandBone = m_animator->FindBone(RightHandBone);
+			m_leftArmBone = m_animator->FindBone(LeftArmBone);
+			m_leftForeArmBone = m_animator->FindBone(LeftForeArmBone);
+			m_leftHandBone = m_animator->FindBone(LeftHandBone);
 
 			// 立って待機している時の頭の上が、指定の背丈になるようにモデルを縮める。
 			// TransformのScaleは1のままにし、見た目だけの追加行列で合わせる（当たり判定などへ影響させない）。
@@ -180,6 +186,9 @@ namespace Game {
 			const MotionTargets targets = ReadTargets(speed);
 			const float step = deltaTime / (std::max)(m_tuning.BlendSeconds, 0.001f);
 			m_aim = Approach(m_aim, targets.Aim, step);
+			// 左手を銃へ添える度合い。銃を手に持っている間（プレイヤーは構えている間、警備兵は起きている間）だけ添える。
+			const bool holdsWeapon = m_weapon && ((m_isWeaponAlwaysHeld && !targets.IsSleeping) || targets.Aim > 0.5f);
+			m_support = Approach(m_support, holdsWeapon ? 1.0f : 0.0f, step);
 			m_cover = Approach(m_cover, targets.Cover, step);
 
 			// 全身のモーション。歩き・走りは、モーションの自然な速さと実際の速さの比で再生の速さを決める（足を滑らせない）。
@@ -397,6 +406,21 @@ namespace Game {
 				// 銃のモデルは、銃口が+Xを向いている。
 				m_weaponLocalDirection = Engine::Vector3(pose._11, pose._12, pose._13);
 				m_weaponLocalDirection.Normalize();
+
+				// 左手を銃へ添える。銃の上の点を、人型のモデルの座標へ直し、そこへ左の手のひらが来るよう、左腕を曲げる。
+				// 手首を届かせる先は「銃の上の点 − 手首から手のひらまでのずれ」（手の向きはモーションのままなので、今の手の骨の向きで測る）。
+				// 指は曲げない。モーションの指が、もう握る形になっている（右手は握りを、左手は銃身を包む形）ので、手のひらの位置だけ合わせれば、指が銃を包む。
+				m_weaponSupportGap = -1.0f;
+				if (m_hasWeaponSupport && m_support > 0.0f && m_leftHandBone >= 0) {
+					const Engine::Matrix4x4 weaponModel = m_weaponShape * grip * m_animator->GetBoneModelMatrix(m_rightHandBone);
+					const Engine::Vector3 supportPoint = Engine::Vector3::Transform(m_tuning.SupportGunPoint, weaponModel);
+					const Engine::Vector3 palmFromWrist = Engine::Vector3::TransformNormal(
+						m_tuning.SupportPalmOffset, m_animator->GetBoneModelMatrix(m_leftHandBone));
+					m_animator->ReachWithLimb(m_leftArmBone, m_leftForeArmBone, m_leftHandBone, supportPoint - palmFromWrist, m_support);
+					// 腕を曲げた後の、手のひらと添える点の距離を残す（腕の長さが足りず届かなかった時や、添える途中は、0より大きい）。
+					const Engine::Vector3 palm = m_animator->GetBoneModelMatrix(m_leftHandBone).Translation() + palmFromWrist;
+					m_weaponSupportGap = Engine::Vector3::Distance(palm, supportPoint) * m_scale;
+				}
 			}
 		}
 
@@ -494,6 +518,10 @@ namespace Game {
 				visitor.Angle("weaponPitch", "向き（縦）", m_tuning.WeaponEuler.x, -180.0f, 180.0f);
 				visitor.Angle("weaponYaw", "向き（横）", m_tuning.WeaponEuler.y, -180.0f, 180.0f);
 				visitor.Angle("weaponRoll", "向き（ひねり）", m_tuning.WeaponEuler.z, -180.0f, 180.0f);
+				if (m_hasWeaponSupport) {
+					visitor.Vec3("supportGunPoint", "左手を当てる点（銃の上）", m_tuning.SupportGunPoint, { -5.0f, 5.0f, "%.2f" });
+					visitor.Vec3("supportPalmOffset", "左手の手のひらの位置", m_tuning.SupportPalmOffset, { -20.0f, 20.0f, "%.1f" });
+				}
 				visitor.EndGroup();
 			}
 		}

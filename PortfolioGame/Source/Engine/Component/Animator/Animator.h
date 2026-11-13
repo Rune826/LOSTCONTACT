@@ -73,6 +73,16 @@ namespace Engine {
 			int FindBone(const std::string& name) const noexcept;
 			const Matrix4x4& GetBoneModelMatrix(int bone) const noexcept;
 
+			// 腕や脚（つながった2本の骨）を曲げて、その先の骨（手や足）の原点を、モデルの座標のtargetへ届かせる（2ボーンIK）。
+			// upperBone → middleBone → endBone は、親子で直接つながっている事（上腕 → 前腕 → 手）。
+			//  - 肘（middleBone）の曲げる向きは、今の姿勢の曲がり方を保つ。届かない距離なら、伸ばし切った所で止まる。
+			//  - 先の骨（手）の向きは、モデルの座標で見て変えない（腕を回しても、手の向きはモーションのまま）。
+			//  - weightは効かせる度合い（0〜1）。0なら何もしない。途中の値は、今の位置とtargetの間へ届かせる。
+			// 直前に作った姿勢（LateUpdate・Evaluateの結果の、骨の行列）を直接直して、SkinnedModelRendererへ渡し直す。
+			// クリップの姿勢そのものは変えないので、次に姿勢を作り直すと消える。効かせたい間は、姿勢を作った後に毎回呼ぶ。
+			// 手に持った物へ、もう片方の手を添える時に使う（物の位置は、利き手の骨の行列から決まるので、姿勢を作った後でないと分からない）。
+			void ReachWithLimb(int upperBone, int middleBone, int endBone, const Vector3& target, float weight);
+
 			// 時間を進めずに、今の状態で姿勢を作り直してSkinnedModelRendererへ渡す。
 			// Playの直後、次のLateUpdateを待たずに姿勢を反映したい時に呼ぶ。
 			void Evaluate();
@@ -132,6 +142,8 @@ namespace Engine {
 			void EvaluateLayer(Layer& layer);
 			// レイヤーの姿勢でのboneの「モデルの座標での向き」を、今の最終姿勢（boneより根の側）の上で再現する、親から見た回転を返す。
 			Quaternion MakeRotationKeepingModelOrientation(const Layer& layer, int bone) const;
+			// rootBoneと、その先の全部の骨（子・孫…）を、モデルの座標の点pivotを中心にrotationだけ回す。
+			void RotateSubtree(int rootBone, const Vector3& pivot, const Matrix4x4& rotation);
 			// クリップのトラックを、名前でこのモデルの骨へ対応させる。
 			void BindTracks(Layer& layer, const Resource::AnimationClipResource& clip) const;
 

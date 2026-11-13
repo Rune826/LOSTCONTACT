@@ -349,6 +349,123 @@ namespace Engine {
 			m_renderer->SetSkinMatrices(m_skinMatrices);
 		}
 
+		// -----------------------------------------------------------------------------
+		// 2ボーンIK（腕や脚を、目標へ届かせる）
+		// -----------------------------------------------------------------------------
+		namespace {
+			// 向きfromを向きtoへ回す、一番小さい回転（行ベクトルの流儀：from × 行列 = to）。どちらも長さ1であること。
+			Matrix4x4 MakeRotationBetween(const Vector3& from, const Vector3& to)
+			{
+				const float cosAngle = std::clamp(from.Dot(to), -1.0f, 1.0f);
+				Vector3 axis = from.Cross(to);
+				if (axis.LengthSquared() <= 1.0e-10f) {
+					// 同じ向き（回さない）か、真逆（どの軸で回しても同じなので、fromと直交する軸を1つ選ぶ）。
+					if (cosAngle > 0.0f) {
+						return Matrix4x4::Identity;
+					}
+					axis = from.Cross(std::abs(from.y) < 0.9f ? Vector3::UnitY : Vector3::UnitX);
+				}
+				axis.Normalize();
+				const float angle = std::acos(cosAngle);
+				// 回す向き（右ねじ・左ねじ）は、行列の作り方の決まりに左右されるので、実際に回して、toへ近づく方を選ぶ。
+				const Matrix4x4 rotation = Matrix4x4::CreateFromAxisAngle(axis, angle);
+				const Matrix4x4 reversed = Matrix4x4::CreateFromAxisAngle(axis, -angle);
+				return Vector3::TransformNormal(from, rotation).Dot(to) >= Vector3::TransformNormal(from, reversed).Dot(to)
+					? rotation : reversed;
+			}
+		} // namespace
+
+		void Animator::RotateSubtree(int rootBone, const Vector3& pivot, const Matrix4x4& rotation)
+		{
+			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
+			// 点pivotを中心に回す：pivotを原点へ移す → 回す → 元へ戻す。
+			const Matrix4x4 around = Matrix4x4::CreateTranslation(-pivot) * rotation * Matrix4x4::CreateTranslation(pivot);
+			// 親は必ず前にあるので、rootBoneから後ろを1回なぞれば、先の骨を全部たどれる。
+			std::vector<char> isInSubtree(bones.size(), 0);
+			isInSubtree[static_cast<std::size_t>(rootBone)] = 1;
+			for (std::size_t bone = static_cast<std::size_t>(rootBone); bone < bones.size(); ++bone) {
+				const int parent = bones[bone].Parent;
+				if (parent >= 0 && isInSubtree[static_cast<std::size_t>(parent)]) {
+					isInSubtree[bone] = 1;
+				}
+				if (isInSubtree[bone]) {
+					m_modelMatrices[bone] = m_modelMatrices[bone] * around;
+					m_skinMatrices[bone] = bones[bone].Offset * m_modelMatrices[bone];
+				}
+			}
+		}
+
+		void Animator::ReachWithLimb(int upperBone, int middleBone, int endBone, const Vector3& target, float weight)
+		{
+			if (!m_model || !m_renderer || !(weight > 0.0f)) {
+				return;
+			}
+			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
+			const int boneCount = static_cast<int>(bones.size());
+			if (upperBone < 0 || middleBone < 0 || endBone < 0 || upperBone >= boneCount || middleBone >= boneCount || endBone >= boneCount ||
+				bones[static_cast<std::size_t>(endBone)].Parent != middleBone || bones[static_cast<std::size_t>(middleBone)].Parent != upperBone ||
+				m_modelMatrices.size() != bones.size()) {
+				return;
+			}
+			constexpr float Epsilon = 1.0e-4f;
+			const Vector3 shoulder = m_modelMatrices[static_cast<std::size_t>(upperBone)].Translation();
+			const Vector3 elbow = m_modelMatrices[static_cast<std::size_t>(middleBone)].Translation();
+			const Vector3 hand = m_modelMatrices[static_cast<std::size_t>(endBone)].Translation();
+			const float upperLength = Vector3::Distance(shoulder, elbow);
+			const float lowerLength = Vector3::Distance(elbow, hand);
+			if (upperLength <= Epsilon || lowerLength <= Epsilon) {
+				return;
+			}
+			// 届かせる先。重みが1未満なら、今の手の位置との間。
+			const Vector3 goal = Vector3::Lerp(hand, target, (std::min)(weight, 1.0f));
+			// 肩から先までの距離は、腕を伸ばし切った長さと、畳み切った長さの間に収める（伸ばし切ると肘の向きが決まらないので、少し手前まで）。
+			const float reach = std::clamp(Vector3::Distance(shoulder, goal),
+				std::abs(upperLength - lowerLength) + Epsilon, (upperLength + lowerLength) * 0.999f);
+
+			// 手順1：肘の角度を変えて、肩から手までの距離をreachにする（三角形の3辺から、肘の内側の角度が決まる）。
+			Vector3 toShoulder = shoulder - elbow;
+			Vector3 toHand = hand - elbow;
+			toShoulder.Normalize();
+			toHand.Normalize();
+			const float wantedCos = std::clamp(
+				(upperLength * upperLength + lowerLength * lowerLength - reach * reach) / (2.0f * upperLength * lowerLength), -1.0f, 1.0f);
+			const float currentAngle = std::acos(std::clamp(toShoulder.Dot(toHand), -1.0f, 1.0f));
+			const float wantedAngle = std::acos(wantedCos);
+			// 曲げる軸は、今の「肩・肘・手」が作る面に垂直な向き（＝今の肘の曲がり方を保つ）。腕がまっすぐで決まらない時は、上向きとの外積で代える。
+			Vector3 bendAxis = toShoulder.Cross(toHand);
+			if (bendAxis.LengthSquared() <= 1.0e-8f) {
+				bendAxis = toShoulder.Cross(std::abs(toShoulder.y) < 0.9f ? Vector3::UnitY : Vector3::UnitX);
+			}
+			bendAxis.Normalize();
+			Matrix4x4 total = Matrix4x4::Identity;
+			if (std::abs(wantedAngle - currentAngle) > Epsilon) {
+				// 回す向きは実際に回して、肩から手までの距離がreachへ近い方を選ぶ。
+				const Matrix4x4 bend = Matrix4x4::CreateFromAxisAngle(bendAxis, wantedAngle - currentAngle);
+				const Matrix4x4 reversed = Matrix4x4::CreateFromAxisAngle(bendAxis, currentAngle - wantedAngle);
+				const float bendError = std::abs(Vector3::Distance(shoulder, elbow + Vector3::TransformNormal(hand - elbow, bend)) - reach);
+				const float reversedError = std::abs(Vector3::Distance(shoulder, elbow + Vector3::TransformNormal(hand - elbow, reversed)) - reach);
+				const Matrix4x4& chosen = bendError <= reversedError ? bend : reversed;
+				RotateSubtree(middleBone, elbow, chosen);
+				total = chosen;
+			}
+
+			// 手順2：腕全体を肩で回して、手を届かせる先の方向へ向ける。
+			Vector3 fromDirection = m_modelMatrices[static_cast<std::size_t>(endBone)].Translation() - shoulder;
+			Vector3 toDirection = goal - shoulder;
+			if (fromDirection.LengthSquared() > Epsilon * Epsilon && toDirection.LengthSquared() > Epsilon * Epsilon) {
+				fromDirection.Normalize();
+				toDirection.Normalize();
+				const Matrix4x4 swing = MakeRotationBetween(fromDirection, toDirection);
+				RotateSubtree(upperBone, shoulder, swing);
+				total = total * swing;
+			}
+
+			// 手順3：腕を回した分だけ手も回ってしまうので、手（と指）の向きを元へ戻す。回転の逆は転置。
+			RotateSubtree(endBone, m_modelMatrices[static_cast<std::size_t>(endBone)].Translation(), total.Transpose());
+
+			m_renderer->SetSkinMatrices(m_skinMatrices);
+		}
+
 		Quaternion Animator::MakeRotationKeepingModelOrientation(const Layer& layer, int bone) const
 		{
 			// 行ベクトルの流儀なので、モデルの座標での向き = 自分 × 親 × 親の親 …（回転だけを見る）。

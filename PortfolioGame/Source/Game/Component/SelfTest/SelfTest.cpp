@@ -566,7 +566,7 @@ namespace Game {
 				m_targets.Tranquilizer->RequestFire();
 			} });
 			// 手に持つ銃の見た目。主人公は北を向いて構える（撃たない）。鬼Bは起きたまま、離れた所に立たせる。
-			m_cases.push_back({ "構えると麻酔銃が手に出て前を向き、離すと消える。警備兵はライフルを持つ", CaseKind::WeaponModel, [this]() {
+			m_cases.push_back({ "構えると麻酔銃が手に出て前を向き、左手が添えられ、離すと消える。警備兵はライフルを両手で持つ", CaseKind::WeaponModel, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
 				PlacePlayer(ShooterPosition, false);
 				m_viewYaw = FaceForward;
@@ -1786,6 +1786,8 @@ namespace Game {
 				// 銃口の向きと体の前の向きの内積の下限（約25°以内）と、上下の傾きの上限。
 				constexpr float MinimumForwardDot = 0.9f;
 				constexpr float MaximumVerticalTilt = 0.35f;
+				// 左の手のひらと、銃の上の添える点の間の距離の上限（ワールドの長さ）。腕を曲げて届かせるので、届いていればほぼ0。
+				constexpr float MaximumSupportGap = 1.0f;
 				CharacterFigure* figure = m_targets.PlayerFigure;
 				if (!figure) {
 					FinishCase(false, "主人公の見た目（CharacterFigure）が無い");
@@ -1798,6 +1800,8 @@ namespace Game {
 					m_recordedDistance = direction.Dot(forward);
 					m_minimumDistance = direction.y;
 					m_startShotCount = figure->IsWeaponShown() ? 1u : 0u;
+					// 構えている間の、左手と銃の距離（添えていなければ負）。
+					m_recordedSide = figure->GetWeaponSupportGap();
 					m_targets.Tranquilizer->SetScriptedAim(false);
 					m_phase = 1;
 				}
@@ -1808,12 +1812,20 @@ namespace Game {
 					Engine::GameObject* guardObject = m_targets.Enemies[EnemyB].Body ? m_targets.Enemies[EnemyB].Body->GetOwner() : nullptr;
 					const CharacterFigure* guardFigure = guardObject ? guardObject->GetComponent<CharacterFigure>() : nullptr;
 					const bool guardHolds = guardFigure && guardFigure->IsWeaponShown();
+					// 左手が銃に届いているか（プレイヤーは構えていた間、警備兵は今）。離した後のプレイヤーは、添えていない（負）こと。
+					const float guardGap = guardFigure ? guardFigure->GetWeaponSupportGap() : -1.0f;
+					const bool playerSupports = m_recordedSide >= 0.0f && m_recordedSide <= MaximumSupportGap;
+					const bool guardSupports = guardGap >= 0.0f && guardGap <= MaximumSupportGap;
+					const bool releasedAfter = figure->GetWeaponSupportGap() < 0.0f;
 					FinishCase(shownWhileAiming && m_recordedDistance >= MinimumForwardDot &&
-						std::abs(m_minimumDistance) <= MaximumVerticalTilt && hiddenAfter && guardHolds,
+						std::abs(m_minimumDistance) <= MaximumVerticalTilt && hiddenAfter && guardHolds &&
+						playerSupports && guardSupports && releasedAfter,
 						std::string(shownWhileAiming ? "構えると銃が出た" : "構えても銃が出ない") +
 						Format("、銃口と体の前の向きの内積 %.2f（%.2f 以上で合格）、上下の傾き %.2f", m_recordedDistance, MinimumForwardDot, m_minimumDistance) +
 						(hiddenAfter ? "、離すと消えた" : "、離しても消えない") +
-						(guardHolds ? "、警備兵はライフルを持っている" : "、警備兵がライフルを持っていない"));
+						(guardHolds ? "、警備兵はライフルを持っている" : "、警備兵がライフルを持っていない") +
+						Format("、左手と銃の距離 プレイヤー %.2f・警備兵 %.2f（0〜%.1f で合格）", m_recordedSide, guardGap, MaximumSupportGap) +
+						(releasedAfter ? "、離すと左手も離れた" : "、離しても左手が添えられたまま"));
 				}
 				break;
 			}

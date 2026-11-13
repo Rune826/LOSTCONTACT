@@ -121,13 +121,16 @@ namespace Game {
 				Vector3 GripDegrees;
 				// いつも手に持つか（falseなら、構えている間だけ出す）。
 				bool AlwaysHeld;
+				// 左の手のひらを当てる、銃の上の点（銃のモデルの座標）と、左手の骨から見た手のひらの中心（人型のモデルの単位）。初期値。
+				Vector3 SupportGunPoint;
+				Vector3 SupportPalmOffset;
 			};
 			// プレイヤーの麻酔銃：サイレンサー付きのピストル。構えている間だけ右手に出す（企画書「見た目」）。
 			const WeaponSpec PlayerWeapon = {
-				"Assets/Weapons/TranquilizerPistol.obj", 9.5f, Vector3(0.0f, 9.0f, -3.0f), Vector3(11.0f, -178.0f, 93.0f), false };
+				"Assets/Weapons/TranquilizerPistol.obj", 9.5f, Vector3(-1.3f, 10.6f, -1.9f), Vector3(11.0f, -178.0f, 93.0f), false, Vector3(0.0f, -0.18f, 0.26f), Vector3(0.0f, 9.0f, -1.2f) };
 			// 警備兵のライフル：いつも持つ（見た目だけ。撃たない）。
 			const WeaponSpec GuardWeapon = {
-				"Assets/Weapons/GuardRifle.obj", 18.0f, Vector3(0.0f, 9.0f, -3.0f), Vector3(6.0f, -161.0f, 99.0f), true };
+				"Assets/Weapons/GuardRifle.obj", 18.0f, Vector3(0.45f, 9.0f, -1.8f), Vector3(6.0f, -161.0f, 99.0f), true, Vector3(1.6f, 0.77f, 0.0f), Vector3(0.0f, 9.5f, -1.2f) };
 
 			// 足元の丸い影の円盤（上向き、原点中心）。全員で1つのモデルを共有する。
 			std::shared_ptr<Engine::Resource::ModelResource> GetShadowDiscModel()
@@ -226,6 +229,7 @@ namespace Game {
 					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.y),
 					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.z)));
 				figure->SetWeaponAlwaysHeld(weaponSpec.AlwaysHeld);
+				figure->SetWeaponSupport(weaponSpec.SupportGunPoint, weaponSpec.SupportPalmOffset);
 				figure->SetBodyRadius(PlayerRadius);
 				return figure;
 			}

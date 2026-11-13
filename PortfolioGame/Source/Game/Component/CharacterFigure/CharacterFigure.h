@@ -63,6 +63,9 @@ namespace Game {
 				// 銃ごとの初期値は、組み立てる時にSetWeaponGripで渡す（プレイヤーの麻酔銃と、警備兵のライフルで違う）。
 				Engine::Vector3 WeaponOffset = Engine::Vector3(0.0f, 14.0f, 4.0f);
 				Engine::Vector3 WeaponEuler = Engine::Vector3::Zero;
+				// 左手を銃へ添える位置：左の手のひらを当てる銃の上の点（銃のモデルの座標）と、左手の骨から見た手のひらの中心（モデルの単位）。
+				Engine::Vector3 SupportGunPoint = Engine::Vector3::Zero;
+				Engine::Vector3 SupportPalmOffset = Engine::Vector3(0.0f, 8.0f, 0.0f);
 				// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数。
 				float CoverTurnSeconds = 0.2f;
 				// 再生の速さを決める速さは、1フレームごとの揺れを均す（この秒数でほぼ追いつく）。
@@ -97,6 +100,9 @@ namespace Game {
 			// 直前のLateUpdateでの、銃口が向いている向き（ワールド。長さ1）。銃を持たない・まだ決まっていない時はゼロ。
 			// 自己検証が、構えた銃が前を向いている事を確かめる（モーションや持ち方の値を変えた時に、向きが狂っていないか）。
 			Engine::Vector3 GetWeaponDirection() const noexcept;
+			// 直前のLateUpdateで、左の手のひらが、銃の上の添える点からどれだけ離れていたか（ワールドの長さ）。左手を添えていない間は負。
+			// 自己検証が、左手が銃へ届いている事を確かめる（銃・モーション・持ち方の値を変えた時に、手が銃から離れていないか）。
+			float GetWeaponSupportGap() const noexcept { return m_weaponSupportGap; }
 
 			// 直前のLateUpdateでの、頭の上の高さ（Transformの位置から、ワールド単位）。
 			float GetHeadTopHeight() const noexcept { return m_headTopHeight; }
@@ -125,6 +131,14 @@ namespace Game {
 			}
 			// 銃をいつも手に持つか。falseなら、構えている間だけ出す（プレイヤーの麻酔銃）。trueなら、姿が見えている間ずっと持つ（警備兵のライフル）。
 			void SetWeaponAlwaysHeld(bool alwaysHeld) noexcept { m_isWeaponAlwaysHeld = alwaysHeld; }
+			// 左手を銃へ添える位置の初期値。gunPointは、左の手のひらを当てる銃の上の点（銃のモデルの座標。銃口が+X、上が+Y）。
+			// palmOffsetは、左手の骨から見た手のひらの中心（人型のモデルの単位）。組み立てる時に渡す。渡さなければ、左手は添えない（モーションのまま）。
+			// 銃は右手の骨に付いているので、左手はモーションのままだと銃に合わない。左腕を曲げて、手のひらをこの点へ届かせる（Animator::ReachWithLimb）。
+			void SetWeaponSupport(const Engine::Vector3& gunPoint, const Engine::Vector3& palmOffset) noexcept {
+				m_tuning.SupportGunPoint = gunPoint;
+				m_tuning.SupportPalmOffset = palmOffset;
+				m_hasWeaponSupport = true;
+			}
 
 			// 混ぜる秒数・カバーの腰の深さ・麻酔銃の持ち方などを、プレイヤー・警備兵それぞれの調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
@@ -175,6 +189,10 @@ namespace Game {
 			float m_scale = 1.0f;			// モデルの単位 → ワールド単位
 			int m_headTopBone = -1;
 			int m_rightHandBone = -1;
+			// 左手を銃へ添えるために曲げる、左腕の骨（上腕・前腕・手）。
+			int m_leftArmBone = -1;
+			int m_leftForeArmBone = -1;
+			int m_leftHandBone = -1;
 			int m_upperLayer = -1;			// 上半身に構えを重ねるレイヤー
 			int m_coverLayer = -1;			// 全身にしゃがみ待機を重ねて腰を落とすレイヤー
 
@@ -189,6 +207,11 @@ namespace Game {
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ
 			Engine::Matrix4x4 m_weaponShape = Engine::Matrix4x4::Identity;
 			bool m_isWeaponAlwaysHeld = false;
+			bool m_hasWeaponSupport = false;
+			// 左手を銃へ添える度合い（0〜1）。銃を持っている間は1へ、持っていない間は0へ、一定の速さで近づける。
+			float m_support = 0.0f;
+			// 直前に測った、左の手のひらと、銃の上の添える点の間の距離（ワールドの長さ）。添えていない間は負。
+			float m_weaponSupportGap = -1.0f;
 			// 直前に決めた、銃口の向き（Transformから見た向き。長さ1）。
 			Engine::Vector3 m_weaponLocalDirection = Engine::Vector3::Zero;
 			Engine::Vector3 m_previousPosition = Engine::Vector3::Zero;

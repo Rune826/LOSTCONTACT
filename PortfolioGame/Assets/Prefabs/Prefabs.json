@@ -29,7 +29,7 @@
 				"maxVerticalDeltaTime": 0.033333335
 			},
 			"PlayerCover": { "reach": 10.0, "pushSeconds": 0.2, "maxAngle": 50.0, "sideSpeed": 60.0, "edgeMargin": 5.0, "leanDistance": 20.0, "leanSeconds": 0.15, "cornerSpeed": 180.0 },
-			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08, "weaponOffset": [0.0, 9.0, -3.0], "weaponPitch": 11.0, "weaponYaw": -178.0, "weaponRoll": 93.0 },
+			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08, "weaponOffset": [-1.3, 10.6, -1.9], "weaponPitch": 11.0, "weaponYaw": -178.0, "weaponRoll": 93.0 },
 			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.5, "runStepVolume": 1.0 },
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},
@@ -81,7 +81,7 @@
 				"wakeSuspicion": 0.5
 			},
 			"EnemyAwarenessHud": { "gaugeHeight": 110.0 },
-			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08, "weaponOffset": [0.0, 9.0, -3.0], "weaponPitch": 6.0, "weaponYaw": -161.0, "weaponRoll": 99.0 }
+			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08, "weaponOffset": [0.45, 9.0, -1.8], "weaponPitch": 6.0, "weaponYaw": -161.0, "weaponRoll": 99.0 }
 		},
 		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } },
 		"Lamp": {
