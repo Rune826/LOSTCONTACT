@@ -194,7 +194,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 
 - **役割**: 同じ `GameObject` の `SkinnedModelRenderer` へ、アニメーションクリップから作った姿勢を毎フレーム渡す。位置は動かさない。
 - **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone, keepModelOrientation = false)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
-  `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `GetClip` / `GetNormalizedTime` / `IsFinished` /
+  `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `SetTime(seconds, layer = 0)`（再生位置を秒で決める。繰り返すクリップは 0〜長さへ折り返す。
+  別のレイヤーの再生位置に合わせる時に使う）/ `GetClip` / `GetNormalizedTime` / `IsFinished` /
   `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()` / `ReachWithLimb(upperBone, middleBone, endBone, target, weight)`
 - **`PlayOptions`**: `FadeSeconds`（既定 0.1。0 なら即座）/ `Loop`（既定 true）/ `Speed`（既定 1）/
   `KeepPhase`（前のクリップと同じ割合の位置から始める。歩き→走りで出ている足の左右を合わせる）/ `Restart`（同じクリップでも頭から）

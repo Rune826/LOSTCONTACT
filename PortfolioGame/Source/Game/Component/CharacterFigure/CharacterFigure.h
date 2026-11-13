@@ -62,6 +62,9 @@ namespace Game {
 				// 高い壁のカバーで、壁に沿って動いている間（と、背中を付けるモーションが無い時）に腰を落とす深さ。
 				// 立ちのモーションへ、しゃがみ待機をこの割合で混ぜる。
 				float CoverCrouchDepth = 0.3f;
+				// しゃがんでいる間（と、高い壁で腰を落としている間）に、両腕を素手の待機・歩きの腕で上書きする度合い（0〜1）。
+				// しゃがみのモーションはライフルを両手で持つ腕なので、プレイヤーが銃を持っていない時に合わせる。0ならモーションのまま。
+				float CrouchBareArms = 1.0f;
 				// 右手の骨から見た、手に持つ銃（グリップの中心）の位置（モデルの単位）と向き（ラジアン）。
 				// 銃ごとの初期値は、組み立てる時にSetWeaponGripで渡す（プレイヤーの麻酔銃と、警備兵のライフルで違う）。
 				Engine::Vector3 WeaponOffset = Engine::Vector3(0.0f, 14.0f, 4.0f);
@@ -182,6 +185,12 @@ namespace Game {
 			bool IsPreviewingAim() const noexcept;
 			// 待機・しゃがみ待機の姿勢の、体の前後の広がりを測る（Initで1回。モーションを即座に切り替えるので、再生中には呼ばない）。
 			void MeasureCoverExtents();
+			// 歩きのクリップで、左足が一番前へ出る時刻（再生位置の割合 0〜1）を測る（Initで1回）。測れなければ0。
+			// しゃがみ歩きの脚に、歩きの腕の振りを合わせる時に、2つのクリップの足の運びをそろえるのに使う。
+			float MeasureStridePhase(const Clip& clip);
+			// 素手の腕のレイヤーへ、今の全身のモーションに合った腕のモーションを再生させる。
+			// baseClipは今の全身のモーション、fadeSecondsはその切り替えの秒数、baseSpeedはその再生の速さ。
+			void UpdateBareArms(const Clip& baseClip, bool isMoving, float fadeSeconds, float baseSpeed);
 			Engine::Matrix4x4 MakeModelOffset() const noexcept;
 
 			Engine::Component::SkinnedModelRenderer* m_model = nullptr;	// 同じGameObjectが所有する。
@@ -202,10 +211,16 @@ namespace Game {
 			int m_leftHandBone = -1;
 			int m_upperLayer = -1;			// 上半身に構えを重ねるレイヤー
 			int m_coverLayer = -1;			// 全身にしゃがみ待機を重ねて腰を落とすレイヤー
+			int m_leftArmLayer = -1;		// しゃがみの腕を素手の腕で上書きするレイヤー（左右の肩から先）
+			int m_rightArmLayer = -1;
+			// 歩き・しゃがみ歩きで、左足が一番前へ出る時刻（再生位置の割合）。
+			float m_walkStridePhase = 0.0f;
+			float m_crouchWalkStridePhase = 0.0f;
 
 			// 重ねる度合い（0〜1）。目標へ一定の速さで近づけて、切り替えを滑らかにする。
 			float m_aim = 0.0f;
 			float m_cover = 0.0f;
+			float m_bareArms = 0.0f;
 			// 見た目の体をTransformの向きから回している角度（ラジアン）。背中を壁に付ける時に、壁と反対を向ける。
 			// 「背中を付けている度合い × Transformの向きから壁の外向きまでの角度」で毎フレーム決める。
 			float m_coverYaw = 0.0f;

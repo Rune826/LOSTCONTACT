@@ -167,6 +167,28 @@ namespace Engine {
 			}
 		}
 
+		void Animator::SetTime(float seconds, int layer) noexcept
+		{
+			if (!IsValidLayer(layer) || !m_layers[layer].Clip || !std::isfinite(seconds)) {
+				return;
+			}
+			Layer& target = m_layers[layer];
+			const float duration = target.Clip->GetDuration();
+			if (duration <= 0.0f) {
+				target.Time = 0.0f;
+			}
+			else if (target.Loop) {
+				target.Time = std::fmod(seconds, duration);
+				if (target.Time < 0.0f) {
+					target.Time += duration;
+				}
+			}
+			else {
+				target.Time = std::clamp(seconds, 0.0f, duration);
+			}
+			target.IsFinished = !target.Loop && duration > 0.0f && target.Time >= duration;
+		}
+
 		const std::shared_ptr<Resource::AnimationClipResource>& Animator::GetClip(int layer) const noexcept
 		{
 			static const std::shared_ptr<Resource::AnimationClipResource> noClip;

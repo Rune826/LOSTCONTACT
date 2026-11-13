@@ -30,6 +30,13 @@ namespace Game {
 			constexpr const char* LeftForeArmBone = "mixamorig:LeftForeArm";
 			constexpr const char* LeftHandBone = "mixamorig:LeftHand";
 			constexpr const char* UpperBodyBone = "mixamorig:Spine";
+			// 腕（肩から先）の付け根と、足の運びを測る足。
+			constexpr const char* LeftShoulderBone = "mixamorig:LeftShoulder";
+			constexpr const char* RightShoulderBone = "mixamorig:RightShoulder";
+			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";
+			constexpr const char* RightFootBone = "mixamorig:RightFoot";
+			// 歩きの足の運びを測る時に、1周を何か所で見るか。
+			constexpr int StridePhaseSamples = 64;
 
 			// これより速く動いていれば歩いているとみなす（units/s）。押し合いでわずかに動いた時は歩かない。
 			constexpr float MovingSpeedThreshold = 8.0f;
@@ -109,13 +116,21 @@ namespace Game {
 			m_scale = idleHeadTop > 0.0f ? m_height / idleHeadTop : 1.0f;
 			m_model->SetModelOffset(MakeModelOffset());
 
-			MeasureCoverExtents();
-
-			// レイヤーは後に足した物が上に重なる。腰を落とす混ぜ込み（全身）の上に、構え（上半身）を重ねる。
+			// レイヤーは後に足した物が上に重なる。腰を落とす混ぜ込み（全身）の上に素手の腕を、その上に構え（上半身）を重ねる。
 			if (m_clips.CrouchIdle) {
 				m_coverLayer = m_animator->AddLayer(m_model->GetModel()->GetBones().front().Name);
 				if (m_coverLayer >= 0) {
 					m_animator->Play(m_clips.CrouchIdle, immediate, m_coverLayer);
+				}
+			}
+			// しゃがみのモーションはライフルを両手で持つ腕なので、しゃがむ人型には、両肩から先を素手の腕で上書きするレイヤーを足す。
+			if (m_clips.CrouchIdle || m_clips.CrouchWalk) {
+				m_leftArmLayer = m_animator->AddLayer(LeftShoulderBone);
+				m_rightArmLayer = m_animator->AddLayer(RightShoulderBone);
+				for (const int layer : { m_leftArmLayer, m_rightArmLayer }) {
+					if (layer >= 0) {
+						m_animator->Play(m_clips.Idle, immediate, layer);
+					}
 				}
 			}
 			if (m_clips.Aim) {
@@ -126,6 +141,10 @@ namespace Game {
 					m_animator->Play(m_clips.Aim, immediate, m_upperLayer);
 				}
 			}
+
+			MeasureCoverExtents();
+			m_walkStridePhase = MeasureStridePhase(m_clips.Walk);
+			m_crouchWalkStridePhase = MeasureStridePhase(m_clips.CrouchWalk);
 
 			// 生成直後の1フレーム目から、立って待機している姿勢で描く。
 			m_animator->Play(m_clips.Idle, immediate);
@@ -210,6 +229,14 @@ namespace Game {
 			}
 			m_animator->Play(baseClip, options);
 
+			// しゃがんでいる間（高い壁で腰を落としている間も）は、ライフルを持つ腕を素手の腕で上書きする。
+			// 背中を壁に付けた姿勢・眠りは、そのモーションの腕のまま。構えは、この上に上半身ごと重なる。
+			const bool wantsBareArms =
+				(targets.IsCrouching || targets.Cover > 0.0f) && !isCoverPose && !targets.IsSleeping && baseClip != m_clips.Run;
+			m_bareArms = Approach(m_bareArms, wantsBareArms ? 1.0f : 0.0f,
+				deltaTime / (std::max)(options.FadeSeconds, 0.001f));
+			UpdateBareArms(baseClip, isLocomotion, options.FadeSeconds, options.Speed);
+
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
 			UpdateCoverYaw(isCoverPose, turnSeconds, deltaTime);
@@ -287,6 +314,9 @@ namespace Game {
 				m_animator->SetLayerWeight(
 					m_coverLayer, Engine::Easing::SmoothStep(m_cover) * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
 			}
+			const float bareArms = Engine::Easing::SmoothStep(m_bareArms) * std::clamp(m_tuning.CrouchBareArms, 0.0f, 1.0f);
+			m_animator->SetLayerWeight(m_leftArmLayer, bareArms);
+			m_animator->SetLayerWeight(m_rightArmLayer, bareArms);
 			if (m_upperLayer >= 0) {
 				m_animator->SetLayerWeight(m_upperLayer, m_aim);
 			}
@@ -503,7 +533,13 @@ namespace Game {
 			};
 			// 進む向きを向いて立つ・しゃがむ姿勢は、体の前が進む向き。
 			m_standExtent = measure(m_clips.Idle, ModelForward);
+			// しゃがみ待機は、遊んでいる時と同じく、腕を素手の待機の腕で上書きした姿勢で測る。
+			const float bareArms = std::clamp(m_tuning.CrouchBareArms, 0.0f, 1.0f);
+			m_animator->SetLayerWeight(m_leftArmLayer, bareArms);
+			m_animator->SetLayerWeight(m_rightArmLayer, bareArms);
 			m_crouchExtent = m_clips.CrouchIdle ? measure(m_clips.CrouchIdle, ModelForward) : m_standExtent;
+			m_animator->SetLayerWeight(m_leftArmLayer, 0.0f);
+			m_animator->SetLayerWeight(m_rightArmLayer, 0.0f);
 			// 背中を壁に付けた姿勢は、顔を向けた側（右を向くモーションなら体の右）が進む向き。
 			// 左右のモーションは鏡写しなので、ある方を1つ測れば足りる。
 			if (m_clips.CoverStandRight) {
@@ -527,6 +563,67 @@ namespace Game {
 			}
 			if (m_hasCoverCrouchExtent) {
 				m_coverCrouchBackDepth = measureBackDepth();
+			}
+		}
+
+		float CharacterFigure::MeasureStridePhase(const Clip& clip)
+		{
+			const int leftFoot = m_animator->FindBone(LeftFootBone);
+			const int rightFoot = m_animator->FindBone(RightFootBone);
+			if (!clip || clip->GetDuration() <= 0.0f || leftFoot < 0 || rightFoot < 0) {
+				return 0.0f;
+			}
+			// 確かめ用の再生で、クリップの姿勢だけを作り、左足が右足よりどれだけ前にあるかを1周ぶん見る。
+			const float duration = clip->GetDuration();
+			m_animator->BeginPreview(clip);
+			float bestLead = -1.0e30f;
+			float bestPhase = 0.0f;
+			for (int sample = 0; sample < StridePhaseSamples; ++sample) {
+				const float phase = static_cast<float>(sample) / static_cast<float>(StridePhaseSamples);
+				m_animator->SetPreviewTime(phase * duration);
+				const Engine::Vector3 left = m_animator->GetBoneModelMatrix(leftFoot).Translation();
+				const Engine::Vector3 right = m_animator->GetBoneModelMatrix(rightFoot).Translation();
+				const float lead = (left - right).Dot(ModelForward);
+				if (lead > bestLead) {
+					bestLead = lead;
+					bestPhase = phase;
+				}
+			}
+			m_animator->EndPreview();
+			return bestPhase;
+		}
+
+		void CharacterFigure::UpdateBareArms(const Clip& baseClip, bool isMoving, float fadeSeconds, float baseSpeed)
+		{
+			if (m_leftArmLayer < 0 && m_rightArmLayer < 0) {
+				return;
+			}
+			// 歩いている間は素手の歩きの腕を振り、止まっている間は素手の待機の腕にする。
+			const bool swingsArms = isMoving && m_clips.Walk && baseClip &&
+				(baseClip == m_clips.CrouchWalk || baseClip == m_clips.Walk);
+			Animator::PlayOptions options;
+			options.FadeSeconds = fadeSeconds;
+			float armsTime = 0.0f;
+			if (swingsArms) {
+				// 脚と同じ足の運びで腕を振る（左足が前の時に右腕が前）。全身のモーションの再生位置から、
+				// 「左足が一番前の時刻」をそろえて歩きの再生位置を決め、同じ周期になる速さで進める。
+				const float walkDuration = m_clips.Walk->GetDuration();
+				const float baseDuration = baseClip->GetDuration();
+				const float basePhase = baseClip == m_clips.Walk ? m_walkStridePhase : m_crouchWalkStridePhase;
+				float phase = m_animator->GetNormalizedTime(0) - basePhase + m_walkStridePhase;
+				phase -= std::floor(phase);
+				armsTime = phase * walkDuration;
+				options.Speed = baseDuration > 0.0f ? baseSpeed * walkDuration / baseDuration : 1.0f;
+			}
+			const Clip& armsClip = swingsArms ? m_clips.Walk : m_clips.Idle;
+			for (const int layer : { m_leftArmLayer, m_rightArmLayer }) {
+				if (layer < 0) {
+					continue;
+				}
+				m_animator->Play(armsClip, options, layer);
+				if (swingsArms) {
+					m_animator->SetTime(armsTime, layer);
+				}
 			}
 		}
 
@@ -557,6 +654,10 @@ namespace Game {
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
 			visitor.Float("coverBlendSeconds", "カバーでモーションを混ぜる秒数", m_tuning.CoverBlendSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("coverCrouchDepth", "カバーの腰の深さ", m_tuning.CoverCrouchDepth, { 0.0f, 1.0f, "%.2f" });
+			// しゃがむ人型（プレイヤー）だけ出す。
+			if (m_clips.CrouchIdle || m_clips.CrouchWalk) {
+				visitor.Float("crouchBareArms", "しゃがみの腕を素手にする度合い", m_tuning.CrouchBareArms, { 0.0f, 1.0f, "%.2f" });
+			}
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
 			// 銃を持つ人型だけ、持ち方を出す（プレイヤーは麻酔銃、警備兵はライフル）。

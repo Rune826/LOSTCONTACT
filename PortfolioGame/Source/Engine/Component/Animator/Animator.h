@@ -61,6 +61,9 @@ namespace Engine {
 				const PlayOptions& options = {},
 				int layer = 0);
 			void SetSpeed(float speed, int layer = 0) noexcept;
+			// 再生位置を秒で決める（繰り返すクリップは0〜長さへ折り返し、繰り返さないクリップは0〜長さに収める）。
+			// 別のレイヤーの再生位置に合わせる時に使う（しゃがみ歩きの脚に、歩きの腕の振りを合わせる、など）。
+			void SetTime(float seconds, int layer = 0) noexcept;
 
 			const std::shared_ptr<Resource::AnimationClipResource>& GetClip(int layer = 0) const noexcept;
 			// 再生位置の割合（0〜1）。クリップが無ければ0。
