@@ -1,6 +1,7 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`）
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、
+「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`）
 
 Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -223,7 +224,7 @@ flowchart LR
 ## ModelManager（`Source/Engine/Manager/ModelManager/` — 58 / 132 行）
 
 - **役割**: 正規化済みファイルパスをキーに `ModelResource` をキャッシュし、
-  同一モデルの Assimp 再読み込みと GPU バッファ再作成を防ぐ。
+  同一モデルのファイルの再読み込みと GPU バッファ再作成を防ぐ。
 - **公開 API**
   - `static ModelManager& Instance()`
   - `std::shared_ptr<Resource::ModelResource> Load(const std::filesystem::path&)`
@@ -252,7 +253,7 @@ flowchart LR
      （**ソリューション直下から起動した場合の救済**）
   3. どちらも無ければ `absolute(filePath).lexically_normal()`（`Get` / `Unload` とキーを一致させるため）
 - **重複回避は 2 段**（`ModelManager.cpp:45-62`）
-  1. `Load()` 冒頭、**ロード前パス**のキーで検索。ヒットしたら即 return（Assimp と GPU 生成をスキップ）
+  1. `Load()` 冒頭、**ロード前パス**のキーで検索。ヒットしたら即 return（ファイルの読み込みと GPU 生成をスキップ）
   2. `ModelResource::Load()` 成功後、**Resource が解決した実在パス** `model->GetFilePath()` から
      `resolvedKey` を作り直して再検索。ヒットすれば新規 Resource を捨てて既存を返す
 - **`Unload` は `erase` のみ。** 利用側が `shared_ptr` を持っていれば GPU リソースは延命される
@@ -412,13 +413,13 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 | Resource | ラップする DX11 オブジェクト | ローダ | 管理する Manager | コピー |
 | --- | --- | --- | --- | --- |
-| `ModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと | **Assimp 5.2.5** | `ModelManager` | 削除 |
-| `SkinnedModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと + 材質ごとの `TextureResource`（共有） | **Assimp 5.2.5** | `AnimationManager` | 削除 |
-| `AnimationClipResource` | **なし（CPU のみ）** | **Assimp 5.2.5** | `AnimationManager` | 削除 |
+| `ModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと | **自前形式 `.pgmdl`**（変換ツールが Assimp 5.2.5 で FBX・OBJ から作る） | `ModelManager` | 削除 |
+| `SkinnedModelResource` | `ID3D11Buffer` × 2（VB / IB）をメッシュごと + 材質ごとの `TextureResource`（共有） | **自前形式 `.pgskn`**（同上） | `AnimationManager` | 削除 |
+| `AnimationClipResource` | **なし（CPU のみ）** | **自前形式 `.pganm`**（同上） | `AnimationManager` | 削除 |
 | `ShaderResource` | `ID3D11VertexShader` / `ID3D11PixelShader` / `ID3D11InputLayout` | **`D3DCompile`（ランタイム）** | `ShaderManager` | 削除 |
 | `TextureResource` | `ID3D11Resource` / `ID3D11ShaderResourceView` | **DirectXTK の WIC / DDS ローダ** | `TextureManager` | 削除 |
 | `EffectResource` | DX11オブジェクトを直接所有せず、`TextureResource`を`shared_ptr`で共有 | **バージョン付きJSON + `TextureManager`** | `EffectManager` | 削除 |
-| `MaterialResource` | **なし（CPU のみ）** | Assimp から `ModelResource` が構築 | どの Manager も持たない | **可能** |
+| `MaterialResource` | **なし（CPU のみ）** | 変換後のファイルの材質から `ModelResource` が構築 | どの Manager も持たない | **可能** |
 | `SoundResource` | **なし（CPU のみ。XAudio2 は再生中に波形を直接読む）** | **自前の RIFF / WAV（PCM）パーサ** | `AudioManager` | 可能（既定） |
 
 ## EffectResource（`Source/Engine/Resource/Effect/` — 109 / 239 行）
@@ -474,15 +475,82 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## ModelResource（`Source/Engine/Resource/Model/` — 96 / 366 行）
+## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 374 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 3 ファイル 950 行）
 
-- **役割**: Assimp で静的モデルを読み込み、描画用 GPU バッファ（VB / IB）・マテリアル配列・
+モデル・骨で動かすモデル・モーションは、**ゲームが Assimp を呼ばずに読める形へ、先に変換しておく**。
+以前は起動のたびに Assimp で FBX・OBJ を解析していた（Release で約 0.36 秒、Debug で約 2.0 秒。→ [最適化資料](../最適化資料_記録.md)）。
+
+| 役割 | 場所 | Assimp |
+| --- | --- | --- |
+| 変換ツール（書く側） | `Tools/AssetConverter/`（別プロジェクトのコンソール exe。`x64/<構成>/Tools/` へ出る） | **使う**（ここだけ） |
+| ファイルの並びの決まり | `AssetBinaryFormat.h`（ツールとゲームの両方が include。標準ライブラリだけに頼る） | 使わない |
+| ゲームが開く時の共通の手順 | `AssetBinaryLoader.h/.cpp`（`OpenConvertedAsset`） | 使わない |
+| 中身を Resource へ入れる | `ModelResource::Load` / `SkinnedModelResource::Load` / `AnimationClipResource::Load` | 使わない |
+
+- **ファイルの名前**: 元のファイルの名前に拡張子を足す。呼び出し側が渡すパスは今までどおり元のファイル（`…/AlienSoldier.fbx`）で、
+  読み込みの中で足した名前を開く。
+
+  | 種類 | 拡張子 | 識別子 | いつ作るか（変換ツール） |
+  | --- | --- | --- | --- |
+  | 静的モデル | `.pgmdl` | `PGMD` | メッシュがあれば必ず（骨つきの小物を、動かさずに置く事があるため。収納箱・換気扇がそう） |
+  | 骨で動かすモデル | `.pgskn` | `PGSK` | メッシュに骨があれば |
+  | モーション | `.pganm` | `PGAN` | 骨の動きのあるアニメーションがあれば（最初の 1 本） |
+
+- **共通のヘッダー**（`FileHeader`、32 バイト）: 識別子 / 版（`FormatVersion`。今は 1）/ ファイル全体の大きさ / 変換した時の元ファイルの大きさと更新日時。
+  OBJ は、同じ名前の `.mtl` の大きさと日時も合わせて数える（材質だけ書き替えた時も古いと分かる）。
+- **中身の並び**（数値はリトルエンディアン、文字列は「長さ `uint32_t` + 中身」）:
+  - `.pgmdl`: 材質の数 →［`MaterialRecord` 72 バイト・色の画像の文字列］→ メッシュの数 →［`MeshRecord` 16 バイト・頂点 32 バイト × 数・インデックス `uint32_t` × 数］→ `BoundsRecord`
+  - `.pgskn`: 骨の数 →［`BoneRecord` 108 バイト・骨の名前］→ 材質 → メッシュ（頂点は 64 バイト）→ `BoundsRecord`
+  - `.pganm`: `ClipRecord`（長さ・取り除いた進む量）・進むぶんを取り除いた骨の名前 → トラックの数 →［骨の名前・位置 / 回転 / 拡大率それぞれ「キーの数・時刻・値」］
+- **頂点は GPU へ渡す並びのまま入っている。** `StaticVertexRecord` / `SkinnedVertexRecord` は `ModelVertex` / `SkinnedVertex` と同じ大きさ・同じ並び
+  （`ModelResource.cpp` / `SkinnedModelResource.cpp` の `static_assert` で確かめる）。ゲームは読んだ中身を写さずに `CreateBuffer` へ渡す。
+- **材質は「ファイルに書かれていた値だけ」を旗つきで持つ**（`MaterialFlags`）。書かれていない値は、ゲーム側の `MaterialResource` の既定値のまま。
+  色の画像は、モデルファイルに書かれていた文字列をそのまま持ち、**実際のファイルはゲームが読み込む時に探す**（`Engine::FindTextureFile`。画像を後から差し替えられる）。
+- **`BinaryWriter`**: バイト列をためて、`Save` で別の名前（`.tmp`）へ書いてから名前を変える（書いている途中で止まっても、半端なファイルを読ませない）。
+- **`BinaryReader`**: ファイル全体を 1 回で読み、ヘッダーを確かめる（`OpenResult`: `Ok` / `CannotOpen` / `Broken` / `VersionMismatch`）。
+  `Read` / `ReadArray` / `ReadString` / `ReadBlock` は、**中身が足りなければ false を返す**（壊れたファイルで落ちない。`ReadArray` は確保の前に大きさを確かめる）。
+  `ReadBlock` は読んだ中身そのものを指すポインターを返す（頂点・インデックス用。写しを作らない）。
+- **`OpenConvertedAsset`**（ゲーム側）: 実行フォルダ → `PortfolioGame/` の順に変換後のファイルを探して開く。失敗の理由を直し方つきで返す。
+
+  | 状態 | エラー文 |
+  | --- | --- |
+  | 元のファイルも変換後のファイルも無い | `モデルファイルが見つかりません: …` |
+  | 変換後のファイルだけ無い | `変換後のファイルがありません（ソリューションをビルドするか、AssetConverter で変換してください）: …` |
+  | 版が違う | `変換後のファイルの形式の版が違います（ソリューションをビルドして、変換し直してください）: …` |
+  | 短すぎる・種類が違う・途中で切れている・中身が足りない | `変換後のファイルが壊れています（消してから、ソリューションをビルドして変換し直してください）: …` |
+
+  元のファイルが残っていて、大きさか日時が変換した時と違えば、**警告を出して読み続ける**
+  （素材だけ差し替えてビルドし忘れた時に気づくため。配った先に元のファイルが無ければ、何も確かめない）。
+
+### 変換ツール（`Tools/AssetConverter/` — `main.cpp` 211 行・`AssimpImport.h/.cpp` 30 / 709 行）
+
+- **使い方**: `AssetConverter <Assets のフォルダ> [--force]`。フォルダの下の `.fbx` / `.obj` を名前の順に全部たどる。
+- **変換するかの判断**（`IsUpToDate`）: 変換後のファイルの先頭 32 バイトだけを読み、「今の版で、今の元ファイルから作った物」が 1 つ以上あって、
+  古い物が 1 つも無ければ飛ばす。全部が変換済みの時は約 30 ms（214 ファイル）。全部を変換すると約 1.5〜2 秒。
+- **Assimp の呼び方は、以前ゲームが起動時に行っていた物と同じ**（フラグ・値を取り出す順・計算を、3 つの `Load` から移した）。
+  変える時は、見た目・動きが変わるので `FormatVersion` を上げて全部変換し直す。
+- **1 つの元ファイルにつき**: まず頂点を加工せずに読んで中身を調べ（この読み方がモーションの読み方と同じなので、アニメーションがあればそのまま書く）、
+  メッシュがあれば静的モデルとして読み直し、骨があれば骨で動かすモデルとしても読み直す。今回書かなかった種類の古いファイルは消す。OBJ は調べずに静的モデルだけ。
+- **終了コード**: 1 つでも失敗したら 1（ビルドが止まる）。出力は、コンソールへはそのまま、ビルドの出力へはコンソールの文字コードへ直して出す。
+- **ビルドへの組み込み**: `PortfolioGame.slnx` でゲームより先にビルドし、ゲームのビルド後の処理が、`Assets` を実行フォルダへ写す前に
+  `$(OutDir)Tools\AssetConverter.exe "$(ProjectDir)Assets"` を呼ぶ（→ [01](01_プロジェクト概要.md)）。変換後のファイルは生成物なので `.gitignore` で外す。
+- **Debug でも Release 版の Assimp（`assimp-vc143-mt`）を使う。** Debug 版と Release 版の Assimp は、同じ FBX から少し違う結果を返す
+  （頂点のまとめ方とインデックスの並びが、64 ファイル中 6 ファイルで違った）。どちらの構成で変換しても同じバイト列になるようにそろえた（比べて確認済み）。
+  DLL の境界を越えるのは C の型だけ（`Assimp::Importer` の `std::string` を受ける関数は inline）。
+- **注意**: 素材だけを差し替えて、コードを変えずに Visual Studio で実行すると、ビルドが走らず変換されない事がある（上の警告で気づける）。
+  その時はソリューションをビルドし直すか、`AssetConverter` を直接実行する。
+
+---
+
+## ModelResource（`Source/Engine/Resource/Model/` — 103 / 326 行）
+
+- **役割**: 変換後のファイル（`.pgmdl`）から静的モデルを読み込み、描画用 GPU バッファ（VB / IB）・マテリアル配列・
   ローカル境界を保持する。GameObject の位置・透明度・テクスチャなど個体の状態は持たない。
   `CreateFromMeshData(name, vertices, indices)` は、プログラムで作った三角形リストから既定マテリアル 1 つのモデルを作る
   （インデックスが頂点数を超える・3 の倍数でない時は失敗）。GPU バッファの作成はファイルからの読み込みと同じ `AddMesh` を通る。
 - **材質ごとの色の画像**（`GetDiffuseTexture(materialIndex)`）: モデルファイルの材質が色の画像を指していて、
   モデルと同じフォルダの `Textures/`（無ければモデルと同じフォルダ）に同じファイル名の画像があれば、`TextureManager` で読み込んで材質ごとに持つ
-  （探し方はスキンモデルと同じ `AssimpConvert::FindTextureFile`。ファイルに書かれたパスは作った環境の物なので、ファイル名だけを使う）。
+  （探し方はスキンモデルと同じ `Engine::FindTextureFile`（`Utility/ResourcePath`）。ファイルに書かれたパスは作った環境の物なので、ファイル名だけを使う）。
   見つからない材質は `nullptr` で、知らせない（画像を同梱していないモデルもある）。材質の拡散色は変えない。
   部品ごとに違う画像を貼ったモデル（SF のモジュールキットは 1 つの部品に 2〜3 枚）のために足した。
 - **データ構造**
@@ -502,8 +570,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   struct ModelBounds { Vector3 Min, Max, Center, Size; };  // .h:33-38  Transform 適用前のローカル境界
   ```
 
-  1 つの `aiMesh` が 1 つの `ModelMesh`。両バッファは `D3D11_USAGE_IMMUTABLE`
-  （`ModelResource.cpp:180, 197`）で、作成後 CPU から書き換えない。
+  モデルファイルのメッシュ 1 つが 1 つの `ModelMesh`。両バッファは `D3D11_USAGE_IMMUTABLE`（`AddMesh`）で、作成後 CPU から書き換えない。
+  `AddMesh` は頂点・インデックスをポインターと数で受け取る（変換後のファイルから読んだ中身を、写さずに渡すため）。
 - **公開 API**
   - `bool Load(const std::filesystem::path&)` / `void Unload() noexcept`
   - `bool IsLoaded() const noexcept`（= `!m_meshes.empty()`）
@@ -520,7 +588,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `NORMAL` | `DXGI_FORMAT_R32G32B32_FLOAT` | 12 |
   | `TEXCOORD` | `DXGI_FORMAT_R32G32_FLOAT` | 24 |
 
-- **Assimp のインポートフラグ**（`ModelResource.cpp:63-69`）
+- **変換の時の Assimp のインポートフラグ**（`Tools/AssetConverter/AssimpImport.cpp` の `ConvertStaticModel`。以前は `ModelResource::Load` にあった）
 
   ```cpp
   aiProcess_Triangulate | aiProcess_GenSmoothNormals |
@@ -528,27 +596,24 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   aiProcess_PreTransformVertices | aiProcess_ConvertToLeftHanded
   ```
 
-  - `aiProcess_PreTransformVertices` でノード階層の変換を頂点へ焼き込む
-    （アニメーションなしの静的モデル前提、`ModelResource.cpp:71-72`）
+  - `aiProcess_PreTransformVertices` でノード階層の変換を頂点へ焼き込む（アニメーションなしの静的モデル前提）
   - `aiProcess_ConvertToLeftHanded` で D3D の左手系へ変換
-- **マテリアル抽出**（`ModelResource.cpp:81-115`）: `aiGetMaterialColor` で
-  `AI_MATKEY_COLOR_AMBIENT` / `_DIFFUSE` / `_SPECULAR` / `_EMISSIVE`、
-  `aiGetMaterialFloatArray` で `AI_MATKEY_SHININESS`。
-  マテリアルが 0 件なら既定 `MaterialResource` を 1 つ挿入する。
-  **テクスチャパスは Assimp から読み取らない**（テクスチャは `TextureRenderer` が別途指定する方針）。
-- **Load の検証とエラー文**
+- **マテリアル**: 変換ツールが `aiGetMaterialColor` で `AI_MATKEY_COLOR_AMBIENT` / `_DIFFUSE` / `_SPECULAR` / `_EMISSIVE`、
+  `aiGetMaterialFloatArray` で `AI_MATKEY_SHININESS`、`GetTexture(aiTextureType_DIFFUSE)` で色の画像のパスを取り、**取れた物だけ**旗を立てて書く。
+  ゲームは、旗の立っている値だけを既定の `MaterialResource` へ上書きする。マテリアルが 0 件のモデルは、既定の 1 つが書かれている。
+- **Load の流れ**
   1. `Unload()` で状態をリセット
   2. `Renderer::GetDevice()` が null → `"Rendererの初期化前にモデルを読み込もうとしました。"`
-  3. パスフォールバック（存在せず相対なら `current_path()/"PortfolioGame"/path`）
-  4. 不在 → `"モデルファイルが見つかりません: " + path`
-  5. Assimp 失敗 → `"Assimpでモデルを読み込めませんでした: " + importer.GetErrorString()`
-  6. 三角形以外の面（`face.mNumIndices != 3`）はスキップ
-  7. GPU バッファに収まらないサイズ → `"モデルデータが空、またはGPUバッファへ収まらない大きさです。"`
-  8. `m_meshes.empty()` → `"描画できるメッシュがモデル内にありません。"`
-  9. 頂点が 1 つも無い → `"モデル境界を作成できる頂点がありません。"`
-- **境界の確定**（`ModelResource.cpp:232-236`）: 全メッシュ全頂点の min / max から
-  `Min` / `Max` を求め、`Center = (Min + Max) * 0.5`、`Size = Max - Min`。
-  **Collider の自動フィットで使うため**（`ModelResource.cpp:231`）。
+  3. `OpenConvertedAsset`（上の節）で `<パス>.pgmdl` を丸ごと読む。失敗はその節の表のエラー文
+  4. `m_filePath` へ**元のファイル（FBX・OBJ）のパス**を入れる（`ModelManager` の管理キーと、材質の画像を探すフォルダに使う）
+  5. 材質 → メッシュ → 境界の順に読む。途中で中身が足りなければ「壊れています」で失敗（読んだ分は `Unload`）
+  6. メッシュごとに `AddMesh`。頂点か三角形が 0・GPU バッファに収まらない → `"モデルデータが空、またはGPUバッファへ収まらない大きさです。"`
+  7. `m_meshes.empty()` → `"描画できるメッシュがモデル内にありません。"`
+- **変換の時に弾く物**（変換ツールが失敗を出し、ビルドが止まる）: Assimp が読めない、三角形が 1 つも無いメッシュがある、
+  描けるメッシュが無い、頂点が 1 つも無い。三角形以外の面（`face.mNumIndices != 3`）は飛ばす。
+- **境界**: 全メッシュ全頂点の min / max を**変換ツールが求めて**ファイルへ書く。ゲームは `Min` / `Max` を読み、
+  `Center = (Min + Max) * 0.5`、`Size = Max - Min` を作る。**Collider の自動フィットで使うため**。
+  `CreateFromMeshData` で作ったモデルは、今までどおりその場で求める。
 - **注意**: `Unload()` は `m_filePath` と `m_lastError` を**クリアしない**
   （`ShaderResource` / `TextureResource` はクリアする）。
   `GetMaterial()` は範囲外なら関数内 `static const MaterialResource` を返し、必ず有効な参照を返す。
@@ -557,9 +622,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## SkinnedModelResource（`Source/Engine/Resource/Model/` — 95 / 375 行、`AssimpConvert.h` 58 行）
+## SkinnedModelResource（`Source/Engine/Resource/Model/` — 102 / 308 行）
 
-- **役割**: 骨で動かすモデル（スキンメッシュ）。Assimp でメッシュ・骨の階層・頂点ごとの重み・材質を読み、GPU バッファを持つ。
+- **役割**: 骨で動かすモデル（スキンメッシュ）。変換後のファイル（`.pgskn`）からメッシュ・骨の階層・頂点ごとの重み・材質を読み、GPU バッファを持つ。
+  Assimp での解析（骨を並べる・重みを頂点ごとへ並べ替える）は、変換ツール（`AssimpImport.cpp` の `ConvertSkinnedModel`）が済ませてある。
   姿勢・再生時刻・透明度など個体ごとの状態は持たない（`Animator` と `SkinnedModelRenderer` が持つ）。
 - **公開 API**: `Load(path)` / `Unload()` / `IsLoaded()` / `GetMeshes()`（`ModelMesh` を `ModelResource` と共用）/ `GetBounds()`（バインド姿勢）/
   `GetBones()` / `FindBone(name)`（無ければ -1）/ `GetMaterial(index)` / `GetDiffuseTexture(index)`（無ければ `nullptr`）/
@@ -569,24 +635,26 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **骨**（`SkeletonBone`）: `Name` / `Parent`（**親は必ず自分より前**。根は -1）/ バインド姿勢の `BindTranslation`・`BindRotation`・`BindScale`
   （親から見た値）/ `Offset`（メッシュの頂点を、バインド姿勢のその骨から見た座標へ移す行列。頂点を動かさない骨は単位行列）。
   **ファイルのノード階層を深さ優先でそのまま骨の一覧にする**（頂点を動かさないノードも、子を運ぶので含める）。Mixamo のモデルは 67 本（うち頂点を動かす骨 65 本）。
-- **読み込みの設定**: `AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS = false`（軸の補正用の `$AssimpFbx$` ノードを作らせず、ノード 1 つを骨 1 本に対応させる）。
+- **変換の時の設定**（変換ツール）: `AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS = false`（軸の補正用の `$AssimpFbx$` ノードを作らせず、ノード 1 つを骨 1 本に対応させる）。
   フラグは `Triangulate | GenSmoothNormals | JoinIdenticalVertices | ImproveCacheLocality | LimitBoneWeights | ConvertToLeftHanded`。
   **静的モデルと違い `PreTransformVertices` を付けない**（階層を頂点へ焼き込むと骨と重みが消える）。`LimitBoneWeights` で 1 頂点 4 本までに絞る。
-- **行列の流儀**（`AssimpConvert.h`）: Assimp は列ベクトルへ左から掛ける流儀、Engine（SimpleMath）は行ベクトルへ右から掛ける流儀なので、行列は転置して取り込む
-  （`ToMatrix`）。合成の順も逆になる（Assimp: 親 × 子 → Engine: 子 × 親）。クォータニオンは成分をそのまま移す。
+- **行列の流儀**（変換ツールの `CopyMatrixTransposed`）: Assimp は列ベクトルへ左から掛ける流儀、Engine（SimpleMath）は行ベクトルへ右から掛ける流儀なので、行列は転置して書き出す。
+  合成の順も逆になる（Assimp: 親 × 子 → Engine: 子 × 親）。クォータニオンは成分をそのまま移す。ファイルの中は Engine の流儀（`_11 _12 … _44` の順）。
 - **材質**: 色の画像（`aiTextureType_DIFFUSE`）を、モデルと同じフォルダの `Textures/` → モデルと同じフォルダ の順に、**ファイル名だけ**で探す
   （FBX に書かれているのは作った環境でのパス）。画像がある材質は拡散色を白にする。自己発光はファイルの値を使わない
   （発光用の画像を前提にした値が入っていて、そのまま足すと白く飛ぶ）。法線・スペキュラ・発光の画像は読まない。
-- **依存**: Assimp / `Renderer::GetDevice` / `TextureManager` / `MaterialResource` / `ModelResource.h`（`ModelMesh`・`ModelBounds`）
+- **依存**: `AssetBinaryFormat.h` / `AssetBinaryLoader` / `Renderer::GetDevice` / `TextureManager` / `MaterialResource` / `ModelResource.h`（`ModelMesh`・`ModelBounds`）
 - **被参照**: `AnimationManager`（キャッシュ）、`SkinnedModelRenderer`・`Animator`（`shared_ptr` で保持）
 - **設計意図 / 注意点**:
-  - 骨の数が `MaxBoneCount`（= `Renderer::MaxBoneMatrices`、`static_assert` で一致を確認）を超えるモデルは読み込まない。
+  - 骨の数が `MaxBoneCount`（= `Renderer::MaxBoneMatrices`、`static_assert` で一致を確認）を超えるモデルは読み込まない（変換ツールも同じ 128 で弾く）。
+  - 読み込む時、骨の親が「-1 か、自分より前」になっていなければ、壊れたファイルとして失敗にする（姿勢の計算が、前から順に親の結果を使うため）。
   - `Offset` は骨ごとに 1 つ（最初に出てきたメッシュの値）。メッシュごとにノードの位置が違うモデルでは合わなくなる（Mixamo は全メッシュが同じノード）。
   - 頂点バッファは `IMMUTABLE`。頂点は頂点シェーダーで動かすので、CPU から書き替えない。
 
 ## AnimationClipResource（`Source/Engine/Resource/Animation/` — 74 / 199 行）
 
-- **役割**: 1 本の動き（歩き・待機など）。モデルファイルの**最初のアニメーション**を読み、骨の名前ごとのキーとして持つ。
+- **役割**: 1 本の動き（歩き・待機など）。モデルファイルの**最初のアニメーション**を、骨の名前ごとのキーとして持つ。
+  読むのは変換後のファイル（`.pganm`）。キーを秒へ直す・前へ進むぶんを取り除く、までを変換ツール（`ConvertAnimationClip`）が済ませてある。
   骨は名前で対応させるので、同じ骨格（同じ骨の名前と長さ）のモデルで共有できる。再生時刻や混ぜ具合は持たない（`Animator` が持つ）。
 - **公開 API**: `Load(path)` / `Unload()` / `IsLoaded()` / `GetDuration()`（秒）/ `GetTracks()` /
   `Sample(trackIndex, time, translation, rotation, scale)` / `GetRootTravel()` / `GetRootTravelBone()`
@@ -594,12 +662,12 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   時刻は `キーの刻み ÷ 1 秒あたりの刻み数`（ファイルに無ければ 30）。
 - **`Sample`**: 時刻を挟む 2 つのキーを二分探索（`upper_bound`）で見つけ、位置・拡大率は `Lerp`、回転は `Slerp` で補間する。
   範囲の外は端のキーに丸める。**キーが無い成分は引数の値を変えない**（呼び出し側がバインド姿勢を入れておく）。
-- **前へ進むぶんの除去**（`RemoveRootTravel`、読み込み時に 1 回）: 最初と最後のキーの間で水平に一番大きく進む骨（人型なら腰）を探し、
+- **前へ進むぶんの除去**（変換ツールの `RemoveRootTravel`。変換の時に 1 回）: 最初と最後のキーの間で水平に一番大きく進む骨（人型なら腰）を探し、
   5 を超えて進んでいれば、その骨の位置キーから「時刻に比例して進むぶん」だけを引く。歩く時の左右の揺れと上下動は残り、
   最後のキーが最初のキーの位置へ戻るので、繰り返しても継ぎ目で飛ばない。引いた量（水平、モデルの単位）を `GetRootTravel()` で返す。
   **`長さ ÷ GetDuration()` がその動きの自然な速さ**で、移動速度に合わせた再生速度（足を滑らせない）の計算に使える。
   Mixamo で「In Place」に印を付けて落とすとこの距離が失われるので、付けずに落とす。
-- **依存**: Assimp / `AssimpConvert.h`
+- **依存**: `Model/AssetBinaryFormat.h` / `Model/AssetBinaryLoader`
 - **被参照**: `AnimationManager`（キャッシュ）、`Animator`（`shared_ptr` で保持）
 
   実測（モデルの単位。モデルは背丈約 190 で、ゲームでは背丈 90 へ縮める）:
