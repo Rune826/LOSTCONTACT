@@ -1,6 +1,5 @@
 #include "CharacterPrefabs.h"
 
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -11,8 +10,6 @@
 #include "../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Manager/AnimationManager/AnimationManager.h"
-#include "../../Engine/Manager/ModelManager/ModelManager.h"
-#include "../../Engine/Resource/Model/ModelResource.h"
 #include "../../Engine/Resource/Model/SkinnedModelResource.h"
 #include "../../Engine/Utility/Debug.h"
 #include "../Component/CharacterFigure/CharacterFigure.h"
@@ -36,9 +33,6 @@ namespace Game {
 			// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
 			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
 
-			// 足元の丸い影。半径22の黒い円盤を、薄く（不透明度0.35）重ねる。
-			constexpr float ShadowRadius = 22.0f;
-			constexpr float ShadowOpacity = 0.35f;
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
 			// 気づきゲージは頭の少し上に出す。
@@ -136,32 +130,6 @@ namespace Game {
 			const WeaponSpec GuardWeapon = {
 				"Assets/Weapons/GuardRifle.obj", 18.0f, Vector3(0.45f, 9.0f, -1.8f), Vector3(6.0f, -161.0f, 99.0f), true, Vector3(1.6f, 0.77f, 0.0f), Vector3(0.0f, 9.5f, -1.2f) };
 
-			// 足元の丸い影の円盤（上向き、原点中心）。全員で1つのモデルを共有する。
-			std::shared_ptr<Engine::Resource::ModelResource> GetShadowDiscModel()
-			{
-				constexpr const char* name = "Generated/CharacterShadow";
-				constexpr uint32_t divisions = 24;
-				std::vector<Engine::Resource::ModelVertex> vertices;
-				std::vector<uint32_t> indices;
-				Engine::Resource::ModelVertex center;
-				center.Normal = Vector3::UnitY;
-				vertices.push_back(center);
-				for (uint32_t i = 0; i <= divisions; ++i) {
-					const float angle = 2.0f * Engine::PI * static_cast<float>(i) / static_cast<float>(divisions);
-					Engine::Resource::ModelVertex vertex;
-					vertex.Position = Vector3(ShadowRadius * std::cos(angle), 0.0f, ShadowRadius * std::sin(angle));
-					vertex.Normal = Vector3::UnitY;
-					vertices.push_back(vertex);
-				}
-				// 上（+Y）から見て時計回りに並べる（表を上へ向ける）。
-				for (uint32_t i = 1; i <= divisions; ++i) {
-					indices.push_back(0);
-					indices.push_back(i + 1);
-					indices.push_back(i);
-				}
-				return Engine::Manager::ModelManager::Instance().CreateFromMeshData(name, vertices, indices);
-			}
-
 			// モーションを読み込む。requiredでないモーションが無い時は、近いモーションで代用する（CharacterFigure）ので知らせるだけ。
 			Game::Component::CharacterFigure::Clip LoadMotion(const char* path, bool required)
 			{
@@ -181,7 +149,7 @@ namespace Game {
 				return clip;
 			}
 
-			// 骨で動かす人型のモデル・Animator・足元の影・手に持つ銃を足し、状態に合わせてモーションを選ぶCharacterFigureを最後に足す。
+			// 骨で動かす人型のモデル・Animator・手に持つ銃を足し、状態に合わせてモーションを選ぶCharacterFigureを最後に足す。
 			// モデルや待機のモーションを読み込めなかった時はnullptr（理由はログへ出す）。
 			Game::Component::CharacterFigure* AddCharacterFigure(
 				GameObject& object,
@@ -208,15 +176,8 @@ namespace Game {
 				clips.CoverCrouchLeft = LoadMotion(assets.CoverCrouchLeft, false);
 				clips.CoverCrouchRight = LoadMotion(assets.CoverCrouchRight, false);
 
-				ModelRenderer* shadow = nullptr;
-				if (auto shadowModel = GetShadowDiscModel()) {
-					shadow = object.AddComponent<ModelRenderer>(shadowModel);
-					// 影と麻酔銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。
-					shadow->SetEditorHidden(true);
-					shadow->SetDiffuseColorOverride(Color(0.0f, 0.0f, 0.0f, 1.0f));
-					shadow->SetOpacity(ShadowOpacity);
-				}
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
+				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。
 				ModelRenderer* weapon = object.AddComponent<ModelRenderer>(weaponSpec.ModelPath);
 				weapon->SetEditorHidden(true);
 				if (!weapon->IsReady()) {
@@ -226,7 +187,7 @@ namespace Game {
 				}
 
 				auto* figure = object.AddComponent<Game::Component::CharacterFigure>(
-					model, animator, shadow, weapon, std::move(clips), PlayerHeight);
+					model, animator, weapon, std::move(clips), PlayerHeight);
 				figure->SetWeaponShape(Matrix4x4::CreateScale(weaponSpec.Scale));
 				figure->SetWeaponGrip(weaponSpec.GripOffset, Vector3(
 					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.x),

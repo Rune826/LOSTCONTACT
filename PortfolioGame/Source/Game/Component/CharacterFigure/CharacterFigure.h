@@ -76,12 +76,11 @@ namespace Game {
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
-			// shadowは足元の丸い影、weaponは右手に持つ銃（プレイヤーは構えた時だけ出す麻酔銃、警備兵はいつも持つライフル）。どちらもなければnullptr。
+			// weaponは右手に持つ銃（プレイヤーは構えた時だけ出す麻酔銃、警備兵はいつも持つライフル）。なければnullptr。
 			// heightは、立って待機している時の見た目の背丈（ワールド単位）。
 			CharacterFigure(
 				Engine::Component::SkinnedModelRenderer* model,
 				Engine::Component::Animator* animator,
-				Engine::Component::ModelRenderer* shadow,
 				Engine::Component::ModelRenderer* weapon,
 				Clips clips,
 				float height) noexcept;
@@ -94,7 +93,7 @@ namespace Game {
 			void SetPlayerSource(const PlayerController* player) noexcept { m_player = player; }
 			void SetEnemySource(const EnemyController* enemy) noexcept { m_enemy = enemy; }
 
-			// 体と影（と麻酔銃）を出す・消す（隠れ場所に入った時など）。
+			// 体（と麻酔銃）を出す・消す（隠れ場所に入った時など）。
 			void SetVisible(bool visible) noexcept;
 			bool IsVisible() const noexcept { return m_isVisible; }
 
@@ -187,7 +186,6 @@ namespace Game {
 
 			Engine::Component::SkinnedModelRenderer* m_model = nullptr;	// 同じGameObjectが所有する。
 			Engine::Component::Animator* m_animator = nullptr;			// 同じGameObjectが所有する。
-			Engine::Component::ModelRenderer* m_shadow = nullptr;		// 同じGameObjectが所有する。
 			Engine::Component::ModelRenderer* m_weapon = nullptr;		// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_transform = nullptr;		// 同じGameObjectが所有する。
 			const PlayerController* m_player = nullptr;					// 所有権は持たない。

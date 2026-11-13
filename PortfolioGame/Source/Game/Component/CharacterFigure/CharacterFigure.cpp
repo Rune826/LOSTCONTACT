@@ -44,8 +44,6 @@ namespace Game {
 			const Engine::Vector3 ModelLeft(1.0f, 0.0f, 0.0f);
 			// 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
-			// 影は床（Y=0）と重ならないよう、少しだけ浮かせる。
-			constexpr float ShadowLift = 0.6f;
 			// カバーの体の広がりを骨の位置から測る時に足す、骨から体の表面までの厚み（ワールド単位）。
 			// 前後に一番出るのは手足の先の骨（つま先・指先）で、そこは表面のすぐ内側にあるので、薄い厚みで足りる。
 			// 胴の厚みは、カバー側が当たり判定の半径を下限にするので、ここでは見なくてよい。
@@ -68,13 +66,11 @@ namespace Game {
 		CharacterFigure::CharacterFigure(
 			Engine::Component::SkinnedModelRenderer* model,
 			Engine::Component::Animator* animator,
-			Engine::Component::ModelRenderer* shadow,
 			Engine::Component::ModelRenderer* weapon,
 			Clips clips,
 			float height) noexcept
 			: m_model(model),
 			m_animator(animator),
-			m_shadow(shadow),
 			m_weapon(weapon),
 			m_clips(std::move(clips)),
 			m_height(height > 0.0f ? height : 90.0f)
@@ -134,9 +130,6 @@ namespace Game {
 			// 生成直後の1フレーム目から、立って待機している姿勢で描く。
 			m_animator->Play(m_clips.Idle, immediate);
 			m_animator->Evaluate();
-			if (m_shadow) {
-				m_shadow->SetPoseOffset(Engine::Matrix4x4::CreateTranslation(0.0f, ShadowLift, 0.0f));
-			}
 			ApplyVisibility();
 			UpdateAttachments();
 		}
@@ -145,7 +138,6 @@ namespace Game {
 		{
 			m_model = nullptr;
 			m_animator = nullptr;
-			m_shadow = nullptr;
 			m_weapon = nullptr;
 			m_transform = nullptr;
 			m_player = nullptr;
@@ -430,9 +422,6 @@ namespace Game {
 		{
 			if (m_model) {
 				m_model->SetActive(m_isVisible);
-			}
-			if (m_shadow) {
-				m_shadow->SetActive(m_isVisible);
 			}
 			if (m_weapon) {
 				// プレイヤーの麻酔銃は、構えている間だけ右手に持つ（エディタで構えのモーションを確かめている間も出して、持ち方を合わせられるようにする）。

@@ -233,7 +233,8 @@ flowchart LR
   - `std::shared_ptr<Resource::ModelResource> Get(const std::filesystem::path&) const`
   - `std::shared_ptr<Resource::ModelResource> CreateFromMeshData(name, vertices, indices)`:
     プログラムで作った頂点・インデックスからモデルを作り、`name` を管理キーにして共有する（同じ名前が既にあればそれを返す）。
-    名前はファイルでなくてよい（人型の足元の影は `Generated/CharacterShadow`）。`Clear()` でファイルのモデルと一緒に解放される
+    名前はファイルでなくてよい（`Generated/...` のように付ける）。`Clear()` でファイルのモデルと一緒に解放される。
+    今は呼び出し元が無い（人型の足元の丸い影の円盤が使っていたが、第 69 段階で外した）
   - `bool Contains(const std::filesystem::path&) const`
   - `void Unload(const std::filesystem::path&)` / `void Clear() noexcept`
   - `std::size_t GetCount() const noexcept` / `const std::string& GetLastError() const noexcept`
@@ -260,10 +261,9 @@ flowchart LR
      `resolvedKey` を作り直して再検索。ヒットすれば新規 Resource を捨てて既存を返す
 - **`Unload` は `erase` のみ。** 利用側が `shared_ptr` を持っていれば GPU リソースは延命される
   （`ModelManager.cpp:83` のコメント）。
-- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）、`CharacterPrefabs.cpp` の `GetShadowDiscModel`（`CreateFromMeshData`）
+- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）
 - **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
   - `Assets/Models/SampleCube.obj`（隠れ場所・物陰の箱・目標地点、`GameScene.cpp` の `PlayerModelPath`）
-  - 人型の足元の影の円盤（`CreateFromMeshData`、名前 `Generated/CharacterShadow`。全員で共有）
   - `Assets/Stage/SciFiKit/` + 部品名 + `.fbx`（`StagePrefabs.cpp` の `AddSciFiKitModel` / `CreateSciFiKitPiece`）。
     ステージでは `WallAstra_Straight_Flat` / `WallAstra_Straight_Flat_Window` / `TopSimple_Straight` / `Platform_Metal` /
     `Column_Round` / `Prop_Crate3` の 6 種。以前の `Assets/BuildingKit/FBX/` は読まなくなった
