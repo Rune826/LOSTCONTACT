@@ -15,10 +15,10 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `ModelRenderer` | 127 / 362 | 共有モデルの描画、透明度・演出パラメータ・シェーダー差し替え | 不透明度で自動切替 |
 | `TextureRenderer` | 52 / 111 | 共有テクスチャの提供（自身は描かない） | − |
 | `SkinnedModelRenderer` | 74 / 149 | 骨で動かすモデルの描画。姿勢は `Animator` から受け取る | 不透明度で自動切替 |
-| `Animator` | 162 / 560 | アニメーションクリップの再生・切り替え（クロスフェード）・レイヤーの重ね合わせ、腕を曲げて手を届かせる（2 ボーン IK） | −（`LateUpdate` で姿勢を作る） |
+| `Animator` | 162 / 552 | アニメーションクリップの再生・切り替え（クロスフェード）・レイヤーの重ね合わせ、腕を曲げて手を届かせる（2 ボーン IK） | −（`LateUpdate` で姿勢を作る） |
 | `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
-| `CameraController` | 78 / 194 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
+| `CameraController` | 85 / 212 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
 | `LocalLight` | 77 / 187 | 場所ごとの明かり（点光源・スポットライト）。位置は `Transform`、値は `Reflect` | − |
 | `DirectionalLight` | 38 / 83 | `Renderer` の平行光源を、インスペクターと保存データから調整する（→ [13](13_シーンエディタと保存データ.md#directionallightsourceenginecomponentdirectionallight--33--78-行)） | − |
 
@@ -190,7 +190,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - モデルの縮尺と向きは `SetModelOffset` で合わせ、`Transform` の Scale は 1 のままにする（当たり判定などへ影響させない）。
     Mixamo のモデルは左手座標系へ直すと -Z を向くので、`CreateScale(背丈 ÷ モデルの背丈) × CreateRotationY(π)` を渡す。
 
-## Animator（`Component/Animator/` — 162 / 560 行）
+## Animator（`Component/Animator/` — 162 / 552 行）
 
 - **役割**: 同じ `GameObject` の `SkinnedModelRenderer` へ、アニメーションクリップから作った姿勢を毎フレーム渡す。位置は動かさない。
 - **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone, keepModelOrientation = false)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
@@ -204,7 +204,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **1 フレームの流れ**（`LateUpdate` → `Evaluate`）:
   1. 各レイヤーの再生時刻を `deltaTime × Speed` 進める（繰り返しは `fmod`、繰り返さないクリップは最後で止めて `IsFinished`）。切り替えの経過時間も進める
   2. レイヤーごとに、バインド姿勢から始めてクリップにキーがある骨だけを上書きする。切り替えの途中なら、覚えた姿勢から今の姿勢へ
-     `SmoothStep(経過 ÷ FadeSeconds)` で寄せる（位置・拡大率は `Lerp`、回転は `Slerp`）
+     `Engine::Easing::SmoothStep(経過 ÷ FadeSeconds)` で寄せる（位置・拡大率は `Lerp`、回転は `Slerp`）
   3. レイヤー 0（全身）の姿勢を土台にし、上のレイヤーを、**効く骨（`Mask`）にだけ**重み（`Weight`）で重ねる
   4. 親から見た姿勢を、根から順に掛けてモデルの座標の行列にする（`自分 × 親`。親は必ず前にあるので 1 回の走査で済む）
   5. スキン行列 `Offset × モデルの座標の行列` を作り、`SkinnedModelRenderer::SetSkinMatrices` へ渡す
@@ -314,7 +314,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 
 ---
 
-## CameraController（`Component/CameraController/` — 78 / 194 行）
+## CameraController（`Component/CameraController/` — 85 / 212 行）
 
 - **役割**: `GameObject` の Transform から View / Projection 行列を作り、`Draw()` で
   `Renderer` の b1 / b2 へ転送する。注視点方式と Transform 回転方式を切り替えられる。
@@ -324,6 +324,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - `Init()` / `Update(float)` / `Draw()` / `Uninit()` override
   - `Vector3 GetForward() const noexcept`
   - `SetLookAt(const Vector3&)` / `GetLookAt()`
+  - `SetFieldOfViewOverride(float)` / `GetEffectiveFieldOfView()`: 一時的な画角。0 より大きい間は、`SetPerspective` で決めた画角（調整値として保存する値）の代わりに、
+    これで投影を作る。0 で解除。`PlayerCamera` が、構えのズームに使う（保存する画角は変えない）
   - `SetUseTransformRotation(bool)` / `IsUsingTransformRotation()`
   - `SetUp(const Vector3&)` / `GetUp()`
   - `bool SetPerspective(float fov, float nearPlane, float farPlane)` /
