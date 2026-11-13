@@ -45,7 +45,7 @@ namespace Engine {
 				return SetCursorPos(centerX, centerY) != FALSE;
 			}
 
-			// ウィンドウ端へ近づいた時だけ再配置し、中央からの相対移動を確保する。
+			// 見えないカーソルがウィンドウの端へ近づいた時に、中央へ戻すかどうかを決める。
 			bool IsCursorNearClientEdge(HWND windowHandle) noexcept
 			{
 				RECT clientScreenRect{};
@@ -138,7 +138,7 @@ namespace Engine {
 				directInput.ClearMouseDelta();
 			}
 
-			// ロック・再配置でOSカーソルが跳ねた分をカメラの視点移動へ混ぜない。
+			// マウスを捕まえた・放した直後の1フレームは、移動量を使わない（捕まえるクリックの前後の動きを、視点へ混ぜない）。
 			if (m_ignoreNextMouseDelta) {
 				directInput.ClearMouseDelta();
 				m_ignoreNextMouseDelta = false;
@@ -146,9 +146,12 @@ namespace Engine {
 
 			if (m_isMouseLocked && windowHandle &&
 				IsCursorNearClientEdge(windowHandle)) {
-				// 端へ達したフレームと再配置直後の1フレームは移動量を捨てる。
-				directInput.ClearMouseDelta();
-				m_ignoreNextMouseDelta = RecenterCursor(windowHandle);
+				// 見えないカーソルが窓の端へ寄ったら、中央へ戻す（端に張り付いたままにしない）。
+				// この時、マウスの移動量は捨てない。移動量は、DirectInputが機器から直接読む相対値で、カーソルを置き直しても変わらない
+				// （実測：一定の速さで動かし続けると、置き直したフレームも次のフレームも、ほかのフレームと同じ値だった）。
+				// 以前は、この2フレームの移動量を捨てていた。視点を回し続けると、カーソルが端へ着くたびに視点が2フレーム止まり、
+				// その分の回転も失われていた（回す速さによっては、1秒に何度も起きる）。
+				RecenterCursor(windowHandle);
 			}
 
 			const DWORD now = GetTickCount();

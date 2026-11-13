@@ -725,6 +725,25 @@ namespace Game {
 					break;
 				}
 			} while (static_cast<double>(fpsrate.GetElapsedMicroseconds()) < wantedMicroseconds);
+			// 待ったはずなのに、絵が替わる間隔よりずっと早く終わるコマが続いたら、実際には待てていない
+			// （「成功」と返るが、すぐ戻って来る。画面の合成が止まっている時など）。そのままだと、上のループが待つ下限
+			// （間隔の半分）でコマが回り続け、リフレッシュレートの倍の速さでCPUを使い続ける。
+			// 続いた時は、Present に待たせる方式（と、下の保険の待ち）へ戻す。
+			// ふつうに待てている時は、コマの始まりから待ち終わりまでが、ほぼ「間隔 × 出す回数」になる。
+			static int s_shortFrameCount = 0;
+			constexpr int ShortFrameLimit = 120;
+			constexpr double ShortFrameRatio = 0.75;
+			const double expectedMicroseconds = static_cast<double>(s_pacer.GetSyncInterval()) * 1'000'000.0 / s_refreshRate;
+			if (s_canWaitForRefresh &&
+				static_cast<double>(fpsrate.GetElapsedMicroseconds()) < ShortFrameRatio * expectedMicroseconds) {
+				if (++s_shortFrameCount >= ShortFrameLimit) {
+					s_canWaitForRefresh = false;
+					LogWarning("画面の絵が替わる時まで待てていません（待ちがすぐ戻ります）。Present に待たせる方式へ切り替えます。");
+				}
+			}
+			else {
+				s_shortFrameCount = 0;
+			}
 		}
 		else if (Renderer::IsVSyncEnabled() &&
 			static_cast<double>(fpsrate.GetElapsedMicroseconds()) < 0.5 * 1'000'000.0 / s_refreshRate) {
