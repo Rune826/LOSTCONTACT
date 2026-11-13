@@ -10,6 +10,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Easing.h"
 
 namespace Game {
 		namespace Component {
@@ -165,6 +166,11 @@ namespace Game {
 			}
 
 			// 現在の正面から目標方向まで、1フレームの上限内で旋回する。
+			// カバー中（構えていない時）は、壁に沿った向きへ滑らかに回す。それ以外では、滑らかに回している速さを捨てる。
+			const bool isCoverTurn = m_isInCover && !m_isAiming;
+			if (!isCoverTurn || !hasTargetYaw) {
+				m_coverTurnVelocity = 0.0f;
+			}
 			if (hasTargetYaw) {
 				Engine::Vector3 currentForward =
 					Engine::Vector3::Transform(
@@ -192,10 +198,24 @@ namespace Game {
 					}
 				}
 				const float maxTurnStep = m_turnSpeed * deltaTime;
-				const float turnStep = std::clamp(
-					yawDelta,
-					-maxTurnStep,
-					maxTurnStep);
+				float turnStep = yawDelta;
+				if (isCoverTurn && m_coverTurnSmoothSeconds > 0.0f) {
+					// カバー中は、残りの角度を、ばねで引くように0へ近づける（回り始めと回り終わりが緩やかになる）。
+					// 一定の速さで回すと、回り始めと止まる瞬間が急で、向きを変えるたびに体がかくっと動いて見える。
+					const float remaining = Engine::Easing::SmoothDamp(
+						yawDelta, 0.0f, m_coverTurnVelocity, m_coverTurnSmoothSeconds, deltaTime);
+					turnStep = yawDelta - remaining;
+				}
+				else {
+					m_coverTurnVelocity = 0.0f;
+				}
+				if (std::abs(turnStep) > maxTurnStep) {
+					// 速さの上限に掛かった間は、ばねの速さも上限の速さに合わせる（上限を外れた後に、急に速くならないように）。
+					turnStep = turnStep < 0.0f ? -maxTurnStep : maxTurnStep;
+					if (isCoverTurn) {
+						m_coverTurnVelocity = -turnStep / deltaTime;
+					}
+				}
 				const float newYaw = DirectX::XMScalarModAngle(
 					currentYaw + turnStep);
 				m_transform->SetRotation(
@@ -242,6 +262,7 @@ namespace Game {
 			m_coverNormal = Engine::Vector3::Zero;
 			m_coverFacing = Engine::Vector3::Zero;
 			m_isCoverMovementLocked = false;
+			m_coverTurnVelocity = 0.0f;
 			m_moveInputDirection = Engine::Vector3::Zero;
 			m_hasScriptedInput = false;
 		}
@@ -406,6 +427,13 @@ namespace Game {
 			}
 		}
 
+		void PlayerController::SetCoverTurnSmoothSeconds(float seconds) noexcept
+		{
+			if (std::isfinite(seconds) && seconds >= 0.0f) {
+				m_coverTurnSmoothSeconds = seconds;
+			}
+		}
+
 		void PlayerController::ResolveTransform() noexcept
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -422,6 +450,8 @@ namespace Game {
 			ReflectFloat(visitor, "runSpeed", "走る速さ", m_runSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetRunSpeed(value); });
 			ReflectFloat(visitor, "crouchSpeed", "しゃがみ歩きの速さ", m_crouchSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCrouchSpeed(value); });
 			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			// カバー中に向きを変える時、回り始めと回り終わりを緩やかにする秒数。0で、ふだんと同じ一定の速さ。
+			ReflectFloat(visitor, "coverTurnSmoothSeconds", "カバーで向きを変える滑らかさ（秒）", m_coverTurnSmoothSeconds, { 0.0f, 0.5f, "%.2f" }, [this](float value) { SetCoverTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "gravityAcceleration", "重力の加速度", m_gravityAcceleration, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetGravityAcceleration(value); });
 			ReflectFloat(visitor, "maxFallSpeed", "落ちる速さの上限", m_maxFallSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetMaxFallSpeed(value); });
 			ReflectFloat(visitor, "surfaceNormalThreshold", "床・天井とみなす法線のY", m_surfaceNormalThreshold, { 0.1f, 1.0f, "%.2f" }, [this](float value) { SetSurfaceNormalThreshold(value); });

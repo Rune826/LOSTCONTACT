@@ -15,6 +15,7 @@
 #include "../../../Engine/Resource/Animation/AnimationClipResource.h"
 #include "../../../Engine/Resource/Model/SkinnedModelResource.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Easing.h"
 
 namespace Game {
 	namespace Component {
@@ -49,6 +50,12 @@ namespace Game {
 			// 前後に一番出るのは手足の先の骨（つま先・指先）で、そこは表面のすぐ内側にあるので、薄い厚みで足りる。
 			// 胴の厚みは、カバー側が当たり判定の半径を下限にするので、ここでは見なくてよい。
 			constexpr float BodyThickness = 2.0f;
+			// 背中を壁に付けている度合いを移す、ばねの秒数（体を回す秒数に対する割合）。ばねは秒数の約2倍で9割がた着くので、半分にする。
+			constexpr float CoverPoseSmoothScale = 0.5f;
+			// 背中を付けている度合いが、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
+			constexpr float CoverPoseEpsilon = 0.002f;
+			// 向きのベクトルを、長さ0とみなす長さの2乗。
+			constexpr float DirectionEpsilon = 1.0e-8f;
 
 			float Approach(float current, float target, float step) noexcept
 			{
@@ -150,11 +157,11 @@ namespace Game {
 		{
 			// Mixamoのモデルは左手座標系へ直すと-Zを向くので、GameObjectの前（+Z）を向くよう半回転させる。
 			// 背中を壁に付けている間は、さらに壁と反対の向きへ回し（Transformは壁に沿って進む向きのまま）、壁の方へ寄せる。
-			// 壁はTransformから見て横（右が+X）にある。回した角度の符号が壁の側を表すので、同じ割合で横へずらす。
-			const float wallSide = -m_coverYaw / (0.5f * Engine::PI);
+			// 寄せる向きは、Transformから見た壁のある向き（止まっている時は真横。向きを変える途中は、Transformが回るにつれて後ろへ回る）。
+			// 背中を付けている度合いで、寄せる量を増やす。
 			return Engine::Matrix4x4::CreateScale(m_scale) *
 				Engine::Matrix4x4::CreateRotationY(Engine::PI + m_coverYaw) *
-				Engine::Matrix4x4::CreateTranslation(wallSide * m_coverWallShift, 0.0f, 0.0f);
+				Engine::Matrix4x4::CreateTranslation(m_coverWallDirection * (m_coverPose * m_coverWallShift));
 		}
 
 		void CharacterFigure::LateUpdate(float deltaTime)
@@ -189,14 +196,18 @@ namespace Game {
 			// 左手を銃へ添える度合い。銃を手に持っている間（プレイヤーは構えている間、警備兵は起きている間）だけ添える。
 			const bool holdsWeapon = m_weapon && ((m_isWeaponAlwaysHeld && !targets.IsSleeping) || targets.Aim > 0.5f);
 			m_support = Approach(m_support, holdsWeapon ? 1.0f : 0.0f, step);
-			m_cover = Approach(m_cover, targets.Cover, step);
+			// 腰を落とす度合いは、カバーの秒数で移す（カバーに入る・出る、止まる・歩き出すのたびに変わる）。
+			m_cover = Approach(m_cover, targets.Cover, deltaTime / (std::max)(m_tuning.CoverBlendSeconds, 0.001f));
 
 			// 全身のモーション。歩き・走りは、モーションの自然な速さと実際の速さの比で再生の速さを決める（足を滑らせない）。
 			bool isLocomotion = false;
 			bool isCoverPose = false;
 			const Clip& baseClip = SelectBaseClip(targets, isLocomotion, isCoverPose);
 			Animator::PlayOptions options;
-			options.FadeSeconds = m_tuning.BlendSeconds;
+			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
+			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
+			options.FadeSeconds = (targets.IsInCover || m_wasInCover) ? m_tuning.CoverBlendSeconds : m_tuning.BlendSeconds;
+			m_wasInCover = targets.IsInCover;
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
 			if (naturalSpeed > 0.0f) {
 				options.Speed = std::clamp(m_smoothedSpeed / naturalSpeed, MinPlaybackSpeed, MaxPlaybackSpeed);
@@ -208,10 +219,8 @@ namespace Game {
 			m_animator->Play(baseClip, options);
 
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
-			// 壁の側は連続した値なので、カバーの中で向きを変える途中（壁の外を向いている時）は0を通り、体が一瞬で裏返らない。
-			const float targetYaw = isCoverPose ? -0.5f * Engine::PI * targets.WallSide : 0.0f;
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
-			m_coverYaw = Approach(m_coverYaw, targetYaw, deltaTime / turnSeconds * 0.5f * Engine::PI);
+			UpdateCoverYaw(isCoverPose, turnSeconds, deltaTime);
 			// 当たり判定の円は壁に付いているが、背中を付けた体の一番後ろは円の縁より内側にあるので、その差だけ壁へ寄せる。
 			// 立ちとしゃがみで差が違うので、姿勢が変わった時は同じ時間をかけて変える。
 			const float backDepth = targets.IsCrouching ? m_coverCrouchBackDepth : m_coverStandBackDepth;
@@ -230,12 +239,61 @@ namespace Game {
 			UpdateAttachments();
 		}
 
+		void CharacterFigure::UpdateCoverYaw(bool isCoverPose, float turnSeconds, float deltaTime)
+		{
+			// 背中を付けている度合い。だいたいturnSecondsで着くよう、ばねの秒数はその半分にする（ばねは、秒数の約2倍で9割がた着く）。
+			m_coverPose = Engine::Easing::SmoothDamp(
+				m_coverPose, isCoverPose ? 1.0f : 0.0f, m_coverPoseVelocity, turnSeconds * CoverPoseSmoothScale, deltaTime);
+			if (std::abs((isCoverPose ? 1.0f : 0.0f) - m_coverPose) <= CoverPoseEpsilon) {
+				m_coverPose = isCoverPose ? 1.0f : 0.0f;
+				m_coverPoseVelocity = 0.0f;
+			}
+
+			// 壁の外向きが分からない（プレイヤーでない・まだカバーに入っていない）か、背中を付けていなければ、Transformの向きのまま。
+			Engine::Vector3 normal = m_player ? m_player->GetCoverNormal() : Engine::Vector3::Zero;
+			normal.y = 0.0f;
+			Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+			forward.y = 0.0f;
+			if (m_coverPose <= 0.0f || normal.LengthSquared() <= DirectionEpsilon || forward.LengthSquared() <= DirectionEpsilon) {
+				m_coverYaw = 0.0f;
+				m_hasCoverOutYaw = false;
+				return;
+			}
+
+			// 壁の外向きのヨー。付け始めは実際の向きから。その後に壁の向きが変わったら（角を回り込んだ瞬間に90°変わる）、近い回り方で寄せる。
+			const float normalYaw = std::atan2(normal.x, normal.z);
+			if (!m_hasCoverOutYaw) {
+				m_coverOutYaw = normalYaw;
+				m_hasCoverOutYaw = true;
+			}
+			else {
+				const float maxStep = deltaTime / turnSeconds * 0.5f * Engine::PI;
+				m_coverOutYaw = DirectX::XMScalarModAngle(m_coverOutYaw +
+					std::clamp(DirectX::XMScalarModAngle(normalYaw - m_coverOutYaw), -maxStep, maxStep));
+			}
+
+			// Transformの向きから、壁の外向きまでの角度（+Xへ回すと正）。止まっている時は±90°（壁が右なら左へ90°）。
+			// カバーの中で向きを変える時、Transformは壁の外側を通って回る。その間（±90°の内側）は、この角度をそのまま使うので、
+			// Transformの回転をちょうど打ち消して、見た目の体は壁の外を向いたままになる（背中が壁から離れない）。
+			// 壁の方を向いている時（±90°の外側。構えを離した直後など）は、真後ろで0になるよう折り返す。
+			// 真後ろ（±180°）で符号が入れ替わっても、そこは0なので、体が一瞬で裏返らない。
+			const float angle = DirectX::XMScalarModAngle(m_coverOutYaw - std::atan2(forward.x, forward.z));
+			const float folded = std::abs(angle) <= 0.5f * Engine::PI
+				? angle
+				: (angle < 0.0f ? -1.0f : 1.0f) * (Engine::PI - std::abs(angle));
+			m_coverYaw = m_coverPose * folded;
+			// 壁は、外向きの反対にある。
+			m_coverWallDirection = Engine::Vector3(-std::sin(angle), 0.0f, -std::cos(angle));
+		}
+
 		void CharacterFigure::ApplyBlendState()
 		{
 			m_model->SetModelOffset(MakeModelOffset());
 			// 重ねるモーションの強さ。高い壁に沿って動く間は立ちへしゃがみ待機を少し混ぜて腰を落とし、構え中は上半身を構えのモーションにする。
+			// 腰を落とす度合いは、始めと終わりを緩やかにする。
 			if (m_coverLayer >= 0) {
-				m_animator->SetLayerWeight(m_coverLayer, m_cover * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
+				m_animator->SetLayerWeight(
+					m_coverLayer, Engine::Easing::SmoothStep(m_cover) * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
 			}
 			if (m_upperLayer >= 0) {
 				m_animator->SetLayerWeight(m_upperLayer, m_aim);
@@ -508,6 +566,7 @@ namespace Game {
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
+			visitor.Float("coverBlendSeconds", "カバーでモーションを混ぜる秒数", m_tuning.CoverBlendSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("coverCrouchDepth", "カバーの腰の深さ", m_tuning.CoverCrouchDepth, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });

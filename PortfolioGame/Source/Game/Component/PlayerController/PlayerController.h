@@ -103,7 +103,7 @@ namespace Game {
 			// カバー中は走れず、移動入力のうち壁に沿った成分だけでsideSpeedの速さで動き、動いた向きを向く（構え中はカメラの向き）。
 			// 入る・出るの判定、壁の端で止める処理、端や低い物陰からの構えはPlayerCoverが行う。
 			void EnterCover(const Engine::Vector3& wallNormal, const Engine::Vector3& facing, float sideSpeed) noexcept;
-			void ExitCover() noexcept { m_isInCover = false; m_isCoverMovementLocked = false; }
+			void ExitCover() noexcept { m_isInCover = false; m_isCoverMovementLocked = false; m_coverTurnVelocity = 0.0f; }
 			bool IsInCover() const noexcept { return m_isInCover; }
 			const Engine::Vector3& GetCoverNormal() const noexcept { return m_coverNormal; }
 			const Engine::Vector3& GetCoverFacing() const noexcept { return m_coverFacing; }
@@ -125,6 +125,11 @@ namespace Game {
 			// 1秒あたりの最大旋回角をラジアンで設定・取得する。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
 			float GetTurnSpeed() const noexcept { return m_turnSpeed; }
+			// カバー中（構えていない時）に向きを変える時の滑らかさ（だいたい回り終えるまでの秒数）。
+			// 回り始めと回り終わりを緩やかにする（速さの上限はSetTurnSpeedのまま）。0なら、ふだんと同じ一定の速さで回る。
+			// 変えるのは体の向きだけで、壁に沿って動く速さ・動き出す時は変えない。
+			void SetCoverTurnSmoothSeconds(float seconds) noexcept;
+			float GetCoverTurnSmoothSeconds() const noexcept { return m_coverTurnSmoothSeconds; }
 
 			// 速さ・旋回・落下の値を、主人公の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "PlayerController"; }
@@ -159,6 +164,9 @@ namespace Game {
 			Engine::Vector3 m_coverFacing = Engine::Vector3::Zero;
 			bool m_isCoverMovementLocked = false;
 			float m_coverSideSpeed = 60.0f;
+			// カバー中に向きを変える時の滑らかさ（秒）と、残りの角度が減っている速さ（ラジアン/秒。滑らかに回している間だけ使う）。
+			float m_coverTurnSmoothSeconds = 0.15f;
+			float m_coverTurnVelocity = 0.0f;
 			Engine::Vector3 m_moveInputDirection = Engine::Vector3::Zero;
 			// キーボードの代わりに使う移動入力。
 			bool m_hasScriptedInput = false;

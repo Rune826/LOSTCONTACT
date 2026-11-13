@@ -82,6 +82,8 @@ namespace Game {
 				CoverMiddleAim,	// 壁の途中で構えるとカバーを抜けることを確かめる。
 				CoverReenterFacing,	// 壁の途中で構えてカバーを抜け、離して壁へ押し続けると、構える前と同じ向きで入り直すことを確かめる。
 				CoverTurn,		// カバー中に向きを変える時、壁の側を向かずに壁と反対側を回ることを確かめる。
+				CoverTurnCamera,	// カバー中に向きを変えると、視点の寄せる側が、Fキーの切り替えよりゆっくり、折り返さずに反対へ移ることを確かめる。
+				CoverTurnBody,	// カバーで止まった所から反対へ短く入力しても、見た目の体が壁の外を向いたままで、向きが飛ばないことを確かめる。
 				CoverEdgeHidden,	// 壁の端でカバーしている間は壁の向こうの鬼に見つからず、体を出すと見つかることを確かめる。
 				CoverLowExit,	// 低い物陰ではしゃがんでカバーし、構えると立ち上がり、離すとしゃがみに戻り、離れる方へ入力すると抜けることを確かめる。
 				CoverCornerInner,	// 内側の角でさらに押すと、前の壁へ移って向きを変えることを確かめる。
@@ -199,6 +201,14 @@ namespace Game {
 			float m_cameraStartYaw = 0.0f;
 			float m_cameraMoved = 0.0f;
 			bool m_isCameraSmoothOk = true;
+			// カバーで向きを変える滑らかさの項目。直前のフレームの値（寄せる側、または見た目の体のヨー）、1秒あたりの変化の最大、
+			// 壁の外向きからのずれの最大、Fキーの切り替えなら着いている時刻での寄せる側、変化の向きが途中で逆にならなかったか。
+			float m_turnPrevious = 0.0f;
+			float m_turnMaxSpeed = 0.0f;
+			float m_turnMaxDeviation = 0.0f;
+			float m_turnEarlySide = 0.0f;
+			bool m_hasTurnEarlySide = false;
+			bool m_isTurnMonotonic = true;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

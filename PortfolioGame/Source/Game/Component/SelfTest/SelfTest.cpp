@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <fstream>
+#include <limits>
 #include <utility>
 
 #include "../EnemyController/EnemyController.h"
@@ -109,7 +110,8 @@ namespace Game {
 			constexpr float BarrelPairSpacing = 29.0f;
 			// 肩越しの寄せ方。置いてから落ち着くまで待つ秒数と、側を替えてから移り切るまで待つ秒数。
 			// 視点が横へ寄っているとみなす、カメラの横のずれの下限。距離が変わっていないとみなす許容。
-			constexpr float ShoulderSettleSeconds = 0.5f;
+			// 落ち着くまでの秒数は、直前の項目がカバーで左へ寄せたままでも、右へ戻り切る長さにする（カバーを出た時の戻りは、ゆっくり移る）。
+			constexpr float ShoulderSettleSeconds = 1.5f;
 			constexpr float ShoulderSwitchWaitSeconds = 0.7f;
 			constexpr float ShoulderMinLateral = 5.0f;
 			constexpr float ShoulderDistanceTolerance = 1.0f;
@@ -124,6 +126,21 @@ namespace Game {
 			// 向きを変える間に、壁の方（北）を向いてよい上限（正面と北の内積）。
 			constexpr float CoverTurnMaxWallFacing = 0.1f;
 			constexpr float CoverTurnSeconds = 0.6f;
+			// カバーで向きを変える滑らかさ。壁に沿って動かす秒数、止まってから視点・姿勢が落ち着くまで待つ秒数、
+			// 向きを変えてから視点が寄り切るまで・体が落ち着くまで待つ秒数、反対へ短く入力する秒数。
+			constexpr float CoverTurnMoveSeconds = 0.3f;
+			constexpr float CoverTurnSettleSeconds = 1.5f;
+			constexpr float CoverTurnCameraWaitSeconds = 1.5f;
+			constexpr float CoverTurnBodyWaitSeconds = 1.2f;
+			constexpr float CoverTurnTapSeconds = 0.1f;
+			// 視点の寄せる側は、Fキーの切り替えなら着いている時刻でも、まだこれより手前（移っている途中）。
+			// 一番速い時でも、Fキーの切り替えの速さ（右から左までを寄せる側を替える秒数で移る）のこの割合より遅い。
+			constexpr float CoverTurnEarlySideLimit = 0.9f;
+			constexpr float CoverTurnCameraSpeedRatio = 0.6f;
+			// 見た目の体の向きが、壁の外向きからずれてよい上限（向きを変えている間と、落ち着いた後）。
+			// 向きを変えている間は、短く歩くぶんだけ進む向きへ体が振れる（実測で約25°）。真横（90°）の半分までを上限にする。
+			constexpr float CoverTurnMaxBodyDeviation = DirectX::XMConvertToRadians(45.0f);
+			constexpr float CoverTurnSettledBodyDeviation = DirectX::XMConvertToRadians(5.0f);
 			// 壁の向こう（北東）から主人公の止まる所を向いて立つ鬼。端で止まった主人公への視線は壁の端に掛かる。
 			const Engine::Vector3 CoverWatcherPosition(250.0f, 0.0f, 330.0f);
 			constexpr float CoverHiddenWatchSeconds = 1.0f;
@@ -403,6 +420,17 @@ namespace Game {
 			} });
 			m_cases.push_back({ "カバー中に向きを変える時は、壁の側を向かずに反対側を回る", CaseKind::CoverTurn, [this]() {
 				PlacePlayer(CoverStartPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			// どちらも、カメラを北へ向けて（画面の右は東）、北の壁へ押して入る。
+			m_cases.push_back({ "カバー中に向きを変えると、視点はゆっくり、折り返さずに反対の側へ寄る", CaseKind::CoverTurnCamera, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "カバーで止まった所から反対へ短く入力しても、体は壁の外を向いたままで、向きが飛ばない", CaseKind::CoverTurnBody, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			m_cases.push_back({ "壁の途中で構えるとカバーを抜ける", CaseKind::CoverMiddleAim, [this]() {
@@ -1406,6 +1434,130 @@ namespace Game {
 							std::string(m_toggleResult ? "西を向いてから" : "西を向かずに") +
 							Format("東へ向きを変えた（東 %.2f）。", forward.x) +
 							Format("途中で壁（北）を向いた度合いの最大 %.2f、壁の外（南）を向いた度合いの最大 %.2f", m_maximumAwareness, m_shotTime));
+					}
+				}
+				break;
+			}
+			case CaseKind::CoverTurnCamera: {
+				PlayerController* player = m_targets.PlayerControl;
+				PlayerCamera* camera = m_targets.Camera;
+				// 段階0: 北へ押して入る → 1: 西へ少し動いて止まり、視点が左へ寄り切るのを待つ → 2: 東へ向きを変え、寄せる側が右へ移る様子を見る。
+				if (m_phase == 0) {
+					if (player->IsInCover()) {
+						player->SetScriptedInput(0.0f, -1.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "カバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				const float side = camera->GetShoulderSide();
+				if (m_phaseTime >= CoverTurnMoveSeconds) {
+					player->ClearScriptedInput();
+				}
+				if (m_phase == 1 && m_phaseTime >= CoverTurnMoveSeconds + CoverTurnSettleSeconds) {
+					m_recordedSide = side;	// 西を向いて寄り切った側（左＝負）
+					player->SetScriptedInput(0.0f, 1.0f, false, true);
+					m_turnPrevious = side;
+					m_turnMaxSpeed = 0.0f;
+					m_turnEarlySide = side;
+					m_hasTurnEarlySide = false;
+					m_isTurnMonotonic = true;
+					m_phase = 2;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 2) {
+					const float change = side - m_turnPrevious;
+					m_isTurnMonotonic = m_isTurnMonotonic && change >= -1.0e-4f;
+					m_turnMaxSpeed = (std::max)(m_turnMaxSpeed, std::abs(change) / deltaTime);
+					m_turnPrevious = side;
+					// Fキーの切り替えなら、もう着いている時刻。
+					if (!m_hasTurnEarlySide && m_phaseTime >= camera->GetShoulderSwitchSeconds()) {
+						m_turnEarlySide = side;
+						m_hasTurnEarlySide = true;
+					}
+					if (m_phaseTime >= CoverTurnCameraWaitSeconds) {
+						const float keySpeed = camera->GetShoulderSwitchSeconds() > 0.0f
+							? 2.0f / camera->GetShoulderSwitchSeconds()
+							: (std::numeric_limits<float>::infinity)();
+						const bool leftOk = m_recordedSide <= -0.99f;
+						const bool rightOk = side >= 0.99f;
+						const bool slowOk = m_hasTurnEarlySide && m_turnEarlySide < CoverTurnEarlySideLimit &&
+							m_turnMaxSpeed <= keySpeed * CoverTurnCameraSpeedRatio;
+						FinishCase(leftOk && rightOk && slowOk && m_isTurnMonotonic && player->IsInCover(),
+							Format("西を向いた時の側 %.2f", m_recordedSide) +
+							Format("、東へ向きを変えて %.2f 秒後", camera->GetShoulderSwitchSeconds()) +
+							Format("は %.2f（まだ途中）", m_turnEarlySide) +
+							Format("、%.1f 秒後は", CoverTurnCameraWaitSeconds) +
+							Format(" %.2f", side) +
+							Format("。一番速い時で毎秒 %.1f", m_turnMaxSpeed) +
+							Format("（Fキーの切り替えは毎秒 %.1f）", keySpeed) +
+							(m_isTurnMonotonic ? "、途中で折り返さない" : "、途中で折り返した"));
+					}
+				}
+				break;
+			}
+			case CaseKind::CoverTurnBody: {
+				PlayerController* player = m_targets.PlayerControl;
+				// 段階0: 北へ押して入る → 1: 西へ少し動いて止まり、背中を壁に付け切るのを待つ → 2: 東へ短く入力して離し、見た目の体の向きを見る。
+				if (m_phase == 0) {
+					if (player->IsInCover()) {
+						player->SetScriptedInput(0.0f, -1.0f, false, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "カバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				// 見た目の体の向き ＝ Transformの向き ＋ 見た目だけ回している角度。壁は北なので、壁の外向きは南。
+				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+				const float bodyYaw = std::atan2(forward.x, forward.z) + m_targets.PlayerFigure->GetCoverYaw();
+				const float deviation = std::abs(DirectX::XMScalarModAngle(bodyYaw - FaceBackward));
+				if (m_phase == 1) {
+					if (m_phaseTime >= CoverTurnMoveSeconds) {
+						player->ClearScriptedInput();
+					}
+					if (m_phaseTime >= CoverTurnMoveSeconds + CoverTurnSettleSeconds) {
+						m_toggleResult = forward.x <= -0.98f;	// 西を向いている
+						m_recordedDistance = deviation;			// 止まっている時のずれ
+						player->SetScriptedInput(0.0f, 1.0f, false, true);
+						m_turnPrevious = bodyYaw;
+						m_turnMaxSpeed = 0.0f;
+						m_turnMaxDeviation = 0.0f;
+						m_phase = 2;
+						m_phaseTime = 0.0f;
+					}
+				}
+				else if (m_phase == 2) {
+					if (m_phaseTime >= CoverTurnTapSeconds) {
+						player->ClearScriptedInput();
+					}
+					m_turnMaxSpeed = (std::max)(m_turnMaxSpeed,
+						std::abs(DirectX::XMScalarModAngle(bodyYaw - m_turnPrevious)) / deltaTime);
+					m_turnMaxDeviation = (std::max)(m_turnMaxDeviation, deviation);
+					m_turnPrevious = bodyYaw;
+					if (m_phaseTime >= CoverTurnBodyWaitSeconds) {
+						const bool eastOk = forward.x >= 0.98f;
+						const bool startOk = m_recordedDistance <= CoverTurnSettledBodyDeviation;
+						const bool endOk = deviation <= CoverTurnSettledBodyDeviation;
+						const bool stayOk = m_turnMaxDeviation <= CoverTurnMaxBodyDeviation;
+						// 見た目の体は、体の向きを変える速さの上限より速く回らない（向きが飛ばない）。
+						const bool speedOk = m_turnMaxSpeed <= player->GetTurnSpeed();
+						FinishCase(m_toggleResult && eastOk && startOk && endOk && stayOk && speedOk && player->IsInCover(),
+							std::string(m_toggleResult ? "西を向いて止まり" : "西を向かずに") +
+							Format("（壁の外向きからのずれ %.1f°）、", DirectX::XMConvertToDegrees(m_recordedDistance)) +
+							Format("東へ %.1f 秒入力して離した", CoverTurnTapSeconds) +
+							Format("（東 %.2f）。", forward.x) +
+							Format("見た目の体のずれは最大 %.1f°", DirectX::XMConvertToDegrees(m_turnMaxDeviation)) +
+							Format("、落ち着いた後 %.1f°", DirectX::XMConvertToDegrees(deviation)) +
+							Format("、回る速さは最大 毎秒 %.0f°", DirectX::XMConvertToDegrees(m_turnMaxSpeed)) +
+							Format("（上限 %.0f°）", DirectX::XMConvertToDegrees(player->GetTurnSpeed())));
 					}
 				}
 				break;

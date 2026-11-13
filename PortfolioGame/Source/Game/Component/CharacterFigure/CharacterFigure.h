@@ -56,6 +56,9 @@ namespace Game {
 			struct Tuning {
 				// 企画書「見た目（初版の値）」：約0.1秒で滑らかに混ぜる。
 				float BlendSeconds = 0.1f;
+				// カバー中（構えていない時）に、全身のモーションを混ぜる秒数。背中を付けた姿勢・壁に沿った歩き・反対向きの姿勢の間を移る時に使う。
+				// 向きを変えるたびに姿勢が替わるので、ふだんより長くして、ゆっくり移す。
+				float CoverBlendSeconds = 0.25f;
 				// 高い壁のカバーで、壁に沿って動いている間（と、背中を付けるモーションが無い時）に腰を落とす深さ。
 				// 立ちのモーションへ、しゃがみ待機をこの割合で混ぜる。
 				float CoverCrouchDepth = 0.3f;
@@ -66,7 +69,7 @@ namespace Game {
 				// 左手を銃へ添える位置：左の手のひらを当てる銃の上の点（銃のモデルの座標）と、左手の骨から見た手のひらの中心（モデルの単位）。
 				Engine::Vector3 SupportGunPoint = Engine::Vector3::Zero;
 				Engine::Vector3 SupportPalmOffset = Engine::Vector3(0.0f, 8.0f, 0.0f);
-				// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数。
+				// 背中を壁に付ける・壁から離して歩き出す時に、体の向きを90°回すのにかける秒数（だいたい回り終えるまで。始めと終わりは緩やか）。
 				float CoverTurnSeconds = 0.2f;
 				// 再生の速さを決める速さは、1フレームごとの揺れを均す（この秒数でほぼ追いつく）。
 				float SpeedSmoothingSeconds = 0.08f;
@@ -117,6 +120,9 @@ namespace Game {
 				float Back = 0.0f;
 			};
 			CoverExtent GetCoverExtent(bool wallOnRight, bool crouching) const noexcept;
+			// 直前のLateUpdateで、見た目の体をTransformの向きから回していた角度（ラジアン。+Xへ回すと正）。背中を壁に付けていない時は0。
+			// 自己検証が、カバーで向きを変える間も体が壁の外を向いている事・向きが飛ばない事を確かめる。
+			float GetCoverYaw() const noexcept { return m_coverYaw; }
 
 			// 体の当たり判定の半径（ワールド単位）。カバーで背中を壁に付ける時、見た目の体をこの円の縁（壁に付く所）まで寄せる。
 			// 渡さなければ寄せない。組み立てる時に渡す。
@@ -168,6 +174,9 @@ namespace Game {
 			float GetNaturalSpeed(const Clip& clip) const noexcept;
 			void ApplyVisibility();
 			void UpdateAttachments();
+			// 見た目の体をTransformの向きから回す角度（m_coverYaw）と、壁へ寄せる向きを、1フレームぶん進める。
+			// isCoverPoseは、背中を壁に付けた姿勢のモーションを再生しているか。turnSecondsは体を回す秒数（0より大きい値）。
+			void UpdateCoverYaw(bool isCoverPose, float turnSeconds, float deltaTime);
 			// 今の重ねる度合い・体の向きから、モデルの追加行列とレイヤーの重みを決める。
 			void ApplyBlendState();
 			// エディタが、構えのモーションを確かめているか（その間は麻酔銃を手に出す）。
@@ -200,9 +209,22 @@ namespace Game {
 			float m_aim = 0.0f;
 			float m_cover = 0.0f;
 			// 見た目の体をTransformの向きから回している角度（ラジアン）。背中を壁に付ける時に、壁と反対を向ける。
+			// 「背中を付けている度合い × Transformの向きから壁の外向きまでの角度」で毎フレーム決める。
 			float m_coverYaw = 0.0f;
+			// 背中を壁に付けている度合い（0＝Transformの向きのまま歩く、1＝背中を付けて壁の外を向く）と、その変わる速さ。
+			// ばねで引くように移すので、止まる・歩き出すを続けて行き来しても、体の回り方がつながる。
+			float m_coverPose = 0.0f;
+			float m_coverPoseVelocity = 0.0f;
+			// 壁の外向きのヨー（ワールド）。壁の向きが急に変わった時（角を回り込んだ瞬間）に体が飛ばないよう、実際の向きへ一定の速さで寄せる。
+			// 背中を付けていない間（度合いが0）は持たず、次に付ける時に実際の向きから始める。
+			float m_coverOutYaw = 0.0f;
+			bool m_hasCoverOutYaw = false;
+			// Transformから見た、壁のある向き（長さ1）。見た目の体を壁へ寄せる向きに使う。
+			Engine::Vector3 m_coverWallDirection = Engine::Vector3::Zero;
 			// 背中を壁に付けた時に、見た目の体を壁の方へ寄せている距離（ワールド単位）。
 			float m_coverWallShift = 0.0f;
+			// 直前のフレームで、カバー中（構えていない）だったか。カバーを出たフレームのモーションの切り替えも、カバーの秒数で混ぜる。
+			bool m_wasInCover = false;
 			float m_bodyRadius = 0.0f;
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ
 			Engine::Matrix4x4 m_weaponShape = Engine::Matrix4x4::Identity;

@@ -46,6 +46,8 @@ namespace Game {
 			constexpr float AtDesiredEpsilon = 0.01f;
 			// 実際の角度が目標の角度に着いたとみなす差（ラジアン）。これより近ければ、ぴったり合わせる。
 			constexpr float ViewAngleEpsilon = 1.0e-5f;
+			// ゆっくり移している寄せる側（-1〜+1）が、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
+			constexpr float ShoulderSideEpsilon = 0.005f;
 
 			// 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
 			constexpr Engine::LayerMask OcclusionQueryMask =
@@ -135,11 +137,24 @@ namespace Game {
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				const float step = m_aimBlendSeconds > 0.0f ? deltaTime / m_aimBlendSeconds : 1.0f;
 				// 寄せる側は、向かう先へ滑らかに移る（途中はずらす量が小さくなり、中央を通って反対側へ出る）。
-				// 右から左（-1〜+1）までを、決めた秒数で移る。0秒なら一瞬で替える。
-				const float sideStep = m_shoulderSwitchSeconds > 0.0f ? 2.0f * deltaTime / m_shoulderSwitchSeconds : 2.0f;
-				m_shoulderSide = m_shoulderSide < m_shoulderSideTarget
-					? (std::min)(m_shoulderSideTarget, m_shoulderSide + sideStep)
-					: (std::max)(m_shoulderSideTarget, m_shoulderSide - sideStep);
+				if (m_isShoulderSwitchSoft) {
+					// カバーが替えた時：ばねで引くように、ゆっくり移る。移る途中で向かう先がまた変わっても（左右へ続けて向きを変えた時）、
+					// 速さがつながるので、視点が急に折り返さない。
+					m_shoulderSide = Engine::Easing::SmoothDamp(
+						m_shoulderSide, m_shoulderSideTarget, m_shoulderSideVelocity, m_autoShoulderSwitchSeconds, deltaTime);
+					if (std::abs(m_shoulderSideTarget - m_shoulderSide) <= ShoulderSideEpsilon) {
+						m_shoulderSide = m_shoulderSideTarget;
+						m_shoulderSideVelocity = 0.0f;
+						m_isShoulderSwitchSoft = false;
+					}
+				}
+				else {
+					// Fキーで替えた時：右から左（-1〜+1）までを、決めた秒数で移る。0秒なら一瞬で替える。
+					const float sideStep = m_shoulderSwitchSeconds > 0.0f ? 2.0f * deltaTime / m_shoulderSwitchSeconds : 2.0f;
+					m_shoulderSide = m_shoulderSide < m_shoulderSideTarget
+						? (std::min)(m_shoulderSideTarget, m_shoulderSide + sideStep)
+						: (std::max)(m_shoulderSideTarget, m_shoulderSide - sideStep);
+				}
 				m_aimBlend = m_isAiming
 					? (std::min)(1.0f, m_aimBlend + step)
 					: (std::max)(0.0f, m_aimBlend - step);
@@ -262,6 +277,8 @@ namespace Game {
 			m_lateralOffset = 0.0f;
 			m_lateralVelocity = 0.0f;
 			m_previousLateralDesired = 0.0f;
+			m_isShoulderSwitchSoft = false;
+			m_shoulderSideVelocity = 0.0f;
 			SetFieldOfViewOverride(0.0f);
 			Engine::Component::CameraController::Uninit();
 		}
@@ -414,13 +431,27 @@ namespace Game {
 
 		void PlayerCamera::SetShoulderSide(float side) noexcept
 		{
-			m_shoulderSideTarget = side < 0.0f ? -1.0f : 1.0f;
+			const float target = side < 0.0f ? -1.0f : 1.0f;
+			if (target != m_shoulderSideTarget) {
+				// 向かう先が変わった時だけ、ゆっくりの移り方にする。同じ側を渡し直しただけなら、Fキーで移っている途中を遅くしない。
+				m_shoulderSideTarget = target;
+				m_isShoulderSwitchSoft = true;
+			}
 		}
 
 		void PlayerCamera::ToggleShoulderSide() noexcept
 		{
 			m_shoulderSideTarget = -m_shoulderSideTarget;
 			m_preferredShoulderSide = m_shoulderSideTarget;
+			m_isShoulderSwitchSoft = false;
+			m_shoulderSideVelocity = 0.0f;
+		}
+
+		void PlayerCamera::SetAutoShoulderSwitchSeconds(float seconds) noexcept
+		{
+			if (std::isfinite(seconds) && seconds >= 0.0f) {
+				m_autoShoulderSwitchSeconds = seconds;
+			}
 		}
 
 		void PlayerCamera::SetShoulderSwitchSeconds(float seconds) noexcept
@@ -725,6 +756,8 @@ namespace Game {
 			// 構えていない時の、肩越しの寄せ方。0で主人公が画面の中央に来る。
 			Engine::Editor::ReflectFloat(visitor, "shoulderOffset", "ふだん横へずらす量", m_shoulderOffset, { 0.0f, 60.0f, "%.1f" }, [this](float value) { SetShoulderOffset(value); });
 			Engine::Editor::ReflectFloat(visitor, "shoulderSwitchSeconds", "寄せる側を替える秒数", m_shoulderSwitchSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetShoulderSwitchSeconds(value); });
+			// カバー中に向きを変えて、寄せる側が自動で替わる時の秒数（だいたい移り終えるまで）。Fキーの切り替えより、ゆっくりにしてある。
+			Engine::Editor::ReflectFloat(visitor, "autoShoulderSwitchSeconds", "カバーで寄せる側が替わる秒数", m_autoShoulderSwitchSeconds, { 0.0f, 1.5f, "%.2f" }, [this](float value) { SetAutoShoulderSwitchSeconds(value); });
 			// 動きを均す秒数。0で、均さない（マウスやプレイヤーの動きが、そのまま出る）。大きくするほど滑らかだが、遅れて付いて来る。
 			Engine::Editor::ReflectFloat(visitor, "lookSmoothSeconds", "視点の回転を均す秒数", m_lookSmoothSeconds, { 0.0f, 0.3f, "%.3f" }, [this](float value) { SetLookSmoothSeconds(value); });
 			Engine::Editor::ReflectFloat(visitor, "followSmoothSeconds", "追従を均す秒数", m_followSmoothSeconds, { 0.0f, 0.5f, "%.3f" }, [this](float value) { SetFollowSmoothSeconds(value); });

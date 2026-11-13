@@ -97,10 +97,12 @@ namespace Game {
 			bool IsAiming() const noexcept { return m_isAiming; }
 			// 肩越し視点への寄り具合（0＝通常、1＝構え）。
 			float GetAimBlend() const noexcept { return m_aimBlend; }
-			// 肩越しに寄せる側（+1＝右、-1＝左）の、向かう先を変える。今の側からは滑らかに移る。
+			// 肩越しに寄せる側（+1＝右、-1＝左）の、向かう先を変える。今の側からは、ゆっくり滑らかに移る
+			// （ばねで引くように。移る途中で向かう先がまた変わっても、動きがつながる。秒数はSetAutoShoulderSwitchSeconds）。
 			// プレイヤーが選んでいる側は変えない（カバー中に、向いている側へ自動で寄せる時に使う）。
 			void SetShoulderSide(float side) noexcept;
 			// 寄せる側を反対へ替え、それをプレイヤーが選んだ側として覚える（Fキー）。
+			// こちらは自分で押した切り替えなので、きびきび移る（秒数はSetShoulderSwitchSeconds）。
 			void ToggleShoulderSide() noexcept;
 			// 今の側（-1〜+1。移っている途中は間の値）。
 			float GetShoulderSide() const noexcept { return m_shoulderSide; }
@@ -109,9 +111,12 @@ namespace Game {
 			// 構えていない時に、注視点を横へずらす量。0なら主人公が画面の中央に来る。
 			void SetShoulderOffset(float offset) noexcept;
 			float GetShoulderOffset() const noexcept { return m_shoulderOffset; }
-			// 寄せる側を替えた時に、右から左までを移る秒数。0なら一瞬で替わる。
+			// 寄せる側を替えた時（Fキー）に、右から左までを移る秒数。0なら一瞬で替わる。
 			void SetShoulderSwitchSeconds(float seconds) noexcept;
 			float GetShoulderSwitchSeconds() const noexcept { return m_shoulderSwitchSeconds; }
+			// カバーが寄せる側を替えた時（SetShoulderSide）に、だいたい移り終えるまでの秒数。0なら一瞬で替わる。
+			void SetAutoShoulderSwitchSeconds(float seconds) noexcept;
+			float GetAutoShoulderSwitchSeconds() const noexcept { return m_autoShoulderSwitchSeconds; }
 			// 構えの時の、注視点からの距離・注視点を右へずらす量・切り替えの秒数。
 			void SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept;
 			// 構えの時の、見る高さ（プレイヤーの足元から。ふだんはSetLookAtOffsetの高さ）と、画角（ラジアン。ふだんの画角より狭めるとズームになる）。
@@ -214,10 +219,16 @@ namespace Game {
 			float m_shoulderOffset = 15.0f;
 			// 寄せる側を替えた時に、右から左までを移る秒数（短くして、きびきび替わるようにしてある）。
 			float m_shoulderSwitchSeconds = 0.12f;
+			// カバーが寄せる側を替えた時に、だいたい移り終えるまでの秒数（向きを変えるたびに視点が振れるので、ゆっくりにしてある）。
+			float m_autoShoulderSwitchSeconds = 0.25f;
 			// 寄せる側（+1＝右、-1＝左）。今の値、向かう先、プレイヤーが選んでいる側。
 			float m_shoulderSide = 1.0f;
 			float m_shoulderSideTarget = 1.0f;
 			float m_preferredShoulderSide = 1.0f;
+			// 今の切り替えが、カバーの自動の物（ゆっくり、ばねで引くように移る）か。Fキーの切り替えではfalse（一定の速さで移る）。
+			bool m_isShoulderSwitchSoft = false;
+			// ゆっくり移っている間の、寄せる側の変わる速さ（1秒あたり）。
+			float m_shoulderSideVelocity = 0.0f;
 
 			// 壁を避けて置ける距離（直前の遮蔽の判定の結果）。
 			float m_allowedDistance = 0.0f;
