@@ -15,7 +15,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `ModelRenderer` | 127 / 362 | 共有モデルの描画、透明度・演出パラメータ・シェーダー差し替え | 不透明度で自動切替 |
 | `TextureRenderer` | 52 / 111 | 共有テクスチャの提供（自身は描かない） | − |
 | `SkinnedModelRenderer` | 74 / 149 | 骨で動かすモデルの描画。姿勢は `Animator` から受け取る | 不透明度で自動切替 |
-| `Animator` | 113 / 326 | アニメーションクリップの再生・切り替え（クロスフェード）・レイヤーの重ね合わせ | −（`LateUpdate` で姿勢を作る） |
+| `Animator` | 162 / 560 | アニメーションクリップの再生・切り替え（クロスフェード）・レイヤーの重ね合わせ、腕を曲げて手を届かせる（2 ボーン IK） | −（`LateUpdate` で姿勢を作る） |
 | `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `CameraController` | 78 / 194 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
@@ -190,12 +190,12 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - モデルの縮尺と向きは `SetModelOffset` で合わせ、`Transform` の Scale は 1 のままにする（当たり判定などへ影響させない）。
     Mixamo のモデルは左手座標系へ直すと -Z を向くので、`CreateScale(背丈 ÷ モデルの背丈) × CreateRotationY(π)` を渡す。
 
-## Animator（`Component/Animator/` — 150 / 443 行）
+## Animator（`Component/Animator/` — 162 / 560 行）
 
 - **役割**: 同じ `GameObject` の `SkinnedModelRenderer` へ、アニメーションクリップから作った姿勢を毎フレーム渡す。位置は動かさない。
 - **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone, keepModelOrientation = false)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
   `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `GetClip` / `GetNormalizedTime` / `IsFinished` /
-  `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()`
+  `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()` / `ReachWithLimb(upperBone, middleBone, endBone, target, weight)`
 - **`PlayOptions`**: `FadeSeconds`（既定 0.1。0 なら即座）/ `Loop`（既定 true）/ `Speed`（既定 1）/
   `KeepPhase`（前のクリップと同じ割合の位置から始める。歩き→走りで出ている足の左右を合わせる）/ `Restart`（同じクリップでも頭から）
 - **`Play` の動き**: 同じクリップを再生中なら、速さと繰り返しだけを更新して続ける（毎フレーム呼んでも頭へ戻らない）。
@@ -215,6 +215,17 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
     最終姿勢の親の向きの逆で割り、親から見た回転へ直す）。`false`（既定）は、親から見た角度をそのまま写す。
     下のレイヤーで腰が傾いても、上半身はクリップどおりの向きを保つ。`CharacterFigure` の構えのレイヤーが使う:
     親から見た角度のまま重ねると、しゃがんで腰が後ろへ傾いた時に、上半身が後ろへ反って腕が上を向いていた。
+- **腕を曲げて手を届かせる**（`ReachWithLimb`。2 ボーン IK）: つながった 2 本の骨（上腕 → 前腕）を曲げて、その先の骨（手）の原点を、
+  モデルの座標の `target` へ届かせる。3 つの骨は親子で直接つながっている事（違えば何もしない）。
+  1. 肘の角度を変えて、肩から手までの距離を、肩から目標までの距離にする（三角形の 3 辺から角度が決まる。余弦定理）。
+     曲げる軸は、今の「肩・肘・手」が作る面に垂直な向き＝**今の肘の曲がり方を保つ**。届かない距離なら、伸ばし切る少し手前（99.9%）で止める
+  2. 腕全体を肩で回して、手を目標の方向へ向ける（一番小さい回転。`MakeRotationBetween`）
+  3. 腕を回した分だけ手も回るので、手（と指）の向きを元へ戻す（**手の向きはモーションのまま**）
+  - `weight`（0〜1）は効かせる度合い。途中の値は、今の位置と目標の間へ届かせる（添え始め・離す時に滑らかに移る）。
+  - **姿勢を作った後に、骨の行列を直接直す**（`m_modelMatrices`・`m_skinMatrices` を書き換えて `SetSkinMatrices` をやり直す。`RotateSubtree` が、
+    ある骨とその先の全部の骨を、1 点を中心に回す）。クリップの姿勢・レイヤーの姿勢は変えないので、次に姿勢を作ると消える。**効かせたい間は、毎フレーム姿勢を作った後に呼ぶ。**
+  - 回す向き（右ねじか左ねじか）は、行列の作り方の決まりに頼らず、実際に両方へ回して、目標へ近い方を選ぶ。
+  - 使うのは `CharacterFigure`（左手を銃へ添える）。銃の位置は右手の骨の行列から決まるので、姿勢を作った後でないと目標が分からない。そのため、クリップの評価の中ではなく後処理にした。
 - **依存**: `SkinnedModelRenderer` / `SkinnedModelResource` / `AnimationClipResource`
 - **被参照**: `Game::Component::CharacterFigure`（プレイヤーと警備兵）、`Game::Component::CharacterPreview`
 - **設計意図 / 注意点**:
