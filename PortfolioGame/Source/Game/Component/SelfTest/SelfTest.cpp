@@ -170,10 +170,10 @@ namespace Game {
 			constexpr float SpecImpactNoiseRadius = 300.0f;
 			constexpr float SpecFireInterval = 1.0f;
 			constexpr float SpecWakeSuspicion = 0.5f;
-			// 構えの肩越し視点は注視点を右へ30ずらすので、まっすぐ北を向いて撃つと弾は主人公のX+30を通る。
-			constexpr float AimShoulderOffset = 30.0f;
-			// 構えの切り替え（0.15秒）が終わるまで待ってから撃つ。
-			constexpr float AimSettleSeconds = 0.3f;
+			// 構えの肩越し視点は注視点を右へ19ずらすので、まっすぐ北を向いて撃つと弾は主人公のX+19を通る。
+			constexpr float AimShoulderOffset = 19.0f;
+			// 構えの切り替え（0.25秒）が終わるまで待ってから撃つ。
+			constexpr float AimSettleSeconds = 0.4f;
 			constexpr float ShotTimeout = 0.3f;
 			constexpr float SleepWatchSeconds = 2.0f;
 			constexpr float SleepTolerance = 0.1f;
@@ -269,6 +269,13 @@ namespace Game {
 			}
 			if (m_caseIndex >= m_cases.size()) {
 				FinishAll();
+				return;
+			}
+			// 起動直後は、読み込みの後始末や、コマの出し方の切り替え（間に合わない時に出す間隔を延ばす）で、長いフレームが混ざる。
+			// 1フレームの長さで結果がずれる項目（気づきが満タンになるまでの秒数など）があるので、落ち着くまで待ってから始める。
+			constexpr float WarmupSeconds = 1.5f;
+			if (m_warmupTime < WarmupSeconds) {
+				m_warmupTime += deltaTime;
 				return;
 			}
 			// 配置したフレームは測らず、次のフレームから鬼の視界と同じ経過時間を数える。
@@ -572,6 +579,17 @@ namespace Game {
 				m_viewYaw = FaceForward;
 				m_viewPitch = 0.0f;
 				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
+			m_cases.push_back({ "構えると視点が上がってズームし、離すと戻る", CaseKind::CameraAimFraming, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
+			m_cases.push_back({ "視点の回転と追従は飛ばずに滑らかに追い付き、置き直しでは一瞬で合う", CaseKind::CameraSmoothing, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_isCameraSmoothOk = true;
+				m_note.clear();
 			} });
 			m_cases.push_back({ "構えて撃つと鬼に当たって30秒眠り、眠る間は見ない（発射音は半径150）", CaseKind::TranqHit, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
@@ -1826,6 +1844,104 @@ namespace Game {
 						(guardHolds ? "、警備兵はライフルを持っている" : "、警備兵がライフルを持っていない") +
 						Format("、左手と銃の距離 プレイヤー %.2f・警備兵 %.2f（0〜%.1f で合格）", m_recordedSide, guardGap, MaximumSupportGap) +
 						(releasedAfter ? "、離すと左手も離れた" : "、離しても左手が添えられたまま"));
+				}
+				break;
+			}
+			case CaseKind::CameraAimFraming: {
+				// 構えの寄り（切り替えの秒数）が終わるのを待ってから見る秒数。
+				constexpr float SettleSeconds = 0.8f;
+				constexpr float AngleTolerance = 1.0e-3f;
+				constexpr float HeightTolerance = 0.5f;
+				PlayerCamera* camera = m_targets.Camera;
+				const float height = camera->GetLookAt().y - m_targets.Player->GetPosition().y;
+				if (m_phase == 0 && m_caseTime >= SettleSeconds) {
+					// 段階0: 構えている間の、画角と見る高さ。
+					m_recordedDistance = camera->GetEffectiveFieldOfView();
+					m_minimumDistance = height;
+					m_targets.Tranquilizer->SetScriptedAim(false);
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= SettleSeconds * 2.0f) {
+					// 段階1: 離すと、ふだんの画角と高さへ戻るか。
+					const float baseFieldOfView = camera->GetFieldOfView();
+					const float aimFieldOfView = camera->GetAimFieldOfView();
+					const bool zoomed = aimFieldOfView < baseFieldOfView - AngleTolerance &&
+						std::abs(m_recordedDistance - aimFieldOfView) <= AngleTolerance;
+					const bool raised = std::abs(m_minimumDistance - camera->GetAimLookAtHeight()) <= HeightTolerance;
+					const bool restored = std::abs(camera->GetEffectiveFieldOfView() - baseFieldOfView) <= AngleTolerance &&
+						std::abs(height - camera->GetLookAtOffset().y) <= HeightTolerance;
+					FinishCase(zoomed && raised && restored,
+						Format("構え中の画角 %.1f 度（構えの画角 %.1f 度、ふだん %.1f 度）", DirectX::XMConvertToDegrees(m_recordedDistance),
+							DirectX::XMConvertToDegrees(aimFieldOfView), DirectX::XMConvertToDegrees(baseFieldOfView)) +
+						Format("、構え中の見る高さ %.1f（構えの高さ %.1f）", m_minimumDistance, camera->GetAimLookAtHeight()) +
+						Format("、離した後の画角 %.1f 度・見る高さ %.1f（ふだんの高さ %.1f）",
+							DirectX::XMConvertToDegrees(camera->GetEffectiveFieldOfView()), height, camera->GetLookAtOffset().y));
+				}
+				break;
+			}
+			case CaseKind::CameraSmoothing: {
+				// 落ち着くのを待つ秒数、視点を一度に回す量、プレイヤーを一度に動かす量（小さく動かす・置き直す）。
+				constexpr float SettleSeconds = 0.5f;
+				constexpr float LookStep = 0.5f;
+				const Engine::Vector3 SmallMove(0.0f, 0.0f, -30.0f);
+				const Engine::Vector3 FarMove(0.0f, 0.0f, 200.0f);
+				// 1フレームで動いてよい割合の上限（これより動いたら、飛んだとみなす）と、追い付いたとみなす差。
+				constexpr float MaximumStepRatio = 0.85f;
+				constexpr float ConvergedAngle = 0.005f;
+				constexpr float ConvergedDistance = 0.5f;
+				// 置き直しとみなす距離（PlayerCameraのFollowSnapDistance）より、遠くへ動かせたか。
+				constexpr float SnapDistance = 120.0f;
+				PlayerCamera* camera = m_targets.Camera;
+				const Engine::Vector3 position = m_targets.Player->GetPosition();
+				const float followGap = HorizontalDistance(camera->GetFollowPosition(), position);
+				m_phaseTime += deltaTime;
+				if (m_phase == 0 && m_caseTime >= SettleSeconds) {
+					// 段階0: マウスの代わりに、視点を一度に回す。
+					m_cameraStartYaw = camera->GetViewYaw();
+					camera->AddLookInput(LookStep, 0.0f);
+					m_phase = 1;
+				}
+				else if (m_phase == 1) {
+					// 段階1: 次のフレーム。少しだけ回っていて、一度に回り切ってはいないこと。
+					const float turned = std::abs(DirectX::XMScalarModAngle(camera->GetViewYaw() - m_cameraStartYaw));
+					const bool ok = turned > LookStep * 0.01f && turned < LookStep * MaximumStepRatio;
+					m_isCameraSmoothOk = m_isCameraSmoothOk && ok;
+					m_note = Format("回した次のフレームの回り方 %.3f（目標 %.2f の %.0f%%）", turned, LookStep, turned / LookStep * 100.0f);
+					m_phase = 2;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 2 && m_phaseTime >= SettleSeconds) {
+					// 段階2: 目標の向き（回す前 ＋ 回した量）へ追い付いたか。次に、プレイヤーを少しだけ動かす。
+					const float error = std::abs(DirectX::XMScalarModAngle(camera->GetViewYaw() - m_cameraStartYaw - LookStep));
+					m_isCameraSmoothOk = m_isCameraSmoothOk && error <= ConvergedAngle;
+					m_note += Format("、%.1f 秒後の向きのずれ %.4f", SettleSeconds, error);
+					m_startPosition = position;
+					m_targets.Player->SetPosition(position + SmallMove);
+					m_phase = 3;
+				}
+				else if (m_phase == 3) {
+					// 段階3: 次のフレーム。追う位置が、動かした先へ少し寄っていて、一度に着いてはいないこと。
+					m_cameraMoved = HorizontalDistance(position, m_startPosition);
+					const bool ok = m_cameraMoved > 1.0f && followGap > m_cameraMoved * (1.0f - MaximumStepRatio) && followGap < m_cameraMoved * 0.99f;
+					m_isCameraSmoothOk = m_isCameraSmoothOk && ok;
+					m_note += Format("。%.1f 動かした次のフレームの、追う位置の残り %.1f", m_cameraMoved, followGap);
+					m_phase = 4;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 4 && m_phaseTime >= SettleSeconds) {
+					// 段階4: 追い付いたか。次に、遠くへ置き直す。
+					m_isCameraSmoothOk = m_isCameraSmoothOk && followGap <= ConvergedDistance;
+					m_note += Format("、%.1f 秒後の残り %.2f", SettleSeconds, followGap);
+					m_startPosition = position;
+					m_targets.Player->SetPosition(position + FarMove);
+					m_phase = 5;
+				}
+				else if (m_phase == 5) {
+					// 段階5: 次のフレーム。遠くへ置き直した時は、滑らかに追わずに、もう合っていること。
+					const float moved = HorizontalDistance(position, m_startPosition);
+					const bool ok = moved > SnapDistance && followGap <= ConvergedDistance;
+					FinishCase(m_isCameraSmoothOk && ok,
+						m_note + Format("。%.0f 置き直した次のフレームの残り %.2f", moved, followGap));
 				}
 				break;
 			}

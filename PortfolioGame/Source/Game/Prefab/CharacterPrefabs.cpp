@@ -64,9 +64,13 @@ namespace Game {
 			constexpr float TranquilizerImpactNoiseRadius = 300.0f;
 			constexpr float EnemyWakeSuspicion = 0.5f;
 			// 構えの肩越し視点。注視点から60まで寄り、注視点を右へ30ずらす。0.15秒で切り替える。
-			constexpr float AimCameraDistance = 60.0f;
-			constexpr float AimShoulderOffset = 30.0f;
-			constexpr float AimBlendSeconds = 0.15f;
+			// 構えの視点：右肩のすぐ後ろ。視点が水平の時、プレイヤーの腰から上が画面の左下に大きく映り、頭の上が画面の上から約3割に来る。
+			constexpr float AimCameraDistance = 40.0f;
+			constexpr float AimShoulderOffset = 19.0f;
+			constexpr float AimBlendSeconds = 0.25f;
+			// 構えの時の、見る高さ（足元から。ふだんは70）と画角（度。ふだんは60。狭めてズームする）。
+			constexpr float AimLookAtHeight = 83.0f;
+			constexpr float AimFieldOfViewDegrees = 50.0f;
 
 			// 企画書「見た目（初版の値）」の人型のモデルとモーション（Mixamoの素材）。プレイヤーはAlien Soldier、警備兵はGas Mask。
 			// モーションはモデルごとに落とした物を使う（骨の長さがモデルごとに違うため）。
@@ -252,6 +256,7 @@ namespace Game {
 			playerCamera->SetFollowOffset(Vector3(0.0f, 110.0f, -120.0f));
 			playerCamera->SetLookAtOffset(Vector3(0.0f, 70.0f, 0.0f));
 			playerCamera->SetAimView(AimCameraDistance, AimShoulderOffset, AimBlendSeconds);
+			playerCamera->SetAimFraming(AimLookAtHeight, DirectX::XMConvertToRadians(AimFieldOfViewDegrees));
 			playerCamera->SetPerspective(
 				DirectX::XMConvertToRadians(60.0f),
 				0.1f,

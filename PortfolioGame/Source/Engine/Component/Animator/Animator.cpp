@@ -9,18 +9,10 @@
 #include "../../Resource/Animation/AnimationClipResource.h"
 #include "../../Resource/Model/SkinnedModelResource.h"
 #include "../../Utility/Debug.h"
+#include "../../Utility/Easing.h"
 
 namespace Engine {
 	namespace Component {
-		namespace {
-			// 0〜1の割合を、出だしと終わりが緩やかな曲線にする（切り替えの始めと終わりで動きが急に変わらないように）。
-			float SmoothStep(float ratio) noexcept
-			{
-				const float clamped = std::clamp(ratio, 0.0f, 1.0f);
-				return clamped * clamped * (3.0f - 2.0f * clamped);
-			}
-		}
-
 		void Animator::Init()
 		{
 			m_renderer = m_owner ? m_owner->GetComponent<SkinnedModelRenderer>() : nullptr;
@@ -270,7 +262,7 @@ namespace Engine {
 
 			// 切り替えの途中なら、切り替える直前の姿勢から今のクリップの姿勢へ寄せる。
 			if (layer.FadeSeconds > 0.0f && layer.FadeElapsed < layer.FadeSeconds) {
-				const float ratio = SmoothStep(layer.FadeElapsed / layer.FadeSeconds);
+				const float ratio = Easing::SmoothStep(layer.FadeElapsed / layer.FadeSeconds);
 				const std::size_t boneCount = layer.Pose.Rotations.size();
 				for (std::size_t bone = 0; bone < boneCount; ++bone) {
 					layer.Pose.Translations[bone] =

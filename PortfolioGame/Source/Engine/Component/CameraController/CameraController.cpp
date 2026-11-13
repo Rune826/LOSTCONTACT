@@ -122,6 +122,13 @@ namespace Engine {
 			return true;
 		}
 
+		void CameraController::SetFieldOfViewOverride(float fieldOfView) noexcept
+		{
+			if (std::isfinite(fieldOfView) && fieldOfView >= 0.0f && fieldOfView < PI) {
+				m_fieldOfViewOverride = fieldOfView;
+			}
+		}
+
 		void CameraController::Reflect(Editor::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Editor::PropertyScope::Kind);
@@ -196,7 +203,7 @@ namespace Engine {
 				: 1.0f;
 
 			m_projectionMatrix = DirectX::XMMatrixPerspectiveFovLH(
-				m_fieldOfView,
+				GetEffectiveFieldOfView(),
 				aspectRatio,
 				m_nearPlane,
 				m_farPlane);

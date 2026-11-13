@@ -431,6 +431,9 @@
     <ClInclude Include="Source\Engine\Utility\DisplayPacer.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\Easing.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Utility\FpsController.h">
       <Filter>Engine</Filter>
     </ClInclude>

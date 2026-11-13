@@ -12,9 +12,13 @@
 				"minPitch": -80.0,
 				"maxPitch": 80.0,
 				"occlusionAvoidance": true,
-				"aimDistance": 60.0,
-				"aimShoulderOffset": 30.0,
-				"aimBlendSeconds": 0.15
+				"aimDistance": 40.0,
+				"aimShoulderOffset": 19.0,
+				"aimBlendSeconds": 0.25,
+				"aimLookAtHeight": 83.0,
+				"aimFieldOfView": 50.0,
+				"lookSmoothSeconds": 0.04,
+				"followSmoothSeconds": 0.06
 			}
 		},
 		"Player": {

@@ -47,6 +47,11 @@ namespace Engine {
 			// 画角と描画距離をまとめて設定する。正しくない値ならfalseを返す。
 			bool SetPerspective(float fieldOfView, float nearPlane, float farPlane) noexcept;
 			float GetFieldOfView() const noexcept { return m_fieldOfView; }
+			// 一時的な画角（ラジアン）。0より大きい間は、SetPerspectiveで決めた画角（調整値として保存する値）の代わりに、これで投影を作る。0で解除。
+			// 構えのズームのように、保存する画角は変えずに、その場だけ画角を変える時に使う。0〜180度の外・数でない値は無視する。
+			void SetFieldOfViewOverride(float fieldOfView) noexcept;
+			// 今、投影に使っている画角（一時的な画角があればそれ、無ければ保存する画角）。
+			float GetEffectiveFieldOfView() const noexcept { return m_fieldOfViewOverride > 0.0f ? m_fieldOfViewOverride : m_fieldOfView; }
 			float GetNearPlane() const noexcept { return m_nearPlane; }
 			float GetFarPlane() const noexcept { return m_farPlane; }
 
@@ -71,6 +76,7 @@ namespace Engine {
 			Matrix4x4 m_projectionMatrix = Matrix4x4::Identity;	// カメラの射影変換行列
 
 			float m_fieldOfView = DirectX::XMConvertToRadians(60.0f);	// 画角（ラジアン）
+			float m_fieldOfViewOverride = 0.0f;	// 一時的な画角（ラジアン）。0なら使わない。
 			float m_nearPlane = 0.1f;									// 近くの描画距離
 			float m_farPlane = 100.0f;									// 遠くの描画距離
 			bool m_useTransformRotation = false;						// trueにすると注視点ではなく、Transformの回転からカメラの向きを決める

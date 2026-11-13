@@ -115,6 +115,8 @@ namespace Game {
 				TranqCooldown,	// 次の発射まで間隔があき、弾が0なら撃てないことを確かめる。
 				TranqHidden,	// 隠れている間は構えられず、撃てないことを確かめる。
 				WeaponModel,	// 構えると麻酔銃が手に出て前を向き、左手が添えられ、離すと消える。警備兵はライフルを両手で持つ
+				CameraAimFraming,	// 構えると視点が上がって画角が狭まり（ズーム）、離すと戻ることを確かめる。
+				CameraSmoothing,	// 視点の回転と追従が、飛ばずに滑らかに追い付き、置き直しでは一瞬で合うことを確かめる。
 				TranqAllyNotice,	// 眠っている鬼を見た鬼が、そのそばまで調べに行くことを確かめる（眠り1回に1度）。
 			};
 
@@ -191,6 +193,12 @@ namespace Game {
 			float m_maximumAwareness = 0.0f;
 			float m_shotTime = 0.0f;
 			std::string m_note;
+			// 起動してから、最初の項目を始めるまでに待った時間。
+			float m_warmupTime = 0.0f;
+			// カメラの滑らかさの項目。回す前の視点の向き、動かした量、ここまでの確認が全部通っているか。
+			float m_cameraStartYaw = 0.0f;
+			float m_cameraMoved = 0.0f;
+			bool m_isCameraSmoothOk = true;
 			int m_failedCount = 0;
 		};
 	} // namespace Component
