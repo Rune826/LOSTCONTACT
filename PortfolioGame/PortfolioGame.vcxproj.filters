@@ -536,6 +536,9 @@
     <ClInclude Include="Source\Engine\Resource\Model\AssimpConvert.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Resource\Model\AssetBinaryFormat.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Resource\Animation\AnimationClipResource.h">
       <Filter>Engine</Filter>
     </ClInclude>

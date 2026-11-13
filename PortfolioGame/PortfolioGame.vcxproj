@@ -158,6 +158,9 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     </Manifest>
     <PostBuildEvent>
       <Command>if exist "$(ProjectDir)Shaders" xcopy /E /I /Y "$(ProjectDir)Shaders" "$(OutDir)Shaders"
+if not exist "$(OutDir)Tools\AssetConverter.exe" (echo error: AssetConverter.exe was not found. Build the whole solution PortfolioGame.slnx. &amp; exit 1)
+"$(OutDir)Tools\AssetConverter.exe" "$(ProjectDir)Assets"
+if errorlevel 1 exit 1
 if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)Assets"
 if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mtd.dll" copy /Y "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mtd.dll" "$(OutDir)assimp-vc143-mtd.dll"</Command>
     </PostBuildEvent>
@@ -188,6 +191,9 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mtd.dll" copy /
     </Manifest>
     <PostBuildEvent>
       <Command>if exist "$(ProjectDir)Shaders" xcopy /E /I /Y "$(ProjectDir)Shaders" "$(OutDir)Shaders"
+if not exist "$(OutDir)Tools\AssetConverter.exe" (echo error: AssetConverter.exe was not found. Build the whole solution PortfolioGame.slnx. &amp; exit 1)
+"$(OutDir)Tools\AssetConverter.exe" "$(ProjectDir)Assets"
+if errorlevel 1 exit 1
 if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)Assets"
 if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" "$(OutDir)assimp-vc143-mt.dll"</Command>
     </PostBuildEvent>
@@ -348,6 +354,7 @@ if exist "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" copy /Y
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />
     <ClInclude Include="Source\Engine\Resource\Model\SkinnedModelResource.h" />
     <ClInclude Include="Source\Engine\Resource\Model\AssimpConvert.h" />
+    <ClInclude Include="Source\Engine\Resource\Model\AssetBinaryFormat.h" />
     <ClInclude Include="Source\Engine\Resource\Animation\AnimationClipResource.h" />
     <ClInclude Include="Source\Engine\Manager\AnimationManager\AnimationManager.h" />
     <ClInclude Include="Source\Engine\Component\SkinnedModelRenderer\SkinnedModelRenderer.h" />

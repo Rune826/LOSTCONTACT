@@ -419,3 +419,9 @@ PortfolioGame/Settings/
 
 # 取り込んだ銃のモデル（OBJ）。*.obj はコンパイル生成物として除外されるため、このフォルダだけ戻す
 !PortfolioGame/Assets/Weapons/*.obj
+
+# モデルファイル（FBX・OBJ）を Tools/AssetConverter が変換した物（ゲームが読む自前形式）。
+# ビルドの時に作られる生成物なので入れない。
+PortfolioGame/Assets/**/*.pgmdl
+PortfolioGame/Assets/**/*.pgskn
+PortfolioGame/Assets/**/*.pganm

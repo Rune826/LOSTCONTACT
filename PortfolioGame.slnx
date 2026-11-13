@@ -3,5 +3,13 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="PortfolioGame/PortfolioGame.vcxproj" Id="ee37491e-dd63-4b33-ae4f-8a42cec85266" />
+  <Folder Name="/Tools/">
+    <Project Path="Tools/AssetConverter/AssetConverter.vcxproj" Id="4f763759-1e78-4e04-b647-83d853d5f496">
+      <Platform Solution="*|x86" Project="x64" />
+      <Build Solution="*|x86" Project="false" />
+    </Project>
+  </Folder>
+  <Project Path="PortfolioGame/PortfolioGame.vcxproj" Id="ee37491e-dd63-4b33-ae4f-8a42cec85266">
+    <BuildDependency Project="Tools/AssetConverter/AssetConverter.vcxproj" />
+  </Project>
 </Solution>

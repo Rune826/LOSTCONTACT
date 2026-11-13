@@ -1,0 +1,374 @@
+﻿#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
+#include <vector>
+
+// モデル・骨で動かすモデル・モーションを、ゲームがそのまま読める形で保存したファイル（自前形式）の決まり。
+//
+// 今まで：起動のたびに、ゲームがAssimpでFBX・OBJを解析して、頂点・骨・キーへ変換していた（起動時間の約4割）。
+// 変更後：変換は Tools/AssetConverter が先に済ませ、ゲームはこの形式のファイルを読むだけにする。
+//         頂点とインデックスは、GPUへ渡す並びのまま入っているので、読んだ中身をそのままバッファにできる。
+//
+// このヘッダーは、変換ツールとゲームの両方がインクルードする（書く側と読む側の決まりを1か所にするため）。
+// 標準ライブラリだけに頼り、AssimpにもDirectXにも頼らない。
+//
+// ファイルの名前は「元のファイルの名前 + 拡張子」（例：AlienSoldier.fbx → AlienSoldier.fbx.pgskn）。
+// 数値はすべてリトルエンディアン。文字列は「長さ（uint32_t）+ 中身（終端の0なし）」。
+//
+// ◆ 中身を変えた時は、必ず FormatVersion を上げる（古いファイルを読まず、変換し直させるため）。
+namespace Engine {
+	namespace Resource {
+		namespace AssetBinary {
+			constexpr const char* StaticModelExtension = ".pgmdl";		// 静的モデル
+			constexpr const char* SkinnedModelExtension = ".pgskn";		// 骨で動かすモデル
+			constexpr const char* AnimationClipExtension = ".pganm";	// モーション
+
+			constexpr std::uint32_t MakeMagic(char a, char b, char c, char d) noexcept
+			{
+				return static_cast<std::uint32_t>(static_cast<unsigned char>(a)) |
+					(static_cast<std::uint32_t>(static_cast<unsigned char>(b)) << 8) |
+					(static_cast<std::uint32_t>(static_cast<unsigned char>(c)) << 16) |
+					(static_cast<std::uint32_t>(static_cast<unsigned char>(d)) << 24);
+			}
+			constexpr std::uint32_t StaticModelMagic = MakeMagic('P', 'G', 'M', 'D');
+			constexpr std::uint32_t SkinnedModelMagic = MakeMagic('P', 'G', 'S', 'K');
+			constexpr std::uint32_t AnimationClipMagic = MakeMagic('P', 'G', 'A', 'N');
+			constexpr std::uint32_t FormatVersion = 1;
+
+			// どのファイルも先頭に持つ。
+			struct FileHeader {
+				std::uint32_t Magic = 0;			// ファイルの種類
+				std::uint32_t Version = 0;			// FormatVersion
+				std::uint64_t FileSize = 0;			// ファイル全体の大きさ（途中で切れたファイルを見つける）
+				std::uint64_t SourceSize = 0;		// 変換した時の、元のファイルの大きさ
+				std::int64_t SourceWriteTime = 0;	// 変換した時の、元のファイルの更新日時
+			};
+			static_assert(sizeof(FileHeader) == 32, "FileHeaderの大きさを変えた時は、FormatVersionを上げる");
+
+			// 元のファイルの大きさと更新日時。変換後のファイルが古くなっていないかを確かめるのに使う。
+			struct SourceStamp {
+				std::uint64_t Size = 0;
+				std::int64_t WriteTime = 0;
+			};
+
+			inline bool GetSourceStamp(const std::filesystem::path& sourcePath, SourceStamp& stamp) noexcept
+			{
+				std::error_code error;
+				const std::uintmax_t size = std::filesystem::file_size(sourcePath, error);
+				if (error) {
+					return false;
+				}
+				const std::filesystem::file_time_type time = std::filesystem::last_write_time(sourcePath, error);
+				if (error) {
+					return false;
+				}
+				stamp.Size = static_cast<std::uint64_t>(size);
+				stamp.WriteTime = static_cast<std::int64_t>(time.time_since_epoch().count());
+
+				// OBJの材質は、同じ名前の .mtl に入っている。.mtl だけを書き替えた時も古いと分かるよう、合わせて数える。
+				const std::filesystem::path extension = sourcePath.extension();
+				if (extension == ".obj" || extension == ".OBJ") {
+					std::filesystem::path materialPath = sourcePath;
+					materialPath.replace_extension(".mtl");
+					const std::uintmax_t materialSize = std::filesystem::file_size(materialPath, error);
+					if (!error) {
+						const std::filesystem::file_time_type materialTime =
+							std::filesystem::last_write_time(materialPath, error);
+						if (!error) {
+							stamp.Size += static_cast<std::uint64_t>(materialSize);
+							stamp.WriteTime = (std::max)(
+								stamp.WriteTime, static_cast<std::int64_t>(materialTime.time_since_epoch().count()));
+						}
+					}
+				}
+				return true;
+			}
+
+			// ---------------------------------------------------------------------------------
+			// 中身の並び
+			//
+			// 静的モデル（.pgmdl）
+			//   FileHeader
+			//   uint32_t 材質の数 →［MaterialRecord・色の画像の文字列］× 材質の数
+			//   uint32_t メッシュの数 →［MeshRecord・StaticVertexRecord × 頂点の数・uint32_t × インデックスの数］× メッシュの数
+			//   BoundsRecord
+			//
+			// 骨で動かすモデル（.pgskn）
+			//   FileHeader
+			//   uint32_t 骨の数 →［BoneRecord・骨の名前］× 骨の数（親は必ず自分より前）
+			//   uint32_t 材質の数 →［MaterialRecord・色の画像の文字列］× 材質の数
+			//   uint32_t メッシュの数 →［MeshRecord・SkinnedVertexRecord × 頂点の数・uint32_t × インデックスの数］× メッシュの数
+			//   BoundsRecord
+			//
+			// モーション（.pganm）
+			//   FileHeader
+			//   ClipRecord・進むぶんを取り除いた骨の名前
+			//   uint32_t トラックの数 →［骨の名前
+			//       ・uint32_t 位置のキーの数・float × 数（時刻）・float × 数 × 3（値）
+			//       ・uint32_t 回転のキーの数・float × 数（時刻）・float × 数 × 4（値。x y z w）
+			//       ・uint32_t 拡大率のキーの数・float × 数（時刻）・float × 数 × 3（値）］× トラックの数
+			// ---------------------------------------------------------------------------------
+
+			// 材質。モデルファイルに書かれていた値だけを旗つきで持つ（書かれていない値は、ゲーム側の既定値のままにする）。
+			enum MaterialFlags : std::uint32_t {
+				MaterialHasAmbient = 1u << 0,
+				MaterialHasDiffuse = 1u << 1,
+				MaterialHasSpecular = 1u << 2,
+				MaterialHasEmission = 1u << 3,
+				MaterialHasShininess = 1u << 4,
+				MaterialHasDiffuseTexture = 1u << 5,	// 続く文字列が、モデルファイルに書かれていた色の画像のパス
+			};
+
+			struct MaterialRecord {
+				std::uint32_t Flags = 0;
+				float Ambient[4]{};
+				float Diffuse[4]{};
+				float Specular[4]{};
+				float Emission[4]{};
+				float Shininess = 0.0f;
+			};
+			static_assert(sizeof(MaterialRecord) == 72, "MaterialRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			struct MeshRecord {
+				std::uint32_t VertexCount = 0;
+				std::uint32_t IndexCount = 0;	// 三角形リスト。3の倍数
+				std::uint32_t MaterialIndex = 0;
+				std::uint32_t Reserved = 0;
+			};
+			static_assert(sizeof(MeshRecord) == 16, "MeshRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			// 静的モデルの頂点。Engine::Resource::ModelVertex と同じ並び（ゲーム側のstatic_assertで確かめる）。
+			struct StaticVertexRecord {
+				float Position[3]{};
+				float Normal[3]{ 0.0f, 1.0f, 0.0f };
+				float TexCoord[2]{};
+			};
+			static_assert(sizeof(StaticVertexRecord) == 32, "StaticVertexRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			// 骨で動かすモデルの頂点。Engine::Resource::SkinnedVertex と同じ並び。
+			struct SkinnedVertexRecord {
+				float Position[3]{};
+				float Normal[3]{ 0.0f, 1.0f, 0.0f };
+				float TexCoord[2]{};
+				std::uint32_t BoneIndices[4]{};
+				float BoneWeights[4]{};
+			};
+			static_assert(sizeof(SkinnedVertexRecord) == 64, "SkinnedVertexRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			// 骨1本。行列は Engine（SimpleMath）の流儀（行ベクトルへ右から掛ける）で、_11 _12 … _44 の順。
+			struct BoneRecord {
+				std::int32_t Parent = -1;
+				float BindTranslation[3]{};
+				float BindRotation[4]{ 0.0f, 0.0f, 0.0f, 1.0f };	// x y z w
+				float BindScale[3]{ 1.0f, 1.0f, 1.0f };
+				float Offset[16]{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+			};
+			static_assert(sizeof(BoneRecord) == 108, "BoneRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			struct BoundsRecord {
+				float Min[3]{};
+				float Max[3]{};
+			};
+			static_assert(sizeof(BoundsRecord) == 24, "BoundsRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			struct ClipRecord {
+				float Duration = 0.0f;		// 長さ（秒）
+				float RootTravel[3]{};		// 取り除いた、1周で水平に進む量。進まない動きは0
+			};
+			static_assert(sizeof(ClipRecord) == 16, "ClipRecordの大きさを変えた時は、FormatVersionを上げる");
+
+			// ---------------------------------------------------------------------------------
+			// 書く側（変換ツールが使う）
+			// ---------------------------------------------------------------------------------
+			class BinaryWriter {
+			public:
+				BinaryWriter(std::uint32_t magic, const SourceStamp& stamp)
+				{
+					FileHeader header;
+					header.Magic = magic;
+					header.Version = FormatVersion;
+					header.SourceSize = stamp.Size;
+					header.SourceWriteTime = stamp.WriteTime;
+					Write(header);
+				}
+
+				template <typename T>
+				void Write(const T& value)
+				{
+					static_assert(std::is_trivially_copyable_v<T>, "そのままバイト列にできる型だけを書く");
+					WriteBytes(&value, sizeof(T));
+				}
+
+				void WriteBytes(const void* data, std::size_t size)
+				{
+					const char* bytes = static_cast<const char*>(data);
+					m_bytes.insert(m_bytes.end(), bytes, bytes + size);
+				}
+
+				template <typename T>
+				void WriteArray(const std::vector<T>& values)
+				{
+					static_assert(std::is_trivially_copyable_v<T>, "そのままバイト列にできる型だけを書く");
+					if (!values.empty()) {
+						WriteBytes(values.data(), values.size() * sizeof(T));
+					}
+				}
+
+				void WriteString(std::string_view text)
+				{
+					Write(static_cast<std::uint32_t>(text.size()));
+					WriteBytes(text.data(), text.size());
+				}
+
+				// ファイルへ保存する。書いている途中で止まっても半端なファイルを読ませないよう、別の名前で書いてから名前を変える。
+				bool Save(const std::filesystem::path& filePath)
+				{
+					const std::uint64_t fileSize = m_bytes.size();
+					std::memcpy(m_bytes.data() + offsetof(FileHeader, FileSize), &fileSize, sizeof(fileSize));
+
+					std::filesystem::path temporaryPath = filePath;
+					temporaryPath += ".tmp";
+					{
+						std::ofstream file(temporaryPath, std::ios::binary | std::ios::trunc);
+						if (!file) {
+							return false;
+						}
+						file.write(m_bytes.data(), static_cast<std::streamsize>(m_bytes.size()));
+						if (!file) {
+							return false;
+						}
+					}
+					std::error_code error;
+					std::filesystem::rename(temporaryPath, filePath, error);
+					if (error) {
+						std::filesystem::remove(temporaryPath, error);
+						return false;
+					}
+					return true;
+				}
+
+			private:
+				std::vector<char> m_bytes;
+			};
+
+			// ---------------------------------------------------------------------------------
+			// 読む側（ゲームが使う。変換ツールも、変換後のファイルが古いかを確かめるのに使う）
+			// 中身が足りない所を読もうとした時は、落ちずにfalseを返す（壊れたファイルでゲームを止めないため）。
+			// ---------------------------------------------------------------------------------
+			enum class OpenResult {
+				Ok,
+				CannotOpen,		// ファイルが無い・開けない
+				Broken,			// 短すぎる・種類が違う・途中で切れている
+				VersionMismatch	// 形式の版が違う（古い変換ツールで作った）
+			};
+
+			class BinaryReader {
+			public:
+				// ファイル全体を1回で読み、ヘッダーを確かめる。
+				OpenResult Open(const std::filesystem::path& filePath, std::uint32_t expectedMagic)
+				{
+					m_bytes.clear();
+					m_position = 0;
+					m_header = {};
+
+					std::ifstream file(filePath, std::ios::binary | std::ios::ate);
+					if (!file) {
+						return OpenResult::CannotOpen;
+					}
+					const std::streamsize size = file.tellg();
+					if (size < static_cast<std::streamsize>(sizeof(FileHeader))) {
+						return OpenResult::Broken;
+					}
+					m_bytes.resize(static_cast<std::size_t>(size));
+					file.seekg(0, std::ios::beg);
+					if (!file.read(m_bytes.data(), size)) {
+						m_bytes.clear();
+						return OpenResult::CannotOpen;
+					}
+
+					std::memcpy(&m_header, m_bytes.data(), sizeof(FileHeader));
+					m_position = sizeof(FileHeader);
+					if (m_header.Magic != expectedMagic) {
+						return OpenResult::Broken;
+					}
+					if (m_header.Version != FormatVersion) {
+						return OpenResult::VersionMismatch;
+					}
+					if (m_header.FileSize != static_cast<std::uint64_t>(size)) {
+						return OpenResult::Broken;
+					}
+					return OpenResult::Ok;
+				}
+
+				const FileHeader& GetHeader() const noexcept { return m_header; }
+				std::size_t GetRemaining() const noexcept { return m_bytes.size() - m_position; }
+
+				template <typename T>
+				bool Read(T& value) noexcept
+				{
+					static_assert(std::is_trivially_copyable_v<T>, "そのままバイト列から戻せる型だけを読む");
+					if (GetRemaining() < sizeof(T)) {
+						return false;
+					}
+					std::memcpy(&value, m_bytes.data() + m_position, sizeof(T));
+					m_position += sizeof(T);
+					return true;
+				}
+
+				// sizeバイトぶんの、読み込んだ中身そのものを指すポインターを返して読み進める（写しを作らない）。
+				// 返したポインターは、このBinaryReaderが生きている間だけ使える。
+				bool ReadBlock(std::size_t size, const void*& block) noexcept
+				{
+					if (GetRemaining() < size) {
+						block = nullptr;
+						return false;
+					}
+					block = m_bytes.data() + m_position;
+					m_position += size;
+					return true;
+				}
+
+				template <typename T>
+				bool ReadArray(std::vector<T>& values, std::size_t count)
+				{
+					static_assert(std::is_trivially_copyable_v<T>, "そのままバイト列から戻せる型だけを読む");
+					// 確保する前に大きさを確かめる（壊れた数で、巨大な領域を確保しないため）。
+					if (count > GetRemaining() / sizeof(T)) {
+						return false;
+					}
+					values.resize(count);
+					if (count > 0) {
+						std::memcpy(values.data(), m_bytes.data() + m_position, count * sizeof(T));
+						m_position += count * sizeof(T);
+					}
+					return true;
+				}
+
+				bool ReadString(std::string& text)
+				{
+					std::uint32_t length = 0;
+					if (!Read(length) || GetRemaining() < length) {
+						return false;
+					}
+					text.assign(m_bytes.data() + m_position, length);
+					m_position += length;
+					return true;
+				}
+
+			private:
+				std::vector<char> m_bytes;
+				std::size_t m_position = 0;
+				FileHeader m_header;
+			};
+		} // namespace AssetBinary
+	} // namespace Resource
+} // namespace Engine
