@@ -62,6 +62,7 @@ namespace Game {
 			// 走り・移動は毎フレームの入力から作り直し、早期リターン時に前フレームの値を残さない。
 			m_isRunning = false;
 			m_isMoving = false;
+			m_intendedSpeed = 0.0f;
 			m_moveInputDirection = Engine::Vector3::Zero;
 
 			// 操作停止中は接触確認だけをLateUpdateへ残し、Transformを一切動かさない。
@@ -123,6 +124,9 @@ namespace Game {
 			const float moveSpeed = m_isRunning
 				? m_runSpeed
 				: (m_isProne ? m_proneSpeed : (m_isCrouching ? m_crouchSpeed : m_moveSpeed));
+			// 入力どおりに進めた時の速さ。壁などに阻まれて進めない間も、見た目が歩く・走る・這う動きを続けるのに使う。
+			// カバー中は0（壁へ押している間・端で止まった時は、背中を付けた姿勢で止まる）。
+			m_intendedSpeed = (m_isMoving && !m_isInCover) ? moveSpeed : 0.0f;
 
 			// 水平移動と上下移動を一つの位置へまとめ、Transformへの書き込みを最後に一度だけ行う。
 			Engine::Vector3 nextPosition = m_transform->GetPosition();
@@ -357,6 +361,7 @@ namespace Game {
 			m_scriptedCrouchHeld = false;
 			m_isRunning = false;
 			m_isMoving = false;
+			m_intendedSpeed = 0.0f;
 			m_isAiming = false;
 			m_isInCover = false;
 			m_coverNormal = Engine::Vector3::Zero;
@@ -565,6 +570,7 @@ namespace Game {
 				m_verticalVelocity = 0.0f;
 				m_isRunning = false;
 				m_isMoving = false;
+				m_intendedSpeed = 0.0f;
 			}
 		}
 

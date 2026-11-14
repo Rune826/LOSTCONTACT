@@ -139,6 +139,10 @@ namespace Game {
 			bool IsRunning() const noexcept { return m_isRunning; }
 			// 直前のUpdateで移動入力があったか。
 			bool IsMoving() const noexcept { return m_isMoving; }
+			// 直前のUpdateの入力どおりに進めた時の速さ（units/s。走り・歩き・しゃがみ・匍匐の速さ）。入力が無い・操作が止まっている・
+			// 伏せる／起きる途中・カバー中は0。壁などに阻まれて実際には進めていない間も、入力があれば0にならない
+			// （見た目が、進めない間も歩く・走る・這う動きを続けるのに使う。企画書「見た目（初版の値）」の「進めない時」）。
+			float GetIntendedSpeed() const noexcept { return m_intendedSpeed; }
 			// 麻酔銃を構えているか。構え中は走れず、止まっていてもカメラの向きへ向き直る（横歩きになる）。
 			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
 			bool IsAiming() const noexcept { return m_isAiming; }
@@ -242,6 +246,7 @@ namespace Game {
 			bool m_isProne = false;
 			bool m_isRunning = false;
 			bool m_isMoving = false;
+			float m_intendedSpeed = 0.0f;
 			bool m_isAiming = false;
 			bool m_isInCover = false;
 			Engine::Vector3 m_coverNormal = Engine::Vector3::Zero;

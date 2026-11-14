@@ -182,6 +182,7 @@ namespace Game {
 				int TransitionKind = 0;
 				bool IsInCover = false;	// カバー中で、構えていない
 				float Aim = 0.0f;
+				float IntendedSpeed = 0.0f;
 				float Cover = 0.0f;		// 立ちへしゃがみ待機を混ぜて腰を落とす度合い
 				float WallSide = 0.0f;	// 壁が体の右（+1）か左（-1）か。向きを変える途中は間の値
 			};

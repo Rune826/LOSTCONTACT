@@ -254,7 +254,10 @@ namespace Game {
 			m_lastTransitionKind = targets.TransitionKind;
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
 			if (naturalSpeed > 0.0f) {
-				options.Speed = std::clamp(m_smoothedSpeed / naturalSpeed, MinPlaybackSpeed, MaxPlaybackSpeed);
+				// 再生の速さは、実際に動いた速さと、入力どおりに進めた時の速さの大きい方で決める
+				// （進めている間は2つが同じなので足は滑らない。阻まれている間は、いつもの調子でその場で動く）。
+				const float animationSpeed = (std::max)(m_smoothedSpeed, targets.IntendedSpeed);
+				options.Speed = std::clamp(animationSpeed / naturalSpeed, MinPlaybackSpeed, MaxPlaybackSpeed);
 				m_motionGroundSpeed = naturalSpeed * options.Speed;
 			}
 			else {
@@ -418,7 +421,11 @@ namespace Game {
 					transition == Transition::ProneToCrouch ? &m_clips.ProneToCrouch :
 					transition == Transition::ProneToStand ? &proneToStand : nullptr;
 				targets.IsRunning = m_player->IsRunning();
-				targets.IsMoving = moving;
+				// 壁などに阻まれて進めない間も、入力がある間は歩く・走る・這う動きを続ける（企画書「見た目（初版の値）」の「進めない時」）。
+				// 実際に動いた速さだけで決めると、壁へ走り込んだ・這い寄った時に待機の姿勢で固まって見える。
+				// カバー中は入力どおりの速さが0なので、今までどおり実際に動いた速さで決まる（壁へ押している間は、背中を付けた姿勢で止まる）。
+				targets.IntendedSpeed = m_player->GetIntendedSpeed();
+				targets.IsMoving = moving || targets.IntendedSpeed > 0.0f;
 				targets.Aim = m_player->IsAiming() ? 1.0f : 0.0f;
 				// 構え中はカバーの姿勢をやめ、立って（または低い物陰から立ち上がって）狙う。
 				targets.IsInCover = m_player->IsInCover() && !m_player->IsAiming();
