@@ -33,11 +33,11 @@
 				"moveSpeed": 90.5,
 				"runSpeed": 240.0,
 				"crouchSpeed": 60.0,
-				"proneSpeed": 30.0,
+				"proneSpeed": 50.0,
 				"proneTurnSpeed": 180.0,
 				"proneHoldSeconds": 0.3,
 				"proneDownSeconds": 0.8,
-				"proneToCrouchSeconds": 1.2,
+				"proneToCrouchSeconds": 0.8,
 				"proneToStandSeconds": 0.8,
 				"turnSpeed": 540.0,
 				"coverTurnSmoothSeconds": 0.15,
@@ -46,7 +46,7 @@
 				"surfaceNormalThreshold": 0.7,
 				"maxVerticalDeltaTime": 0.033333335
 			},
-			"PlayerCover": { "reach": 10.0, "pushSeconds": 0.2, "maxAngle": 50.0, "sideSpeed": 60.0, "edgeMargin": 5.0, "minCoverWidth": 45.0, "leanDistance": 20.0, "leanSeconds": 0.15, "cornerSpeed": 180.0 },
+			"PlayerCover": { "reach": 10.0, "pushSeconds": 0.2, "maxAngle": 50.0, "sideSpeed": 60.0, "edgeMargin": 5.0, "minCoverWidth": 45.0, "leanDistance": 20.0, "leanSeconds": 0.15, "cornerSpeed": 120.0 },
 			"CharacterFigure": {
 				"blendSeconds": 0.1,
 				"coverBlendSeconds": 0.25,
