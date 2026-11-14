@@ -321,12 +321,15 @@ namespace Engine {
 				if (!layer.Clip) {
 					continue;
 				}
+				// 重みが0のレイヤーは最終姿勢に効かないので、姿勢を作らない（使っていない間の構え・腕の上書きなどの計算を省く）。
+				// 作らなかった姿勢は古くなるので、持っていない扱いにする（この間にPlayで切り替えても、古い姿勢から混ぜない）。
+				if (layerIndex > 0 && layer.Weight <= 0.0f) {
+					layer.HasPose = false;
+					continue;
+				}
 				EvaluateLayer(layer);
 				if (layerIndex == 0) {
 					m_finalPose = layer.Pose;
-					continue;
-				}
-				if (layer.Weight <= 0.0f) {
 					continue;
 				}
 				for (std::size_t bone = 0; bone < boneCount; ++bone) {
