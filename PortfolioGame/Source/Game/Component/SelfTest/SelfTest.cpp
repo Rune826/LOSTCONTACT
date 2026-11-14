@@ -64,6 +64,16 @@ namespace Game {
 			constexpr float ProneTimeout = 4.0f;
 			// 伏せる・起きる途中に動いてよい距離（押し戻しのずれ）。
 			constexpr float ProneLockedMoveTolerance = 0.5f;
+			// 匍匐と壁の項目。区画の間の壁（Z=225、X=75～225）の南で測る。壁までの距離は、伏せた体と同じ高さ（12）のレイで測る
+			// （壁の面は高さで少し違う）。見た目の体と壁の間の隙間とずらせる量は、PlayerControllerと同じ。
+			constexpr float ProneWallRayHeight = 12.0f;
+			constexpr float ProneWallClearance = 3.0f;
+			constexpr float ProneWallMaxShift = 30.0f;
+			// 壁際で伏せる所の、壁までの距離（体の前の長さ約63より短く、ずらせば収まる）。
+			constexpr float ProneWallLieDistance = 45.0f;
+			constexpr float ProneWallCrawlSeconds = 3.0f;
+			constexpr float ProneWallSettleSeconds = 0.6f;
+			constexpr float ProneWallTurnSeconds = 1.5f;
 			constexpr float SpecWalkNoiseRadius = 100.0f;
 			constexpr float SpecRunNoiseRadius = 250.0f;
 			constexpr float SpecWalkStepInterval = 0.5f;
@@ -404,6 +414,15 @@ namespace Game {
 				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
 				m_isProneOk = true;
 				m_proneLockedMove = 0.0f;
+			} });
+			m_cases.push_back({ "匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れ、壁の方へは体が入る手前までしか回らない",
+				CaseKind::ProneWall, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(150.0f, 0.0f, 120.0f), false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_targets.PlayerControl->SetProne(true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+				m_isProneOk = true;
 			} });
 			// 見た目の人型。立って0.4秒、しゃがんで0.4秒で背丈を測り、立って北へ1秒歩き、1秒走る間の足の裏の高さを見る。
 			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩き・走りのモーションは実際の速さに合い足が滑らない", CaseKind::FigureHeight, [this]() {
@@ -2290,6 +2309,71 @@ namespace Game {
 					break;
 				default:
 					break;
+				}
+				break;
+			}
+			case CaseKind::ProneWall: {
+				PlayerController* player = m_targets.PlayerControl;
+				m_phaseTime += deltaTime;
+				const float front = player->GetProneBodyFront();
+				const auto record = [this](bool ok, const std::string& what) {
+					if (!ok) {
+						m_isProneOk = false;
+					}
+					m_note += std::string(m_note.empty() ? "" : "、") + what + (ok ? "" : "（外れ）");
+				};
+				// 主人公の足元から北の壁までの距離（伏せた体と同じ高さのレイ）。
+				const auto wallDistance = [this]() {
+					Engine::Collision::RaycastHit hit;
+					return Engine::Manager::ColliderManager::Instance().Raycast(
+						m_targets.Player->GetPosition() + Engine::Vector3(0.0f, ProneWallRayHeight, 0.0f), Engine::Vector3::UnitZ, 500.0f,
+						Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit) ? hit.Distance : 500.0f;
+				};
+				if (m_phase == 0 && m_phaseTime >= ProneWallCrawlSeconds) {
+					// 北の壁へ這い続けると、頭（体の前の端）が壁の面から隙間ぶん手前で止まる。見た目の体はずらさない。
+					const float gap = wallDistance() - front - player->GetProneBodyShift();
+					record(std::abs(gap - ProneWallClearance) <= 1.0f && std::abs(player->GetProneBodyShift()) <= 0.5f &&
+						player->GetProneBodyOverlap() <= 0.01f,
+						Format("這い寄った頭と壁の隙間 %.1f（体の前 %.1f、ずらし %.1f）", gap, front, player->GetProneBodyShift()));
+					// 壁の手前で、壁の方を向いて伏せる。体の前が壁に届くので、見た目の体を後ろへずらす。
+					player->ClearScriptedInput();
+					const float stepBack = ProneWallLieDistance - wallDistance();
+					PlacePlayer(m_targets.Player->GetPosition() - Engine::Vector3(0.0f, 0.0f, stepBack), false);
+					m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+					player->SetProne(true);
+					++m_phase;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 1 && m_phaseTime >= ProneWallSettleSeconds) {
+					const float expected = std::clamp(wallDistance() - ProneWallClearance - front, -ProneWallMaxShift, 0.0f);
+					const float shift = player->GetProneBodyShift();
+					const float figureShift = m_targets.PlayerFigure ? m_targets.PlayerFigure->GetProneShift() : shift;
+					record(expected < -5.0f && std::abs(shift - expected) <= 1.0f && std::abs(figureShift - shift) <= 2.0f &&
+						player->GetProneBodyOverlap() <= 0.01f,
+						Format("壁際で伏せた見た目の体のずらし %.1f（期待 %.1f、見た目 %.1f）", shift, expected, figureShift));
+					// 壁から22.5の所で、壁に沿って東を向いて伏せ、壁の方（北）へ入力する。
+					PlacePlayer(CoverStartPosition, false);
+					m_targets.Player->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceRight, 0.0f, 0.0f));
+					player->SetProne(true);
+					player->SetScriptedInput(1.0f, 0.0f, false, true);
+					m_recordedDistance = -1.0f;
+					++m_phase;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 2) {
+					// 置いた直後のはみ出しを覚えておく（東西の壁の位置によっては、はじめから少しはみ出す）。
+					if (m_recordedDistance < 0.0f) {
+						m_recordedDistance = player->GetProneBodyOverlap();
+					}
+					if (m_phaseTime >= ProneWallTurnSeconds) {
+						Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+						const float turned = DirectX::XMConvertToDegrees(std::atan2(forward.z, forward.x));	// 東から北への角度
+						const float moved = m_targets.Player->GetPosition().z - CoverStartPosition.z;
+						record(turned > 5.0f && turned < 60.0f && player->GetProneBodyOverlap() <= m_recordedDistance + 0.5f && moved <= 1.0f,
+							Format("壁の方へ回った角度 %.0f°、はみ出し %.1f → %.1f", turned, m_recordedDistance, player->GetProneBodyOverlap()) +
+							Format("、壁の方へ動いた距離 %.1f", moved));
+						FinishCase(m_isProneOk, m_note);
+					}
 				}
 				break;
 			}

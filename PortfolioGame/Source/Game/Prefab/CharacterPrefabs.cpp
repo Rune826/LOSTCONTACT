@@ -266,6 +266,11 @@ namespace Game {
 			auto* playerFigure = AddCharacterFigure(*parts.Player, PlayerAssets, PlayerWeapon);
 			if (playerFigure) {
 				playerFigure->SetPlayerSource(pController);
+				// 伏せた体の前後の長さを、見た目の体から測って渡す（壁へ頭から這い寄った時に、壁の手前で止めるため）。
+				Game::Component::CharacterFigure::CoverExtent proneExtent;
+				if (playerFigure->GetProneExtent(proneExtent)) {
+					pController->SetProneBodyExtents(proneExtent.Front, proneExtent.Back);
+				}
 			}
 			// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める（見た目を作れなかった時は当たり判定の半径を使う）。
 			cover->SetFigure(playerFigure);

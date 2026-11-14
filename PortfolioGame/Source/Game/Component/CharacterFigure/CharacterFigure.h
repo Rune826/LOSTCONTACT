@@ -129,6 +129,14 @@ namespace Game {
 				float Back = 0.0f;
 			};
 			CoverExtent GetCoverExtent(bool wallOnRight, bool crouching) const noexcept;
+			// 伏せた待機の姿勢の、体の向き（Transformの+Z）の前（手・頭）と後ろ（つま先）への長さ（ワールド単位）。
+			// 伏せた待機のモーションが無ければfalse。組み立てる時にPlayerController::SetProneBodyExtentsへ渡す。
+			bool GetProneExtent(CoverExtent& outExtent) const noexcept {
+				outExtent = m_proneExtent;
+				return m_hasProneExtent;
+			}
+			// 直前のLateUpdateで、伏せた体を前後へずらしていた量（ワールド単位。前が正）。自己検証用。
+			float GetProneShift() const noexcept { return m_proneShift; }
 			// 直前のLateUpdateで、見た目の体をTransformの向きから回していた角度（ラジアン。+Xへ回すと正）。背中を壁に付けていない時は0。
 			// 自己検証が、カバーで向きを変える間も体が壁の外を向いている事・向きが飛ばない事を確かめる。
 			float GetCoverYaw() const noexcept { return m_coverYaw; }
@@ -280,6 +288,10 @@ namespace Game {
 			// 背中を壁に付けた姿勢（立ち・しゃがみ）で、体の一番後ろ（壁の側）がTransformの位置からどこまで出ているか。
 			float m_coverStandBackDepth = 0.0f;
 			float m_coverCrouchBackDepth = 0.0f;
+			// 伏せた待機の体の前後の長さと、見た目の体を前後へずらしている量（ワールド単位。前が正）。
+			CoverExtent m_proneExtent;
+			bool m_hasProneExtent = false;
+			float m_proneShift = 0.0f;
 		};
 	} // namespace Component
 } // namespace Game

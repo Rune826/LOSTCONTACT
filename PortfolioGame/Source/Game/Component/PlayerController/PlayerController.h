@@ -110,6 +110,18 @@ namespace Game {
 			// 伏せる・起きる途中か（動けない）。
 			bool IsChangingPosture() const noexcept { return m_postureTransition != PostureTransition::None; }
 
+			// 伏せた体の、腰から前（手・頭）と後ろ（つま先）までの長さ（ワールド単位）。見た目の体から測って、組み立てる時に渡す。
+			// 当たり判定は縦のカプセルのままなので、伏せている間は、体の前後へ床すれすれのレイを飛ばして壁までの空きを測り、
+			// 頭が壁の手前で止まるよう這う距離を抑え、回った後の向きで体が収まらないなら回らない（見た目を壁へめり込ませない）。
+			void SetProneBodyExtents(float front, float back) noexcept;
+			float GetProneBodyFront() const noexcept { return m_proneBodyFront; }
+			float GetProneBodyBack() const noexcept { return m_proneBodyBack; }
+			// 伏せている間（伏せる・起きる途中も）、見た目の体を体の向きの前（正）・後ろ（負）へずらす量（ワールド単位）。
+			// 前後の空きに体が収まる所までずらす（壁際で伏せた時など）。ずらせる量には上限がある。伏せていなければ0。
+			float GetProneBodyShift() const noexcept { return m_proneBodyShift; }
+			// 上のずらし方をしても、見た目の体が前後の壁へはみ出す長さ（前後の空きが体より短い所）。収まっていれば0。
+			float GetProneBodyOverlap() const noexcept { return m_proneBodyOverlap; }
+
 			// キーボードの代わりに使う移動入力（前後・左右は-1～1、runは走るキー）。自己検証や演出から動かす時に使う。
 			// 設定中はWASDとShiftを読まない。Ctrlのしゃがみ切り替えは読む。
 			// worldSpaceがtrueなら、カメラの向きではなく世界の+Zを前、+Xを右として動く（カメラが回っても結果が変わらない）。
@@ -168,6 +180,14 @@ namespace Game {
 			// isCrouchButtonHeldは、今Ctrlを押しているか。
 			void UpdatePosture(bool isCrouchButtonHeld, float deltaTime) noexcept;
 			void BeginPostureTransition(PostureTransition transition) noexcept;
+			// 伏せた体の前後の、壁までの空き（ワールド単位。見つからなければレイの長さ）。positionは足元、yawは体の向き。
+			struct ProneSpace {
+				float Front = 0.0f;
+				float Back = 0.0f;
+			};
+			ProneSpace MeasureProneSpace(const Engine::Vector3& position, float yaw) const;
+			// 前後の空きに、見た目の体が収まるずらし量を求める。outOverlapは、ずらしても前後へはみ出す長さ。
+			float FitProneBody(const ProneSpace& space, float& outOverlap) const noexcept;
 
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;
@@ -186,6 +206,11 @@ namespace Game {
 			float m_proneDownSeconds = 1.2f;
 			float m_proneToCrouchSeconds = 1.2f;
 			float m_proneToStandSeconds = 1.2f;
+			// 伏せた体の前後の長さと、見た目の体のずらし量・はみ出す長さ。
+			float m_proneBodyFront = 60.0f;
+			float m_proneBodyBack = 50.0f;
+			float m_proneBodyShift = 0.0f;
+			float m_proneBodyOverlap = 0.0f;
 			// 姿勢の移り変わり（伏せる・起きる途中）と、その経過秒数。
 			PostureTransition m_postureTransition = PostureTransition::None;
 			float m_postureTransitionElapsed = 0.0f;

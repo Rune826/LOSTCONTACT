@@ -5,9 +5,12 @@
 
 #include "../../../Engine/Component/CameraController/CameraController.h"
 #include "../../../Engine/Component/Collider/Collider.h"
+#include "../../../Engine/Collision/CollisionTypes.h"
+#include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/Easing.h"
@@ -22,6 +25,16 @@ namespace Game {
 				// カバー中に、これより大きく向きを変える時は、壁の側ではなく壁の外向きを通って回る（ほぼ反対を向く時）。
 				// 構えを離して進む向きへ戻る時（90°前後）は、近い方へ回る。
 				constexpr float CoverOutsideTurnAngle = Engine::PI * 2.0f / 3.0f;
+				// 伏せた体の前後の壁を探すレイ。壁・柱・箱・ロッカー（Wallレイヤー）を、床すれすれ（伏せた体の胴の高さ）で探す。
+				constexpr Engine::LayerMask ProneBodyMask = Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
+				constexpr float ProneRayHeight = 12.0f;
+				// 見た目の体と壁の間に残す隙間と、見た目の体を前後へずらせる量の上限（大きくずらすと、体が当たり判定から離れて見える）。
+				constexpr float ProneClearance = 3.0f;
+				constexpr float ProneMaxBodyShift = 30.0f;
+				// レイの長さの余裕（体の長さ＋ずらせる量より先の壁は、見なくてよい）。
+				constexpr float ProneRayMargin = 10.0f;
+				// 回った後の向きで、見た目の体のはみ出しが今より増えるかを比べる時の誤差。
+				constexpr float ProneOverlapEpsilon = 0.01f;
 		}
 
 		PlayerController::PlayerController(
@@ -180,7 +193,11 @@ namespace Game {
 								if (bodyForward.LengthSquared() > MovementEpsilon) {
 									bodyForward.Normalize();
 									const float alignment = (std::max)(0.0f, bodyForward.Dot(moveDirection));
-									nextPosition += bodyForward * (moveSpeed * alignment * deltaTime);
+									// 頭（体の前の端）が壁の手前で止まるよう、前の空きから体の長さと隙間を引いた分までしか進まない。
+									// 当たり判定は縦のカプセルなので、これが無いと、カプセルが壁に着くまで這い進み、頭と手が壁にめり込む。
+									const ProneSpace space = MeasureProneSpace(nextPosition, std::atan2(bodyForward.x, bodyForward.z));
+									const float room = (std::max)(0.0f, space.Front - ProneClearance - m_proneBodyFront);
+									nextPosition += bodyForward * (std::min)(moveSpeed * alignment * deltaTime, room);
 								}
 							}
 							else {
@@ -245,11 +262,34 @@ namespace Game {
 				}
 				const float newYaw = DirectX::XMScalarModAngle(
 					currentYaw + turnStep);
-				m_transform->SetRotation(
-					Engine::Quaternion::CreateFromYawPitchRoll(
-						newYaw,
-						0.0f,
-						0.0f));
+				// 伏せている間は、回った後の向きで見た目の体が前後の壁へはみ出すなら（今よりはみ出しが増えるなら）回らない。
+				// 壁際で壁の方へ向きを変えようとすると、頭や足が壁に入る手前の向きで止まる。
+				bool canTurn = true;
+				if (m_isProne) {
+					float currentOverlap = 0.0f;
+					float newOverlap = 0.0f;
+					FitProneBody(MeasureProneSpace(nextPosition, currentYaw), currentOverlap);
+					FitProneBody(MeasureProneSpace(nextPosition, newYaw), newOverlap);
+					canTurn = newOverlap <= currentOverlap + ProneOverlapEpsilon;
+				}
+				if (canTurn) {
+					m_transform->SetRotation(
+						Engine::Quaternion::CreateFromYawPitchRoll(
+							newYaw,
+							0.0f,
+							0.0f));
+				}
+			}
+
+			// 伏せている間（伏せる・起きる途中も）は、前後の空きに見た目の体が収まるずらし量を決める（見た目はCharacterFigureがずらす）。
+			if (m_isProne || IsChangingPosture()) {
+				Engine::Vector3 bodyForward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+				m_proneBodyShift = FitProneBody(
+					MeasureProneSpace(nextPosition, std::atan2(bodyForward.x, bodyForward.z)), m_proneBodyOverlap);
+			}
+			else {
+				m_proneBodyShift = 0.0f;
+				m_proneBodyOverlap = 0.0f;
 			}
 
 			// 上下だけdeltaTimeを制限し、低FPS時の大きな落下移動を防ぐ。
@@ -283,6 +323,8 @@ namespace Game {
 			m_isControlEnabled = true;
 			m_isCrouching = false;
 			m_isProne = false;
+			m_proneBodyShift = 0.0f;
+			m_proneBodyOverlap = 0.0f;
 			m_postureTransition = PostureTransition::None;
 			m_postureTransitionElapsed = 0.0f;
 			m_wasCrouchButtonHeld = false;
@@ -406,6 +448,41 @@ namespace Game {
 			m_postureTransition = PostureTransition::None;
 			m_postureTransitionElapsed = 0.0f;
 			m_isCrouchHoldPending = false;
+		}
+
+		void PlayerController::SetProneBodyExtents(float front, float back) noexcept
+		{
+			if (std::isfinite(front) && front >= 0.0f && std::isfinite(back) && back >= 0.0f) {
+				m_proneBodyFront = front;
+				m_proneBodyBack = back;
+			}
+		}
+
+		PlayerController::ProneSpace PlayerController::MeasureProneSpace(const Engine::Vector3& position, float yaw) const
+		{
+			// 体の向きの前と後ろへ、床すれすれのレイを1本ずつ飛ばす。体の長さとずらせる量より先の壁は見なくてよい。
+			const Engine::Vector3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+			const Engine::Vector3 origin = position + Engine::Vector3(0.0f, ProneRayHeight, 0.0f);
+			const float length = (std::max)(m_proneBodyFront, m_proneBodyBack) + ProneClearance + ProneMaxBodyShift + ProneRayMargin;
+			const auto measure = [&](const Engine::Vector3& direction) {
+				Engine::Collision::RaycastHit hit;
+				return Engine::Manager::ColliderManager::Instance().Raycast(origin, direction, length, ProneBodyMask, hit)
+					? hit.Distance
+					: length;
+			};
+			return { measure(forward), measure(-forward) };
+		}
+
+		float PlayerController::FitProneBody(const ProneSpace& space, float& outOverlap) const noexcept
+		{
+			// 体を前へshiftだけずらすと、体は「shift − 後ろの長さ」から「shift ＋ 前の長さ」まで（体の向きの軸の上で）を占める。
+			// 前後とも隙間を残して収まるshiftの範囲を求め、0に一番近い所を選ぶ。範囲が無い（空きが体より短い）なら、真ん中にしてはみ出しを前後で分ける。
+			const float lowest = m_proneBodyBack + ProneClearance - space.Back;
+			const float highest = space.Front - ProneClearance - m_proneBodyFront;
+			float shift = lowest <= highest ? std::clamp(0.0f, lowest, highest) : (lowest + highest) * 0.5f;
+			shift = std::clamp(shift, -ProneMaxBodyShift, ProneMaxBodyShift);
+			outOverlap = (std::max)(0.0f, shift - highest) + (std::max)(0.0f, lowest - shift);
+			return shift;
 		}
 
 		void PlayerController::SetProneSpeed(float proneSpeed) noexcept

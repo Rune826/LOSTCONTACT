@@ -59,6 +59,10 @@ namespace Game {
 			constexpr float CoverPoseSmoothScale = 0.5f;
 			// 背中を付けている度合いが、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
 			constexpr float CoverPoseEpsilon = 0.002f;
+			// 伏せた体を前後へずらす時に、ずらし量を追う速さ（ワールド単位/秒）。上限30を約0.25秒で動く。
+			constexpr float ProneShiftSpeed = 120.0f;
+			// 伏せた体の前後の長さを、伏せた待機・這う動きの1周の何か所で測るか。
+			constexpr int ProneExtentSamples = 32;
 			// 向きのベクトルを、長さ0とみなす長さの2乗。
 			constexpr float DirectionEpsilon = 1.0e-8f;
 
@@ -170,9 +174,11 @@ namespace Game {
 			// 背中を壁に付けている間は、さらに壁と反対の向きへ回し（Transformは壁に沿って進む向きのまま）、壁の方へ寄せる。
 			// 寄せる向きは、Transformから見た壁のある向き（止まっている時は真横。向きを変える途中は、Transformが回るにつれて後ろへ回る）。
 			// 背中を付けている度合いで、寄せる量を増やす。
+			// 伏せている間は、前後の壁に収まるよう、体の向き（Transformの+Z）の前後へずらす（PlayerController::GetProneBodyShift）。
 			return Engine::Matrix4x4::CreateScale(m_scale) *
 				Engine::Matrix4x4::CreateRotationY(Engine::PI + m_coverYaw) *
-				Engine::Matrix4x4::CreateTranslation(m_coverWallDirection * (m_coverPose * m_coverWallShift));
+				Engine::Matrix4x4::CreateTranslation(
+					m_coverWallDirection * (m_coverPose * m_coverWallShift) + Engine::Vector3(0.0f, 0.0f, m_proneShift));
 		}
 
 		void CharacterFigure::LateUpdate(float deltaTime)
@@ -253,6 +259,8 @@ namespace Game {
 			const float backDepth = targets.IsCrouching ? m_coverCrouchBackDepth : m_coverStandBackDepth;
 			const float targetShift = isCoverPose ? (std::max)(0.0f, m_bodyRadius - backDepth) : m_coverWallShift;
 			m_coverWallShift = Approach(m_coverWallShift, targetShift, deltaTime / turnSeconds * m_bodyRadius);
+			// 伏せた体を前後の壁に収めるずらし量は、一定の速さで追う（壁際で伏せる・向きを変える時に、体が飛ばないように）。
+			m_proneShift = Approach(m_proneShift, m_player ? m_player->GetProneBodyShift() : 0.0f, deltaTime * ProneShiftSpeed);
 			ApplyBlendState();
 
 			// 眠っている間は体を暗くする（企画書「見た目（初版の値）」）。
@@ -569,6 +577,25 @@ namespace Game {
 			m_crouchExtent = m_clips.CrouchIdle ? measure(m_clips.CrouchIdle, ModelForward) : m_standExtent;
 			m_animator->SetLayerWeight(m_leftArmLayer, 0.0f);
 			m_animator->SetLayerWeight(m_rightArmLayer, 0.0f);
+			// 伏せた体の前後（PlayerControllerが、壁へめり込まないように這う距離と向きを決めるのに使う）。
+			// 伏せた待機・這う動きは手を前へ伸ばしたり引いたりするので、1周を通した一番遠い所を測る。
+			// 確かめ用の再生（重ねるレイヤーを使わず、クリップだけで姿勢を作る）で測る。
+			for (const Clip* clip : { &m_clips.ProneIdle, &m_clips.ProneForward }) {
+				if (!*clip || (*clip)->GetDuration() <= 0.0f) {
+					continue;
+				}
+				m_animator->BeginPreview(*clip);
+				for (int sample = 0; sample <= ProneExtentSamples; ++sample) {
+					m_animator->SetPreviewTime((*clip)->GetDuration() * static_cast<float>(sample) / static_cast<float>(ProneExtentSamples));
+					for (std::size_t bone = 0; bone < boneCount; ++bone) {
+						const float along = m_animator->GetBoneModelMatrix(static_cast<int>(bone)).Translation().Dot(ModelForward) * m_scale;
+						m_proneExtent.Front = (std::max)(m_proneExtent.Front, along + BodyThickness);
+						m_proneExtent.Back = (std::max)(m_proneExtent.Back, -along + BodyThickness);
+					}
+				}
+				m_animator->EndPreview();
+				m_hasProneExtent = true;
+			}
 			// 背中を壁に付けた姿勢は、顔を向けた側（右を向くモーションなら体の右）が進む向き。
 			// 左右のモーションは鏡写しなので、ある方を1つ測れば足りる。
 			if (m_clips.CoverStandRight) {
