@@ -192,7 +192,9 @@ namespace Game {
 			};
 			ProneSpace MeasureProneSpace(const Engine::Vector3& position, float yaw) const;
 			// 前後の空きに、見た目の体が収まるずらし量を求める。outOverlapは、ずらしても前後へはみ出す長さ。
-			float FitProneBody(const ProneSpace& space, float& outOverlap) const noexcept;
+			// outPushを渡すと、ずらせる上限を超える分を「当たり判定を体の向きに沿って動かす量（前が正）」として返し、
+			// 動かせば収まる時のoutOverlapは0にする（前後の空きが体より短い時は、動かしても収まらないので0のまま）。
+			float FitProneBody(const ProneSpace& space, float& outOverlap, float* outPush = nullptr) const noexcept;
 
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;

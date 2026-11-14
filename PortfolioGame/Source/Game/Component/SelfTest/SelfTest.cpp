@@ -74,6 +74,9 @@ namespace Game {
 			constexpr float ProneWallCrawlSeconds = 3.0f;
 			constexpr float ProneWallSettleSeconds = 0.6f;
 			constexpr float ProneWallTurnSeconds = 1.5f;
+			// 壁沿いでほぼ反対へ向きを変える段階。入力の北向きの成分（西へ1に対して）と、回り終えるまで待つ秒数（約170°、毎秒180°）。
+			constexpr float ProneDetourForwardInput = 0.2f;
+			constexpr float ProneDetourSeconds = 2.5f;
 			constexpr float SpecWalkNoiseRadius = 100.0f;
 			constexpr float SpecRunNoiseRadius = 250.0f;
 			constexpr float SpecWalkStepInterval = 0.5f;
@@ -415,7 +418,7 @@ namespace Game {
 				m_isProneOk = true;
 				m_proneLockedMove = 0.0f;
 			} });
-			m_cases.push_back({ "匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れ、壁の方へは体が入る手前までしか回らない",
+			m_cases.push_back({ "匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れ、壁際で向きを変えると体が壁から離れながら回り切る",
 				CaseKind::ProneWall, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(150.0f, 0.0f, 120.0f), false);
@@ -2361,22 +2364,43 @@ namespace Game {
 					m_targets.Player->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceRight, 0.0f, 0.0f));
 					player->SetProne(true);
 					player->SetScriptedInput(1.0f, 0.0f, false, true);
-					m_recordedDistance = -1.0f;
+					m_recordedDistance = 0.0f;
 					++m_phase;
 					m_phaseTime = 0.0f;
 				}
 				else if (m_phase == 2) {
-					// 置いた直後のはみ出しを覚えておく（東西の壁の位置によっては、はじめから少しはみ出す）。
-					if (m_recordedDistance < 0.0f) {
-						m_recordedDistance = player->GetProneBodyOverlap();
-					}
+					// 回っている間の、はみ出しの最大を覚える（体を壁から離すのが、回るのに追いついているか）。
+					m_recordedDistance = (std::max)(m_recordedDistance, player->GetProneBodyOverlap());
 					if (m_phaseTime >= ProneWallTurnSeconds) {
 						Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
 						const float turned = DirectX::XMConvertToDegrees(std::atan2(forward.z, forward.x));	// 東から北への角度
 						const float moved = m_targets.Player->GetPosition().z - CoverStartPosition.z;
-						record(turned > 5.0f && turned < 60.0f && player->GetProneBodyOverlap() <= m_recordedDistance + 0.5f && moved <= 1.0f,
-							Format("壁の方へ回った角度 %.0f°、はみ出し %.1f → %.1f", turned, m_recordedDistance, player->GetProneBodyOverlap()) +
-							Format("、壁の方へ動いた距離 %.1f", moved));
+						const float gap = wallDistance() - front - player->GetProneBodyShift();
+						// 壁の方を向き切り、頭は壁の手前に残り、体は壁から離れる向き（南）へ下がっている。
+						record(turned >= 80.0f && turned <= 100.0f && gap >= ProneWallClearance - 1.0f && moved <= -5.0f &&
+							m_recordedDistance <= ProneWallClearance,
+							Format("壁の方へ回った角度 %.0f°、頭と壁の隙間 %.1f、壁から離れた距離 %.1f", turned, gap, -moved) +
+							Format("、回る間のはみ出しの最大 %.1f", m_recordedDistance));
+						// 同じ所で東を向いて伏せ直し、ほぼ反対（西の少し北寄り）へ入力する。どちら回りでも頭か足が壁の側を通るので、
+						// 体を壁から離しながらでないと回れない（以前は途中で止まり、進む向きにもならないので動けなくなっていた）。
+						PlacePlayer(CoverStartPosition, false);
+						m_targets.Player->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceRight, 0.0f, 0.0f));
+						player->SetProne(true);
+						player->SetScriptedInput(ProneDetourForwardInput, -1.0f, false, true);
+						m_recordedDistance = 0.0f;
+						++m_phase;
+						m_phaseTime = 0.0f;
+					}
+				}
+				else if (m_phase == 3) {
+					m_recordedDistance = (std::max)(m_recordedDistance, player->GetProneBodyOverlap());
+					if (m_phaseTime >= ProneDetourSeconds) {
+						Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+						Engine::Vector3 target(-1.0f, 0.0f, ProneDetourForwardInput);
+						target.Normalize();
+						const float facing = forward.Dot(target);
+						record(facing >= 0.95f && m_recordedDistance <= ProneWallClearance,
+							Format("壁沿いでほぼ反対へ入力：入力の向きとの内積 %.2f、回る間のはみ出しの最大 %.1f", facing, m_recordedDistance));
 						FinishCase(m_isProneOk, m_note);
 					}
 				}

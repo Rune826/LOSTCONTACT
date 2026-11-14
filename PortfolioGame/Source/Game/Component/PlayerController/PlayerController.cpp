@@ -35,6 +35,9 @@ namespace Game {
 				constexpr float ProneRayMargin = 10.0f;
 				// 回った後の向きで、見た目の体のはみ出しが今より増えるかを比べる時の誤差。
 				constexpr float ProneOverlapEpsilon = 0.01f;
+				// 見た目の体をずらしても壁に収まらない時に、当たり判定ごと体の向きに沿って動かす速さ（units/s）。
+				// 壁際で向きを変える時、頭や足の先が壁をなぞる速さ（体の長さ約63 × 毎秒180°＝約200）に追いつける値。
+				constexpr float ProneSettleSpeed = 240.0f;
 		}
 
 		PlayerController::PlayerController(
@@ -262,14 +265,17 @@ namespace Game {
 				}
 				const float newYaw = DirectX::XMScalarModAngle(
 					currentYaw + turnStep);
-				// 伏せている間は、回った後の向きで見た目の体が前後の壁へはみ出すなら（今よりはみ出しが増えるなら）回らない。
-				// 壁際で壁の方へ向きを変えようとすると、頭や足が壁に入る手前の向きで止まる。
+				// 伏せている間は、回った後の向きで、体を前後へ動かしても壁の間に収まらないなら（今よりはみ出しが増えるなら）回らない。
+				// 前後どちらかへ動かせば収まる向きへは回れる（動かすのは、この下の「体を壁の間へ収める」）。
+				// 以前は、その場で収まる向きへしか回さなかったので、壁に沿って伏せている時に反対を向こうとすると、
+				// どちら回りでも頭か足が壁に当たる手前で止まり、進む向きにもならないので、動けなくなっていた。
 				bool canTurn = true;
 				if (m_isProne) {
 					float currentOverlap = 0.0f;
 					float newOverlap = 0.0f;
+					float push = 0.0f;
 					FitProneBody(MeasureProneSpace(nextPosition, currentYaw), currentOverlap);
-					FitProneBody(MeasureProneSpace(nextPosition, newYaw), newOverlap);
+					FitProneBody(MeasureProneSpace(nextPosition, newYaw), newOverlap, &push);
 					canTurn = newOverlap <= currentOverlap + ProneOverlapEpsilon;
 				}
 				if (canTurn) {
@@ -284,8 +290,20 @@ namespace Game {
 			// 伏せている間（伏せる・起きる途中も）は、前後の空きに見た目の体が収まるずらし量を決める（見た目はCharacterFigureがずらす）。
 			if (m_isProne || IsChangingPosture()) {
 				Engine::Vector3 bodyForward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+				bodyForward.y = 0.0f;
+				// 体を壁の間へ収める：見た目の体をずらせる量（上限あり）で足りない分は、当たり判定ごと体の向きに沿って動かす
+				// （壁際で向きを変えると、頭や足が壁をなぞりながら体が壁から離れる。壁の方を向いて伏せた時も、頭が壁に入らない所まで下がる）。
+				// 動かすのは伏せている間だけ（起きる途中は動かさない）。前後の空きが体より短い所では動かさず、はみ出しを前後で分ける。
+				float push = 0.0f;
 				m_proneBodyShift = FitProneBody(
-					MeasureProneSpace(nextPosition, std::atan2(bodyForward.x, bodyForward.z)), m_proneBodyOverlap);
+					MeasureProneSpace(nextPosition, std::atan2(bodyForward.x, bodyForward.z)), m_proneBodyOverlap, m_isProne ? &push : nullptr);
+				if (push != 0.0f && bodyForward.LengthSquared() > MovementEpsilon) {
+					bodyForward.Normalize();
+					const float step = std::clamp(push, -ProneSettleSpeed * deltaTime, ProneSettleSpeed * deltaTime);
+					nextPosition += bodyForward * step;
+					// 動かし切れなかった分は、まだはみ出している。
+					m_proneBodyOverlap = std::abs(push - step);
+				}
 			}
 			else {
 				m_proneBodyShift = 0.0f;
@@ -480,14 +498,24 @@ namespace Game {
 			return { measure(forward), measure(-forward) };
 		}
 
-		float PlayerController::FitProneBody(const ProneSpace& space, float& outOverlap) const noexcept
+		float PlayerController::FitProneBody(const ProneSpace& space, float& outOverlap, float* outPush) const noexcept
 		{
 			// 体を前へshiftだけずらすと、体は「shift − 後ろの長さ」から「shift ＋ 前の長さ」まで（体の向きの軸の上で）を占める。
 			// 前後とも隙間を残して収まるshiftの範囲を求め、0に一番近い所を選ぶ。範囲が無い（空きが体より短い）なら、真ん中にしてはみ出しを前後で分ける。
 			const float lowest = m_proneBodyBack + ProneClearance - space.Back;
 			const float highest = space.Front - ProneClearance - m_proneBodyFront;
-			float shift = lowest <= highest ? std::clamp(0.0f, lowest, highest) : (lowest + highest) * 0.5f;
-			shift = std::clamp(shift, -ProneMaxBodyShift, ProneMaxBodyShift);
+			const bool fits = lowest <= highest;
+			const float wanted = fits ? std::clamp(0.0f, lowest, highest) : (lowest + highest) * 0.5f;
+			const float shift = std::clamp(wanted, -ProneMaxBodyShift, ProneMaxBodyShift);
+			if (outPush) {
+				*outPush = 0.0f;
+			}
+			if (fits && outPush) {
+				// 見た目の体をずらせる上限を超える分は、当たり判定を動かせば収まる（動かした後は、はみ出さない）。
+				*outPush = wanted - shift;
+				outOverlap = 0.0f;
+				return shift;
+			}
 			outOverlap = (std::max)(0.0f, shift - highest) + (std::max)(0.0f, lowest - shift);
 			return shift;
 		}
