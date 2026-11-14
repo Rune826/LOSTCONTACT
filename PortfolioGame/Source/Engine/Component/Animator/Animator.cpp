@@ -34,62 +34,6 @@ namespace Engine {
 			ResizePose(base.Pose);
 			ResizePose(base.FadeFrom);
 			m_layers.push_back(std::move(base));
-
-			SetupMirror();
-		}
-
-		namespace {
-			// 骨の名前の「Left」と「Right」を入れ替える（左右を入れ替えて当てる骨を探す）。
-			std::string SwapLeftRight(const std::string& name)
-			{
-				std::string result;
-				result.reserve(name.size());
-				for (std::size_t index = 0; index < name.size();) {
-					if (name.compare(index, 4, "Left") == 0) {
-						result += "Right";
-						index += 4;
-					}
-					else if (name.compare(index, 5, "Right") == 0) {
-						result += "Left";
-						index += 5;
-					}
-					else {
-						result += name[index++];
-					}
-				}
-				return result;
-			}
-
-			// モデルの座標の左右（X）を反転する行列。回転行列Rを Sx × R × Sx にすると、左右を映した回転になる（右手系・左手系は変わらない）。
-			const Matrix4x4 MirrorX = Matrix4x4::CreateScale(-1.0f, 1.0f, 1.0f);
-		}
-
-		void Animator::SetupMirror()
-		{
-			// 骨ごとに、名前のLeftとRightを入れ替えた反対側の骨と、左右を映した時の向きの直し（バインド姿勢から求める）を用意する。
-			// 直しは「この骨のバインド姿勢のモデルの向き ＝ 直し × 反対側の骨のバインド姿勢を左右に映した向き」となる回転（骨の向きの付け方は左右で違うことがあるため）。
-			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
-			const std::size_t boneCount = bones.size();
-			std::vector<Matrix4x4> bindModel(boneCount, Matrix4x4::Identity);
-			for (std::size_t bone = 0; bone < boneCount; ++bone) {
-				const Matrix4x4 local = Matrix4x4::CreateFromQuaternion(bones[bone].BindRotation);
-				const int parent = bones[bone].Parent;
-				bindModel[bone] = parent >= 0 ? local * bindModel[static_cast<std::size_t>(parent)] : local;
-			}
-			m_mirrorBones.assign(boneCount, -1);
-			m_mirrorCorrections.assign(boneCount, Matrix4x4::Identity);
-			for (std::size_t bone = 0; bone < boneCount; ++bone) {
-				const std::string& name = bones[bone].Name;
-				if (name.find("Left") == std::string::npos && name.find("Right") == std::string::npos) {
-					continue;
-				}
-				const int other = m_model->FindBone(SwapLeftRight(name));
-				if (other < 0) {
-					continue;
-				}
-				m_mirrorBones[bone] = other;
-				m_mirrorCorrections[bone] = bindModel[bone] * (MirrorX * bindModel[static_cast<std::size_t>(other)] * MirrorX).Transpose();
-			}
 		}
 
 		void Animator::Uninit()
@@ -117,7 +61,7 @@ namespace Engine {
 			}
 		}
 
-		int Animator::AddLayer(const std::string& maskRootBone, bool keepModelOrientation, bool mirror)
+		int Animator::AddLayer(const std::string& maskRootBone, bool keepModelOrientation)
 		{
 			if (!m_model) {
 				return -1;
@@ -141,7 +85,6 @@ namespace Engine {
 			layer.Weight = 0.0f;
 			layer.RootBone = root;
 			layer.KeepsModelOrientation = keepModelOrientation;
-			layer.Mirror = mirror;
 			ResizePose(layer.Pose);
 			ResizePose(layer.FadeFrom);
 			m_layers.push_back(std::move(layer));
@@ -389,10 +332,6 @@ namespace Engine {
 					m_finalPose = layer.Pose;
 					continue;
 				}
-				if (layer.Mirror) {
-					ApplyMirrorLayer(layer);
-					continue;
-				}
 				for (std::size_t bone = 0; bone < boneCount; ++bone) {
 					const float weight = layer.Weight * layer.Mask[bone];
 					if (weight <= 0.0f) {
@@ -425,40 +364,6 @@ namespace Engine {
 				m_skinMatrices[bone] = bones[bone].Offset * m_modelMatrices[bone];
 			}
 			m_renderer->SetSkinMatrices(m_skinMatrices);
-		}
-
-		void Animator::ApplyMirrorLayer(const Layer& layer)
-		{
-			// 左右を映すレイヤー：クリップの姿勢（そのまま取り出した物）で、反対側の骨のモデルの座標での向きを求め、
-			// 体の左右（モデルのX）で映して、この骨のモデルの座標での向きにする。骨盤から見た向きではなく、モデルの座標で映すので、
-			// 骨盤が傾く動き（片膝を引き寄せる這う動きなど）でも、反対側の脚が床の上なら、映した脚も床の上に来る。
-			// 骨の長さ（位置）は、今の最終姿勢のまま変えない。
-			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
-			const std::size_t boneCount = bones.size();
-			std::vector<Matrix4x4> layerModel(boneCount, Matrix4x4::Identity);
-			std::vector<Matrix4x4> finalModel(boneCount, Matrix4x4::Identity);
-			for (std::size_t bone = 0; bone < boneCount; ++bone) {
-				const int parent = bones[bone].Parent;
-				const Matrix4x4 layerLocal = Matrix4x4::CreateFromQuaternion(layer.Pose.Rotations[bone]);
-				const Matrix4x4 finalLocal = Matrix4x4::CreateFromQuaternion(m_finalPose.Rotations[bone]);
-				layerModel[bone] = parent >= 0 ? layerLocal * layerModel[static_cast<std::size_t>(parent)] : layerLocal;
-				finalModel[bone] = parent >= 0 ? finalLocal * finalModel[static_cast<std::size_t>(parent)] : finalLocal;
-			}
-			for (std::size_t bone = 0; bone < boneCount; ++bone) {
-				const float weight = layer.Weight * layer.Mask[bone];
-				const int other = m_mirrorBones.empty() ? -1 : m_mirrorBones[bone];
-				const int parent = bones[bone].Parent;
-				if (weight > 0.0f && other >= 0 && parent >= 0) {
-					// この骨のモデルの座標での向き ＝ 直し × 反対側の骨の向きを左右に映した物。親（最終姿勢）から見た回転へ直す。
-					const Matrix4x4 wanted = m_mirrorCorrections[bone] * (MirrorX * layerModel[static_cast<std::size_t>(other)] * MirrorX);
-					Quaternion local = Quaternion::CreateFromRotationMatrix(wanted * finalModel[static_cast<std::size_t>(parent)].Transpose());
-					local.Normalize();
-					m_finalPose.Rotations[bone] = Quaternion::Slerp(m_finalPose.Rotations[bone], local, weight);
-				}
-				// 子が、直した後の親の向きを使えるよう、最終姿勢のモデルの向きを作り直す。
-				const Matrix4x4 finalLocal = Matrix4x4::CreateFromQuaternion(m_finalPose.Rotations[bone]);
-				finalModel[bone] = parent >= 0 ? finalLocal * finalModel[static_cast<std::size_t>(parent)] : finalLocal;
-			}
 		}
 
 		// -----------------------------------------------------------------------------
@@ -575,47 +480,6 @@ namespace Engine {
 			// 手順3：腕を回した分だけ手も回ってしまうので、手（と指）の向きを元へ戻す。回転の逆は転置。
 			RotateSubtree(endBone, m_modelMatrices[static_cast<std::size_t>(endBone)].Translation(), total.Transpose());
 
-			m_renderer->SetSkinMatrices(m_skinMatrices);
-		}
-
-		void Animator::TurnBone(int bone, const Vector3& from, const Vector3& to, float weight)
-		{
-			if (!m_model || !m_renderer || !(weight > 0.0f) || bone < 0 ||
-				static_cast<std::size_t>(bone) >= m_modelMatrices.size() ||
-				from.LengthSquared() <= 1.0e-8f || to.LengthSquared() <= 1.0e-8f) {
-				return;
-			}
-			Vector3 fromDirection = from;
-			Vector3 toDirection = Vector3::Lerp(from, to, (std::min)(weight, 1.0f));
-			if (toDirection.LengthSquared() <= 1.0e-8f) {
-				return;
-			}
-			fromDirection.Normalize();
-			toDirection.Normalize();
-			RotateSubtree(bone, m_modelMatrices[static_cast<std::size_t>(bone)].Translation(), MakeRotationBetween(fromDirection, toDirection));
-			m_renderer->SetSkinMatrices(m_skinMatrices);
-		}
-
-		void Animator::SetBoneModelRotation(int bone, const Quaternion& rotation, float weight)
-		{
-			if (!m_model || !m_renderer || !(weight > 0.0f) || bone < 0 ||
-				static_cast<std::size_t>(bone) >= m_modelMatrices.size()) {
-				return;
-			}
-			// 今の骨の、モデルの座標での向き（拡大率を除く）。
-			Matrix4x4 current = m_modelMatrices[static_cast<std::size_t>(bone)];
-			Vector3 scale;
-			Quaternion currentRotation;
-			Vector3 position;
-			if (!current.Decompose(scale, currentRotation, position)) {
-				return;
-			}
-			currentRotation.Normalize();
-			Quaternion goal = Quaternion::Slerp(currentRotation, rotation, (std::min)(weight, 1.0f));
-			goal.Normalize();
-			// 今の向き × 回す量 = 目標の向き（行ベクトルの流儀）。回転行列の逆は転置。
-			const Matrix4x4 turn = Matrix4x4::CreateFromQuaternion(currentRotation).Transpose() * Matrix4x4::CreateFromQuaternion(goal);
-			RotateSubtree(bone, position, turn);
 			m_renderer->SetSkinMatrices(m_skinMatrices);
 		}
 

@@ -35,13 +35,6 @@ namespace Game {
 			constexpr const char* RightShoulderBone = "mixamorig:RightShoulder";
 			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";
 			constexpr const char* RightFootBone = "mixamorig:RightFoot";
-			// 脚（太ももから先）の付け根と、膝。這う動きで、曲がらない側の脚へ、曲がる側の動きを左右反転して当てる。
-			constexpr const char* LeftUpLegBone = "mixamorig:LeftUpLeg";
-			constexpr const char* RightUpLegBone = "mixamorig:RightUpLeg";
-			constexpr const char* LeftLegBone = "mixamorig:LeftLeg";
-			constexpr const char* RightLegBone = "mixamorig:RightLeg";
-			// 這う動きで、左右を映した側の膝を、床からこれより上（ワールド単位）に保つ（映した元の側の膝は、床から約3.5〜5）。
-			constexpr float ProneKneeFloor = 3.5f;
 			// 歩きの足の運びを測る時に、1周を何か所で見るか。
 			constexpr int StridePhaseSamples = 64;
 
@@ -156,8 +149,6 @@ namespace Game {
 			MeasureCoverExtents();
 			m_walkStridePhase = MeasureStridePhase(m_clips.Walk);
 			m_crouchWalkStridePhase = MeasureStridePhase(m_clips.CrouchWalk);
-			SetupProneLegMirror();
-			SetupProneArms();
 
 			// 生成直後の1フレーム目から、立って待機している姿勢で描く。
 			m_animator->Play(m_clips.Idle, immediate);
@@ -279,41 +270,6 @@ namespace Game {
 				deltaTime / (std::max)(options.FadeSeconds, 0.001f));
 			UpdateBareArms(baseClip, isLocomotion, options.FadeSeconds, options.Speed);
 
-			// 這っている間は、曲がらない側の脚へ、曲がる側の脚の動きを左右反転・半周ずらしで当てる（両膝を交互に曲げて這う）。
-			if (m_proneLegLayer >= 0) {
-				const bool isCrawling = baseClip && baseClip == m_clips.ProneForward;
-				m_proneLegMirror = Approach(m_proneLegMirror, isCrawling ? 1.0f : 0.0f,
-					deltaTime / (std::max)(options.FadeSeconds, 0.001f));
-				if (isCrawling) {
-					Animator::PlayOptions mirrorOptions;
-					mirrorOptions.FadeSeconds = 0.0f;
-					mirrorOptions.Speed = options.Speed;
-					m_animator->Play(m_clips.ProneForward, mirrorOptions, m_proneLegLayer);
-					m_animator->SetTime(m_animator->GetTime(0) + m_clips.ProneForward->GetDuration() * 0.5f, m_proneLegLayer);
-				}
-			}
-
-			// 匍匐の素手の腕を効かせる度合い。伏せている間は1、伏せる途中は後半で0→1、起きる途中は前半で1→0。
-			if (m_proneArmBones[0][0] >= 0) {
-				using Transition = PlayerController::PostureTransition;
-				const float progress = std::clamp(targets.TransitionProgress, 0.0f, 1.0f);
-				if (targets.TransitionKind == static_cast<int>(Transition::ToProne)) {
-					m_proneArms = Engine::Easing::SmoothStep(std::clamp(progress * 2.0f - 1.0f, 0.0f, 1.0f));
-				}
-				else if (targets.TransitionKind != 0) {
-					m_proneArms = 1.0f - Engine::Easing::SmoothStep(std::clamp(progress * 2.0f, 0.0f, 1.0f));
-				}
-				else {
-					m_proneArms = Approach(m_proneArms, targets.IsProne ? 1.0f : 0.0f, step);
-				}
-				// 這っている間は、這う動きの再生位置で手を運ぶ。止まると、止まっている時の置き場所へ寄せる。
-				const bool isCrawling = baseClip && baseClip == m_clips.ProneForward;
-				m_proneCrawl = Approach(m_proneCrawl, isCrawling ? 1.0f : 0.0f, step * 0.5f);
-				if (isCrawling) {
-					m_pronePhase = m_animator->GetNormalizedTime(0);
-				}
-			}
-
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
 			UpdateCoverYaw(isCoverPose, turnSeconds, deltaTime);
@@ -396,9 +352,6 @@ namespace Game {
 			const float bareArms = Engine::Easing::SmoothStep(m_bareArms) * std::clamp(m_tuning.CrouchBareArms, 0.0f, 1.0f);
 			m_animator->SetLayerWeight(m_leftArmLayer, bareArms);
 			m_animator->SetLayerWeight(m_rightArmLayer, bareArms);
-			m_animator->SetLayerWeight(m_proneLegLayer, Engine::Easing::SmoothStep(m_proneLegMirror));
-			m_animator->SetLayerWeight(m_proneFingerLayers[0], Engine::Easing::SmoothStep(m_proneArms));
-			m_animator->SetLayerWeight(m_proneFingerLayers[1], Engine::Easing::SmoothStep(m_proneArms));
 			if (m_upperLayer >= 0) {
 				m_animator->SetLayerWeight(m_upperLayer, m_aim);
 			}
@@ -453,7 +406,6 @@ namespace Game {
 				const Transition transition = m_player->GetPostureTransition();
 				targets.TransitionKind = static_cast<int>(transition);
 				targets.TransitionSeconds = m_player->GetPostureTransitionSeconds(transition);
-				targets.TransitionProgress = m_player->GetPostureTransitionProgress();
 				// 伏せた所から立つモーションが無ければ、しゃがみへ起きるモーションを使う（起きた後、立ち・走りへ混ぜる）。
 				const Clip& proneToStand = m_clips.ProneToStand ? m_clips.ProneToStand : m_clips.ProneToCrouch;
 				targets.TransitionClip =
@@ -571,9 +523,6 @@ namespace Game {
 			if (!m_animator) {
 				return;
 			}
-			// 匍匐の脚と腕は、作った姿勢を直接直す（映した側の膝を床の上へ、手のひらを床へ）。
-			ClampProneMirroredKnee();
-			UpdateProneArms();
 			// 自己検証が見た目の背丈を確かめられるよう、頭の上の高さを残す。
 			if (m_headTopBone >= 0) {
 				m_headTopHeight = m_animator->GetBoneModelMatrix(m_headTopBone).Translation().y * m_scale;
@@ -719,233 +668,6 @@ namespace Game {
 			return bestPhase;
 		}
 
-		void CharacterFigure::SetupProneLegMirror()
-		{
-			const Clip& crawl = m_clips.ProneForward;
-			const int bones[2][3] = {
-				{ m_animator->FindBone(LeftUpLegBone), m_animator->FindBone(LeftLegBone), m_animator->FindBone(LeftFootBone) },
-				{ m_animator->FindBone(RightUpLegBone), m_animator->FindBone(RightLegBone), m_animator->FindBone(RightFootBone) } };
-			if (!crawl || crawl->GetDuration() <= 0.0f ||
-				bones[0][0] < 0 || bones[0][1] < 0 || bones[0][2] < 0 || bones[1][0] < 0 || bones[1][1] < 0 || bones[1][2] < 0) {
-				return;
-			}
-			// 確かめ用の再生で、1周の何か所かの膝の曲がり（太ももの向きと、すねの向きの間の角度）を測る。
-			const float duration = crawl->GetDuration();
-			float maxBend[2] = { 0.0f, 0.0f };
-			float maxPhase[2] = { 0.0f, 0.0f };
-			m_animator->BeginPreview(crawl);
-			for (int sample = 0; sample < StridePhaseSamples; ++sample) {
-				const float phase = static_cast<float>(sample) / static_cast<float>(StridePhaseSamples);
-				m_animator->SetPreviewTime(phase * duration);
-				for (int side = 0; side < 2; ++side) {
-					const Engine::Vector3 hip = m_animator->GetBoneModelMatrix(bones[side][0]).Translation();
-					const Engine::Vector3 knee = m_animator->GetBoneModelMatrix(bones[side][1]).Translation();
-					const Engine::Vector3 ankle = m_animator->GetBoneModelMatrix(bones[side][2]).Translation();
-					Engine::Vector3 thigh = knee - hip;
-					Engine::Vector3 shin = ankle - knee;
-					if (thigh.LengthSquared() <= DirectionEpsilon || shin.LengthSquared() <= DirectionEpsilon) {
-						continue;
-					}
-					thigh.Normalize();
-					shin.Normalize();
-					const float bend = DirectX::XMConvertToDegrees(std::acos(std::clamp(thigh.Dot(shin), -1.0f, 1.0f)));
-					if (bend > maxBend[side]) {
-						maxBend[side] = bend;
-						maxPhase[side] = phase;
-					}
-				}
-			}
-			m_animator->EndPreview();
-			m_proneKneeBendLeft = maxBend[0];
-			m_proneKneeBendRight = maxBend[1];
-			m_isProneBentLegLeft = maxBend[0] >= maxBend[1];
-			m_proneBentPhase = maxPhase[m_isProneBentLegLeft ? 0 : 1];
-			// 曲がらない側の太ももから先を、左右を映した這う動きで上書きする。
-			m_proneLegLayer = m_animator->AddLayer(m_isProneBentLegLeft ? RightUpLegBone : LeftUpLegBone, false, true);
-			m_proneMirrorHipBone = bones[m_isProneBentLegLeft ? 1 : 0][0];
-			m_proneMirrorKneeBone = bones[m_isProneBentLegLeft ? 1 : 0][1];
-			if (m_proneLegLayer >= 0) {
-				Animator::PlayOptions immediate;
-				immediate.FadeSeconds = 0.0f;
-				immediate.Restart = true;
-				m_animator->Play(crawl, immediate, m_proneLegLayer);
-			}
-		}
-
-		Engine::Vector3 CharacterFigure::GetBoneWorldPosition(const std::string& boneName) const
-		{
-			if (!m_transform) {
-				return Engine::Vector3::Zero;
-			}
-			const int bone = m_animator ? m_animator->FindBone(boneName) : -1;
-			if (bone < 0) {
-				return m_transform->GetPosition();
-			}
-			// モデルの座標 → 見た目の追加行列（縮尺・向き・ずらし）→ Transformの向きと位置。
-			const Engine::Vector3 local = Engine::Vector3::Transform(
-				m_animator->GetBoneModelMatrix(bone).Translation(), MakeModelOffset());
-			return Engine::Vector3::Transform(local, m_transform->GetRotation()) + m_transform->GetPosition();
-		}
-
-		void CharacterFigure::SetupProneArms()
-		{
-			if (!m_clips.ProneIdle && !m_clips.ProneForward) {
-				return;
-			}
-			const char* sides[2] = { "Left", "Right" };
-			const std::vector<Engine::Resource::SkeletonBone>& bones = m_model->GetModel()->GetBones();
-			// バインド姿勢（Tの字。手のひらは下）のモデルの座標の行列。手の向きと、手首から中指の付け根への向き（指の向き）を取る。
-			std::vector<Engine::Matrix4x4> bindModel(bones.size(), Engine::Matrix4x4::Identity);
-			for (std::size_t bone = 0; bone < bones.size(); ++bone) {
-				const Engine::Matrix4x4 local = Engine::Matrix4x4::CreateFromQuaternion(bones[bone].BindRotation) *
-					Engine::Matrix4x4::CreateTranslation(bones[bone].BindTranslation);
-				const int parent = bones[bone].Parent;
-				bindModel[bone] = parent >= 0 ? local * bindModel[static_cast<std::size_t>(parent)] : local;
-			}
-			for (int side = 0; side < 2; ++side) {
-				const std::string prefix = std::string("mixamorig:") + sides[side];
-				const int arm = m_animator->FindBone(prefix + "Arm");
-				const int foreArm = m_animator->FindBone(prefix + "ForeArm");
-				const int hand = m_animator->FindBone(prefix + "Hand");
-				const int middle = m_animator->FindBone(prefix + "HandMiddle1");
-				if (arm < 0 || foreArm < 0 || hand < 0 || middle < 0) {
-					m_proneArmBones[0][0] = -1;
-					return;
-				}
-				m_proneArmBones[side][0] = arm;
-				m_proneArmBones[side][1] = foreArm;
-				m_proneArmBones[side][2] = hand;
-				Engine::Vector3 scale;
-				Engine::Vector3 position;
-				Engine::Quaternion rotation;
-				Engine::Matrix4x4 handBind = bindModel[static_cast<std::size_t>(hand)];
-				handBind.Decompose(scale, rotation, position);
-				rotation.Normalize();
-				m_proneHandBindRotation[side] = rotation;
-				Engine::Vector3 finger = bindModel[static_cast<std::size_t>(middle)].Translation() - position;
-				finger.y = 0.0f;
-				finger.Normalize();
-				m_proneHandBindFinger[side] = finger;
-				// 指は、銃を握る形をやめ、素手の待機の指にする（手の骨から先を上書き）。
-				m_proneFingerLayers[side] = m_animator->AddLayer(prefix + "Hand");
-				if (m_proneFingerLayers[side] >= 0) {
-					Animator::PlayOptions immediate;
-					immediate.FadeSeconds = 0.0f;
-					m_animator->Play(m_clips.Idle, immediate, m_proneFingerLayers[side]);
-				}
-			}
-		}
-
-		void CharacterFigure::UpdateProneArms()
-		{
-			if (m_proneArmBones[0][0] < 0 || m_proneArms <= 0.0f || !m_transform) {
-				m_isProneHandPlanted[0] = m_isProneHandPlanted[1] = false;
-				return;
-			}
-			const float weight = Engine::Easing::SmoothStep(m_proneArms);
-			const float toModel = 1.0f / (std::max)(m_scale, 1.0e-4f);
-			const float stanceRatio = std::clamp(m_tuning.ProneStanceRatio, 0.1f, 0.9f);
-			const float crawl = Engine::Easing::SmoothStep(m_proneCrawl);
-			// モデルの座標 ⇔ 世界の座標（見た目の追加行列 → Transformの向きと位置）。床に付けた手の地点を、世界に止めておくのに使う。
-			const Engine::Matrix4x4 modelToWorld = MakeModelOffset() *
-				Engine::Matrix4x4::CreateFromQuaternion(m_transform->GetRotation()) *
-				Engine::Matrix4x4::CreateTranslation(m_transform->GetPosition());
-			Engine::Matrix4x4 worldToModel;
-			modelToWorld.Invert(worldToModel);
-			for (int side = 0; side < 2; ++side) {
-				const int arm = m_proneArmBones[side][0];
-				const int foreArm = m_proneArmBones[side][1];
-				const int hand = m_proneArmBones[side][2];
-				const Engine::Vector3 shoulder = m_animator->GetBoneModelMatrix(arm).Translation();
-				const Engine::Vector3 outward = side == 0 ? ModelLeft : ModelRight;
-				const float along = shoulder.Dot(ModelForward);
-				const float floorY = m_tuning.PronePalmHeight * toModel;
-				// 肩から外へ・床の高さで、肩より前へalongAheadだけ伸ばした地点（モデルの座標）。
-				const auto pointAhead = [&](float alongAhead) {
-					return ModelForward * (along + alongAhead) + Engine::Vector3(shoulder.x, 0.0f, 0.0f) +
-						outward * (m_tuning.ProneHandSpread * toModel) + Engine::Vector3(0.0f, floorY, 0.0f);
-				};
-				// 止まっている時の置き場所。曲げる膝と反対の側の手を、少し前へ。
-				const bool isLeadHand = (side == 0) != m_isProneBentLegLeft;
-				const Engine::Vector3 idle = pointAhead((m_tuning.ProneIdleReach + (isLeadHand ? 3.0f : 0.0f)) * toModel);
-				// 這う時：曲げる膝と反対の側の手は、その膝が一番引き寄せられた時に前へ突き、もう片方は半周ずれる。
-				float phase = m_pronePhase - m_proneBentPhase + (isLeadHand ? 0.0f : 0.5f);
-				phase -= std::floor(phase);
-				const Engine::Vector3 front = pointAhead(m_tuning.ProneHandReach * toModel);
-				Engine::Vector3 crawlTarget = front;
-				if (phase < stanceRatio) {
-					// 床に付けている間：突いた地点を世界に止める（体が進んでも、手は地面に対して動かない）。
-					// 突いた瞬間（付け始め）と、止めた地点が腕の届かないほど離れた時（置き直し）は、肩の前へ突き直す。
-					Engine::Vector3 planted = Engine::Vector3::Transform(m_proneHandPlant[side], worldToModel);
-					const float reach = Engine::Vector3::Distance(planted, shoulder);
-					if (!m_isProneHandPlanted[side] || reach > (m_tuning.ProneHandReach + 25.0f) * toModel) {
-						planted = front;
-						m_proneHandPlant[side] = Engine::Vector3::Transform(front, modelToWorld);
-						m_isProneHandPlanted[side] = true;
-					}
-					planted.y = floorY;
-					crawlTarget = planted;
-					m_proneHandLiftOff[side] = planted;
-				}
-				else {
-					// 浮かせている間：離れた地点から、肩の前の次に突く地点へ、山なりに運ぶ。
-					m_isProneHandPlanted[side] = false;
-					const float swing = (phase - stanceRatio) / (1.0f - stanceRatio);
-					crawlTarget = Engine::Vector3::Lerp(m_proneHandLiftOff[side], front, Engine::Easing::SmoothStep(swing));
-					crawlTarget.y = floorY + m_tuning.ProneHandLift * toModel * std::sin(Engine::PI * swing);
-				}
-				if (crawl <= 0.0f) {
-					m_isProneHandPlanted[side] = false;
-				}
-				const Engine::Vector3 target = Engine::Vector3::Lerp(idle, crawlTarget, crawl);
-				m_animator->ReachWithLimb(arm, foreArm, hand, target, weight);
-
-				// 手のひらを下、指を前（少し外）へ向ける。バインド姿勢（手のひらは下）の手を、指の向きが合うよう、上下の軸で回した向きにする。
-				Engine::Vector3 wantedFinger = ModelForward + outward * 0.3f;
-				wantedFinger.Normalize();
-				const Engine::Vector3 bindFinger = m_proneHandBindFinger[side];
-				const float angle = std::acos(std::clamp(bindFinger.Dot(wantedFinger), -1.0f, 1.0f));
-				// 回す向きは、実際に回して近い方を選ぶ（行列の作り方の決まりに左右されないように）。
-				const Engine::Quaternion turnA = Engine::Quaternion::CreateFromAxisAngle(Engine::Vector3::UnitY, angle);
-				const Engine::Quaternion turnB = Engine::Quaternion::CreateFromAxisAngle(Engine::Vector3::UnitY, -angle);
-				const Engine::Quaternion turn =
-					Engine::Vector3::Transform(bindFinger, turnA).Dot(wantedFinger) >= Engine::Vector3::Transform(bindFinger, turnB).Dot(wantedFinger)
-					? turnA : turnB;
-				Engine::Quaternion wanted = Engine::Quaternion::CreateFromRotationMatrix(
-					Engine::Matrix4x4::CreateFromQuaternion(m_proneHandBindRotation[side]) * Engine::Matrix4x4::CreateFromQuaternion(turn));
-				wanted.Normalize();
-				m_animator->SetBoneModelRotation(hand, wanted, weight);
-			}
-		}
-
-		void CharacterFigure::ClampProneMirroredKnee()
-		{
-			// 這う動きは片膝を引き寄せる時に骨盤が傾くので、映した側の股関節は、映した元の側より低い所にある。
-			// そのまま映すと、膝が床へ潜ることがあるので、潜る時は、脚全体を股関節を中心に外へ開いて、膝を床の高さまで持ち上げる。
-			if (m_proneLegLayer < 0 || m_proneLegMirror <= 0.0f || m_proneMirrorHipBone < 0 || m_proneMirrorKneeBone < 0) {
-				return;
-			}
-			const Engine::Vector3 hip = m_animator->GetBoneModelMatrix(m_proneMirrorHipBone).Translation();
-			const Engine::Vector3 knee = m_animator->GetBoneModelMatrix(m_proneMirrorKneeBone).Translation();
-			const float floor = ProneKneeFloor / (std::max)(m_scale, 1.0e-4f);
-			if (knee.y >= floor) {
-				return;
-			}
-			// 体の前後の軸（モデルの座標のZ）まわりに回す。股関節から膝への向きの、前後の軸に垂直な成分（横と上下）を回す。
-			const Engine::Vector3 toKnee = knee - hip;
-			const Engine::Vector3 across(toKnee.x, toKnee.y, 0.0f);
-			const float radius = across.Length();
-			if (radius <= 1.0e-3f) {
-				return;
-			}
-			const float wantedY = std::clamp(floor - hip.y, -radius * 0.99f, radius * 0.99f);
-			// 横は、今の膝の側（無ければ体の外側）へ開く。
-			const float outward = m_isProneBentLegLeft ? ModelRight.x : ModelLeft.x;
-			const float side = std::abs(across.x) > 1.0e-3f ? (across.x > 0.0f ? 1.0f : -1.0f) : (outward > 0.0f ? 1.0f : -1.0f);
-			const Engine::Vector3 lifted(side * std::sqrt(radius * radius - wantedY * wantedY), wantedY, 0.0f);
-			m_animator->TurnBone(m_proneMirrorHipBone, across, lifted, Engine::Easing::SmoothStep(m_proneLegMirror));
-		}
-
 		void CharacterFigure::UpdateBareArms(const Clip& baseClip, bool isMoving, float fadeSeconds, float baseSpeed)
 		{
 			if (m_leftArmLayer < 0 && m_rightArmLayer < 0) {
@@ -1013,16 +735,6 @@ namespace Game {
 			}
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
-			// 匍匐できる人型（プレイヤー）だけ、素手の腕の運び方を出す。
-			if ((m_clips.ProneIdle || m_clips.ProneForward) && visitor.BeginGroup("匍匐の腕")) {
-				visitor.Float("proneHandSpread", "手を突く幅（肩から外へ）", m_tuning.ProneHandSpread, { -10.0f, 30.0f, "%.1f" });
-				visitor.Float("proneHandReach", "手を伸ばす長さ（肩より前へ）", m_tuning.ProneHandReach, { 0.0f, 40.0f, "%.1f" });
-				visitor.Float("proneHandLift", "手を浮かせる高さ", m_tuning.ProneHandLift, { 0.0f, 20.0f, "%.1f" });
-				visitor.Float("pronePalmHeight", "手のひらの床からの高さ", m_tuning.PronePalmHeight, { -5.0f, 10.0f, "%.1f" });
-				visitor.Float("proneStanceRatio", "手を床に付けている割合", m_tuning.ProneStanceRatio, { 0.1f, 0.9f, "%.2f" });
-				visitor.Float("proneIdleReach", "止まっている時の手の位置（肩より前へ）", m_tuning.ProneIdleReach, { 0.0f, 40.0f, "%.1f" });
-				visitor.EndGroup();
-			}
 			// 銃を持つ人型だけ、持ち方を出す（プレイヤーは麻酔銃、警備兵はライフル）。
 			if (m_weapon && visitor.BeginGroup("銃の持ち方")) {
 				visitor.Vec3("weaponOffset", "右手からの位置", m_tuning.WeaponOffset, { -40.0f, 40.0f, "%.1f" });

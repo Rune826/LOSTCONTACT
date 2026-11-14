@@ -49,10 +49,7 @@ namespace Engine {
 			// keepModelOrientationがtrueなら、maskRootBoneの向きを「このレイヤーのクリップを単独で再生した時の、モデルの座標での向き」に合わせる
 			// （親から見た角度をそのまま写さない）。下のレイヤーで腰が傾いても、上半身はクリップどおりの向きを保つ
 			// （しゃがんだ脚の上に、立って構えた上半身をまっすぐ載せる、など）。
-			// mirrorがtrueなら、クリップの左右を映して当てる（右脚の動きを左脚へ、など）。効く骨ごとに、名前のLeftとRightを入れ替えた反対側の骨の
-			// モデルの座標での向きを、体の左右（モデルのX）で映して、この骨の向きにする（骨盤から見た向きではなく、モデルの座標で映す）。
-			// 左右の骨の向きの付け方の違いは、バインド姿勢から求めた直しで埋める。骨の長さは変えない。
-			int AddLayer(const std::string& maskRootBone, bool keepModelOrientation = false, bool mirror = false);
+			int AddLayer(const std::string& maskRootBone, bool keepModelOrientation = false);
 			// レイヤーが下のレイヤーを上書きする強さ（0〜1）。レイヤー0は常に1。
 			void SetLayerWeight(int layer, float weight) noexcept;
 			float GetLayerWeight(int layer) const noexcept;
@@ -88,12 +85,6 @@ namespace Engine {
 			// クリップの姿勢そのものは変えないので、次に姿勢を作り直すと消える。効かせたい間は、姿勢を作った後に毎回呼ぶ。
 			// 手に持った物へ、もう片方の手を添える時に使う（物の位置は、利き手の骨の行列から決まるので、姿勢を作った後でないと分からない）。
 			void ReachWithLimb(int upperBone, int middleBone, int endBone, const Vector3& target, float weight);
-			// 骨（とその先）を、骨の位置を中心に回して、モデルの座標での向きをrotationへ近づける（weightは0〜1。途中の値は今の向きとの間）。
-			// 直前に作った姿勢を直接直す（ReachWithLimbと同じく、効かせたい間は、姿勢を作った後に毎回呼ぶ）。手のひらを床へ向ける、などに使う。
-			void SetBoneModelRotation(int bone, const Quaternion& rotation, float weight);
-			// 骨（とその先）を、骨の位置を中心に、モデルの座標の向きfromがtoへ重なる一番小さい回転で回す（weightは0〜1）。
-			// 直前に作った姿勢を直接直す。膝が床へ潜る脚を、股関節を中心に外へ開いて持ち上げる、などに使う。
-			void TurnBone(int bone, const Vector3& from, const Vector3& to, float weight);
 
 			// 時間を進めずに、今の状態で姿勢を作り直してSkinnedModelRendererへ渡す。
 			// Playの直後、次のLateUpdateを待たずに姿勢を反映したい時に呼ぶ。
@@ -135,7 +126,6 @@ namespace Engine {
 				std::vector<float> Mask;		// 骨ごとの、このレイヤーが効く度合い（0か1）
 				int RootBone = -1;				// このレイヤーが上書きし始める骨（レイヤー0は-1）
 				bool KeepsModelOrientation = false;	// RootBoneの向きを、モデルの座標での向きで合わせるか
-				bool Mirror = false;				// クリップの左右を入れ替えて再生するか
 				LocalPose Pose;					// 直前に作った、このレイヤーの姿勢
 				LocalPose FadeFrom;				// 切り替える直前の姿勢。ここから今のクリップへ混ぜる
 				float Time = 0.0f;
@@ -159,10 +149,6 @@ namespace Engine {
 			void RotateSubtree(int rootBone, const Vector3& pivot, const Matrix4x4& rotation);
 			// クリップのトラックを、名前でこのモデルの骨へ対応させる。
 			void BindTracks(Layer& layer, const Resource::AnimationClipResource& clip) const;
-			// 骨ごとの反対側の骨と、左右を映した時の向きの直しを用意する（Init）。
-			void SetupMirror();
-			// 左右を映すレイヤーを、最終姿勢へ重ねる。
-			void ApplyMirrorLayer(const Layer& layer);
 
 			SkinnedModelRenderer* m_renderer = nullptr;	// 同じGameObjectが所有する非所有参照。
 			std::shared_ptr<Resource::SkinnedModelResource> m_model;
@@ -174,9 +160,6 @@ namespace Engine {
 			LocalPose m_finalPose;
 			std::vector<Matrix4x4> m_modelMatrices;	// 骨ごとの、モデルの座標での行列
 			std::vector<Matrix4x4> m_skinMatrices;	// 骨ごとの、Offset × モデルの座標での行列
-			// 骨ごとの、名前のLeftとRightを入れ替えた反対側の骨（無ければ-1）と、左右を映した時の向きの直し。
-			std::vector<int> m_mirrorBones;
-			std::vector<Matrix4x4> m_mirrorCorrections;
 		};
 	} // namespace Component
 } // namespace Engine

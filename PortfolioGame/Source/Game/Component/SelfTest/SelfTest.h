@@ -123,7 +123,6 @@ namespace Game {
 				TranqAllyNotice,	// 眠っている鬼を見た鬼が、そのそばまで調べに行くことを確かめる（眠り1回に1度）。
 				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
 								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
-			ProneCrawlLimbs,	// 匍匐で這う間、両膝が交互に曲がり、手のひらが床に付き（床に付いている間は地面に対して滑らず）、指が前を向くことを確かめる。
 			ProneWall,		// 匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れる向きへずれ、
 							// 壁の方へ向きを変えようとしても、体が壁に入る手前の向きで止まることを確かめる。
 			};
@@ -217,17 +216,6 @@ namespace Game {
 			bool m_isTurnMonotonic = true;
 			// 匍匐の操作の項目。段階ごとの確認が全部通っているか、伏せる・起きる途中の位置、途中で動いた距離の最大。
 			bool m_isProneOk = true;
-			// 匍匐の手足の項目。左右の膝の一番の曲がり（度）と、その時刻、手が床に付いている間に地面に対して動いた距離と秒数、
-			// 手の一番低い高さ、指が前を向いていなかった回数、前のフレームの手の位置と床に付いていたか。
-			float m_kneeMax[2] = { 0.0f, 0.0f };
-			float m_kneeMaxTime[2] = { 0.0f, 0.0f };
-			float m_handSlide[2] = { 0.0f, 0.0f };
-			float m_handStanceTime[2] = { 0.0f, 0.0f };
-			float m_handLowest = 1.0e9f;
-			int m_fingerMisses = 0;
-			int m_fingerSamples = 0;
-			Engine::Vector3 m_handPrevious[2];
-			bool m_wasHandPlanted[2] = { false, false };
 			Engine::Vector3 m_pronePosition = Engine::Vector3::Zero;
 			float m_proneLockedMove = 0.0f;
 			int m_failedCount = 0;

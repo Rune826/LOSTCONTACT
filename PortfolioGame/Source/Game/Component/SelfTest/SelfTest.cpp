@@ -415,23 +415,6 @@ namespace Game {
 				m_isProneOk = true;
 				m_proneLockedMove = 0.0f;
 			} });
-			m_cases.push_back({ "匍匐で這う間、両膝が交互に曲がり、手のひらが床に付いて滑らず、指が前を向く", CaseKind::ProneCrawlLimbs, [this]() {
-				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
-				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
-				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
-				m_targets.PlayerControl->SetProne(true);
-				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
-				for (int side = 0; side < 2; ++side) {
-					m_kneeMax[side] = 0.0f;
-					m_kneeMaxTime[side] = 0.0f;
-					m_handSlide[side] = 0.0f;
-					m_handStanceTime[side] = 0.0f;
-					m_wasHandPlanted[side] = false;
-				}
-				m_handLowest = 1.0e9f;
-				m_fingerMisses = 0;
-				m_fingerSamples = 0;
-			} });
 			m_cases.push_back({ "匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れ、壁の方へは体が入る手前までしか回らない",
 				CaseKind::ProneWall, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -2331,83 +2314,6 @@ namespace Game {
 					break;
 				default:
 					break;
-				}
-				break;
-			}
-			case CaseKind::ProneCrawlLimbs: {
-				// 這い出してから、腕と脚の切り替えが落ち着くまで待ち、その後の秒数だけ測る。
-				constexpr float SettleSeconds = 0.8f;
-				constexpr float MeasureSeconds = 2.4f;
-				// 手のひらが床に付いているとみなす、床からの手首の骨の高さ（手首は床から1.5に置く。浮かせ始め・下ろし終わりを数えないよう、少しだけ上まで）。
-				constexpr float PlantedHeight = 2.0f;
-				constexpr float MinKneeBend = 90.0f;
-				constexpr float MaxSlideRatio = 0.35f;
-				m_phaseTime += deltaTime;
-				if (m_phase == 0) {
-					if (m_phaseTime >= SettleSeconds) {
-						m_startPosition = m_targets.Player->GetPosition();
-						m_phase = 1;
-						m_phaseTime = 0.0f;
-					}
-					break;
-				}
-				CharacterFigure* figure = m_targets.PlayerFigure;
-				const float floorY = m_targets.Player->GetPosition().y;
-				const char* sides[2] = { "Left", "Right" };
-				for (int side = 0; side < 2; ++side) {
-					const std::string prefix = std::string("mixamorig:") + sides[side];
-					// 膝の曲がり：太ももの向きと、すねの向きの間の角度。
-					const Engine::Vector3 hip = figure->GetBoneWorldPosition(prefix + "UpLeg");
-					const Engine::Vector3 knee = figure->GetBoneWorldPosition(prefix + "Leg");
-					const Engine::Vector3 ankle = figure->GetBoneWorldPosition(prefix + "Foot");
-					Engine::Vector3 thigh = knee - hip;
-					Engine::Vector3 shin = ankle - knee;
-					if (thigh.LengthSquared() > 1.0e-6f && shin.LengthSquared() > 1.0e-6f) {
-						thigh.Normalize();
-						shin.Normalize();
-						const float bend = DirectX::XMConvertToDegrees(std::acos(std::clamp(thigh.Dot(shin), -1.0f, 1.0f)));
-						if (bend > m_kneeMax[side]) {
-							m_kneeMax[side] = bend;
-							m_kneeMaxTime[side] = m_phaseTime;
-						}
-					}
-					// 手：床に付いている間は、地面に対して動かない（滑らない）。指は前を向く。
-					const Engine::Vector3 hand = figure->GetBoneWorldPosition(prefix + "Hand");
-					const Engine::Vector3 middle = figure->GetBoneWorldPosition(prefix + "HandMiddle1");
-					const float height = hand.y - floorY;
-					m_handLowest = (std::min)(m_handLowest, height);
-					const bool planted = height <= PlantedHeight;
-					if (planted && m_wasHandPlanted[side]) {
-						m_handSlide[side] += HorizontalDistance(hand, m_handPrevious[side]);
-						m_handStanceTime[side] += deltaTime;
-					}
-					if (planted) {
-						Engine::Vector3 finger(middle.x - hand.x, 0.0f, middle.z - hand.z);
-						if (finger.LengthSquared() > 1.0e-6f) {
-							finger.Normalize();
-							++m_fingerSamples;
-							if (finger.Dot(Engine::Vector3::UnitZ) < 0.3f) {
-								++m_fingerMisses;
-							}
-						}
-					}
-					m_wasHandPlanted[side] = planted;
-					m_handPrevious[side] = hand;
-				}
-				if (m_phaseTime >= MeasureSeconds) {
-					const float bodySpeed = HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition) / m_phaseTime;
-					const float slideL = m_handStanceTime[0] > 0.0f ? m_handSlide[0] / m_handStanceTime[0] : 1.0e9f;
-					const float slideR = m_handStanceTime[1] > 0.0f ? m_handSlide[1] / m_handStanceTime[1] : 1.0e9f;
-					const bool kneesOk = m_kneeMax[0] >= MinKneeBend && m_kneeMax[1] >= MinKneeBend;
-					const bool handsOk = m_handLowest >= -0.5f && m_handStanceTime[0] >= 0.3f && m_handStanceTime[1] >= 0.3f &&
-						slideL <= bodySpeed * MaxSlideRatio && slideR <= bodySpeed * MaxSlideRatio;
-					const bool fingersOk = m_fingerSamples > 0 && m_fingerMisses * 10 <= m_fingerSamples;
-					FinishCase(kneesOk && handsOk && fingersOk,
-						Format("膝の一番の曲がり 左 %.0f° / 右 %.0f°", m_kneeMax[0], m_kneeMax[1]) +
-						Format("（%.2f 秒と %.2f 秒）", m_kneeMaxTime[0], m_kneeMaxTime[1]) +
-						Format("、手の一番低い高さ %.1f、床に付いた手の滑る速さ 左 %.1f", m_handLowest, slideL) +
-						Format(" / 右 %.1f（体の速さ %.1f）", slideR, bodySpeed) +
-						Format("、指が前を向いていない %.0f / %.0f", static_cast<double>(m_fingerMisses), static_cast<double>(m_fingerSamples)));
 				}
 				break;
 			}
