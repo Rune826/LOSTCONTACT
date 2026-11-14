@@ -418,6 +418,14 @@ namespace Game {
 				m_isProneOk = true;
 				m_proneLockedMove = 0.0f;
 			} });
+			// 北の外壁へ走り込ませる（気づき・走りの項目と同じ所。位置は止まったまま）。走っている間はカバーに入らない。
+			m_cases.push_back({ "壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まる", CaseKind::MotionBlocked, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
+				m_isProneOk = true;
+			} });
 			m_cases.push_back({ "匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れ、壁際で向きを変えると体が壁から離れながら回り切る",
 				CaseKind::ProneWall, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -2318,6 +2326,58 @@ namespace Game {
 				default:
 					break;
 				}
+				break;
+			}
+			case CaseKind::MotionBlocked: {
+				// 壁に着いて止まるまで待つ秒数と、その後に測る秒数。測る間に動いてよい距離（押し戻しのずれ）。
+				constexpr float SettleSeconds = 1.5f;
+				constexpr float MeasureSeconds = 0.5f;
+				constexpr float MaxBlockedMove = 2.0f;
+				PlayerController* player = m_targets.PlayerControl;
+				CharacterFigure* figure = m_targets.PlayerFigure;
+				m_phaseTime += deltaTime;
+				// 段階0・2・4は、壁に着いて止まるのを待つ。段階1・3・5は、止まっている間のモーションの進む速さを測る。
+				if (m_phase % 2 == 0) {
+					if (m_phaseTime >= SettleSeconds) {
+						m_startPosition = m_targets.Player->GetPosition();
+						m_recordedDistance = 1.0e9f;
+						m_maximumAwareness = 0.0f;
+						++m_phase;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				// 測る間の、モーションの進む速さの最小と最大。
+				m_recordedDistance = (std::min)(m_recordedDistance, figure->GetMotionGroundSpeed());
+				m_maximumAwareness = (std::max)(m_maximumAwareness, figure->GetMotionGroundSpeed());
+				if (m_phaseTime < MeasureSeconds) {
+					break;
+				}
+				const float moved = HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition);
+				const auto record = [this](bool ok, const std::string& what) {
+					m_isProneOk = m_isProneOk && ok;
+					m_note += std::string(m_note.empty() ? "" : "、") + what + (ok ? "" : "（外れ）");
+				};
+				if (m_phase == 1) {
+					record(moved <= MaxBlockedMove && m_recordedDistance >= SpecRunSpeed * 0.9f,
+						Format("壁へ走り込み：動いた距離 %.1f、モーションの進む速さ %.0f 以上", moved, m_recordedDistance));
+					// 同じ所で北を向いて伏せ、北へ這わせる（頭が壁の手前で止まる）。
+					player->SetProne(true);
+					player->SetScriptedInput(1.0f, 0.0f, false, true);
+				}
+				else if (m_phase == 3) {
+					record(moved <= MaxBlockedMove && m_recordedDistance >= SpecProneSpeed * 0.9f,
+						Format("壁へ這い寄り：動いた距離 %.1f、モーションの進む速さ %.0f 以上", moved, m_recordedDistance));
+					// 入力をやめる。
+					player->SetScriptedInput(0.0f, 0.0f, false, true);
+				}
+				else {
+					record(m_maximumAwareness <= 0.0f, Format("入力をやめた後のモーションの進む速さ %.0f", m_maximumAwareness));
+					FinishCase(m_isProneOk, m_note);
+					break;
+				}
+				++m_phase;
+				m_phaseTime = 0.0f;
 				break;
 			}
 			case CaseKind::ProneWall: {
