@@ -21,7 +21,11 @@
 				"aimShoulderOffset": 19.0,
 				"aimBlendSeconds": 0.25,
 				"aimLookAtHeight": 83.0,
-				"aimFieldOfView": 50.0
+				"aimFieldOfView": 50.0,
+				"crouchLookAtHeight": 45.0,
+				"proneLookAtHeight": 25.0,
+				"crouchAimLookAtHeight": 52.0,
+				"postureHeightSmoothSeconds": 0.15
 			}
 		},
 		"Player": {
@@ -29,6 +33,12 @@
 				"moveSpeed": 90.5,
 				"runSpeed": 240.0,
 				"crouchSpeed": 60.0,
+				"proneSpeed": 30.0,
+				"proneTurnSpeed": 180.0,
+				"proneHoldSeconds": 0.3,
+				"proneDownSeconds": 0.8,
+				"proneToCrouchSeconds": 1.2,
+				"proneToStandSeconds": 0.8,
 				"turnSpeed": 540.0,
 				"coverTurnSmoothSeconds": 0.15,
 				"gravityAcceleration": 70.0,
@@ -84,6 +94,9 @@
 				"targetCrouchChestHeight": 27.5,
 				"crouchingFillMultiplier": 0.5,
 				"runningFillMultiplier": 1.5,
+				"targetProneHeadHeight": 20.0,
+				"targetProneChestHeight": 12.0,
+				"proneFillMultiplier": 0.25,
 				"nearDistance": 150.0,
 				"nearFillSeconds": 0.5,
 				"farFillSeconds": 2.0,
