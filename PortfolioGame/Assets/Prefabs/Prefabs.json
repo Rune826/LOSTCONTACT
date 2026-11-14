@@ -25,7 +25,7 @@
 				"crouchLookAtHeight": 45.0,
 				"proneLookAtHeight": 25.0,
 				"crouchAimLookAtHeight": 52.0,
-				"postureHeightSmoothSeconds": 0.15
+				"crouchHeightSeconds": 0.15
 			}
 		},
 		"Player": {
@@ -33,6 +33,7 @@
 				"moveSpeed": 90.5,
 				"runSpeed": 240.0,
 				"crouchSpeed": 60.0,
+				"crouchChangeSeconds": 0.3,
 				"proneSpeed": 50.0,
 				"proneTurnSpeed": 180.0,
 				"proneHoldSeconds": 0.3,
