@@ -379,10 +379,12 @@ namespace Game {
 				const Transition transition = m_player->GetPostureTransition();
 				targets.TransitionKind = static_cast<int>(transition);
 				targets.TransitionSeconds = m_player->GetPostureTransitionSeconds(transition);
+				// 伏せた所から立つモーションが無ければ、しゃがみへ起きるモーションを使う（起きた後、立ち・走りへ混ぜる）。
+				const Clip& proneToStand = m_clips.ProneToStand ? m_clips.ProneToStand : m_clips.ProneToCrouch;
 				targets.TransitionClip =
 					transition == Transition::ToProne ? &m_clips.CrouchToProne :
 					transition == Transition::ProneToCrouch ? &m_clips.ProneToCrouch :
-					transition == Transition::ProneToStand ? &m_clips.ProneToStand : nullptr;
+					transition == Transition::ProneToStand ? &proneToStand : nullptr;
 				targets.IsRunning = m_player->IsRunning();
 				targets.IsMoving = moving;
 				targets.Aim = m_player->IsAiming() ? 1.0f : 0.0f;

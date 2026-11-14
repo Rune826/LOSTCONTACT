@@ -182,9 +182,10 @@ namespace Game {
 			// Ctrlをこれ以上押し続けると長押し（伏せる）とみなす秒数。
 			float m_proneHoldSeconds = 0.3f;
 			// 伏せる・しゃがみへ起きる・立ち上がるのにかける秒数（その間は動けない）。
-			float m_proneDownSeconds = 1.0f;
-			float m_proneToCrouchSeconds = 0.8f;
-			float m_proneToStandSeconds = 1.0f;
+			// 見た目のモーション（Mixamo の Crouch To Prone・Prone To Crouch Transition）は、どちらも1.8秒のうち約1.2〜1.4秒で動き終えるので、1.5倍で見せる。
+			float m_proneDownSeconds = 1.2f;
+			float m_proneToCrouchSeconds = 1.2f;
+			float m_proneToStandSeconds = 1.2f;
 			// 姿勢の移り変わり（伏せる・起きる途中）と、その経過秒数。
 			PostureTransition m_postureTransition = PostureTransition::None;
 			float m_postureTransitionElapsed = 0.0f;

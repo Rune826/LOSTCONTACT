@@ -106,7 +106,9 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Prone Forward.fbx",
 				"Assets/Characters/AlienSoldier/Crouch To Prone.fbx",
 				"Assets/Characters/AlienSoldier/Prone To Crouch.fbx",
-				"Assets/Characters/AlienSoldier/Getting Up.fbx" };
+				// 伏せた所から立つ専用のモーションは使わない。Mixamo の Getting Up は顔を床に付けた姿勢から始まり（伏せた待機とつながらない）、
+				// 立ち上がるのに4秒かかるので、しゃがみへ起きるモーションの後に立ち・走りへ混ぜる（CharacterFigure）。
+				nullptr };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
