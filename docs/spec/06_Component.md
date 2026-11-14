@@ -196,7 +196,9 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **公開 API**: `Init` / `LateUpdate` / `Uninit` / `AddLayer(maskRootBone, keepModelOrientation = false)` / `SetLayerWeight(layer, weight)` / `GetLayerWeight` /
   `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `SetTime(seconds, layer = 0)`（再生位置を秒で決める。繰り返すクリップは 0〜長さへ折り返す。
   別のレイヤーの再生位置に合わせる時に使う）/ `GetClip` / `GetNormalizedTime` / `IsFinished` /
-  `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()` / `ReachWithLimb(upperBone, middleBone, endBone, target, weight)`
+  `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()` / `ReachWithLimb(upperBone, middleBone, endBone, target, weight)` /
+  `SetBoneModelRotation(bone, rotation, weight)`（骨とその先を、骨の位置を中心に、モデルの座標での向きへ回す）/
+  `TurnBone(bone, from, to, weight)`（骨とその先を、骨の位置を中心に、向き from が to へ重なる一番小さい回転で回す）
 - **`PlayOptions`**: `FadeSeconds`（既定 0.1。0 なら即座）/ `Loop`（既定 true）/ `Speed`（既定 1）/
   `KeepPhase`（前のクリップと同じ割合の位置から始める。歩き→走りで出ている足の左右を合わせる）/ `Restart`（同じクリップでも頭から）
 - **`Play` の動き**: 同じクリップを再生中なら、速さと繰り返しだけを更新して続ける（毎フレーム呼んでも頭へ戻らない）。
@@ -214,6 +216,11 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   5. スキン行列 `Offset × モデルの座標の行列` を作り、`SkinnedModelRenderer::SetSkinMatrices` へ渡す
 - **レイヤー**: `AddLayer("mixamorig:Spine")` のように骨を渡すと、その骨から先（子孫）だけを別のクリップで上書きできる
   （歩きながら上半身だけ構える、など）。足した直後の重みは 0。レイヤー 0 の重みは常に 1。
+  - **`mirror`**（`AddLayer` の 3 つ目）: `true` にすると、クリップの左右を映して当てる（`ApplyMirrorLayer`）。効く骨ごとに、名前の `Left` と `Right` を入れ替えた
+    反対側の骨の、そのレイヤーの姿勢でのモデルの座標での向きを、体の左右（モデルの X）で映し（`Sx × R × Sx`）、`直し × 映した向き` をこの骨の向きにする。
+    直しは、バインド姿勢から `この骨の向き × (Sx × 反対側の向き × Sx)ᵀ` で求める（`SetupMirror`、`Init`。左右の骨の向きの付け方の違いを埋める）。
+    骨盤から見た向き（親から見た回転）を反転するやり方は、骨盤が傾く動き（片膝を引き寄せる這う動き）で、映した脚が床へ潜った（膝が床から −25）ので使わない。
+    骨の長さ（位置）は変えない
   - **`keepModelOrientation`**: `true` にすると、上書きし始める骨（`maskRootBone`）の向きを、「このレイヤーのクリップを単独で再生した時の、
     モデルの座標での向き」に合わせる（`MakeRotationKeepingModelOrientation`。レイヤーの姿勢で根からその骨までの回転を掛けた向きを、
     最終姿勢の親の向きの逆で割り、親から見た回転へ直す）。`false`（既定）は、親から見た角度をそのまま写す。
