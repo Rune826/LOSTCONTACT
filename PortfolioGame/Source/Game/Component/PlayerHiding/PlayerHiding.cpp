@@ -152,6 +152,10 @@ namespace Game {
 			const Engine::Vector3 front = spot->GetFrontPosition();
 			m_transform->SetPosition(Engine::Vector3(front.x, m_transform->GetPosition().y, front.z));
 			m_controller->ClearScriptedInput();
+			// 伏せていた（伏せる・起きる途中だった）時は、しゃがんだ姿勢で入る（出た時は、しゃがんで正面に出る）。
+			if (m_controller->IsProne() || m_controller->IsChangingPosture()) {
+				m_controller->SetCrouching(true);
+			}
 			m_controller->SetControlEnabled(false);
 			m_figure->SetVisible(false);
 			m_collider->SetActive(false);

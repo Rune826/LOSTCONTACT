@@ -82,6 +82,12 @@ namespace Game {
 				const char* CoverStandRight = nullptr;
 				const char* CoverCrouchLeft = nullptr;
 				const char* CoverCrouchRight = nullptr;
+				// 匍匐（企画書「匍匐（初版の値）」）。伏せた待機・這い進む・しゃがみから伏せる・伏せた所からしゃがむ・伏せた所から立つ。
+				const char* ProneIdle = nullptr;
+				const char* ProneForward = nullptr;
+				const char* CrouchToProne = nullptr;
+				const char* ProneToCrouch = nullptr;
+				const char* ProneToStand = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -95,7 +101,12 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Cover Stand Look Left.fbx",
 				"Assets/Characters/AlienSoldier/Cover Stand Look Right.fbx",
 				"Assets/Characters/AlienSoldier/Cover Crouch Look Left.fbx",
-				"Assets/Characters/AlienSoldier/Cover Crouch Look Right.fbx" };
+				"Assets/Characters/AlienSoldier/Cover Crouch Look Right.fbx",
+				"Assets/Characters/AlienSoldier/Prone Idle.fbx",
+				"Assets/Characters/AlienSoldier/Prone Forward.fbx",
+				"Assets/Characters/AlienSoldier/Crouch To Prone.fbx",
+				"Assets/Characters/AlienSoldier/Prone To Crouch.fbx",
+				"Assets/Characters/AlienSoldier/Getting Up.fbx" };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
@@ -175,6 +186,11 @@ namespace Game {
 				clips.CoverStandRight = LoadMotion(assets.CoverStandRight, false);
 				clips.CoverCrouchLeft = LoadMotion(assets.CoverCrouchLeft, false);
 				clips.CoverCrouchRight = LoadMotion(assets.CoverCrouchRight, false);
+				clips.ProneIdle = LoadMotion(assets.ProneIdle, false);
+				clips.ProneForward = LoadMotion(assets.ProneForward, false);
+				clips.CrouchToProne = LoadMotion(assets.CrouchToProne, false);
+				clips.ProneToCrouch = LoadMotion(assets.ProneToCrouch, false);
+				clips.ProneToStand = LoadMotion(assets.ProneToStand, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。

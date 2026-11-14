@@ -120,6 +120,8 @@ namespace Game {
 				CameraAimFraming,	// 構えると視点が上がって画角が狭まり（ズーム）、離すと戻ることを確かめる。
 				CameraSmoothing,	// 視点の回転と追従が、飛ばずに滑らかに追い付き、置き直しでは一瞬で合うことを確かめる。
 				TranqAllyNotice,	// 眠っている鬼を見た鬼が、そのそばまで調べに行くことを確かめる（眠り1回に1度）。
+				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
+								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
 			};
 
 			struct Case {
@@ -209,6 +211,10 @@ namespace Game {
 			float m_turnEarlySide = 0.0f;
 			bool m_hasTurnEarlySide = false;
 			bool m_isTurnMonotonic = true;
+			// 匍匐の操作の項目。段階ごとの確認が全部通っているか、伏せる・起きる途中の位置、途中で動いた距離の最大。
+			bool m_isProneOk = true;
+			Engine::Vector3 m_pronePosition = Engine::Vector3::Zero;
+			float m_proneLockedMove = 0.0f;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

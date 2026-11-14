@@ -49,6 +49,13 @@ namespace Game {
 				Clip CoverStandRight;
 				Clip CoverCrouchLeft;
 				Clip CoverCrouchRight;
+				// 匍匐（伏せた待機・這い進む）と、伏せる・起きる移り変わり（しゃがみ→伏せる、伏せた所→しゃがみ、伏せた所→立つ）。
+				// 待機・這い進むが無ければしゃがみ待機・しゃがみ歩きで代用し、移り変わりが無ければ行き先の姿勢へ混ぜるだけにする。
+				Clip ProneIdle;
+				Clip ProneForward;
+				Clip CrouchToProne;
+				Clip ProneToCrouch;
+				Clip ProneToStand;
 			};
 
 			// 調整値。ここの初期値の上から、保存データ（Assets/Prefabs/Prefabs.json）の値を読み込む。
@@ -159,7 +166,12 @@ namespace Game {
 				bool IsMoving = false;
 				bool IsRunning = false;
 				bool IsCrouching = false;
+				bool IsProne = false;
 				bool IsSleeping = false;
+				// 伏せる・起きる途中なら、その移り変わりのモーション（無ければnullptr）と、かける秒数、移り変わりの種類（0は無し）。
+				const Clip* TransitionClip = nullptr;
+				float TransitionSeconds = 0.0f;
+				int TransitionKind = 0;
 				bool IsInCover = false;	// カバー中で、構えていない
 				float Aim = 0.0f;
 				float Cover = 0.0f;		// 立ちへしゃがみ待機を混ぜて腰を落とす度合い
@@ -213,6 +225,8 @@ namespace Game {
 			int m_coverLayer = -1;			// 全身にしゃがみ待機を重ねて腰を落とすレイヤー
 			int m_leftArmLayer = -1;		// しゃがみの腕を素手の腕で上書きするレイヤー（左右の肩から先）
 			int m_rightArmLayer = -1;
+			// 直前のフレームの、伏せる・起きる移り変わりの種類（0は無し）。変わった時に、移り変わりのモーションを頭から再生する。
+			int m_lastTransitionKind = 0;
 			// 歩き・しゃがみ歩きで、左足が一番前へ出る時刻（再生位置の割合）。
 			float m_walkStridePhase = 0.0f;
 			float m_crouchWalkStridePhase = 0.0f;

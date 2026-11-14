@@ -213,12 +213,20 @@ namespace Game {
 			// 全身のモーション。歩き・走りは、モーションの自然な速さと実際の速さの比で再生の速さを決める（足を滑らせない）。
 			bool isLocomotion = false;
 			bool isCoverPose = false;
-			const Clip& baseClip = SelectBaseClip(targets, isLocomotion, isCoverPose);
+			// 伏せる・起きる途中は、その移り変わりのモーションを、操作側が決めた秒数で再生し終えるよう、速さを合わせて1回だけ再生する。
+			const bool isTransition = targets.TransitionClip && *targets.TransitionClip && targets.TransitionSeconds > 0.0f;
+			const Clip& baseClip = isTransition ? *targets.TransitionClip : SelectBaseClip(targets, isLocomotion, isCoverPose);
 			Animator::PlayOptions options;
 			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
 			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
 			options.FadeSeconds = (targets.IsInCover || m_wasInCover) ? m_tuning.CoverBlendSeconds : m_tuning.BlendSeconds;
 			m_wasInCover = targets.IsInCover;
+			if (isTransition) {
+				options.Loop = false;
+				options.Speed = baseClip->GetDuration() / targets.TransitionSeconds;
+				options.Restart = targets.TransitionKind != m_lastTransitionKind;
+			}
+			m_lastTransitionKind = targets.TransitionKind;
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
 			if (naturalSpeed > 0.0f) {
 				options.Speed = std::clamp(m_smoothedSpeed / naturalSpeed, MinPlaybackSpeed, MaxPlaybackSpeed);
@@ -366,6 +374,15 @@ namespace Game {
 			const bool moving = horizontalSpeed > MovingSpeedThreshold;
 			if (m_player) {
 				targets.IsCrouching = m_player->IsCrouching();
+				targets.IsProne = m_player->IsProne();
+				using Transition = PlayerController::PostureTransition;
+				const Transition transition = m_player->GetPostureTransition();
+				targets.TransitionKind = static_cast<int>(transition);
+				targets.TransitionSeconds = m_player->GetPostureTransitionSeconds(transition);
+				targets.TransitionClip =
+					transition == Transition::ToProne ? &m_clips.CrouchToProne :
+					transition == Transition::ProneToCrouch ? &m_clips.ProneToCrouch :
+					transition == Transition::ProneToStand ? &m_clips.ProneToStand : nullptr;
 				targets.IsRunning = m_player->IsRunning();
 				targets.IsMoving = moving;
 				targets.Aim = m_player->IsAiming() ? 1.0f : 0.0f;
@@ -417,7 +434,17 @@ namespace Game {
 					return coverClip;
 				}
 			}
-			if (targets.IsCrouching) {
+			// 伏せている間は、這い進む・伏せた待機。無ければ、しゃがみのモーションで代用する。
+			if (targets.IsProne) {
+				if (targets.IsMoving && m_clips.ProneForward) {
+					outIsLocomotion = true;
+					return m_clips.ProneForward;
+				}
+				if (m_clips.ProneIdle) {
+					return m_clips.ProneIdle;
+				}
+			}
+			if (targets.IsCrouching || targets.IsProne) {
 				if (targets.IsMoving && m_clips.CrouchWalk) {
 					outIsLocomotion = true;
 					return m_clips.CrouchWalk;

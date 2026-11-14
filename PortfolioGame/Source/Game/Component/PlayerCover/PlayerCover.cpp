@@ -171,10 +171,11 @@ namespace Game {
 			}
 
 			// 入力の向きに、届く距離の壁があり、壁へ向かう向きに近ければ、押し続けた時間を数える。
-			// 走っている間と構えている間は入らない。
+			// 走っている間・構えている間・伏せている間（伏せる・起きる途中も）は入らない（企画書「匍匐（初版の値）」）。
 			Engine::Vector3 normal;
 			float distance = 0.0f;
 			if (input.LengthSquared() > 0.0f && !m_controller->IsRunning() && !m_controller->IsAiming() &&
+				!m_controller->IsProne() && !m_controller->IsChangingPosture() &&
 				FindWall(m_transform->GetPosition(), input, ChestRayHeight, m_playerRadius + m_reach, normal, distance) &&
 				input.Dot(-normal) >= std::cos(m_maxAngle)) {
 				m_pushTimer += deltaTime;

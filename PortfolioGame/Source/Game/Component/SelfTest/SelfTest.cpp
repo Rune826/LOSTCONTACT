@@ -54,6 +54,16 @@ namespace Game {
 			constexpr float SpecWalkSpeed = 90.0f;
 			constexpr float SpecRunSpeed = 240.0f;
 			constexpr float SpecCrouchSpeed = 60.0f;
+			// 企画書「匍匐（初版の値）」：毎秒30、気づき0.25倍、長押し0.3秒。
+			constexpr float SpecProneSpeed = 30.0f;
+			constexpr float SpecProneMultiplier = 0.25f;
+			constexpr float SpecProneHoldSeconds = 0.3f;
+			// 匍匐の操作の項目で、短押しの長さと、押した・離した結果を見るまで待つ秒数。
+			constexpr float ProneTapSeconds = 0.1f;
+			constexpr float ProneCrawlSeconds = 1.0f;
+			constexpr float ProneTimeout = 4.0f;
+			// 伏せる・起きる途中に動いてよい距離（押し戻しのずれ）。
+			constexpr float ProneLockedMoveTolerance = 0.5f;
 			constexpr float SpecWalkNoiseRadius = 100.0f;
 			constexpr float SpecRunNoiseRadius = 250.0f;
 			constexpr float SpecWalkStepInterval = 0.5f;
@@ -333,6 +343,11 @@ namespace Game {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), true);
 			} });
+			m_cases.push_back({ "気づき・匍匐・距離150で2.0秒（0.25倍）", CaseKind::Fill, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
+				m_targets.PlayerControl->SetProne(true);
+			} });
 			m_cases.push_back({ "気づき・立ち・距離590で約1.97秒（距離で補間）", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 590.0f), false);
@@ -374,6 +389,22 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunSpeed, SpecRunSpeed * 0.05f });
+			// 匍匐は体の向き（頭の向き）へだけ進むので、北を向けて伏せさせる。
+			m_cases.push_back({ "匍匐の速さ30", CaseKind::Speed, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_targets.PlayerControl->SetProne(true);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			}, SpecProneSpeed, SpecProneSpeed * 0.05f });
+			m_cases.push_back({ "Ctrl短押しでしゃがみ・立ち、長押し0.3秒で伏せ、伏せる途中は動けず、匍匐は構えられず無音、短押しでしゃがみへ起き、Shiftで立ち上がって走る",
+				CaseKind::ProneControl, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_isProneOk = true;
+				m_proneLockedMove = 0.0f;
+			} });
 			// 見た目の人型。立って0.4秒、しゃがんで0.4秒で背丈を測り、立って北へ1秒歩き、1秒走る間の足の裏の高さを見る。
 			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩き・走りのモーションは実際の速さに合い足が滑らない", CaseKind::FigureHeight, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -692,6 +723,11 @@ namespace Game {
 				m_targets.Hiding->RequestToggle();
 			}
 			m_targets.PlayerControl->ClearScriptedInput();
+			// しゃがみのボタンを離し、伏せたまま・伏せる途中なら立たせておく（姿勢は配置で決め直す）。
+			m_targets.PlayerControl->SetScriptedCrouchButton(false);
+			if (m_targets.PlayerControl->IsProne() || m_targets.PlayerControl->IsChangingPosture()) {
+				m_targets.PlayerControl->SetCrouching(false);
+			}
 			// 前の項目でカバーしたままなら抜けておく（姿勢は配置で決め直す）。
 			m_targets.PlayerControl->ExitCover();
 			// 麻酔銃は構えを解き、弾数と間隔を戻す。
@@ -2097,6 +2133,166 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::ProneControl: {
+				PlayerController* player = m_targets.PlayerControl;
+				using Transition = PlayerController::PostureTransition;
+				// 段階ごとに確かめ、外れた所を記録する（最後にまとめて合否を出す）。
+				const auto check = [this](bool ok, const char* what) {
+					if (!ok) {
+						m_isProneOk = false;
+						m_note += std::string(m_note.empty() ? "" : "、") + what;
+					}
+				};
+				m_phaseTime += deltaTime;
+				const auto nextPhase = [this]() {
+					++m_phase;
+					m_phaseTime = 0.0f;
+				};
+				// 伏せる・起きる途中に動いた距離の最大を記録する。
+				if (player->IsChangingPosture()) {
+					m_proneLockedMove = (std::max)(m_proneLockedMove,
+						HorizontalDistance(m_targets.Player->GetPosition(), m_pronePosition));
+				}
+				else {
+					m_pronePosition = m_targets.Player->GetPosition();
+				}
+				if (m_caseTime >= ProneTimeout * 4.0f) {
+					FinishCase(false, Format("%.1f 秒で終わらない（段階 %.0f）", m_caseTime, static_cast<double>(m_phase)) +
+						(m_note.empty() ? "" : "：" + m_note));
+					break;
+				}
+				switch (m_phase) {
+				case 0:	// 立った所で押す。
+					player->SetScriptedCrouchButton(true);
+					nextPhase();
+					break;
+				case 1:	// 押した瞬間にしゃがみ始めている。短く離す。
+					if (m_phaseTime >= ProneTapSeconds) {
+						check(player->IsCrouching() && !player->IsProne(), "立ちで押してもしゃがまない");
+						player->SetScriptedCrouchButton(false);
+						nextPhase();
+					}
+					break;
+				case 2:	// 短押しなので、しゃがんだまま。もう一度押す。
+					if (m_phaseTime >= ProneTapSeconds) {
+						check(player->IsCrouching() && !player->IsProne(), "立ちからの短押しでしゃがみにならない");
+						player->SetScriptedCrouchButton(true);
+						nextPhase();
+					}
+					break;
+				case 3:	// しゃがんだ所で押している間は、まだ立たない。短く離す。
+					check(player->IsCrouching(), "しゃがみで押した瞬間に立った");
+					if (m_phaseTime >= ProneTapSeconds) {
+						player->SetScriptedCrouchButton(false);
+						nextPhase();
+					}
+					break;
+				case 4:	// しゃがみからの短押しで立つ。立った所で長押しする。
+					if (m_phaseTime >= ProneTapSeconds) {
+						check(!player->IsCrouching() && !player->IsProne(), "しゃがみからの短押しで立たない");
+						player->SetScriptedCrouchButton(true);
+						nextPhase();
+					}
+					break;
+				case 5:	// 長押しで伏せる。伏せ始めたら、前へ歩く入力と構えを入れる（どちらも効かないはず）。
+					if (player->IsProne()) {
+						check(player->GetPostureTransition() == Transition::ToProne, "伏せる移り変わりにならない");
+						check(m_phaseTime >= SpecProneHoldSeconds - 0.05f && m_phaseTime <= SpecProneHoldSeconds + 0.15f, "長押しの秒数が違う");
+						m_recordedDistance = m_phaseTime;
+						player->SetScriptedCrouchButton(false);
+						player->SetScriptedInput(1.0f, 0.0f, false, true);
+						m_targets.Tranquilizer->SetScriptedAim(true);
+						nextPhase();
+					}
+					else if (m_phaseTime >= ProneTimeout) {
+						check(false, "長押ししても伏せない");
+						FinishCase(false, m_note);
+					}
+					else {
+						check(player->IsCrouching(), "長押しの途中でしゃがんでいない");
+					}
+					break;
+				case 6:	// 伏せる途中は動かず、構えられない。終わったら匍匐で這い進む。
+					check(!m_targets.Tranquilizer->IsAiming(), "伏せる途中に構えた");
+					if (!player->IsChangingPosture()) {
+						check(player->IsProne(), "伏せ終えても匍匐でない");
+						m_startPosition = m_targets.Player->GetPosition();
+						m_startStepCount = m_targets.Footsteps->GetStepCount();
+						nextPhase();
+					}
+					else if (m_phaseTime >= ProneTimeout) {
+						check(false, "伏せる途中が終わらない");
+						FinishCase(false, m_note);
+					}
+					break;
+				case 7:	// 匍匐中は構えられず、足音も物音も出ない。這い進んだら、短押しで起きる。
+					check(!m_targets.Tranquilizer->IsAiming(), "匍匐中に構えた");
+					check(m_targets.Footsteps->GetCurrentNoiseRadius() <= 0.0f, "匍匐で物音が出た");
+					if (m_phaseTime >= ProneCrawlSeconds) {
+						check(HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition) > SpecProneSpeed * 0.5f,
+							"匍匐で前へ進まない");
+						check(m_targets.Footsteps->GetStepCount() == m_startStepCount, "匍匐で足音を鳴らした");
+						m_targets.Tranquilizer->SetScriptedAim(false);
+						player->SetScriptedInput(0.0f, 0.0f, false, true);
+						player->SetScriptedCrouchButton(true);
+						nextPhase();
+					}
+					break;
+				case 8:	// 匍匐からの短押しで、しゃがみへ起きる。起き終えたら、しゃがみから長押しする。
+					if (m_phaseTime >= ProneTapSeconds) {
+						player->SetScriptedCrouchButton(false);
+					}
+					if (m_phaseTime >= ProneTapSeconds && !player->IsChangingPosture()) {
+						check(player->IsCrouching() && !player->IsProne(), "匍匐からの短押しでしゃがみに戻らない");
+						player->SetScriptedCrouchButton(true);
+						nextPhase();
+					}
+					else if (m_phaseTime >= ProneTimeout) {
+						check(false, "しゃがみへ起きる途中が終わらない");
+						FinishCase(false, m_note);
+					}
+					break;
+				case 9:	// しゃがみからの長押しでも、立たずに伏せる。伏せ終えたら、Shiftで前へ走る入力を入れる。
+					if (!player->IsProne()) {
+						check(player->IsCrouching(), "しゃがみからの長押しの途中で立った");
+					}
+					if (player->IsProne() && !player->IsChangingPosture()) {
+						player->SetScriptedCrouchButton(false);
+						player->SetScriptedInput(1.0f, 0.0f, true, true);
+						nextPhase();
+					}
+					else if (m_phaseTime >= ProneTimeout) {
+						check(false, "しゃがみからの長押しで伏せない");
+						FinishCase(false, m_note);
+					}
+					break;
+				case 10:	// Shiftで走ると、まず立ち上がる（途中は動かない）。
+					if (player->GetPostureTransition() == Transition::ProneToStand) {
+						nextPhase();
+					}
+					else if (m_phaseTime >= ProneTapSeconds * 3.0f) {
+						check(false, "匍匐中にShiftで走っても立ち上がらない");
+						FinishCase(false, m_note);
+					}
+					break;
+				case 11:	// 立ち上がった後は走る。
+					if (!player->IsChangingPosture() && m_phaseTime >= ProneTapSeconds) {
+						check(player->IsRunning() && !player->IsProne() && !player->IsCrouching(), "立ち上がった後に走らない");
+						check(m_proneLockedMove <= ProneLockedMoveTolerance, "伏せる・起きる途中に動いた");
+						FinishCase(m_isProneOk,
+							Format("伏せるまで %.2f 秒押した、伏せる・起きる途中に動いた距離の最大 %.2f", m_recordedDistance, m_proneLockedMove) +
+							(m_note.empty() ? "、全段階どおり" : "：" + m_note));
+					}
+					else if (m_phaseTime >= ProneTimeout) {
+						check(false, "立ち上がる途中が終わらない");
+						FinishCase(false, m_note);
+					}
+					break;
+				default:
+					break;
+				}
+				break;
+			}
 			case CaseKind::TranqHidden:
 				if (m_caseTime >= FireBlockedCheckSeconds) {
 					const std::uint32_t shots = m_targets.Tranquilizer->GetShotCount() - m_startShotCount;
@@ -2385,6 +2581,9 @@ namespace Game {
 			const PlayerController* player = m_targets.PlayerControl;
 			if (player->IsRunning()) {
 				return seconds / SpecRunMultiplier;
+			}
+			if (player->IsProne()) {
+				return seconds / SpecProneMultiplier;
 			}
 			return player->IsCrouching() ? seconds / SpecCrouchMultiplier : seconds;
 		}

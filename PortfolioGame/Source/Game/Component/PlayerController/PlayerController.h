@@ -17,7 +17,7 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		// WASDをカメラ基準の水平移動へ変換し、空中では重力で落下させる操作コンポーネント。
-		// Shiftを押している間は走り、Ctrlでしゃがみを切り替える。しゃがみ中に走り出すと立ち上がる。
+		// Shiftを押している間は走り、Ctrlの短押しでしゃがみを切り替え、長押しで伏せる（匍匐）。しゃがみ・匍匐中に走り出すと立ち上がる。
 		// Updateで位置と上下速度を更新し、衝突解決後のLateUpdateで接地・天井状態を確定する。
 		class PlayerController final : public Engine::Component::Component {
 		public:
@@ -82,15 +82,41 @@ namespace Game {
 			void SetCrouchSpeed(float crouchSpeed) noexcept;
 			float GetCrouchSpeed() const noexcept { return m_crouchSpeed; }
 
-			// しゃがんでいるか。Ctrlで切り替わり、走り出すと解除される。
+			void SetProneSpeed(float proneSpeed) noexcept;
+			float GetProneSpeed() const noexcept { return m_proneSpeed; }
+
+			// 姿勢の移り変わり（伏せる・起きる途中）。途中は動けず、向きも変えない。見た目（CharacterFigure）がモーションを選ぶのに使う。
+			enum class PostureTransition {
+				None,
+				ToProne,		// しゃがみから伏せる（立ちからは、しゃがみ始めてから伏せる）
+				ProneToCrouch,	// 伏せた所から、しゃがみへ起きる
+				ProneToStand,	// 伏せた所から立ち上がる（Shiftで走り出す時）
+			};
+
+			// しゃがんでいるか。Ctrlの短押しで切り替わり、走り出すと解除される。伏せている間はfalse。
 			bool IsCrouching() const noexcept { return m_isCrouching; }
-			// しゃがみを直接切り替える。隠れ場所など、操作以外から姿勢を決める時や自己検証に使う。
-			void SetCrouching(bool crouching) noexcept { m_isCrouching = crouching; }
+			// しゃがみを直接切り替える。隠れ場所など、操作以外から姿勢を決める時や自己検証に使う。しゃがむと伏せた状態は解く。
+			void SetCrouching(bool crouching) noexcept;
+			// 伏せている（匍匐）か。立ち・しゃがみからCtrlを長押しすると伏せ、伏せた所でCtrlを短く押すとしゃがみに戻る。
+			// 伏せる途中（ToProne）からtrue、起きる途中（ProneToCrouch・ProneToStand）からfalseになる。
+			bool IsProne() const noexcept { return m_isProne; }
+			// 伏せた状態を、移り変わりなしで直接決める（隠れ場所に入る時や自己検証に使う）。伏せるとしゃがみは解く。
+			void SetProne(bool prone) noexcept;
+			// 今の姿勢の移り変わりと、その進み具合（0〜1）。移り変わりが無ければNoneと0。
+			PostureTransition GetPostureTransition() const noexcept { return m_postureTransition; }
+			float GetPostureTransitionProgress() const noexcept;
+			// 移り変わりにかける秒数（見た目のモーションは、この秒数で再生し終える）。
+			float GetPostureTransitionSeconds(PostureTransition transition) const noexcept;
+			// 伏せる・起きる途中か（動けない）。
+			bool IsChangingPosture() const noexcept { return m_postureTransition != PostureTransition::None; }
 
 			// キーボードの代わりに使う移動入力（前後・左右は-1～1、runは走るキー）。自己検証や演出から動かす時に使う。
 			// 設定中はWASDとShiftを読まない。Ctrlのしゃがみ切り替えは読む。
 			// worldSpaceがtrueなら、カメラの向きではなく世界の+Zを前、+Xを右として動く（カメラが回っても結果が変わらない）。
 			void SetScriptedInput(float forward, float right, bool run, bool worldSpace = false) noexcept;
+			// キーボードのCtrlの代わりに、しゃがみのボタンを押している（true）・離している（false）とする。自己検証から短押し・長押しを作る時に使う。
+			// キーボードのCtrlと、どちらかが押されていれば押している扱い。
+			void SetScriptedCrouchButton(bool held) noexcept { m_scriptedCrouchHeld = held; }
 			void ClearScriptedInput() noexcept { m_hasScriptedInput = false; }
 			// 直前のUpdateで、Shiftを押しながら移動入力があり走っていたか。
 			bool IsRunning() const noexcept { return m_isRunning; }
@@ -138,6 +164,10 @@ namespace Game {
 		private:
 			// Transformと外部Componentはいずれも非所有参照。
 			void ResolveTransform() noexcept;
+			// Ctrlの押し方（短押し・長押し）と、伏せる・起きる途中の時間から、姿勢を1フレームぶん進める。
+			// isCrouchButtonHeldは、今Ctrlを押しているか。
+			void UpdatePosture(bool isCrouchButtonHeld, float deltaTime) noexcept;
+			void BeginPostureTransition(PostureTransition transition) noexcept;
 
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;
@@ -145,7 +175,25 @@ namespace Game {
 			float m_moveSpeed = 90.0f;
 			float m_runSpeed = 240.0f;
 			float m_crouchSpeed = 60.0f;
+			float m_proneSpeed = 30.0f;
 			float m_turnSpeed = Engine::PI * 3.0f; // 1秒あたり540度。
+			// 伏せている間に向きを変える速さ（ラジアン/秒）。体が長く床に付いているので、ふだんより遅く回る。
+			float m_proneTurnSpeed = Engine::PI;
+			// Ctrlをこれ以上押し続けると長押し（伏せる）とみなす秒数。
+			float m_proneHoldSeconds = 0.3f;
+			// 伏せる・しゃがみへ起きる・立ち上がるのにかける秒数（その間は動けない）。
+			float m_proneDownSeconds = 1.0f;
+			float m_proneToCrouchSeconds = 0.8f;
+			float m_proneToStandSeconds = 1.0f;
+			// 姿勢の移り変わり（伏せる・起きる途中）と、その経過秒数。
+			PostureTransition m_postureTransition = PostureTransition::None;
+			float m_postureTransitionElapsed = 0.0f;
+			// Ctrlの押し方。押した時の姿勢から、短押し・長押しで行き先が変わる。
+			bool m_wasCrouchButtonHeld = false;
+			bool m_isCrouchHoldPending = false;		// 押している途中で、まだ短押しか長押しか決まっていない
+			bool m_crouchPressFromCrouch = false;	// しゃがんでいる時に押した（短押しなら離した時に立つ）
+			float m_crouchHoldElapsed = 0.0f;
+			bool m_scriptedCrouchHeld = false;
 			float m_surfaceNormalThreshold = 0.7f;
 			float m_gravityAcceleration = 70.0f;
 			float m_maxFallSpeed = 60.0f;
@@ -156,6 +204,7 @@ namespace Game {
 			bool m_isCeilingBlocked = false;
 			bool m_isControlEnabled = true;
 			bool m_isCrouching = false;
+			bool m_isProne = false;
 			bool m_isRunning = false;
 			bool m_isMoving = false;
 			bool m_isAiming = false;

@@ -77,20 +77,36 @@ namespace Game {
 					(input.IsKeyPressed(DIK_A) ? 1.0f : 0.0f);
 			m_isMoving = forwardInput != 0.0f || rightInput != 0.0f;
 
-			// Ctrlを押した瞬間にしゃがみを切り替える。Shiftを押しながら動くと、しゃがみを解いて走る（構え中は走れない）。
-			if (input.IsKeyTriggered(DIK_LCONTROL) || input.IsKeyTriggered(DIK_RCONTROL)) {
-				m_isCrouching = !m_isCrouching;
-			}
+			// Ctrlの短押しでしゃがみを切り替え、長押しで伏せる（企画書「匍匐（初版の値）」）。
+			const bool isCrouchButtonHeld = m_scriptedCrouchHeld ||
+				input.IsKeyPressed(DIK_LCONTROL) || input.IsKeyPressed(DIK_RCONTROL);
+			UpdatePosture(isCrouchButtonHeld, deltaTime);
+
+			// Shiftを押しながら動くと、しゃがみを解いて走る（構え中・カバー中は走れない）。
+			// 伏せている時は、まず立ち上がる（立ち上がる間は動けず、立ち上がった後も押していれば走る）。
 			const bool isRunHeld = m_hasScriptedInput
 				? m_scriptedRun
 				: input.IsKeyPressed(DIK_LSHIFT) || input.IsKeyPressed(DIK_RSHIFT);
-			if (isRunHeld && m_isMoving && !m_isAiming && !m_isInCover) {
-				m_isCrouching = false;
-				m_isRunning = true;
+			if (isRunHeld && m_isMoving && !m_isAiming && !m_isInCover && !IsChangingPosture()) {
+				m_isCrouchHoldPending = false;
+				if (m_isProne) {
+					m_isProne = false;
+					m_isCrouching = false;
+					BeginPostureTransition(PostureTransition::ProneToStand);
+				}
+				else {
+					m_isCrouching = false;
+					m_isRunning = true;
+				}
+			}
+			// 伏せる・起きる途中は動かず、向きも変えない（移動の入力も無かった扱いにする。足音も出ない）。
+			const bool isPostureLocked = IsChangingPosture();
+			if (isPostureLocked) {
+				m_isMoving = false;
 			}
 			const float moveSpeed = m_isRunning
 				? m_runSpeed
-				: (m_isCrouching ? m_crouchSpeed : m_moveSpeed);
+				: (m_isProne ? m_proneSpeed : (m_isCrouching ? m_crouchSpeed : m_moveSpeed));
 
 			// 水平移動と上下移動を一つの位置へまとめ、Transformへの書き込みを最後に一度だけ行う。
 			Engine::Vector3 nextPosition = m_transform->GetPosition();
@@ -110,7 +126,7 @@ namespace Game {
 					hasTargetYaw = true;
 				}
 			}
-			if (forwardInput != 0.0f || rightInput != 0.0f) {
+			if (!isPostureLocked && (forwardInput != 0.0f || rightInput != 0.0f)) {
 				// カメラの上下角を除外し、XZ平面に沿う前方向を作る。
 				// 世界基準の差し替え入力なら+Zを前とし、それ以外はカメラの向きを前とする。
 				Engine::Vector3 forward = (m_hasScriptedInput && m_scriptedWorldSpace)
@@ -156,6 +172,17 @@ namespace Game {
 									targetYaw = std::atan2(m_coverFacing.x, m_coverFacing.z);
 								}
 							}
+							else if (m_isProne) {
+								// 伏せている間は、体の向き（頭の向き）へだけ這い進む。横や後ろへの入力では、まず体をその向きへ回し、
+								// 向きが合ってくるほど速く進む（伏せた体が横へ滑らないように）。
+								Engine::Vector3 bodyForward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+								bodyForward.y = 0.0f;
+								if (bodyForward.LengthSquared() > MovementEpsilon) {
+									bodyForward.Normalize();
+									const float alignment = (std::max)(0.0f, bodyForward.Dot(moveDirection));
+									nextPosition += bodyForward * (moveSpeed * alignment * deltaTime);
+								}
+							}
 							else {
 								nextPosition +=
 									moveDirection * moveSpeed * deltaTime;
@@ -171,7 +198,7 @@ namespace Game {
 			if (!isCoverTurn || !hasTargetYaw) {
 				m_coverTurnVelocity = 0.0f;
 			}
-			if (hasTargetYaw) {
+			if (hasTargetYaw && !isPostureLocked) {
 				Engine::Vector3 currentForward =
 					Engine::Vector3::Transform(
 						Engine::Vector3::UnitZ,
@@ -197,7 +224,7 @@ namespace Game {
 						yawDelta += yawDelta < 0.0f ? 2.0f * Engine::PI : -2.0f * Engine::PI;
 					}
 				}
-				const float maxTurnStep = m_turnSpeed * deltaTime;
+				const float maxTurnStep = (m_isProne ? m_proneTurnSpeed : m_turnSpeed) * deltaTime;
 				float turnStep = yawDelta;
 				if (isCoverTurn && m_coverTurnSmoothSeconds > 0.0f) {
 					// カバー中は、残りの角度を、ばねで引くように0へ近づける（回り始めと回り終わりが緩やかになる）。
@@ -255,6 +282,12 @@ namespace Game {
 			m_isCeilingBlocked = false;
 			m_isControlEnabled = true;
 			m_isCrouching = false;
+			m_isProne = false;
+			m_postureTransition = PostureTransition::None;
+			m_postureTransitionElapsed = 0.0f;
+			m_wasCrouchButtonHeld = false;
+			m_isCrouchHoldPending = false;
+			m_scriptedCrouchHeld = false;
 			m_isRunning = false;
 			m_isMoving = false;
 			m_isAiming = false;
@@ -265,6 +298,121 @@ namespace Game {
 			m_coverTurnVelocity = 0.0f;
 			m_moveInputDirection = Engine::Vector3::Zero;
 			m_hasScriptedInput = false;
+		}
+
+		void PlayerController::UpdatePosture(bool isCrouchButtonHeld, float deltaTime) noexcept
+		{
+			const bool isPressed = isCrouchButtonHeld && !m_wasCrouchButtonHeld;
+			const bool isReleased = !isCrouchButtonHeld && m_wasCrouchButtonHeld;
+			m_wasCrouchButtonHeld = isCrouchButtonHeld;
+
+			// 伏せる・起きる途中は、Ctrlを読まない。終わったら移り変わりを解く。
+			if (m_postureTransition != PostureTransition::None) {
+				m_isCrouchHoldPending = false;
+				m_postureTransitionElapsed += deltaTime;
+				if (m_postureTransitionElapsed >= GetPostureTransitionSeconds(m_postureTransition)) {
+					m_postureTransition = PostureTransition::None;
+					m_postureTransitionElapsed = 0.0f;
+				}
+				return;
+			}
+
+			if (isPressed) {
+				// 伏せた所では、押した瞬間にしゃがみへ起きる。
+				if (m_isProne) {
+					m_isProne = false;
+					m_isCrouching = true;
+					BeginPostureTransition(PostureTransition::ProneToCrouch);
+					return;
+				}
+				// 構え中・カバー中は伏せられない。今までどおり、押した瞬間にしゃがみを切り替える。
+				if (m_isAiming || m_isInCover) {
+					m_isCrouching = !m_isCrouching;
+					return;
+				}
+				// 立っている時は、押した瞬間にしゃがみ始める（長押しなら、そのまま伏せる）。
+				// しゃがんでいる時は、離すまで待つ（短押しなら立ち、長押しなら伏せる）。
+				m_isCrouchHoldPending = true;
+				m_crouchHoldElapsed = 0.0f;
+				m_crouchPressFromCrouch = m_isCrouching;
+				m_isCrouching = true;
+				return;
+			}
+
+			if (!m_isCrouchHoldPending) {
+				return;
+			}
+			if (isReleased || !isCrouchButtonHeld) {
+				m_isCrouchHoldPending = false;
+				if (m_crouchPressFromCrouch) {
+					m_isCrouching = false;
+				}
+				return;
+			}
+			m_crouchHoldElapsed += deltaTime;
+			if (m_crouchHoldElapsed >= m_proneHoldSeconds && !m_isAiming && !m_isInCover) {
+				m_isCrouchHoldPending = false;
+				m_isCrouching = false;
+				m_isProne = true;
+				BeginPostureTransition(PostureTransition::ToProne);
+			}
+		}
+
+		void PlayerController::BeginPostureTransition(PostureTransition transition) noexcept
+		{
+			m_postureTransition = transition;
+			m_postureTransitionElapsed = 0.0f;
+			// 秒数が0なら、移り変わりなしで終える。
+			if (GetPostureTransitionSeconds(transition) <= 0.0f) {
+				m_postureTransition = PostureTransition::None;
+			}
+		}
+
+		float PlayerController::GetPostureTransitionSeconds(PostureTransition transition) const noexcept
+		{
+			switch (transition) {
+			case PostureTransition::ToProne:
+				return m_proneDownSeconds;
+			case PostureTransition::ProneToCrouch:
+				return m_proneToCrouchSeconds;
+			case PostureTransition::ProneToStand:
+				return m_proneToStandSeconds;
+			default:
+				return 0.0f;
+			}
+		}
+
+		float PlayerController::GetPostureTransitionProgress() const noexcept
+		{
+			const float seconds = GetPostureTransitionSeconds(m_postureTransition);
+			return seconds > 0.0f ? std::clamp(m_postureTransitionElapsed / seconds, 0.0f, 1.0f) : 0.0f;
+		}
+
+		void PlayerController::SetCrouching(bool crouching) noexcept
+		{
+			m_isCrouching = crouching;
+			m_isProne = false;
+			m_postureTransition = PostureTransition::None;
+			m_postureTransitionElapsed = 0.0f;
+			m_isCrouchHoldPending = false;
+		}
+
+		void PlayerController::SetProne(bool prone) noexcept
+		{
+			m_isProne = prone;
+			if (prone) {
+				m_isCrouching = false;
+			}
+			m_postureTransition = PostureTransition::None;
+			m_postureTransitionElapsed = 0.0f;
+			m_isCrouchHoldPending = false;
+		}
+
+		void PlayerController::SetProneSpeed(float proneSpeed) noexcept
+		{
+			if (std::isfinite(proneSpeed) && proneSpeed >= 0.0f) {
+				m_proneSpeed = proneSpeed;
+			}
 		}
 
 		void PlayerController::SetCoverFacing(const Engine::Vector3& hint) noexcept
@@ -449,6 +597,14 @@ namespace Game {
 			ReflectFloat(visitor, "moveSpeed", "歩く速さ", m_moveSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetMoveSpeed(value); });
 			ReflectFloat(visitor, "runSpeed", "走る速さ", m_runSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetRunSpeed(value); });
 			ReflectFloat(visitor, "crouchSpeed", "しゃがみ歩きの速さ", m_crouchSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCrouchSpeed(value); });
+			ReflectFloat(visitor, "proneSpeed", "匍匐の速さ", m_proneSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetProneSpeed(value); });
+			Engine::Editor::ReflectAngle(visitor, "proneTurnSpeed", "匍匐で向きを変える速さ（度/秒）", m_proneTurnSpeed, 0.0f, 1440.0f,
+				[this](float value) { if (std::isfinite(value) && value >= 0.0f) { m_proneTurnSpeed = value; } });
+			// Ctrlの長押しとみなす秒数と、伏せる・起きるのにかける秒数（その間は動けない）。
+			visitor.Float("proneHoldSeconds", "伏せる長押しの秒数", m_proneHoldSeconds, { 0.05f, 1.5f, "%.2f" });
+			visitor.Float("proneDownSeconds", "伏せるのにかける秒数", m_proneDownSeconds, { 0.0f, 3.0f, "%.2f" });
+			visitor.Float("proneToCrouchSeconds", "匍匐からしゃがむ秒数", m_proneToCrouchSeconds, { 0.0f, 3.0f, "%.2f" });
+			visitor.Float("proneToStandSeconds", "匍匐から立つ秒数", m_proneToStandSeconds, { 0.0f, 3.0f, "%.2f" });
 			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
 			// カバー中に向きを変える時、回り始めと回り終わりを緩やかにする秒数。0で、ふだんと同じ一定の速さ。
 			ReflectFloat(visitor, "coverTurnSmoothSeconds", "カバーで向きを変える滑らかさ（秒）", m_coverTurnSmoothSeconds, { 0.0f, 0.5f, "%.2f" }, [this](float value) { SetCoverTurnSmoothSeconds(value); });

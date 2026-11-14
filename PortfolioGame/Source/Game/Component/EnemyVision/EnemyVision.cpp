@@ -204,12 +204,27 @@ namespace Game {
 			}
 		}
 
+		void EnemyVision::SetTargetProneSightHeights(float headHeight, float chestHeight) noexcept
+		{
+			if (std::isfinite(headHeight) && std::isfinite(chestHeight)) {
+				m_targetProneHeadHeight = headHeight;
+				m_targetProneChestHeight = chestHeight;
+			}
+		}
+
 		void EnemyVision::SetPostureFillMultipliers(float crouching, float running) noexcept
 		{
 			if (std::isfinite(crouching) && crouching >= 0.0f &&
 				std::isfinite(running) && running >= 0.0f) {
 				m_crouchingFillMultiplier = crouching;
 				m_runningFillMultiplier = running;
+			}
+		}
+
+		void EnemyVision::SetProneFillMultiplier(float prone) noexcept
+		{
+			if (std::isfinite(prone) && prone >= 0.0f) {
+				m_proneFillMultiplier = prone;
 			}
 		}
 
@@ -259,11 +274,12 @@ namespace Game {
 
 			// 頭と胴のどちらかへ視線が通れば見えている。物陰から頭だけ出ていても見つかる。
 			const Engine::Vector3 eye = position + Engine::Vector3(0.0f, m_eyeHeight, 0.0f);
-			// しゃがんでいれば低い位置へ視線を通すので、低い物陰に隠れられる。
+			// しゃがんでいれば低い位置へ視線を通すので、低い物陰に隠れられる。伏せていれば、さらに低い位置へ通す。
+			const bool isProne = m_targetPosture && m_targetPosture->IsProne();
 			const bool isCrouching = IsTargetCrouching();
 			const std::array<float, 2> sightHeights = {
-				isCrouching ? m_targetCrouchHeadHeight : m_targetHeadHeight,
-				isCrouching ? m_targetCrouchChestHeight : m_targetChestHeight };
+				isProne ? m_targetProneHeadHeight : (isCrouching ? m_targetCrouchHeadHeight : m_targetHeadHeight),
+				isProne ? m_targetProneChestHeight : (isCrouching ? m_targetCrouchChestHeight : m_targetChestHeight) };
 			for (const float height : sightHeights) {
 				if (IsLineClear(eye, targetPosition + Engine::Vector3(0.0f, height, 0.0f))) {
 					outDistance = distance;
@@ -338,6 +354,9 @@ namespace Game {
 			if (m_targetPosture->IsRunning()) {
 				return m_runningFillMultiplier;
 			}
+			if (m_targetPosture->IsProne()) {
+				return m_proneFillMultiplier;
+			}
 			return m_targetPosture->IsCrouching() ? m_crouchingFillMultiplier : 1.0f;
 		}
 
@@ -403,6 +422,17 @@ namespace Game {
 			changed |= visitor.Float("runningFillMultiplier", "ゲージの速さの倍率（走り）", running, { 0.0f, 3.0f, "%.2f" });
 			if (changed) {
 				SetPostureFillMultipliers(crouching, running);
+			}
+			head = m_targetProneHeadHeight;
+			chest = m_targetProneChestHeight;
+			changed = visitor.Float("targetProneHeadHeight", "視線を通す頭の高さ（匍匐）", head, { 0.0f, 200.0f, "%.1f" });
+			changed |= visitor.Float("targetProneChestHeight", "視線を通す胴の高さ（匍匐）", chest, { 0.0f, 200.0f, "%.1f" });
+			if (changed) {
+				SetTargetProneSightHeights(head, chest);
+			}
+			float prone = m_proneFillMultiplier;
+			if (visitor.Float("proneFillMultiplier", "ゲージの速さの倍率（匍匐）", prone, { 0.0f, 3.0f, "%.2f" })) {
+				SetProneFillMultiplier(prone);
 			}
 			float nearDistance = m_nearDistance;
 			float nearFillSeconds = m_nearFillSeconds;

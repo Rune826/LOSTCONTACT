@@ -43,9 +43,10 @@ namespace Game {
 			// 鬼の足元から目までの高さ。
 			void SetEyeHeight(float height) noexcept;
 			float GetEyeHeight() const noexcept { return m_eyeHeight; }
-			// 主人公の足元から、視線を通す頭と胴までの高さ。立っている時としゃがんでいる時で別に持つ。
+			// 主人公の足元から、視線を通す頭と胴までの高さ。立っている時・しゃがんでいる時・伏せている時で別に持つ。
 			void SetTargetSightHeights(float headHeight, float chestHeight) noexcept;
 			void SetTargetCrouchSightHeights(float headHeight, float chestHeight) noexcept;
+			void SetTargetProneSightHeights(float headHeight, float chestHeight) noexcept;
 
 			// 主人公の姿勢を読むPlayerController。Sceneが所有し、このComponentより長く生存させる。
 			// nullptrなら常に立って歩いているものとして扱う。
@@ -54,6 +55,8 @@ namespace Game {
 			void SetTargetHiding(const PlayerHiding* hiding) noexcept { m_targetHiding = hiding; }
 			// 立って歩く時を1倍としたゲージの溜まる速さの倍率（しゃがみ・走り）。
 			void SetPostureFillMultipliers(float crouching, float running) noexcept;
+			// 伏せている時（匍匐）のゲージの溜まる速さの倍率。
+			void SetProneFillMultiplier(float prone) noexcept;
 
 			// nearDistance以内ならnearFillSeconds、見える距離いっぱいならfarFillSecondsで満タンになる。
 			// 間の距離は秒数を直線補間する。
@@ -119,6 +122,10 @@ namespace Game {
 			float m_targetCrouchHeadHeight = 50.0f;
 			float m_targetCrouchChestHeight = 27.5f;	// しゃがんだ背丈55の半分（組み立てと Prefabs.json も同じ）
 			float m_crouchingFillMultiplier = 0.5f;
+			// 伏せた体の高さ（企画書「匍匐（初版の値）」の仮の高さ25）に合わせた、視線を通す高さと、ゲージの倍率。
+			float m_targetProneHeadHeight = 20.0f;
+			float m_targetProneChestHeight = 12.0f;
+			float m_proneFillMultiplier = 0.25f;
 			float m_runningFillMultiplier = 1.5f;
 			float m_nearDistance = 150.0f;
 			float m_nearFillSeconds = 0.5f;

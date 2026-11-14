@@ -53,8 +53,9 @@ namespace Game {
 			}
 
 			// しゃがみ歩きと、止まっている間は足音を出さない。
-			// しゃがみ中とカバー中（壁に沿った横移動）は足音を出さない。
-			const bool isStepping = m_controller->IsMoving() && !m_controller->IsCrouching() && !m_controller->IsInCover();
+			// しゃがみ中・匍匐中とカバー中（壁に沿った横移動）は足音を出さない。
+			const bool isStepping = m_controller->IsMoving() && !m_controller->IsCrouching() && !m_controller->IsProne() &&
+				!m_controller->IsInCover();
 			if (!isStepping) {
 				m_wasStepping = false;
 				return;

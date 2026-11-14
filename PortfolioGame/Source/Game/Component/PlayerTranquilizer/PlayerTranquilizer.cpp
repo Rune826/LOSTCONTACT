@@ -79,7 +79,9 @@ namespace Game {
 			const bool wantsAim = m_hasScriptedAim
 				? m_scriptedAim
 				: isMouseLocked && input.IsMousePressed(Engine::Manager::InputManager::MouseButton::RIGHT);
-			m_isAiming = wantsAim && m_controller->IsControlEnabled();
+			// 伏せている間と、伏せる・起きる途中も構えられない（企画書「匍匐（初版の値）」）。
+			m_isAiming = wantsAim && m_controller->IsControlEnabled() &&
+				!m_controller->IsProne() && !m_controller->IsChangingPosture();
 			// 移動とカメラは次のフレームのUpdateから構えに合わせる。
 			m_controller->SetAiming(m_isAiming);
 			m_camera->SetAiming(m_isAiming);
