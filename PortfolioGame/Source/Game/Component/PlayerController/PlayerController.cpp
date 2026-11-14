@@ -311,6 +311,13 @@ namespace Game {
 			m_transform->SetPosition(nextPosition);
 		}
 
+		void PlayerController::SetCrouchChangeSeconds(float seconds) noexcept
+		{
+			if (std::isfinite(seconds) && seconds >= 0.0f) {
+				m_crouchChangeSeconds = seconds;
+			}
+		}
+
 		void PlayerController::Uninit()
 		{
 
@@ -674,6 +681,8 @@ namespace Game {
 			ReflectFloat(visitor, "moveSpeed", "歩く速さ", m_moveSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetMoveSpeed(value); });
 			ReflectFloat(visitor, "runSpeed", "走る速さ", m_runSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetRunSpeed(value); });
 			ReflectFloat(visitor, "crouchSpeed", "しゃがみ歩きの速さ", m_crouchSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCrouchSpeed(value); });
+			// しゃがむ・立つ時に、見た目のモーションを混ぜる秒数（操作の切り替えは押した瞬間。カメラの高さはPlayerCameraの秒数）。
+			ReflectFloat(visitor, "crouchChangeSeconds", "しゃがむ・立つ秒数", m_crouchChangeSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetCrouchChangeSeconds(value); });
 			ReflectFloat(visitor, "proneSpeed", "匍匐の速さ", m_proneSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetProneSpeed(value); });
 			Engine::Editor::ReflectAngle(visitor, "proneTurnSpeed", "匍匐で向きを変える速さ（度/秒）", m_proneTurnSpeed, 0.0f, 1440.0f,
 				[this](float value) { if (std::isfinite(value) && value >= 0.0f) { m_proneTurnSpeed = value; } });

@@ -260,6 +260,10 @@ namespace Game {
 			float m_coverWallShift = 0.0f;
 			// 直前のフレームで、カバー中（構えていない）だったか。カバーを出たフレームのモーションの切り替えも、カバーの秒数で混ぜる。
 			bool m_wasInCover = false;
+			// 直前のフレームでしゃがんでいたか・伏せていたかと、しゃがむ・立つ秒数で混ぜる残りの秒数。
+			bool m_wasCrouching = false;
+			bool m_wasProne = false;
+			float m_crouchBlendRemaining = 0.0f;
 			float m_bodyRadius = 0.0f;
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ
 			Engine::Matrix4x4 m_weaponShape = Engine::Matrix4x4::Identity;

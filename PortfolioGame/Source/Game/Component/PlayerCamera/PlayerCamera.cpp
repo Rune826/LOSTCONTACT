@@ -413,48 +413,67 @@ namespace Game {
 			}
 		}
 
-		void PlayerCamera::SetPostureHeightSmoothSeconds(float seconds) noexcept
+		void PlayerCamera::SetCrouchHeightSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
-				m_postureHeightSmoothSeconds = seconds;
+				m_crouchHeightSeconds = seconds;
 			}
-		}
-
-		float PlayerCamera::GetTargetPostureLevel() const noexcept
-		{
-			if (!m_posture) {
-				return 0.0f;
-			}
-			// 伏せる・起きる途中は、体の動き（操作側が決めた秒数）に合わせて、間の段階へ移す。
-			using Transition = PlayerController::PostureTransition;
-			const float progress = Engine::Easing::SmoothStep(m_posture->GetPostureTransitionProgress());
-			switch (m_posture->GetPostureTransition()) {
-			case Transition::ToProne:
-				return 1.0f + progress;
-			case Transition::ProneToCrouch:
-				return 2.0f - progress;
-			case Transition::ProneToStand:
-				return 2.0f - 2.0f * progress;
-			default:
-				break;
-			}
-			if (m_posture->IsProne()) {
-				return 2.0f;
-			}
-			return m_posture->IsCrouching() ? 1.0f : 0.0f;
 		}
 
 		void PlayerCamera::AdvancePostureLevel(float deltaTime) noexcept
 		{
-			const float target = GetTargetPostureLevel();
-			if (!m_hasPostureLevel || !std::isfinite(deltaTime) || deltaTime <= 0.0f || m_postureHeightSmoothSeconds <= 0.0f) {
-				m_postureLevel = target;
-				m_postureLevelVelocity = 0.0f;
+			if (!m_posture) {
+				m_postureLevel = 0.0f;
 				m_hasPostureLevel = true;
 				return;
 			}
-			m_postureLevel = Engine::Easing::SmoothDamp(
-				m_postureLevel, target, m_postureLevelVelocity, m_postureHeightSmoothSeconds, deltaTime);
+			const bool hasTime = std::isfinite(deltaTime) && deltaTime > 0.0f;
+			using Transition = PlayerController::PostureTransition;
+			const Transition transition = m_posture->GetPostureTransition();
+			const int kind = static_cast<int>(transition);
+			if (transition != Transition::None) {
+				// 移り始めたフレームの段階から、行き先の段階へ、体の動き（操作側が決めた秒数）の進み具合で移す。
+				// 立ちから長押しで伏せた時は、しゃがみかけの途中の高さから、そのまま下がる。
+				if (kind != m_postureTransitionKind || !m_hasPostureLevel) {
+					m_postureTransitionFromLevel = m_hasPostureLevel ? m_postureLevel : (transition == Transition::ToProne ? 1.0f : 2.0f);
+				}
+				const float toLevel = transition == Transition::ToProne ? 2.0f : (transition == Transition::ProneToCrouch ? 1.0f : 0.0f);
+				const float progress = Engine::Easing::SmoothStep(m_posture->GetPostureTransitionProgress());
+				m_postureLevel = m_postureTransitionFromLevel + (toLevel - m_postureTransitionFromLevel) * progress;
+				// 起き終えた時に、しゃがみ具合が行き先から続くよう、そろえておく（立ち上がるなら0、それ以外は1）。
+				const float crouch = transition == Transition::ProneToStand ? 0.0f : 1.0f;
+				m_crouchLevel = m_crouchLevelFrom = m_crouchLevelTarget = crouch;
+				m_crouchLevelElapsed = 0.0f;
+			}
+			else if (m_posture->IsProne()) {
+				m_postureLevel = 2.0f;
+				m_crouchLevel = m_crouchLevelFrom = m_crouchLevelTarget = 1.0f;
+				m_crouchLevelElapsed = 0.0f;
+			}
+			else {
+				// 立ち⇔しゃがみは、向かう先が変わったら今の値から移り始め、しゃがむ・立つ時に視点が上下する秒数で、始めと終わりを緩やかに移す
+				// （見た目のモーションの切り替えと同じ曲線。途中で切り替え直しても、その時の高さから移る）。
+				const float target = m_posture->IsCrouching() ? 1.0f : 0.0f;
+				if (!m_hasPostureLevel || !hasTime) {
+					if (!m_hasPostureLevel) {
+						m_crouchLevel = m_crouchLevelFrom = m_crouchLevelTarget = target;
+						m_crouchLevelElapsed = 0.0f;
+					}
+				}
+				else {
+					if (target != m_crouchLevelTarget) {
+						m_crouchLevelFrom = m_crouchLevel;
+						m_crouchLevelTarget = target;
+						m_crouchLevelElapsed = 0.0f;
+					}
+					m_crouchLevelElapsed += deltaTime;
+					const float ratio = m_crouchHeightSeconds > 0.0f ? (std::min)(m_crouchLevelElapsed / m_crouchHeightSeconds, 1.0f) : 1.0f;
+					m_crouchLevel = m_crouchLevelFrom + (m_crouchLevelTarget - m_crouchLevelFrom) * Engine::Easing::SmoothStep(ratio);
+				}
+				m_postureLevel = m_crouchLevel;
+			}
+			m_postureTransitionKind = kind;
+			m_hasPostureLevel = true;
 		}
 
 		float PlayerCamera::CalculateLookAtHeight(float aimEase) const noexcept
@@ -859,8 +878,9 @@ namespace Game {
 			if (postureChanged) {
 				SetPostureLookAtHeights(crouchHeight, proneHeight, crouchAimHeight);
 			}
-			Engine::Editor::ReflectFloat(visitor, "postureHeightSmoothSeconds", "姿勢で視点が上下する秒数", m_postureHeightSmoothSeconds,
-				{ 0.0f, 1.0f, "%.2f" }, [this](float value) { SetPostureHeightSmoothSeconds(value); });
+			// しゃがむ・立つ時に視点が上下する秒数（見た目のモーションの秒数とは別。伏せる・起きる時は、体の動きに合わせる）。
+			Engine::Editor::ReflectFloat(visitor, "crouchHeightSeconds", "しゃがむ・立つ時に視点が上下する秒数", m_crouchHeightSeconds,
+				{ 0.0f, 1.0f, "%.2f" }, [this](float value) { SetCrouchHeightSeconds(value); });
 		}
 	} // namespace Component
 } // namespace Game

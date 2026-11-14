@@ -226,6 +226,25 @@ namespace Game {
 			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
 			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
 			options.FadeSeconds = (targets.IsInCover || m_wasInCover) ? m_tuning.CoverBlendSeconds : m_tuning.BlendSeconds;
+			// 立ち⇔しゃがみを切り替えた時は、PlayerControllerのしゃがむ・立つ秒数で混ぜる（カメラの高さは、PlayerCameraが別の秒数で移す）。
+			// その秒数の間に歩き出しても同じ秒数で混ぜ、腕の上書きも同じ速さで移す。
+			// 伏せる・起きる移り変わりと、カバー中（腰を落とす・立ち上がるのはカバーの秒数）は除く。
+			const float crouchSeconds = m_player ? m_player->GetCrouchChangeSeconds() : m_tuning.BlendSeconds;
+			const bool isStandCrouchChange = targets.IsCrouching != m_wasCrouching && !targets.IsProne && !m_wasProne &&
+				!isTransition && !targets.IsInCover && !m_wasInCover;
+			if (isStandCrouchChange) {
+				m_crouchBlendRemaining = crouchSeconds;
+			}
+			else if (targets.IsProne || isTransition || targets.IsInCover) {
+				m_crouchBlendRemaining = 0.0f;
+			}
+			if (m_crouchBlendRemaining > 0.0f) {
+				// 0秒（すぐ切り替える）は、混ぜずに切り替える。
+				options.FadeSeconds = crouchSeconds;
+				m_crouchBlendRemaining -= deltaTime;
+			}
+			m_wasCrouching = targets.IsCrouching;
+			m_wasProne = targets.IsProne;
 			m_wasInCover = targets.IsInCover;
 			if (isTransition) {
 				options.Loop = false;

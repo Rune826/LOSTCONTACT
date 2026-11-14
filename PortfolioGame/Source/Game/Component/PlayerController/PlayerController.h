@@ -110,6 +110,11 @@ namespace Game {
 			// 伏せる・起きる途中か（動けない）。
 			bool IsChangingPosture() const noexcept { return m_postureTransition != PostureTransition::None; }
 
+			// 立ちからしゃがむ・しゃがみから立つのにかける秒数（見た目のモーションが、この秒数で混ざる。操作の切り替えは押した瞬間）。
+			// カメラの高さが移る秒数は、PlayerCameraが別に持つ。
+			void SetCrouchChangeSeconds(float seconds) noexcept;
+			float GetCrouchChangeSeconds() const noexcept { return m_crouchChangeSeconds; }
+
 			// 伏せた体の、腰から前（手・頭）と後ろ（つま先）までの長さ（ワールド単位）。見た目の体から測って、組み立てる時に渡す。
 			// 当たり判定は縦のカプセルのままなので、伏せている間は、体の前後へ床すれすれのレイを飛ばして壁までの空きを測り、
 			// 頭が壁の手前で止まるよう這う距離を抑え、回った後の向きで体が収まらないなら回らない（見た目を壁へめり込ませない）。
@@ -206,6 +211,8 @@ namespace Game {
 			float m_proneDownSeconds = 1.2f;
 			float m_proneToCrouchSeconds = 1.2f;
 			float m_proneToStandSeconds = 1.2f;
+			// しゃがむ・立つ秒数（見た目のモーションを混ぜる秒数）。
+			float m_crouchChangeSeconds = 0.1f;
 			// 伏せた体の前後の長さと、見た目の体のずらし量・はみ出す長さ。
 			float m_proneBodyFront = 60.0f;
 			float m_proneBodyBack = 50.0f;
