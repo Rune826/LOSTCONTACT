@@ -30,8 +30,8 @@
 		},
 		"Player": {
 			"PlayerController": {
-				"moveSpeed": 90.5,
-				"runSpeed": 240.0,
+				"moveSpeed": 80.0,
+				"runSpeed": 180.0,
 				"crouchSpeed": 60.0,
 				"crouchChangeSeconds": 0.3,
 				"proneSpeed": 50.0,
@@ -62,7 +62,7 @@
 				"supportGunPoint": [0.0, -0.18, 0.26],
 				"supportPalmOffset": [0.0, 9.0, -1.2]
 			},
-			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.5, "runStepVolume": 1.0 },
+			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.7, "runStepVolume": 1.0 },
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},
 		"Floor": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
