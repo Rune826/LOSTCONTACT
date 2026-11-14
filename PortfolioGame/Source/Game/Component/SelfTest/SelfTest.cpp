@@ -663,6 +663,11 @@ namespace Game {
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
+			m_cases.push_back({ "見る高さは立ち・しゃがみ・匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さになる", CaseKind::CameraPosture, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_isProneOk = true;
+			} });
 			m_cases.push_back({ "視点の回転と追従は飛ばずに滑らかに追い付き、置き直しでは一瞬で合う", CaseKind::CameraSmoothing, [this]() {
 				PlacePlayer(ShooterPosition, false);
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
@@ -2374,6 +2379,46 @@ namespace Game {
 							Format("、壁の方へ動いた距離 %.1f", moved));
 						FinishCase(m_isProneOk, m_note);
 					}
+				}
+				break;
+			}
+			case CaseKind::CameraPosture: {
+				// 姿勢を変えてから見る高さが落ち着くまで待つ秒数（移す秒数0.15と、構えの寄り0.25より十分長い）。
+				constexpr float SettleSeconds = 0.8f;
+				constexpr float HeightTolerance = 0.5f;
+				PlayerCamera* camera = m_targets.Camera;
+				PlayerController* player = m_targets.PlayerControl;
+				m_phaseTime += deltaTime;
+				if (m_phaseTime < SettleSeconds) {
+					break;
+				}
+				const float height = camera->GetLookAt().y - m_targets.Player->GetPosition().y;
+				// 段階ごとの姿勢と、その時に期待する見る高さ。
+				const float expected[] = {
+					camera->GetLookAtOffset().y, camera->GetCrouchLookAtHeight(),
+					camera->GetProneLookAtHeight(), camera->GetCrouchAimLookAtHeight() };
+				const char* names[] = { "立ち", "しゃがみ", "匍匐", "しゃがんで構え" };
+				const bool ok = std::abs(height - expected[m_phase]) <= HeightTolerance;
+				m_isProneOk = m_isProneOk && ok;
+				m_note += std::string(m_note.empty() ? "" : "、") + names[m_phase] +
+					Format(" %.1f（期待 %.1f）", height, expected[m_phase]) + (ok ? "" : "（外れ）");
+				++m_phase;
+				m_phaseTime = 0.0f;
+				if (m_phase == 1) {
+					player->SetCrouching(true);
+				}
+				else if (m_phase == 2) {
+					player->SetProne(true);
+				}
+				else if (m_phase == 3) {
+					player->SetCrouching(true);
+					m_targets.Tranquilizer->SetScriptedAim(true);
+				}
+				else {
+					// 高さの順（立ち＞しゃがみ＞匍匐、立って構えた高さ＞しゃがんで構えた高さ）も確かめる。
+					const bool ordered = expected[0] > expected[1] && expected[1] > expected[2] &&
+						camera->GetAimLookAtHeight() > expected[3];
+					FinishCase(m_isProneOk && ordered, m_note + (ordered ? "" : "、高さの順が違う"));
 				}
 				break;
 			}
