@@ -69,6 +69,18 @@ namespace Engine {
 		constexpr const char* JapaneseFontPath = "C:\\Windows\\Fonts\\meiryo.ttc";
 		std::error_code fontError;
 
+		// エディタと操作案内のFontで作る字。ImGuiの日本語の範囲（常用漢字を中心に約3,000字）に、範囲に無いがUIに出す字を足す。
+		// 範囲に無い字は「?」で表示される（インスペクターの「匍匐」が文字化けしていた）。UIに出す文言に新しい字を使ったら、ここへ足す。
+		// 字の範囲は、文字の画像を組み立てるまでImGuiが参照するので、関数を出ても残る所へ置く。
+		static ImVector<ImWchar> japaneseRanges;
+		japaneseRanges.clear();
+		{
+			ImFontGlyphRangesBuilder builder;
+			builder.AddRanges(io.Fonts->GetGlyphRangesJapanese());
+			builder.AddText(reinterpret_cast<const char*>(u8"匍匐→※"));
+			builder.BuildRanges(&japaneseRanges);
+		}
+
 		// シーンエディタの窓で使う既定Font。Unityのエディタを日本語表示にした時と同じ書体にする。
 		// Unityは、Editor/Data/Resources/fontsettings.txt の「Japanese|Inter-Regular=Yu Gothic UI Regular, Meiryo UI, …」の順に、
 		// PCに入っている最初の書体を使う。同じ順で探す。.ttc は1つのファイルに複数の書体が入っているので、何番目かも指定する
@@ -95,7 +107,7 @@ namespace Engine {
 				candidate.Path,
 				DefaultFontSize,
 				&editorCfg,
-				io.Fonts->GetGlyphRangesJapanese());  // 日本語フォントのグリフ範囲を指定
+				japaneseRanges.Data);  // 日本語の範囲と、足した字
 			if (io.FontDefault) {
 				break;
 			}
@@ -129,7 +141,7 @@ namespace Engine {
 
 			// 操作案内は大見出しより小さい専用Fontで、情報の優先度を見分けやすくする。
 			m_overlayInstructionFont = io.Fonts->AddFontFromFileTTF(
-				JapaneseFontPath, 28.0f, &cfg, io.Fonts->GetGlyphRangesJapanese());
+				JapaneseFontPath, 28.0f, &cfg, japaneseRanges.Data);
 		}
 		else {
 			LogWarning("日本語フォント（meiryo.ttc）が無いので、ImGuiの既定フォントで表示します（日本語は表示できません）。");
