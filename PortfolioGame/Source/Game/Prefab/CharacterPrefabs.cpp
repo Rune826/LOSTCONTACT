@@ -255,6 +255,8 @@ namespace Game {
 					playerCamera,
 					playerCollider);
 			pController->SetTurnSpeed(DirectX::XMConvertToRadians(540.0f));	// 1秒あたり540度回転する。
+			// カメラは、プレイヤーの姿勢（立ち・しゃがみ・匍匐）で見る高さを変える。
+			playerCamera->SetPostureSource(pController);
 			// カバー。同じフレームのPlayerController::Updateが決めた入力の向きを読み、LateUpdateで壁の端に止めるため直後に追加する。
 			auto* cover = parts.Player->AddComponent<Game::Component::PlayerCover>(pController, PlayerRadius);
 			cover->SetEnterParameters(CoverReach, CoverPushSeconds, DirectX::XMConvertToRadians(CoverMaxAngleDegrees));

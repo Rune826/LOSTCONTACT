@@ -13,6 +13,8 @@ namespace Engine {
 
 namespace Game {
 	namespace Component {
+		class PlayerController;
+
 		// Playerの位置へ追従し、Playerの旋回から独立して世界空間を周回するカメラ。
 		// Updateで入力を先に反映し、LateUpdateで衝突解決後のPlayer位置へ追従し直す。
 		// 壁との間にレイを飛ばし、遮蔽があれば手前へ寄って壁の向こう側を映さない。
@@ -20,6 +22,7 @@ namespace Game {
 		// 寄せる側は右から始まり、Fキーで左右を替えられる。カバー中は、PlayerCoverの指示で向いている側へ寄る
 		// （右のままだと、壁の左の端では視点が壁の側に残って壁しか見えない）。
 		// 麻酔銃を構えている間は、同じ側の肩の後ろへさらに寄る（ずらす量を増やし、距離を縮め、見る高さを上げ、画角を狭めてズームする）。
+		// 見る高さは姿勢でも変わる（企画書「走る・しゃがむ（初版の値）」）。立ち→しゃがみ→匍匐の順に低くなり、しゃがんで構えると低い所から狙う。
 		// 動きは全部滑らかにつなぐ:
 		//  - 視点の回転: マウスで決まる「目標の角度」へ、実際の角度を滑らかに近づける（マウスの報告がフレームごとに不ぞろいでも、回る速さがばらつかない）。
 		//  - 追従: プレイヤーの位置を滑らかに追う（動き出し・止まり・壁の押し戻しが、そのまま画面の揺れにならない）。置き直しは一瞬で合わせる。
@@ -123,6 +126,16 @@ namespace Game {
 			void SetAimFraming(float lookAtHeight, float fieldOfView) noexcept;
 			float GetAimLookAtHeight() const noexcept { return m_aimLookAtHeight; }
 			float GetAimFieldOfView() const noexcept { return m_aimFieldOfView; }
+			// 見る高さを姿勢で変えるために、姿勢を読むPlayerController。Sceneが所有し、このComponentより長く生存させる。nullptrなら立ちのまま。
+			void SetPostureSource(const PlayerController* posture) noexcept { m_posture = posture; }
+			// 姿勢ごとの見る高さ（プレイヤーの足元から）。ふだんの立ちはSetLookAtOffsetの高さ、立って構えた時はSetAimFramingの高さ。
+			// 伏せている間は構えられないので、構えの高さはしゃがみの物を使う。
+			void SetPostureLookAtHeights(float crouch, float prone, float crouchAim) noexcept;
+			float GetCrouchLookAtHeight() const noexcept { return m_crouchLookAtHeight; }
+			float GetProneLookAtHeight() const noexcept { return m_proneLookAtHeight; }
+			float GetCrouchAimLookAtHeight() const noexcept { return m_crouchAimLookAtHeight; }
+			// 姿勢を変えた時に、見る高さを移す秒数（だいたい追いつくまで）。0なら一瞬で変わる。
+			void SetPostureHeightSmoothSeconds(float seconds) noexcept;
 			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
 			// 自己検証で向きをそろえる時に使う。pitchは上下角の可動範囲に収める。
 			void SetViewAngles(float yaw, float pitch) noexcept;
@@ -151,6 +164,12 @@ namespace Game {
 			float GetDesiredDistance() const noexcept;
 			// 構えの寄り具合（0〜1）に、イーズイン・アウトを掛けた値。距離・横のずれ・見る高さ・画角は、これで混ぜる。
 			float GetAimEase() const noexcept;
+			// 姿勢から決まる、姿勢の段階の目標（立ち0・しゃがみ1・匍匐2。伏せる・起きる途中は、その進み具合で間の値）。
+			float GetTargetPostureLevel() const noexcept;
+			// 姿勢の段階を、目標へ1フレームぶん滑らかに近づける。deltaTimeが0以下なら目標へすぐ合わせる。
+			void AdvancePostureLevel(float deltaTime) noexcept;
+			// 今の姿勢の段階と構えの寄り具合から、見る高さ（足元から）を求める。
+			float CalculateLookAtHeight(float aimEase) const noexcept;
 			// 肩越しに注視点を右へずらす量（左の時は負）。構えの寄り具合で、ふだんの量から構えの量へ増やす。
 			// ずらす側に壁が近ければ壁の手前までにする（壁の判定と、滑らかに移すのは、1フレームに1回＝advanceがtrueの時だけ）。
 			float CalculateShoulderOffset(
@@ -215,6 +234,16 @@ namespace Game {
 			// 構えの時の、見る高さ（足元から）と画角（ラジアン）。
 			float m_aimLookAtHeight = 83.0f;
 			float m_aimFieldOfView = DirectX::XMConvertToRadians(50.0f);
+			// 姿勢ごとの見る高さ（足元から）。しゃがんだ背丈55・伏せた体の高さ約22に合わせ、立ち（70／構え83）と同じ割合くらいにしてある。
+			const PlayerController* m_posture = nullptr;	// 所有権は持たない。
+			float m_crouchLookAtHeight = 45.0f;
+			float m_proneLookAtHeight = 25.0f;
+			float m_crouchAimLookAtHeight = 52.0f;
+			// 姿勢の段階（立ち0・しゃがみ1・匍匐2。間の値は、その間の高さ）と、それを移している速さ、移す秒数。
+			float m_postureLevel = 0.0f;
+			float m_postureLevelVelocity = 0.0f;
+			bool m_hasPostureLevel = false;
+			float m_postureHeightSmoothSeconds = 0.15f;
 			// 構えていない時に、注視点を横へずらす量。
 			float m_shoulderOffset = 15.0f;
 			// 寄せる側を替えた時に、右から左までを移る秒数（短くして、きびきび替わるようにしてある）。
