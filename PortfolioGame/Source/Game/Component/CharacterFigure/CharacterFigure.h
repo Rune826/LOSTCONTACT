@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
@@ -83,6 +84,14 @@ namespace Game {
 				float CoverTurnSeconds = 0.2f;
 				// 再生の速さを決める速さは、1フレームごとの揺れを均す（この秒数でほぼ追いつく）。
 				float SpeedSmoothingSeconds = 0.08f;
+				// 匍匐の素手の腕（ワールド単位）。手のひらを床に突く、肩から外への幅・肩より前へ伸ばす長さ・浮かせる高さ・床からの手のひらの高さ、
+				// 1周のうち床に付けている割合、止まっている時に肩より前へ置く長さ。
+				float ProneHandSpread = 7.0f;
+				float ProneHandReach = 14.0f;
+				float ProneHandLift = 3.0f;
+				float PronePalmHeight = 1.5f;
+				float ProneStanceRatio = 0.6f;
+				float ProneIdleReach = 9.0f;
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
@@ -137,6 +146,9 @@ namespace Game {
 			}
 			// 直前のLateUpdateで、伏せた体を前後へずらしていた量（ワールド単位。前が正）。自己検証用。
 			float GetProneShift() const noexcept { return m_proneShift; }
+			// 直前のLateUpdateで作った姿勢での、骨の世界の座標での位置（骨が無ければ、Transformの位置）。
+			// 自己検証が、匍匐の膝の曲がり・手の高さと滑りを確かめるのに使う。
+			Engine::Vector3 GetBoneWorldPosition(const std::string& boneName) const;
 			// 直前のLateUpdateで、見た目の体をTransformの向きから回していた角度（ラジアン。+Xへ回すと正）。背中を壁に付けていない時は0。
 			// 自己検証が、カバーで向きを変える間も体が壁の外を向いている事・向きが飛ばない事を確かめる。
 			float GetCoverYaw() const noexcept { return m_coverYaw; }
@@ -179,6 +191,7 @@ namespace Game {
 				// 伏せる・起きる途中なら、その移り変わりのモーション（無ければnullptr）と、かける秒数、移り変わりの種類（0は無し）。
 				const Clip* TransitionClip = nullptr;
 				float TransitionSeconds = 0.0f;
+				float TransitionProgress = 0.0f;
 				int TransitionKind = 0;
 				bool IsInCover = false;	// カバー中で、構えていない
 				float Aim = 0.0f;
@@ -208,6 +221,15 @@ namespace Game {
 			// 歩きのクリップで、左足が一番前へ出る時刻（再生位置の割合 0〜1）を測る（Initで1回）。測れなければ0。
 			// しゃがみ歩きの脚に、歩きの腕の振りを合わせる時に、2つのクリップの足の運びをそろえるのに使う。
 			float MeasureStridePhase(const Clip& clip);
+			// 這う動き（ProneForward）の1周で、左右の膝がどれだけ曲がるかを測り、よく曲がる側と、その膝が一番曲がる時刻を決める（Initで1回）。
+			// もう片方の脚へ、曲がる側の動きを左右反転・半周ずらしで当てるレイヤーを足す。
+			void SetupProneLegMirror();
+			// 左右を映した側の膝が床へ潜る時に、脚を股関節を中心に外へ開いて、床の上へ持ち上げる（姿勢を作った後に毎回）。
+			void ClampProneMirroredKnee();
+			// 匍匐の素手の腕の用意（腕・手の骨、バインド姿勢の手の向きと指の向き、指を素手にするレイヤー。Initで1回）。
+			void SetupProneArms();
+			// 匍匐の腕：手のひらを床に交互に突いて這う位置へ手首を届かせ、手のひらを下・指を前へ向ける（姿勢を作った後に毎回）。
+			void UpdateProneArms();
 			// 素手の腕のレイヤーへ、今の全身のモーションに合った腕のモーションを再生させる。
 			// baseClipは今の全身のモーション、fadeSecondsはその切り替えの秒数、baseSpeedはその再生の速さ。
 			void UpdateBareArms(const Clip& baseClip, bool isMoving, float fadeSeconds, float baseSpeed);
@@ -235,6 +257,30 @@ namespace Game {
 			int m_rightArmLayer = -1;
 			// 直前のフレームの、伏せる・起きる移り変わりの種類（0は無し）。変わった時に、移り変わりのモーションを頭から再生する。
 			int m_lastTransitionKind = 0;
+			// 這う動きで、曲がらない側の脚へ、曲がる側の動きを左右反転・半周ずらしで当てるレイヤーと、その度合い（0〜1）。
+			// 曲がる側が左か、その膝が一番曲がる時刻（再生位置の割合）、1周の中での左右の膝の一番の曲がり（度。自己検証・記録用）。
+			int m_proneLegLayer = -1;
+			float m_proneLegMirror = 0.0f;
+			int m_proneMirrorHipBone = -1;		// 左右を映した側の太もも（股関節）と膝
+			int m_proneMirrorKneeBone = -1;
+			// 匍匐の素手の腕。左右（0＝左、1＝右）の上腕・前腕・手の骨、バインド姿勢の手のモデルの向きと指の向き、指を素手にするレイヤー。
+			int m_proneArmBones[2][3] = { { -1, -1, -1 }, { -1, -1, -1 } };
+			Engine::Quaternion m_proneHandBindRotation[2];
+			Engine::Vector3 m_proneHandBindFinger[2];
+			int m_proneFingerLayers[2] = { -1, -1 };
+			// 匍匐の腕を効かせる度合い（伏せる・起きる途中は、その進み具合）と、這う動きの位置へ寄せる度合い（止まっている時は0）、這う動きの再生位置の割合。
+			float m_proneArms = 0.0f;
+			float m_proneCrawl = 0.0f;
+			float m_pronePhase = 0.0f;
+			// 這う時に、床に付けている手の地点（世界の座標。床に付けた瞬間に決め、付けている間は動かさない）と、付けているか。
+			Engine::Vector3 m_proneHandPlant[2];
+			bool m_isProneHandPlanted[2] = { false, false };
+			// 手首を置いた所（モデルの座標）。浮かせる時に、離れた地点から運び始めるのに使う。
+			Engine::Vector3 m_proneHandLiftOff[2];
+			bool m_isProneBentLegLeft = false;
+			float m_proneBentPhase = 0.0f;
+			float m_proneKneeBendLeft = 0.0f;
+			float m_proneKneeBendRight = 0.0f;
 			// 歩き・しゃがみ歩きで、左足が一番前へ出る時刻（再生位置の割合）。
 			float m_walkStridePhase = 0.0f;
 			float m_crouchWalkStridePhase = 0.0f;
