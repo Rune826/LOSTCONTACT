@@ -388,7 +388,11 @@
 		{ "name": "ケーブル_002", "kind": "PropCable", "values": { "Transform": { "position": [600.0, 0.0, 340.0], "rotation": [0.0, 0.70710677, 0.0, 0.70710677], "scale": [1.0, 1.0, 1.0] } } },
 		{ "name": "ケーブル_003", "kind": "PropCable", "values": { "Transform": { "position": [60.0, 0.0, 860.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },
 		{ "name": "ケーブル_004", "kind": "PropCable", "values": { "Transform": { "position": [1150.0, 0.0, 850.0], "rotation": [0.0, 0.70710677, 0.0, 0.70710677], "scale": [1.0, 1.0, 1.0] } } },
-		{ "name": "ケーブル（長い）_001", "kind": "PropCableLong", "values": { "Transform": { "position": [1110.0, 0.0, 40.0], "rotation": [0.0, 0.70710677, 0.0, 0.70710677], "scale": [1.0, 1.0, 1.0] } } },
+		{
+			"name": "ケーブル（長い）_001",
+			"kind": "PropCableLong",
+			"values": { "Transform": { "position": [1110.0, 0.0, 40.0], "rotation": [0.0, 0.70710677, 0.0, 0.70710677], "scale": [1.0, 1.0, 1.0] } }
+		},
 		{ "name": "ケーブル（長い）_002", "kind": "PropCableLong", "values": { "Transform": { "position": [660.0, 0.0, 650.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },
 		{ "name": "通気口_001", "kind": "PropVent", "values": { "Transform": { "position": [300.0, 0.0, 30.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },
 		{ "name": "通気口_002", "kind": "PropVent", "values": { "Transform": { "position": [150.0, 0.0, 470.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },

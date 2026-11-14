@@ -12,13 +12,16 @@
 				"minPitch": -80.0,
 				"maxPitch": 80.0,
 				"occlusionAvoidance": true,
+				"shoulderOffset": 15.0,
+				"shoulderSwitchSeconds": 0.12,
+				"autoShoulderSwitchSeconds": 0.25,
+				"lookSmoothSeconds": 0.04,
+				"followSmoothSeconds": 0.06,
 				"aimDistance": 40.0,
 				"aimShoulderOffset": 19.0,
 				"aimBlendSeconds": 0.25,
 				"aimLookAtHeight": 83.0,
-				"aimFieldOfView": 50.0,
-				"lookSmoothSeconds": 0.04,
-				"followSmoothSeconds": 0.06
+				"aimFieldOfView": 50.0
 			}
 		},
 		"Player": {
@@ -27,13 +30,27 @@
 				"runSpeed": 240.0,
 				"crouchSpeed": 60.0,
 				"turnSpeed": 540.0,
+				"coverTurnSmoothSeconds": 0.15,
 				"gravityAcceleration": 70.0,
 				"maxFallSpeed": 60.0,
 				"surfaceNormalThreshold": 0.7,
 				"maxVerticalDeltaTime": 0.033333335
 			},
-			"PlayerCover": { "reach": 10.0, "pushSeconds": 0.2, "maxAngle": 50.0, "sideSpeed": 60.0, "edgeMargin": 5.0, "leanDistance": 20.0, "leanSeconds": 0.15, "cornerSpeed": 180.0 },
-			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08, "weaponOffset": [-1.3, 10.6, -1.9], "weaponPitch": 11.0, "weaponYaw": -178.0, "weaponRoll": 93.0 },
+			"PlayerCover": { "reach": 10.0, "pushSeconds": 0.2, "maxAngle": 50.0, "sideSpeed": 60.0, "edgeMargin": 5.0, "minCoverWidth": 45.0, "leanDistance": 20.0, "leanSeconds": 0.15, "cornerSpeed": 180.0 },
+			"CharacterFigure": {
+				"blendSeconds": 0.1,
+				"coverBlendSeconds": 0.25,
+				"coverCrouchDepth": 0.3,
+				"crouchBareArms": 0.89830506,
+				"coverTurnSeconds": 0.2,
+				"speedSmoothingSeconds": 0.08,
+				"weaponOffset": [-1.3, 10.6, -1.9],
+				"weaponPitch": 11.0,
+				"weaponYaw": -178.0,
+				"weaponRoll": 93.0,
+				"supportGunPoint": [0.0, -0.18, 0.26],
+				"supportPalmOffset": [0.0, 9.0, -1.2]
+			},
 			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.5, "runStepVolume": 1.0 },
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},
@@ -85,12 +102,36 @@
 				"wakeSuspicion": 0.5
 			},
 			"EnemyAwarenessHud": { "gaugeHeight": 110.0 },
-			"CharacterFigure": { "blendSeconds": 0.1, "coverCrouchDepth": 0.3, "coverTurnSeconds": 0.2, "speedSmoothingSeconds": 0.08, "weaponOffset": [0.45, 9.0, -1.8], "weaponPitch": 6.0, "weaponYaw": -161.0, "weaponRoll": 99.0 }
+			"CharacterFigure": {
+				"blendSeconds": 0.1,
+				"coverBlendSeconds": 0.25,
+				"coverCrouchDepth": 0.3,
+				"coverTurnSeconds": 0.2,
+				"speedSmoothingSeconds": 0.08,
+				"weaponOffset": [0.45, 9.0, -1.8],
+				"weaponPitch": 6.0,
+				"weaponYaw": -161.0,
+				"weaponRoll": 99.0,
+				"supportGunPoint": [1.6, 0.77, 0.0],
+				"supportPalmOffset": [0.0, 9.5, -1.2]
+			}
 		},
 		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } },
 		"Lamp": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 1.6, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3 }
-		}
+			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 1.6, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3, "shadow": true }
+		},
+		"PropBarrel": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropComputer": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropChest": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropCrateLarge": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropPipeHolder": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropItemHolder": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropFan": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropCable": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropCableLong": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropVent": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropVentBig": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"PropVentSmall": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } }
 	}
 }
