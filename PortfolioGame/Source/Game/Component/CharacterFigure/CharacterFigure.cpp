@@ -264,8 +264,13 @@ namespace Game {
 
 			// しゃがんでいる間（高い壁で腰を落としている間も）は、ライフルを持つ腕を素手の腕で上書きする。
 			// 背中を壁に付けた姿勢・眠りは、そのモーションの腕のまま。構えは、この上に上半身ごと重なる。
+			// 伏せた所から立ち上がる途中（Shiftで走り出す時）も、しゃがみへ起きるモーション（ライフルを持つ腕）を使うので、同じく上書きする
+			// （しゃがんでいない扱いなので、これが無いと、走り出す前に銃を構えたしゃがみが見える）。
+			const bool isStandingUpFromProne =
+				targets.TransitionKind == static_cast<int>(PlayerController::PostureTransition::ProneToStand);
 			const bool wantsBareArms =
-				(targets.IsCrouching || targets.Cover > 0.0f) && !isCoverPose && !targets.IsSleeping && baseClip != m_clips.Run;
+				(targets.IsCrouching || targets.Cover > 0.0f || isStandingUpFromProne) &&
+				!isCoverPose && !targets.IsSleeping && baseClip != m_clips.Run;
 			m_bareArms = Approach(m_bareArms, wantsBareArms ? 1.0f : 0.0f,
 				deltaTime / (std::max)(options.FadeSeconds, 0.001f));
 			UpdateBareArms(baseClip, isLocomotion, options.FadeSeconds, options.Speed);
