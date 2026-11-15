@@ -10,6 +10,7 @@ namespace Engine {
 
 		Gizmos::Target Gizmos::s_target;
 		bool Gizmos::s_isDrawing = false;
+		bool Gizmos::s_showNavMesh = false;
 
 		void Gizmos::Begin(const Target& target) noexcept
 		{

@@ -268,6 +268,8 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.cpp" />
     <ClCompile Include="Source\Game\Component\SelfTest\SelfTest.cpp" />
     <ClCompile Include="Source\Game\Manager\NoiseManager\NoiseManager.cpp" />
+    <ClCompile Include="Source\Game\Component\NavMeshGizmo\NavMeshGizmo.cpp" />
+    <ClCompile Include="Source\Game\Manager\NavigationManager\NavigationManager.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.cpp" />
     <ClCompile Include="Source\Game\Component\HidingSpot\HidingSpot.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp" />
@@ -378,6 +380,8 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.h" />
     <ClInclude Include="Source\Game\Component\SelfTest\SelfTest.h" />
     <ClInclude Include="Source\Game\Manager\NoiseManager\NoiseManager.h" />
+    <ClInclude Include="Source\Game\Component\NavMeshGizmo\NavMeshGizmo.h" />
+    <ClInclude Include="Source\Game\Manager\NavigationManager\NavigationManager.h" />
     <ClInclude Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.h" />
     <ClInclude Include="Source\Game\Component\HidingSpot\HidingSpot.h" />
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h" />

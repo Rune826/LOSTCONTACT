@@ -23,6 +23,9 @@ namespace Engine {
 			static void Begin(const Target& target) noexcept;
 			static void End() noexcept;
 			static bool IsDrawing() noexcept { return s_isDrawing; }
+			// 経路探索のメッシュ（通れる範囲の長方形の縁）も描くか。線が多いので、エディタのギズモの選択で入れた時だけ描く。
+			static bool IsNavMeshShown() noexcept { return s_showNavMesh; }
+			static void SetNavMeshShown(bool shown) noexcept { s_showNavMesh = shown; }
 
 			// ワールド座標を画面へ。カメラの後ろ・描画距離の外ならfalse。
 			static bool Project(const Vector3& world, ImVec2& outScreen) noexcept;
@@ -39,6 +42,7 @@ namespace Engine {
 		private:
 			static Target s_target;
 			static bool s_isDrawing;
+			static bool s_showNavMesh;
 		};
 	} // namespace Editor
 } // namespace Engine

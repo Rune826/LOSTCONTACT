@@ -10,10 +10,12 @@
 #include "../../Component/EnemyController/EnemyController.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
+#include "../../Component/NavMeshGizmo/NavMeshGizmo.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageFlow/StageFlow.h"
+#include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Map/MapList.h"
 #include "../../Prefab/CharacterPrefabs.h"
@@ -49,8 +51,9 @@ namespace Game {
 
 		void GameScene::OnBuild()
 		{
-			// 前のSceneの物音を持ち越さない。
+			// 前のSceneの物音と経路探索のメッシュを持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
+			Game::Manager::NavigationManager::Instance().Clear();
 
 			// 遊べる形に必要な物（カメラ・主人公・目標地点・進行が1つずつ）が揃っていなければ、何も置かない。
 			const std::vector<MapObjectRecord>& records = GetRecords();
@@ -139,7 +142,17 @@ namespace Game {
 				}
 			}
 
+			// 経路探索のメッシュを、エディタのギズモで描く物。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。
+			{
+				auto gizmo = std::make_unique<GameObject>();
+				gizmo->AddComponent<Game::Component::NavMeshGizmo>();
+				Own(std::move(gizmo));
+			}
+
 			InstallDiagnostics(stage);
+
+			// 置いた物（診断が置く物も含む）が全部そろってから、警備兵が経路を引くメッシュを組み立てる。
+			Game::Manager::NavigationManager::Instance().Build();
 		}
 
 		void GameScene::Update(float deltaTime)
@@ -229,6 +242,7 @@ namespace Game {
 			m_player = nullptr;
 			m_diagnostics = nullptr;
 			Game::Manager::NoiseManager::Instance().Clear();
+			Game::Manager::NavigationManager::Instance().Clear();
 		}
 	} // namespace Scene
 } // namespace Game

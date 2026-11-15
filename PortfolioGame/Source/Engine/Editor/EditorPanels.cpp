@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "EditorStyle.h"
+#include "Gizmos.h"
 #include "../Component/Animator/Animator.h"
 #include "../Component/CameraController/CameraController.h"
 #include "../Component/DirectionalLight/DirectionalLight.h"
@@ -345,6 +346,11 @@ namespace Engine {
 				if (ImGui::BeginPopup("##GizmoOptions")) {
 					ImGui::MenuItem("シーン窓に表示", nullptr, &m_showSceneGizmos);
 					ImGui::MenuItem("プレイ中も表示", nullptr, &m_showPlayGizmos);
+					ImGui::Separator();
+					bool showNavMesh = Gizmos::IsNavMeshShown();
+					if (ImGui::MenuItem("経路探索のメッシュ", nullptr, &showNavMesh)) {
+						Gizmos::SetNavMeshShown(showNavMesh);
+					}
 					ImGui::EndPopup();
 				}
 			}

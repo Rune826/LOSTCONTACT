@@ -26,6 +26,7 @@
 #include "../../Engine/Utility/DebugUI.h"
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
+#include "../Manager/NavigationManager/NavigationManager.h"
 #include "../Manager/SceneManager/SceneManager.h"
 #include "../Component/StageResultOverlay/StageResultOverlay.h"
 #include "../Utility/DiagnosticRun.h"
@@ -161,11 +162,14 @@ namespace {
 			}
 		}
 		// 動かない物の配置が前のフレームと違えば、焼いた影（平行光源・明かりごと）を全部描き直させる。
+		// 警備兵が経路を引くメッシュも、壁や箱が動いていれば組み立て直す（エディタで止めたまま物を動かした時。
+		// Sceneの作り直しは通らないので、ここで気づく）。メッシュの側でも当たり判定の置き方を見比べ、変わっていなければ何もしない。
 		static std::uint64_t lastStaticHash = 0;
 		const std::uint64_t staticHash = HashStaticScene(s_renderLists.StaticObjects);
 		if (staticHash != lastStaticHash) {
 			lastStaticHash = staticHash;
 			Renderer::InvalidateLocalShadows();
+			NavigationManager::Instance().RebuildIfChanged();
 		}
 	}
 
