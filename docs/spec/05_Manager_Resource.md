@@ -3,7 +3,7 @@
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`）
 
-Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
+Manager は 11 本（Engine 8 本 + Game 3 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
 
 ## Manager 一覧
@@ -20,6 +20,7 @@ Manager は 10 本（Engine 8 本 + Game 2 本）、Resource は 6 種。
 | `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
 | `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
+| `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -410,6 +411,13 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `FindNearestAudible` は今と 1 つ前の両方を調べる。足音（`Update` で出す）は同じフレームの鬼の `Update` で聞こえ、
   `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
 - `GameScene::OnBuild` / `OnDestroyed` で `Clear()` し、前の Scene の物音を持ち越さない。
+
+## NavigationManager（`Source/Game/Manager/NavigationManager/` — 56 / 90 行）
+
+- **役割**: 警備兵が経路を引くための、今のステージのナビゲーションメッシュを 1 つ持つ（`NoiseManager` と同じ形のシングルトン）。詳しくは → [14 経路探索](14_経路探索.md)。
+- **公開 API**: `Build()` / `RebuildIfChanged()` / `Clear()` / `HasMesh()` / `GetMesh()` / `FindPath(from, to, outPoints)` / `GetLastBuildStats()` / `GetBuildCount()` / `DrawGizmos()`
+- **作る・作り直す・捨てる**: `GameScene::OnBuild` の最後（全部置いた後）に `Build()`。エディタで止めたまま壁や箱を動かした時は、`Game.cpp` が影の焼き直しと同じ
+  「動かない物の配置のしるし」の変化で `RebuildIfChanged()` を呼び、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
 
 ## Resource 一覧
 
