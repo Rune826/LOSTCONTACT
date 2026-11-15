@@ -1,0 +1,383 @@
+﻿#include "NavMesh.h"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <queue>
+#include <utility>
+
+namespace Engine {
+	namespace Navigation {
+		namespace {
+			// 2点が同じとみなす距離の2乗（ファンネルで、頂点が動いていないかを見る）。
+			constexpr float SamePointDistanceSquared = 1.0e-6f;
+			// まっすぐ歩けるかを調べる時に、線分をたどる間隔（マスの幅に対する割合）。
+			constexpr float StraightSampleRatio = 0.25f;
+			// マスの境目の上の点は、隣のどちらかのマスが通れれば通れるとみなす（マスの幅に対する割合）。
+			constexpr float BoundaryToleranceRatio = 1.0e-3f;
+			// 寄せた点を置く時に、マスの縁から内側へ離す量（マスの幅に対する割合）。境目の上に置くと、どのマスか決まらない。
+			constexpr float SnapInsetRatio = 0.05f;
+
+			float Cross(const Vector2& a, const Vector2& b) noexcept
+			{
+				return a.x * b.y - a.y * b.x;
+			}
+
+			// a→bの線に対して、cがどちらの側にあるか（ファンネルの左右の判定）。
+			float TriArea2(const Vector2& a, const Vector2& b, const Vector2& c) noexcept
+			{
+				const float ax = b.x - a.x;
+				const float ay = b.y - a.y;
+				const float bx = c.x - a.x;
+				const float by = c.y - a.y;
+				return bx * ay - ax * by;
+			}
+
+			bool IsSamePoint(const Vector2& a, const Vector2& b) noexcept
+			{
+				return Vector2::DistanceSquared(a, b) < SamePointDistanceSquared;
+			}
+
+			Vector2 ClosestPointOnSegment(const Vector2& start, const Vector2& end, const Vector2& point) noexcept
+			{
+				const Vector2 segment = end - start;
+				const float lengthSquared = segment.LengthSquared();
+				if (lengthSquared <= 0.0f) {
+					return start;
+				}
+				const float ratio = std::clamp((point - start).Dot(segment) / lengthSquared, 0.0f, 1.0f);
+				return start + segment * ratio;
+			}
+
+			bool IsFinitePoint(const Vector3& point) noexcept
+			{
+				return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
+			}
+		}
+
+		void NavMesh::Clear() noexcept
+		{
+			m_originX = 0.0f;
+			m_originZ = 0.0f;
+			m_cellSize = 1.0f;
+			m_width = 0;
+			m_depth = 0;
+			m_height = 0.0f;
+			m_walkableCellCount = 0;
+			m_cellPolygons.clear();
+			m_polygons.clear();
+			m_portals.clear();
+			m_searchNodes.clear();
+			m_searchVisit = 0;
+		}
+
+		void NavMesh::SetMaxSnapDistance(float distance) noexcept
+		{
+			if (std::isfinite(distance) && distance >= 0.0f) {
+				m_maxSnapDistance = distance;
+			}
+		}
+
+		int NavMesh::CellIndexAt(float x, float z) const noexcept
+		{
+			if (m_width <= 0 || m_depth <= 0 || !std::isfinite(x) || !std::isfinite(z)) {
+				return -1;
+			}
+			const float cellX = std::floor((x - m_originX) / m_cellSize);
+			const float cellZ = std::floor((z - m_originZ) / m_cellSize);
+			if (cellX < 0.0f || cellZ < 0.0f ||
+				cellX >= static_cast<float>(m_width) || cellZ >= static_cast<float>(m_depth)) {
+				return -1;
+			}
+			return static_cast<int>(cellZ) * m_width + static_cast<int>(cellX);
+		}
+
+		int NavMesh::FindPolygon(const Vector3& point) const noexcept
+		{
+			const int cell = CellIndexAt(point.x, point.z);
+			return cell >= 0 ? m_cellPolygons[static_cast<std::size_t>(cell)] : -1;
+		}
+
+		bool NavMesh::IsWalkable(const Vector3& point) const noexcept
+		{
+			return FindPolygon(point) >= 0;
+		}
+
+		void NavMesh::GetPolygonRect(const Polygon& polygon, Vector2& outMin, Vector2& outMax) const noexcept
+		{
+			outMin = Vector2(m_originX + static_cast<float>(polygon.MinX) * m_cellSize,
+				m_originZ + static_cast<float>(polygon.MinZ) * m_cellSize);
+			outMax = Vector2(m_originX + static_cast<float>(polygon.MaxX) * m_cellSize,
+				m_originZ + static_cast<float>(polygon.MaxZ) * m_cellSize);
+		}
+
+		bool NavMesh::ClosestWalkable(const Vector3& point, float maxDistance, Vector3& outPoint) const
+		{
+			if (IsEmpty() || !IsFinitePoint(point) || !std::isfinite(maxDistance) || maxDistance < 0.0f) {
+				return false;
+			}
+			if (IsWalkable(point)) {
+				outPoint = point;
+				return true;
+			}
+			// pointからmaxDistanceの四角に掛かるマスを調べ、マスの中でpointにいちばん近い点を比べる。
+			const auto toCell = [this](float value, float origin, int count) {
+				const float cell = std::floor((value - origin) / m_cellSize);
+				return static_cast<int>(std::clamp(cell, 0.0f, static_cast<float>(count - 1)));
+			};
+			const int minX = toCell(point.x - maxDistance, m_originX, m_width);
+			const int maxX = toCell(point.x + maxDistance, m_originX, m_width);
+			const int minZ = toCell(point.z - maxDistance, m_originZ, m_depth);
+			const int maxZ = toCell(point.z + maxDistance, m_originZ, m_depth);
+			const float inset = m_cellSize * SnapInsetRatio;
+			float bestDistanceSquared = maxDistance * maxDistance;
+			bool found = false;
+			for (int z = minZ; z <= maxZ; ++z) {
+				for (int x = minX; x <= maxX; ++x) {
+					if (m_cellPolygons[static_cast<std::size_t>(z * m_width + x)] < 0) {
+						continue;
+					}
+					const float cellMinX = m_originX + static_cast<float>(x) * m_cellSize;
+					const float cellMinZ = m_originZ + static_cast<float>(z) * m_cellSize;
+					const Vector2 closest(
+						std::clamp(point.x, cellMinX + inset, cellMinX + m_cellSize - inset),
+						std::clamp(point.z, cellMinZ + inset, cellMinZ + m_cellSize - inset));
+					const float distanceSquared = Vector2::DistanceSquared(closest, Vector2(point.x, point.z));
+					if (distanceSquared <= bestDistanceSquared) {
+						bestDistanceSquared = distanceSquared;
+						outPoint = Vector3(closest.x, point.y, closest.y);
+						found = true;
+					}
+				}
+			}
+			return found;
+		}
+
+		bool NavMesh::IsStraightWalkable(const Vector3& from, const Vector3& to) const
+		{
+			if (IsEmpty() || !IsFinitePoint(from) || !IsFinitePoint(to)) {
+				return false;
+			}
+			// 境目の上の点は、隣のどちらかのマスが通れれば通れる（角を曲がる点はマスの縁の上に来る）。
+			const float tolerance = m_cellSize * BoundaryToleranceRatio;
+			const auto isWalkableNear = [this, tolerance](float x, float z) {
+				for (const float offsetX : { -tolerance, tolerance }) {
+					for (const float offsetZ : { -tolerance, tolerance }) {
+						const int cell = CellIndexAt(x + offsetX, z + offsetZ);
+						if (cell >= 0 && m_cellPolygons[static_cast<std::size_t>(cell)] >= 0) {
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+			const Vector2 start(from.x, from.z);
+			const Vector2 end(to.x, to.z);
+			const float length = Vector2::Distance(start, end);
+			const int steps = (std::max)(1, static_cast<int>(std::ceil(length / (m_cellSize * StraightSampleRatio))));
+			for (int step = 0; step <= steps; ++step) {
+				const Vector2 sample = Vector2::Lerp(start, end, static_cast<float>(step) / static_cast<float>(steps));
+				if (!isWalkableNear(sample.x, sample.y)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool NavMesh::FindPath(const Vector3& from, const Vector3& to, std::vector<Vector3>& outPoints) const
+		{
+			outPoints.clear();
+			Vector3 start;
+			Vector3 goal;
+			if (!ClosestWalkable(from, m_maxSnapDistance, start) || !ClosestWalkable(to, m_maxSnapDistance, goal)) {
+				return false;
+			}
+			const int startPolygon = FindPolygon(start);
+			const int goalPolygon = FindPolygon(goal);
+			if (startPolygon < 0 || goalPolygon < 0) {
+				return false;
+			}
+			const Vector2 start2(start.x, start.z);
+			const Vector2 goal2(goal.x, goal.z);
+			if (startPolygon == goalPolygon) {
+				// 同じ長方形（凸）の中なら、まっすぐ行ける。
+				outPoints.push_back(Vector3(goal.x, from.y, goal.z));
+				return true;
+			}
+
+			// 長方形の上のA*。各長方形へは、出入口の上で手前の点にいちばん近い所から入ったとして長さを測る。
+			if (m_searchNodes.size() != m_polygons.size()) {
+				m_searchNodes.assign(m_polygons.size(), SearchNode{});
+				m_searchVisit = 0;
+			}
+			if (++m_searchVisit == 0) {
+				for (SearchNode& node : m_searchNodes) {
+					node.Visit = 0;
+				}
+				m_searchVisit = 1;
+			}
+			using OpenEntry = std::pair<float, int>;
+			std::priority_queue<OpenEntry, std::vector<OpenEntry>, std::greater<OpenEntry>> open;
+			{
+				SearchNode& node = m_searchNodes[static_cast<std::size_t>(startPolygon)];
+				node.Visit = m_searchVisit;
+				node.Cost = 0.0f;
+				node.Total = Vector2::Distance(start2, goal2);
+				node.Parent = -1;
+				node.Position = start2;
+				node.IsClosed = false;
+				open.push({ node.Total, startPolygon });
+			}
+			bool isFound = false;
+			while (!open.empty()) {
+				const OpenEntry entry = open.top();
+				open.pop();
+				SearchNode& node = m_searchNodes[static_cast<std::size_t>(entry.second)];
+				if (node.IsClosed || entry.first > node.Total) {
+					continue;
+				}
+				node.IsClosed = true;
+				if (entry.second == goalPolygon) {
+					isFound = true;
+					break;
+				}
+				const Polygon& polygon = m_polygons[static_cast<std::size_t>(entry.second)];
+				for (std::uint32_t index = 0; index < polygon.PortalCount; ++index) {
+					const Portal& portal = m_portals[polygon.FirstPortal + index];
+					SearchNode& next = m_searchNodes[portal.Neighbor];
+					if (next.Visit != m_searchVisit) {
+						next.Visit = m_searchVisit;
+						next.Cost = (std::numeric_limits<float>::max)();
+						next.IsClosed = false;
+					}
+					if (next.IsClosed) {
+						continue;
+					}
+					const Vector2 entryPoint = ClosestPointOnSegment(portal.Start, portal.End, node.Position);
+					const float cost = node.Cost + Vector2::Distance(node.Position, entryPoint);
+					if (cost < next.Cost) {
+						next.Cost = cost;
+						next.Total = cost + Vector2::Distance(entryPoint, goal2);
+						next.Parent = entry.second;
+						next.Position = entryPoint;
+						open.push({ next.Total, static_cast<int>(portal.Neighbor) });
+					}
+				}
+			}
+			if (!isFound) {
+				return false;
+			}
+
+			// 終点の長方形から親をたどって、通る長方形の並びを作る。
+			std::vector<int> corridor;
+			for (int polygon = goalPolygon; polygon >= 0; polygon = m_searchNodes[static_cast<std::size_t>(polygon)].Parent) {
+				corridor.push_back(polygon);
+				if (corridor.size() > m_polygons.size()) {
+					return false;	// 親のつながりが輪になっている（起きないはず）
+				}
+			}
+			std::reverse(corridor.begin(), corridor.end());
+			StringPull(corridor, start2, goal2, from.y, outPoints);
+			return !outPoints.empty();
+		}
+
+		void NavMesh::StringPull(const std::vector<int>& corridor, const Vector2& start, const Vector2& goal,
+			float height, std::vector<Vector3>& outPoints) const
+		{
+			// 通る出入口を、進む向きから見た左右の端の組にする。最初は始点、最後は終点（幅0の出入口）。
+			struct Gate {
+				Vector2 Left;
+				Vector2 Right;
+			};
+			std::vector<Gate> gates;
+			gates.reserve(corridor.size() + 1);
+			gates.push_back({ start, start });
+			for (std::size_t index = 0; index + 1 < corridor.size(); ++index) {
+				const Polygon& polygon = m_polygons[static_cast<std::size_t>(corridor[index])];
+				const Portal* found = nullptr;
+				for (std::uint32_t portalIndex = 0; portalIndex < polygon.PortalCount; ++portalIndex) {
+					const Portal& portal = m_portals[polygon.FirstPortal + portalIndex];
+					if (static_cast<int>(portal.Neighbor) == corridor[index + 1]) {
+						found = &portal;
+						break;
+					}
+				}
+				if (!found) {
+					continue;
+				}
+				// 出る向きから見て左（X・Zの平面で反時計回りの側）にある端を左とする。
+				const Vector2 middle = (found->Start + found->End) * 0.5f;
+				if (Cross(found->Outward, found->Start - middle) > 0.0f) {
+					gates.push_back({ found->Start, found->End });
+				}
+				else {
+					gates.push_back({ found->End, found->Start });
+				}
+			}
+			gates.push_back({ goal, goal });
+
+			// ファンネル（糸を引く要領）。始点を頂点に、出入口を順に通しながら左右の端で漏斗を狭め、
+			// 片側がもう片側を越えたら、その端を曲がる角として頂点を移す。
+			const auto emit = [&](const Vector2& point) {
+				outPoints.push_back(Vector3(point.x, height, point.y));
+			};
+			Vector2 apex = start;
+			Vector2 left = gates[0].Left;
+			Vector2 right = gates[0].Right;
+			std::size_t apexIndex = 0;
+			std::size_t leftIndex = 0;
+			std::size_t rightIndex = 0;
+			// 頂点を移すと、その出入口から数え直す。頂点は必ず前へ進むが、念のため回る回数に上限を置く。
+			std::size_t guard = gates.size() * gates.size() + 16;
+			for (std::size_t index = 1; index < gates.size() && guard > 0; ++index, --guard) {
+				const Vector2& nextLeft = gates[index].Left;
+				const Vector2& nextRight = gates[index].Right;
+
+				// 右の端を寄せる。
+				if (TriArea2(apex, right, nextRight) <= 0.0f) {
+					if (IsSamePoint(apex, right) || TriArea2(apex, left, nextRight) > 0.0f) {
+						right = nextRight;
+						rightIndex = index;
+					}
+					else {
+						// 右が左を越えた。左の端が曲がる角になる。
+						emit(left);
+						apex = left;
+						apexIndex = leftIndex;
+						left = apex;
+						right = apex;
+						leftIndex = apexIndex;
+						rightIndex = apexIndex;
+						index = apexIndex;
+						continue;
+					}
+				}
+
+				// 左の端を寄せる。
+				if (TriArea2(apex, left, nextLeft) >= 0.0f) {
+					if (IsSamePoint(apex, left) || TriArea2(apex, right, nextLeft) < 0.0f) {
+						left = nextLeft;
+						leftIndex = index;
+					}
+					else {
+						// 左が右を越えた。右の端が曲がる角になる。
+						emit(right);
+						apex = right;
+						apexIndex = rightIndex;
+						left = apex;
+						right = apex;
+						leftIndex = apexIndex;
+						rightIndex = apexIndex;
+						index = apexIndex;
+						continue;
+					}
+				}
+			}
+			// 最後は終点。
+			if (outPoints.empty() || !IsSamePoint(Vector2(outPoints.back().x, outPoints.back().z), goal)) {
+				emit(goal);
+			}
+		}
+	} // namespace Navigation
+} // namespace Engine

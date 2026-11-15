@@ -56,6 +56,10 @@ namespace Engine {
 
 			// 現在管理しているColliderの数を返す。
 			size_t GetColliderCount() const noexcept { return m_colliders.size(); }
+			// 現在管理しているColliderの一覧（非所有）。読み取り専用で、並べ方は登録順。
+			// AddCollider・RemoveColliderで変わるので、受け取った参照を持ち続けたり、回しながらColliderを足し引きしたりしない。
+			// 経路探索のメッシュを組み立てる時に、動かない当たり判定を集めるのに使う。
+			const std::vector<Component::Collider*>& GetColliders() const noexcept { return m_colliders; }
 
 		private:
 			// 同じ衝突ペアを重複して保持しないための集合。
