@@ -99,9 +99,8 @@
 				"targetProneChestHeight": 12.0,
 				"proneFillMultiplier": 0.25,
 				"nearDistance": 150.0,
-				"nearFillSeconds": 0.5,
-				"farFillSeconds": 2.0,
-				"drainSeconds": 2.0
+				"nearFillSeconds": 0.9,
+				"farFillSeconds": 3.6
 			},
 			"EnemyController": {
 				"patrolSpeed": 65.0,
@@ -111,9 +110,24 @@
 				"chaseStopDistance": 35.0,
 				"searchRadius": 150.0,
 				"searchLookSeconds": 1.0,
-				"searchDuration": 10.0,
 				"hearingReactSeconds": 0.5,
-				"wakeSuspicion": 0.5
+				"wakeVisibility": 20.0,
+				"searchThreshold": 25.0,
+				"discoverThreshold": 70.0,
+				"pursuitThreshold": 80.0,
+				"combatEndThreshold": 50.0,
+				"searchVisibility": 40.0,
+				"discoverReactSeconds": 0.7,
+				"combatHoldSeconds": 3.0,
+				"alertRadius": 600.0,
+				"cautionRiseMultiplier": 1.0,
+				"searchRiseMultiplier": 1.0,
+				"afterCombatRiseMultiplier": 1.5,
+				"cautionDecay": 12.5,
+				"searchDecay": 3.0,
+				"combatDecay": 5.0,
+				"pursuitDecay": 3.0,
+				"afterCombatDecay": 2.5
 			},
 			"EnemyAwarenessHud": { "gaugeHeight": 110.0 },
 			"CharacterFigure": {
