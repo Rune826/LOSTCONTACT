@@ -52,6 +52,14 @@ namespace Engine {
 			// 進むぶんを取り除いた骨の名前（腰）。進まない動きは空。
 			const std::string& GetRootTravelBone() const noexcept { return m_rootTravelBone; }
 
+			// その場で向きを変える動き（旋回）は、変換ツールが腰の回るぶんを取り除き、向きを変えない形にしてある
+			// （向きはゲーム側のTransformが回すため）。取り除いた、最初から最後までに回る角度（ラジアン。Transformのヨーと同じく、
+			// +Xの側へ回ると正）。回らない動きは0。
+			float GetRootTurn() const noexcept { return m_rootTurn; }
+			// 最初から角度angle（GetRootTurnと同じ向きで測る。0〜合計の外は端に丸める）だけ回った時刻（秒）。回らない動きは0。
+			// 体（Transform）が回った角度から再生位置を決めると、モーションの足運びが体の回り方に付いて来て、足が床を滑らない。
+			float FindTimeAtRootTurn(float angle) const noexcept;
+
 			// trackの、時刻time（秒。0〜長さの外は端の値）での位置・回転・拡大率を、キーの間を補間して求める。
 			// キーが無い成分は引数の値を変えない。
 			void Sample(
@@ -68,6 +76,10 @@ namespace Engine {
 			float m_duration = 0.0f;
 			Vector3 m_rootTravel = Vector3::Zero;
 			std::string m_rootTravelBone;
+			// 取り除いた腰の回り方。時刻（秒。昇順）と、その時刻までに最初から回った角度（ラジアン）。回らない動きは空。
+			float m_rootTurn = 0.0f;
+			std::vector<float> m_rootTurnTimes;
+			std::vector<float> m_rootTurnAngles;
 		};
 	} // namespace Resource
 } // namespace Engine

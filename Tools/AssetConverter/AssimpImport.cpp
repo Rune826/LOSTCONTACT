@@ -28,6 +28,10 @@ namespace AssetConverter {
 		// 最初と最後のキーで、水平にこれより動いていれば「進んでいく動き」とみなす（モデルの単位）。
 		// その場の動き（待機の体の揺れなど）は、最初と最後が同じ位置に戻るので当たらない。
 		constexpr float RootTravelThreshold = 5.0f;
+		// 最初と最後のキーで、腰が上向きの軸まわりにこれ以上回っていれば「その場で向きを変える動き」とみなす（ラジアン。60°）。
+		// 伏せる・起きる移り変わりは、体の向きは変えないが、腰のねじれが約37°変わるので当たらないようにする（旋回の素材は90°）。
+		constexpr float Pi = 3.14159265f;
+		constexpr float RootTurnThreshold = 60.0f * Pi / 180.0f;
 
 		// AssimpはUTF-8のパスを受け取る。
 		std::string ToUtf8(const std::filesystem::path& path)
@@ -495,6 +499,121 @@ namespace AssetConverter {
 			std::vector<float> Scales;		// x y z の並び
 		};
 
+		// 回転のキー（x y z w）の、親の上向きの軸（+Y）まわりのねじれの角度（ラジアン。+Zを+Xの側へ回すと正。ゲームのTransformのヨーと同じ向き）。
+		// 回転を「上向きの軸まわりのねじれ × それ以外（傾き）」に分けた時のねじれで、体を前へ倒した姿勢（伏せ）でも決まる。
+		float TwistAroundUp(const float* rotation) noexcept
+		{
+			return 2.0f * std::atan2(rotation[1], rotation[3]);
+		}
+
+		// 動くトラックのうち、親の側に動く骨が無い物（人型なら腰）を探す。無ければnullptr。
+		Track* FindRootTrack(const aiScene& scene, std::vector<Track>& tracks)
+		{
+			for (Track& track : tracks) {
+				const aiNode* node = scene.mRootNode->FindNode(track.BoneName.c_str());
+				if (!node) {
+					continue;
+				}
+				bool hasAnimatedParent = false;
+				for (const aiNode* parent = node->mParent; parent && !hasAnimatedParent; parent = parent->mParent) {
+					const std::string parentName = parent->mName.C_Str();
+					hasAnimatedParent = std::any_of(tracks.begin(), tracks.end(), [&parentName](const Track& other) {
+						return other.BoneName == parentName;
+					});
+				}
+				if (!hasAnimatedParent) {
+					return &track;
+				}
+			}
+			return nullptr;
+		}
+
+		// その場で向きを変える動き（旋回）から、腰が上向きの軸まわりに回るぶんを取り除く（向きはゲーム側のTransformが回すため）。
+		// 腰のねじれを、キーごとに全部打ち消す（最初から少し向いている素材も、体の前がモデルの前を向いた姿勢になる）。
+		// 腰の位置も同じだけ逆に回す（体全体を、モデルの原点を通る上向きの軸まわりに回し戻すのと同じ）。
+		// 取り除いた回り方（回転のキーの時刻ごとの、最初のキーから回った角度）をturnTimes・turnAnglesへ、全体で回る角度をrootTurnへ返す。
+		// 腰の親（Mixamoの RootNode）は回っていない物とする。回らない動き（最初と最後で RootTurnThreshold 未満）は何も変えない。
+		void RemoveRootTurn(
+			const aiScene& scene,
+			std::vector<Track>& tracks,
+			std::vector<float>& turnTimes,
+			std::vector<float>& turnAngles,
+			float& rootTurn)
+		{
+			Track* rootTrack = FindRootTrack(scene, tracks);
+			if (!rootTrack || rootTrack->RotationTimes.size() < 2) {
+				return;
+			}
+			const std::size_t keyCount = rootTrack->RotationTimes.size();
+			// ねじれの角度を、隣のキーとの差が半周を超えないようにつなげる（±180°の所や、符号が逆のクォータニオンで飛ばない）。
+			std::vector<float> twists(keyCount);
+			for (std::size_t keyIndex = 0; keyIndex < keyCount; ++keyIndex) {
+				const float twist = TwistAroundUp(&rootTrack->Rotations[keyIndex * 4]);
+				if (keyIndex == 0) {
+					twists[keyIndex] = twist;
+					continue;
+				}
+				float step = std::fmod(twist - twists[keyIndex - 1] + Pi, 2.0f * Pi);
+				if (step < 0.0f) {
+					step += 2.0f * Pi;
+				}
+				twists[keyIndex] = twists[keyIndex - 1] + step - Pi;
+			}
+			const float total = twists.back() - twists.front();
+			if (std::abs(total) < RootTurnThreshold) {
+				return;
+			}
+
+			// 回転のキー：上向きの軸まわりに -ねじれ だけ回したもの（親の座標で回す ＝ 左から掛ける）を掛ける。
+			for (std::size_t keyIndex = 0; keyIndex < keyCount; ++keyIndex) {
+				float* rotation = &rootTrack->Rotations[keyIndex * 4];
+				const float s = std::sin(twists[keyIndex] * 0.5f);
+				const float c = std::cos(twists[keyIndex] * 0.5f);
+				const float x = rotation[0];
+				const float y = rotation[1];
+				const float z = rotation[2];
+				const float w = rotation[3];
+				rotation[0] = c * x - s * z;
+				rotation[1] = c * y - s * w;
+				rotation[2] = c * z + s * x;
+				rotation[3] = c * w + s * y;
+			}
+			// 位置のキー：その時刻のねじれ（回転のキーの間を割合で補う）だけ、逆に回す。
+			const auto twistAt = [&](float time) {
+				const std::vector<float>& times = rootTrack->RotationTimes;
+				if (time <= times.front()) {
+					return twists.front();
+				}
+				if (time >= times.back()) {
+					return twists.back();
+				}
+				const std::size_t second = static_cast<std::size_t>(
+					std::upper_bound(times.begin(), times.end(), time) - times.begin());
+				const std::size_t first = second - 1;
+				const float span = times[second] - times[first];
+				const float ratio = span > 0.0f ? (time - times[first]) / span : 0.0f;
+				return twists[first] + (twists[second] - twists[first]) * ratio;
+			};
+			const std::size_t positionCount = rootTrack->PositionTimes.size();
+			for (std::size_t keyIndex = 0; keyIndex < positionCount; ++keyIndex) {
+				float* position = &rootTrack->Positions[keyIndex * 3];
+				const float angle = -twistAt(rootTrack->PositionTimes[keyIndex]);
+				const float s = std::sin(angle);
+				const float c = std::cos(angle);
+				const float x = position[0];
+				const float z = position[2];
+				position[0] = x * c + z * s;
+				position[2] = -x * s + z * c;
+			}
+
+			turnTimes = rootTrack->RotationTimes;
+			turnAngles.resize(keyCount);
+			for (std::size_t keyIndex = 0; keyIndex < keyCount; ++keyIndex) {
+				turnAngles[keyIndex] = twists[keyIndex] - twists.front();
+			}
+			rootTurn = total;
+		}
+
 		// 歩き・走りのように、再生すると体ごと前へ進んでいく動き（ルートモーション）から、進むぶんを取り除く
 		// （位置はゲーム側のTransformが動かすため）。取り除いた、1周で水平に進む量と、その骨の名前を返す。
 		void RemoveRootTravel(std::vector<Track>& tracks, float rootTravel[3], std::string& rootTravelBone)
@@ -596,12 +715,19 @@ namespace AssetConverter {
 
 			ClipRecord clip;
 			clip.Duration = toSeconds(animation->mDuration);
+			// 向きを変えるぶんを先に取り除く（腰の位置を、回り始めの向きの座標へ戻してから、前へ進むぶんを見る）。
+			std::vector<float> turnTimes;
+			std::vector<float> turnAngles;
+			RemoveRootTurn(scene, tracks, turnTimes, turnAngles, clip.RootTurn);
 			std::string rootTravelBone;
 			RemoveRootTravel(tracks, clip.RootTravel, rootTravelBone);
 
 			BinaryWriter writer(AnimationClipMagic, stamp);
 			writer.Write(clip);
 			writer.WriteString(rootTravelBone);
+			writer.Write(static_cast<std::uint32_t>(turnTimes.size()));
+			writer.WriteArray(turnTimes);
+			writer.WriteArray(turnAngles);
 			writer.Write(static_cast<std::uint32_t>(tracks.size()));
 			for (const Track& track : tracks) {
 				writer.WriteString(track.BoneName);

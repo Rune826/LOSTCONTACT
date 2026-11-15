@@ -1,6 +1,7 @@
 ﻿#include "AnimationClipResource.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "../Model/AssetBinaryFormat.h"
@@ -77,7 +78,8 @@ namespace Engine {
 			AssetBinary::ClipRecord clip;
 			std::string rootTravelBone;
 			std::uint32_t trackCount = 0;
-			if (!reader.Read(clip) || !reader.ReadString(rootTravelBone) || !reader.Read(trackCount)) {
+			if (!reader.Read(clip) || !reader.ReadString(rootTravelBone) ||
+				!readKeys(m_rootTurnTimes, m_rootTurnAngles) || !reader.Read(trackCount)) {
 				return failBroken();
 			}
 
@@ -101,6 +103,13 @@ namespace Engine {
 			m_duration = clip.Duration;
 			m_rootTravel = Vector3(clip.RootTravel[0], clip.RootTravel[1], clip.RootTravel[2]);
 			m_rootTravelBone = std::move(rootTravelBone);
+			// その場で向きを変える動きの、腰が回るぶんも、変換ツールが取り除いてある。回り方（時刻ごとの回った角度）と合計を受け取る。
+			// 回り方が無い（回らない動き）時は、合計も0として扱う。
+			m_rootTurn = m_rootTurnTimes.size() >= 2 ? clip.RootTurn : 0.0f;
+			if (m_rootTurn == 0.0f) {
+				m_rootTurnTimes.clear();
+				m_rootTurnAngles.clear();
+			}
 			m_lastError.clear();
 			return true;
 		}
@@ -111,6 +120,30 @@ namespace Engine {
 			m_duration = 0.0f;
 			m_rootTravel = Vector3::Zero;
 			m_rootTravelBone.clear();
+			m_rootTurn = 0.0f;
+			m_rootTurnTimes.clear();
+			m_rootTurnAngles.clear();
+		}
+
+		float AnimationClipResource::FindTimeAtRootTurn(float angle) const noexcept
+		{
+			if (m_rootTurnTimes.size() < 2 || m_rootTurn == 0.0f || !std::isfinite(angle)) {
+				return 0.0f;
+			}
+			// 回る向きを正にそろえて、合計の範囲に収める。
+			const float direction = m_rootTurn < 0.0f ? -1.0f : 1.0f;
+			const float wanted = std::clamp(angle * direction, 0.0f, std::abs(m_rootTurn));
+			// 最初にその角度へ届いたキーの間を、割合で補う（行きつ戻りつする素材でも、角度が増えるほど時刻が進む）。
+			for (std::size_t key = 1; key < m_rootTurnAngles.size(); ++key) {
+				const float from = m_rootTurnAngles[key - 1] * direction;
+				const float to = m_rootTurnAngles[key] * direction;
+				if (to < wanted || to <= from) {
+					continue;
+				}
+				const float ratio = std::clamp((wanted - from) / (to - from), 0.0f, 1.0f);
+				return m_rootTurnTimes[key - 1] + (m_rootTurnTimes[key] - m_rootTurnTimes[key - 1]) * ratio;
+			}
+			return m_rootTurnTimes.back();
 		}
 
 		void AnimationClipResource::Sample(

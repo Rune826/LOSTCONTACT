@@ -42,7 +42,8 @@ namespace Engine {
 			constexpr std::uint32_t StaticModelMagic = MakeMagic('P', 'G', 'M', 'D');
 			constexpr std::uint32_t SkinnedModelMagic = MakeMagic('P', 'G', 'S', 'K');
 			constexpr std::uint32_t AnimationClipMagic = MakeMagic('P', 'G', 'A', 'N');
-			constexpr std::uint32_t FormatVersion = 1;
+			// 2：モーションに、取り除いた腰の回り方（その場で向きを変える動きの、時刻ごとの回った角度）を足した。
+			constexpr std::uint32_t FormatVersion = 2;
 
 			// どのファイルも先頭に持つ。
 			struct FileHeader {
@@ -112,6 +113,7 @@ namespace Engine {
 			// モーション（.pganm）
 			//   FileHeader
 			//   ClipRecord・進むぶんを取り除いた骨の名前
+			//   uint32_t 回り方のキーの数・float × 数（時刻）・float × 数（そこまでに回った角度。ラジアン）。回らない動きは0個
 			//   uint32_t トラックの数 →［骨の名前
 			//       ・uint32_t 位置のキーの数・float × 数（時刻）・float × 数 × 3（値）
 			//       ・uint32_t 回転のキーの数・float × 数（時刻）・float × 数 × 4（値。x y z w）
@@ -183,8 +185,10 @@ namespace Engine {
 			struct ClipRecord {
 				float Duration = 0.0f;		// 長さ（秒）
 				float RootTravel[3]{};		// 取り除いた、1周で水平に進む量。進まない動きは0
+				// 取り除いた、腰が最初から最後までに上向きの軸まわりに回る角度（ラジアン。+Zを+Xの側へ回すと正）。回らない動きは0
+				float RootTurn = 0.0f;
 			};
-			static_assert(sizeof(ClipRecord) == 16, "ClipRecordの大きさを変えた時は、FormatVersionを上げる");
+			static_assert(sizeof(ClipRecord) == 20, "ClipRecordの大きさを変えた時は、FormatVersionを上げる");
 
 			// ---------------------------------------------------------------------------------
 			// 書く側（変換ツールが使う）
