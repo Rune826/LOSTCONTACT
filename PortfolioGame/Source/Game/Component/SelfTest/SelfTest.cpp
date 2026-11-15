@@ -17,6 +17,7 @@
 #include "../PlayerFootsteps/PlayerFootsteps.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../PlayerTranquilizer/PlayerTranquilizer.h"
+#include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../StageFlow/StageFlow.h"
 #include "../StageResultOverlay/StageResultOverlay.h"
@@ -323,6 +324,31 @@ namespace Game {
 			constexpr int TurnFeetMinGroundFrames = 3;
 			constexpr const char* FootBoneNames[2] = { "mixamorig:LeftFoot", "mixamorig:RightFoot" };
 			constexpr const char* ToeBoneNames[2] = { "mixamorig:LeftToeBase", "mixamorig:RightToeBase" };
+
+			// 経路探索の項目。検証用の部屋の区画の間の壁（Z=225、X=75〜225）の南と北の点、壁の上の点。南北の点をまっすぐ結ぶと壁を通る。
+			const Engine::Vector3 NavWallSouthPoint(150.0f, 0.0f, 150.0f);
+			const Engine::Vector3 NavWallNorthPoint(150.0f, 0.0f, 300.0f);
+			const Engine::Vector3 NavWallPoint(150.0f, 0.0f, 225.0f);
+			// 経路が壁を回り込んだとみなす、直線の長さに対する割合の下限。
+			constexpr float NavDetourMinRatio = 1.1f;
+			// 鬼が壁を回り込んだとみなす、壁の真ん中の線（X=150）から横へ離れた距離の下限（壁の端は真ん中から75）。
+			constexpr float NavDetourMinOffset = 75.0f;
+			// 床の無い所（部屋の東の外壁のさらに外。通れる所へ寄せてよい距離75より遠い）と、そこの物音を聞く鬼の位置。
+			const Engine::Vector3 NavOffFloorPoint(900.0f, 0.0f, 300.0f);
+			const Engine::Vector3 NavOffFloorListener(550.0f, 0.0f, 300.0f);
+			constexpr float NavNoiseRadius = 400.0f;
+			// 物音へ着くまで・行けない所を諦めるまで・箱を回り込むまでに待つ上限。諦める時に動いてよい距離の上限。
+			constexpr float NavPathTimeout = 15.0f;
+			constexpr float NavUnreachableTimeout = 2.0f;
+			constexpr float NavUnreachableMaxMove = 5.0f;
+			constexpr float NavBoxTimeout = 8.0f;
+			// 箱を回り込む項目。低い物陰（幅80・高さ60・奥行き10）を置く所と、その南の鬼・北に立つ主人公。
+			// 箱をまっすぐ押し続けると、主人公まで 15＋10＋35 = 60 より近づけない。
+			const Engine::Vector3 NavBoxCoverPosition(300.0f, 0.0f, 300.0f);
+			const Engine::Vector3 NavBoxEnemyPosition(300.0f, 0.0f, 240.0f);
+			const Engine::Vector3 NavBoxPlayerPosition(300.0f, 0.0f, 340.0f);
+			// 主人公の退かし先（経路探索の項目で、鬼の行き先や視界に入らない所）。
+			const Engine::Vector3 NavPlayerAwayPosition(550.0f, 0.0f, 550.0f);
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -921,6 +947,45 @@ namespace Game {
 				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward + TurnFeetTargetAngle) * TurnTargetDistance;
 				m_targets.Enemies[EnemyB].Controller->Sleep(TurnWakeSleepSeconds, m_noisePosition);
 			} });
+			// 経路探索（企画書「警備兵の捜索と戦闘態勢（初版の値）」：壁や物を回り込んで向かい、行けない所なら次の行動へ移る）。
+			m_cases.push_back({ "経路探索のメッシュが作られ、区画の間の壁の両側がつながり、壁の上は通れない", CaseKind::NavMeshBuilt, nullptr });
+			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
+			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
+			m_cases.push_back({ "壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着く", CaseKind::EnemyPathNoise, [this]() {
+				m_navMaxDetour = 0.0f;
+				m_navStartPlanCount = m_targets.Enemies[EnemyB].Controller->GetPathPlanCount();
+				PlaceEnemy(EnemyB, NavWallSouthPoint, FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(NavPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = NavWallNorthPoint;
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
+			} });
+			// 鬼Bを東の外壁の手前に東向きで置き、視界を切って、外壁の外（床の無い所）で物音を出す。
+			m_cases.push_back({ "床の無い所への経路は失敗し、そこの物音を聞いた鬼は歩き出さずにその場で見回しへ移る", CaseKind::EnemyPathUnreachable, [this]() {
+				std::vector<Engine::Vector3> points;
+				m_navStaticOk = !Game::Manager::NavigationManager::Instance().FindPath(NavOffFloorListener, NavOffFloorPoint, points) &&
+					points.empty();
+				PlaceEnemy(EnemyB, NavOffFloorListener, FaceRight, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(NavPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = NavOffFloorPoint;
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
+			} });
+			// 低い箱の南に鬼B、北に立った主人公を置き、主人公の位置を伝えて戦闘態勢にする（箱越しに見えている）。
+			// 捕まると自己検証が止まるので、この項目の間だけ捕まる距離を0にし、捕まる距離まで近づけたかを測る。
+			m_cases.push_back({ "低い箱越しに主人公が見える戦闘態勢で、箱を回り込んで捕まる距離まで近づく", CaseKind::EnemyPathAroundBox, [this]() {
+				m_navSawTarget = false;
+				m_targets.Stage->SetCaptureDistance(0.0f);
+				PlaceLowCover(NavBoxCoverPosition);
+				// 箱を置いた後のメッシュで経路を引かせる（いつもは描く前に気づいて作り直す）。
+				Game::Manager::NavigationManager::Instance().RebuildIfChanged();
+				PlacePlayer(NavBoxPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				PlaceEnemy(EnemyB, NavBoxEnemyPosition, FaceForward, false);
+				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(NavBoxPlayerPosition);
+			} });
 			// 鬼Bを動かして主人公を見つけさせ、戦闘態勢になったら北へ2秒走る。
 			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
@@ -969,6 +1034,11 @@ namespace Game {
 					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
 					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
 				}
+				// 捕まる距離も、項目が変えていれば最初に読んだ値へ戻す。
+				if (m_defaultCaptureDistance < 0.0f) {
+					m_defaultCaptureDistance = m_targets.Stage->GetCaptureDistance();
+				}
+				m_targets.Stage->SetCaptureDistance(m_defaultCaptureDistance);
 				// 眠っている鬼は起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Controller->ResetState();
@@ -3386,6 +3456,103 @@ namespace Game {
 					sample.Yaw = std::atan2(toe.x - ankle.x, toe.z - ankle.z);
 					sample.Position = ankle;
 					m_footSamples[foot].push_back(sample);
+				}
+				break;
+			}
+			case CaseKind::NavMeshBuilt: {
+				const Game::Manager::NavigationManager& navigation = Game::Manager::NavigationManager::Instance();
+				const Engine::Navigation::NavMesh& mesh = navigation.GetMesh();
+				const Engine::Navigation::NavMeshBuildStats& stats = navigation.GetLastBuildStats();
+				std::vector<Engine::Vector3> points;
+				const bool southOk = mesh.IsWalkable(NavWallSouthPoint);
+				const bool northOk = mesh.IsWalkable(NavWallNorthPoint);
+				const bool wallBlocked = !mesh.IsWalkable(NavWallPoint);
+				const bool connected = navigation.FindPath(NavWallSouthPoint, NavWallNorthPoint, points);
+				FinishCase(navigation.HasMesh() && southOk && northOk && wallBlocked && connected,
+					Format("長方形 %.0f・出入口 %.0f・", static_cast<double>(stats.PolygonCount), static_cast<double>(stats.PortalCount)) +
+					Format("通れるマス %.0f / 床 %.0f・", static_cast<double>(stats.WalkableCellCount), static_cast<double>(stats.FloorCellCount)) +
+					Format("組み立て %.2f ms。", stats.Milliseconds) +
+					"壁の南" + (southOk ? "は通れる" : "が通れない") + "・北" + (northOk ? "は通れる" : "が通れない") +
+					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
+				break;
+			}
+			case CaseKind::NavPathDetour: {
+				const Engine::Navigation::NavMesh& mesh = Game::Manager::NavigationManager::Instance().GetMesh();
+				std::vector<Engine::Vector3> points;
+				const bool found = Game::Manager::NavigationManager::Instance().FindPath(NavWallSouthPoint, NavWallNorthPoint, points);
+				const float straight = HorizontalDistance(NavWallSouthPoint, NavWallNorthPoint);
+				float length = 0.0f;
+				int blockedSegments = 0;
+				Engine::Vector3 previous = NavWallSouthPoint;
+				for (const Engine::Vector3& point : points) {
+					length += HorizontalDistance(previous, point);
+					if (!mesh.IsStraightWalkable(previous, point)) {
+						++blockedSegments;
+					}
+					previous = point;
+				}
+				const bool endOk = !points.empty() && HorizontalDistance(points.back(), NavWallNorthPoint) <= 0.5f;
+				const bool straightBlocked = !mesh.IsStraightWalkable(NavWallSouthPoint, NavWallNorthPoint);
+				FinishCase(found && endOk && straightBlocked && points.size() >= 2 &&
+					length >= straight * NavDetourMinRatio && blockedSegments == 0,
+					Format("経路の長さ %.1f（直線 %.1f）・", length, straight) +
+					Format("点 %.0f 個・通れない所を通る区間 %.0f", static_cast<double>(points.size()), static_cast<double>(blockedSegments)) +
+					(straightBlocked ? "・直線は壁を通る" : "・直線が通れてしまう") + (endOk ? "" : "・終点が行き先と違う"));
+				break;
+			}
+			case CaseKind::EnemyPathNoise: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const Engine::Vector3 position = enemy.Body->GetPosition();
+				m_navMaxDetour = (std::max)(m_navMaxDetour, std::abs(position.x - NavWallPoint.x));
+				const EnemyController::SearchReport& report = enemy.Controller->GetLastSearchReport();
+				if (report.HasValue) {
+					const float endDistance = HorizontalDistance(report.EndPosition, m_noisePosition);
+					const bool ok = report.Arrived && report.Retargets == 0 && endDistance <= InvestigateArriveTolerance &&
+						m_navMaxDetour >= NavDetourMinOffset;
+					FinishCase(ok, Format("%.1f 秒で音の地点の %.1f まで歩いて", m_caseTime, endDistance) +
+						(report.Arrived ? "着いた" : "阻まれた") +
+						Format("。壁の真ん中から横へ最大 %.1f 離れて回り込んだ", m_navMaxDetour) +
+						Format("（経路を引いた回数 %.0f）", static_cast<double>(enemy.Controller->GetPathPlanCount() - m_navStartPlanCount)));
+				}
+				else if (m_caseTime >= NavPathTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても向かい終えない（状態 %.0f", m_caseTime, static_cast<double>(enemy.Controller->GetState())) +
+						Format("・位置 %.1f, %.1f）", position.x, position.z));
+				}
+				break;
+			}
+			case CaseKind::EnemyPathUnreachable: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const float moved = HorizontalDistance(enemy.Body->GetPosition(), NavOffFloorListener);
+				m_minimumDistance = (std::min)(m_minimumDistance, -moved);	// 動いた距離の最大（負で持つ）
+				const EnemyController::SearchReport& report = enemy.Controller->GetLastSearchReport();
+				if (report.HasValue) {
+					const float maxMoved = -m_minimumDistance;
+					FinishCase(m_navStaticOk && !report.Arrived && maxMoved <= NavUnreachableMaxMove,
+						std::string(m_navStaticOk ? "経路は失敗を返した。" : "経路が失敗を返さない。") +
+						Format("%.2f 秒で", m_caseTime) + (report.Arrived ? "着いたことになった" : "諦めて見回しへ移った") +
+						Format("（動いた距離の最大 %.1f）", maxMoved));
+				}
+				else if (m_caseTime >= NavUnreachableTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても諦めない（状態 %.0f・", m_caseTime, static_cast<double>(enemy.Controller->GetState())) +
+						Format("動いた距離の最大 %.1f）", -m_minimumDistance) + (m_navStaticOk ? "" : "。経路が失敗を返さない"));
+				}
+				break;
+			}
+			case CaseKind::EnemyPathAroundBox: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const float distance = HorizontalDistance(enemy.Body->GetPosition(), m_targets.Player->GetPosition());
+				m_minimumDistance = (std::min)(m_minimumDistance, distance);
+				m_navSawTarget = m_navSawTarget || (enemy.Controller->GetState() == EnemyController::State::Combat && enemy.Vision->CanSeeTarget());
+				const float captureDistance = m_defaultCaptureDistance;
+				if (m_minimumDistance <= captureDistance) {
+					FinishCase(m_navSawTarget, Format("%.2f 秒で、捕まる距離（%.0f）の内側の", m_caseTime, captureDistance) +
+						Format(" %.1f まで回り込んで近づいた", m_minimumDistance) +
+						(m_navSawTarget ? "（戦闘態勢で箱越しに見えていた）" : "（戦闘態勢で一度も見えていない）"));
+				}
+				else if (m_caseTime >= NavBoxTimeout) {
+					const Engine::Vector3 position = enemy.Body->GetPosition();
+					FinishCase(false, Format("%.1f 秒たっても捕まる距離まで近づけない（最も近づいた距離 %.1f・", m_caseTime, m_minimumDistance) +
+						Format("位置 %.1f, %.1f）", position.x, position.z) + (m_navSawTarget ? "" : "。戦闘態勢で一度も見えていない"));
 				}
 				break;
 			}

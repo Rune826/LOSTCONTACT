@@ -132,6 +132,11 @@ namespace Game {
 				EnemyLookAround,	// 見回しの間は体の向きが変わらず、頭を向けた側の物が見え（反対側は見えず）、見た目の銃も同じ側へ回ることを確かめる。
 				EnemyTurnSettle,	// 向きを変える時は緩やかに回り始め、頭が先に行き先を向き、速さの上限を超えず、行き過ぎずに行き先で止まることを確かめる。
 				EnemyTurnFeet,		// その場で90°向きを変える間は足を踏み替えて回るモーションを再生し、床に着いている足の向きと位置が変わらない（滑らない）ことを確かめる。
+				NavMeshBuilt,		// 経路探索のメッシュが作られ、区画の間の壁の両側が通れてつながり、壁の上は通れないことを確かめる（計算だけ）。
+				NavPathDetour,		// 壁の向こうへの経路が壁を回り込み（直線より長い）、どの区間も通れない所を通らないことを確かめる（計算だけ）。
+				EnemyPathNoise,		// 壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着くことを確かめる。
+				EnemyPathUnreachable,	// 床の無い所への経路は失敗し、そこの物音を聞いた鬼は歩き出さずに、その場で次の行動（見回し）へ移ることを確かめる。
+				EnemyPathAroundBox,	// 低い箱越しに主人公が見える戦闘態勢で、箱を押し続けずに回り込んで捕まる距離まで近づくことを確かめる（不具合G15）。
 				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
 								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
 			MotionBlocked,	// 壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まることを確かめる。
@@ -244,6 +249,13 @@ namespace Game {
 				float AlertRadius = 0.0f;
 			};
 			std::vector<EnemyDefaults> m_enemyDefaults;
+			// 捕まる距離（箱を回り込む項目が一時的に0にする。項目の始めに、最初に読んだ値へ戻す。負ならまだ読んでいない）。
+			float m_defaultCaptureDistance = -1.0f;
+			// 経路探索の項目。壁を回り込んだ時に、壁の真ん中の線から横へ離れた最大と、戦闘態勢で主人公が見えていたか。
+			float m_navMaxDetour = 0.0f;
+			bool m_navSawTarget = false;
+			bool m_navStaticOk = false;
+			std::uint32_t m_navStartPlanCount = 0;	// 項目を始めた時の、鬼Bが経路を引いた回数
 			// 見回し・向き替えの項目の記録（項目の始めに初期値へ戻す）。添字の[0]は+Xの側（右）、[1]は-Xの側（左）。
 			struct LookTurnRecord {
 				float StartYaw = 0.0f;			// 見回しを始めた時の体の向き
