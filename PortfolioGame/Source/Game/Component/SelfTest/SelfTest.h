@@ -129,6 +129,8 @@ namespace Game {
 				EnemySharedSight,	// 戦闘扱いの1体が見えている間、見えていない仲間も今の位置を知って100のままで、見えなくなると下がり始めることを確かめる。
 				EnemyCoolDown,		// 見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に、決めた秒数で戻ることを確かめる。
 				EnemyRediscover,	// 追跡の間に見つけると、発見の反応を挟まずに100の戦闘態勢へ戻ることを確かめる。
+				EnemyLookAround,	// 見回しの間は体の向きが変わらず、頭を向けた側の物が見え（反対側は見えず）、見た目の銃も同じ側へ回ることを確かめる。
+				EnemyTurnSettle,	// 向きを変える時は緩やかに回り始め、頭が先に行き先を向き、速さの上限を超えず、行き過ぎずに行き先で止まることを確かめる。
 				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
 								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
 			MotionBlocked,	// 壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まることを確かめる。
@@ -241,6 +243,26 @@ namespace Game {
 				float AlertRadius = 0.0f;
 			};
 			std::vector<EnemyDefaults> m_enemyDefaults;
+			// 見回し・向き替えの項目の記録（項目の始めに初期値へ戻す）。添字の[0]は+Xの側（右）、[1]は-Xの側（左）。
+			struct LookTurnRecord {
+				float StartYaw = 0.0f;			// 見回しを始めた時の体の向き
+				float BaseWeaponOffset = 0.0f;	// 見回しを始めた時の、体から見た銃口のヨー
+				bool HasBaseWeapon = false;
+				float BodyDrift = 0.0f;			// 見回しの間の、体の向きのずれの最大
+				float MaxLook[2] = {};			// 各側へ頭を向けた角度の最大
+				bool SideSeen[2] = {};			// 各側へ頭を向けた時に、同じ側の点が見えたか
+				bool OppositeSeen = false;		// 頭を向けた時に、反対側の点が見えてしまったか
+				float WeaponFollow[2] = {};		// 各側で、銃が頭と同じ側へ回った割合の最大
+				float TargetYaw = 0.0f;			// 向き替えの行き先の向き
+				float Sign = 1.0f;				// 向き替えで回る側
+				float PreviousYaw = 0.0f;
+				float Overshoot = 0.0f;			// 行き先を反対へ越えた量の最大
+				float PeakSpeed = 0.0f;			// 回る速さの最大
+				float EarlySpeed = 0.0f;		// 回り始めの速さの最大
+				float HeadLead = 0.0f;			// 回り始めに頭が行き先の側へ先に向いた角度の最大
+				float SettleError = -1.0f;		// 向き終えたかを見る時の、行き先とのずれ（まだ見ていなければ負）
+			};
+			LookTurnRecord m_lookTurn;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

@@ -269,6 +269,40 @@ namespace Game {
 			constexpr float SharedWatchSeconds = 4.0f;
 			constexpr float SharedLostExtraSeconds = 1.5f;
 			constexpr float SharedPositionTolerance = 10.0f;
+			// 見回し・向き替えの項目で鬼Bを置く所（北・東・西の壁から離れ、斜め前の点への視線を遮る物が無い）と、主人公を退かす所。
+			const Engine::Vector3 LookWatcherPosition(200.0f, 0.0f, 350.0f);
+			const Engine::Vector3 LookPlayerAwayPosition(550.0f, 0.0f, 100.0f);
+			// 見回しの項目。物音を出す所（正面のすぐ前。着いたとみなす距離20の内側なので、歩かずに見回し始める）。
+			constexpr float LookNoiseAhead = 10.0f;
+			constexpr float LookNoiseRadius = 400.0f;
+			// 頭をこの角度以上向けた時に、体の正面から同じ側へLookPointAngle・距離LookPointDistance・胴の高さの点が見えるかを見る。
+			// その点は、体の正面の扇形（左右45°）の外にあり、頭の向きの扇形の中にある。
+			constexpr float LookCheckAngle = Engine::PI * 30.0f / 180.0f;
+			constexpr float LookPointAngle = Engine::PI * 55.0f / 180.0f;
+			constexpr float LookPointDistance = 100.0f;
+			constexpr float LookPointHeight = 45.0f;
+			// 見回しの間に体の向きがずれてよい上限と、銃（上半身）が頭と同じ側へ回る割合の下限（背骨で4割を回すので、0.4前後になる）。
+			constexpr float LookBodyDriftTolerance = Engine::PI * 0.5f / 180.0f;
+			constexpr float LookWeaponFollowRatio = 0.25f;
+			// 見回しが始まるまでと、始まってから終わるまでに待つ上限（見回し1回は約2.6秒）。
+			constexpr float LookStartTimeout = 3.0f;
+			constexpr float LookWatchLimitSeconds = 4.0f;
+			// 向き替えの項目。起きた時に向く点（体の正面から+Xの側へ135°・距離200）。
+			constexpr float TurnTargetAngle = Engine::PI * 135.0f / 180.0f;
+			constexpr float TurnTargetDistance = 200.0f;
+			constexpr float TurnWakeSleepSeconds = 0.05f;
+			// 行き先を反対へ越えてよい上限、速さの上限の許容、回り始め（この秒数まで）の速さの上限の割合、
+			// 頭が先に向く角度の下限とそれを見る秒数、向き終えたかを見る秒数とずれの上限、頭が戻ったかを見る秒数とずれの上限。
+			constexpr float TurnOvershootTolerance = Engine::PI * 0.5f / 180.0f;
+			constexpr float TurnSpeedTolerance = 1.05f;
+			constexpr float TurnEarlySeconds = 0.05f;
+			constexpr float TurnEarlySpeedRatio = 0.6f;
+			constexpr float TurnHeadLeadAngle = Engine::PI * 15.0f / 180.0f;
+			constexpr float TurnHeadLeadSeconds = 0.3f;
+			constexpr float TurnSettleCheckSeconds = 1.2f;
+			constexpr float TurnSettleTolerance = Engine::PI * 1.0f / 180.0f;
+			constexpr float TurnHeadReturnSeconds = 1.4f;
+			constexpr float TurnHeadReturnTolerance = Engine::PI * 3.0f / 180.0f;
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -288,6 +322,18 @@ namespace Game {
 			float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 			{
 				return Engine::Vector3(a.x - b.x, 0.0f, a.z - b.z).Length();
+			}
+
+			// 水平の向き（+Zを0、+Xの側へ正）。Transformの回転から求める。
+			float BodyYaw(const Engine::Component::Transform& body) noexcept
+			{
+				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, body.GetRotation());
+				return std::atan2(forward.x, forward.z);
+			}
+
+			Engine::Vector3 DirectionOfYaw(float yaw) noexcept
+			{
+				return Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
 			}
 		}
 
@@ -828,6 +874,24 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
+			// 見回し（企画書「見た目（初版の値）」）。鬼Bの正面のすぐ前で物音を出し、捜索で着いたとみなして、その場で見回させる。
+			m_cases.push_back({ "見回しの間は体の向きが変わらず、頭を向けた側の物が見え、銃も同じ側へ回る", CaseKind::EnemyLookAround, [this]() {
+				PlaceEnemy(EnemyB, LookWatcherPosition, FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(LookPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward) * LookNoiseAhead;
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, LookNoiseRadius);
+			} });
+			// 向き替え。鬼Bを北向きに置いてすぐ起こし、斜め後ろ（135°）の撃たれた位置の方を向かせる。
+			m_cases.push_back({ "向きを変える時は緩やかに回り始め、頭が先に向き、行き過ぎずに行き先で止まる", CaseKind::EnemyTurnSettle, [this]() {
+				PlaceEnemy(EnemyB, LookWatcherPosition, FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(LookPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward + TurnTargetAngle) * TurnTargetDistance;
+				m_targets.Enemies[EnemyB].Controller->Sleep(TurnWakeSleepSeconds, m_noisePosition);
+			} });
 			// 鬼Bを動かして主人公を見つけさせ、戦闘態勢になったら北へ2秒走る。
 			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
@@ -909,6 +973,7 @@ namespace Game {
 			m_enemyLevelsOk = true;
 			m_enemyMarkTime = 0.0f;
 			m_enemyMinimumVisibility = 1.0e9f;
+			m_lookTurn = LookTurnRecord{};
 			for (float& duration : m_enemyDurations) {
 				duration = 0.0f;
 			}
@@ -3048,6 +3113,134 @@ namespace Game {
 				}
 				else if (m_phaseTime >= 1.0f) {
 					FinishCase(false, Format("また見えてから %.1f 秒たっても戦闘態勢へ戻らない", m_phaseTime));
+				}
+				break;
+			}
+			case CaseKind::EnemyLookAround: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				Engine::GameObject* guardObject = enemy.Body->GetOwner();
+				const CharacterFigure* guardFigure = guardObject ? guardObject->GetComponent<CharacterFigure>() : nullptr;
+				const float bodyYaw = BodyYaw(*enemy.Body);
+				// 体から見た銃口のヨー。銃口がほぼ真上・真下を向いていて決まらなければ、使わない。
+				bool hasWeapon = false;
+				float weaponOffset = 0.0f;
+				if (guardFigure) {
+					const Engine::Vector3 direction = guardFigure->GetWeaponDirection();
+					if (direction.x * direction.x + direction.z * direction.z > 0.01f) {
+						hasWeapon = true;
+						weaponOffset = DirectX::XMScalarModAngle(std::atan2(direction.x, direction.z) - bodyYaw);
+					}
+				}
+				if (m_phase == 0) {
+					// 段階0: 物音で捜索になり、すぐ着いて、その場で見回し始める。
+					if (enemy.Controller->IsLookingAround()) {
+						m_lookTurn.StartYaw = bodyYaw;
+						m_lookTurn.BaseWeaponOffset = weaponOffset;
+						m_lookTurn.HasBaseWeapon = hasWeapon;
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= LookStartTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても見回しが始まらない（状態 %.0f）", m_caseTime,
+							static_cast<double>(enemy.Controller->GetState())));
+					}
+					break;
+				}
+				// 段階1: 見回し1回の間、体の向き・頭の向き・見える点・銃の向きを毎フレーム見る。
+				m_phaseTime += deltaTime;
+				m_lookTurn.BodyDrift = (std::max)(m_lookTurn.BodyDrift,
+					std::abs(DirectX::XMScalarModAngle(bodyYaw - m_lookTurn.StartYaw)));
+				const float look = enemy.Controller->GetLookYaw();
+				const int side = look >= 0.0f ? 0 : 1;
+				const float sign = side == 0 ? 1.0f : -1.0f;
+				m_lookTurn.MaxLook[side] = (std::max)(m_lookTurn.MaxLook[side], std::abs(look));
+				if (std::abs(look) >= LookCheckAngle) {
+					const Engine::Vector3 lift(0.0f, LookPointHeight, 0.0f);
+					const Engine::Vector3 position = enemy.Body->GetPosition();
+					const Engine::Vector3 sameSide = position + DirectionOfYaw(bodyYaw + sign * LookPointAngle) * LookPointDistance + lift;
+					const Engine::Vector3 otherSide = position + DirectionOfYaw(bodyYaw - sign * LookPointAngle) * LookPointDistance + lift;
+					m_lookTurn.SideSeen[side] = m_lookTurn.SideSeen[side] || enemy.Vision->CanSeePoint(sameSide);
+					m_lookTurn.OppositeSeen = m_lookTurn.OppositeSeen || enemy.Vision->CanSeePoint(otherSide);
+					if (hasWeapon && m_lookTurn.HasBaseWeapon) {
+						const float turned = DirectX::XMScalarModAngle(weaponOffset - m_lookTurn.BaseWeaponOffset);
+						m_lookTurn.WeaponFollow[side] = (std::max)(m_lookTurn.WeaponFollow[side], sign * turned / std::abs(look));
+					}
+				}
+				if (!enemy.Controller->IsLookingAround() || m_phaseTime >= LookWatchLimitSeconds) {
+					const bool bodyOk = m_lookTurn.BodyDrift <= LookBodyDriftTolerance;
+					const bool bothSidesOk = m_lookTurn.MaxLook[0] >= LookCheckAngle && m_lookTurn.MaxLook[1] >= LookCheckAngle;
+					const bool seenOk = m_lookTurn.SideSeen[0] && m_lookTurn.SideSeen[1] && !m_lookTurn.OppositeSeen;
+					const bool weaponOk = m_lookTurn.WeaponFollow[0] >= LookWeaponFollowRatio &&
+						m_lookTurn.WeaponFollow[1] >= LookWeaponFollowRatio;
+					FinishCase(bodyOk && bothSidesOk && seenOk && weaponOk,
+						Format("%.2f 秒見回し、体の向きのずれ最大 %.2f 度", m_phaseTime, DirectX::XMConvertToDegrees(m_lookTurn.BodyDrift)) +
+						Format("、頭は右へ %.1f 度・左へ %.1f 度", DirectX::XMConvertToDegrees(m_lookTurn.MaxLook[0]),
+							DirectX::XMConvertToDegrees(m_lookTurn.MaxLook[1])) +
+						(m_lookTurn.SideSeen[0] ? "、右を向いて右の点が見えた" : "、右を向いても右の点が見えない") +
+						(m_lookTurn.SideSeen[1] ? "・左を向いて左の点が見えた" : "・左を向いても左の点が見えない") +
+						(m_lookTurn.OppositeSeen ? "・反対側の点も見えた" : "・反対側の点は見えない") +
+						Format("、銃が頭と同じ側へ回った割合 右 %.2f・左 %.2f（%.2f 以上で合格）",
+							m_lookTurn.WeaponFollow[0], m_lookTurn.WeaponFollow[1], LookWeaponFollowRatio));
+				}
+				break;
+			}
+			case CaseKind::EnemyTurnSettle: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const float bodyYaw = BodyYaw(*enemy.Body);
+				const EnemyController::State state = enemy.Controller->GetState();
+				if (m_phase == 0) {
+					// 段階0: 起きて警戒になる（まだ回っていない）。
+					if (state == EnemyController::State::Caution) {
+						const Engine::Vector3 toTarget = m_noisePosition - enemy.Body->GetPosition();
+						m_lookTurn.TargetYaw = std::atan2(toTarget.x, toTarget.z);
+						m_lookTurn.Sign = DirectX::XMScalarModAngle(m_lookTurn.TargetYaw - bodyYaw) >= 0.0f ? 1.0f : -1.0f;
+						m_lookTurn.PreviousYaw = bodyYaw;
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても起きて警戒にならない", m_caseTime));
+					}
+					break;
+				}
+				// 段階1: 警戒で行き先の方を向く間、行き過ぎ・速さ・回り始め・頭の先行・止まった所を毎フレーム見る。
+				m_phaseTime += deltaTime;
+				if (state != EnemyController::State::Caution) {
+					FinishCase(false, Format("起きてから %.2f 秒で警戒でなくなった（状態 %.0f）", m_phaseTime, static_cast<double>(state)));
+					break;
+				}
+				const float error = DirectX::XMScalarModAngle(m_lookTurn.TargetYaw - bodyYaw);
+				m_lookTurn.Overshoot = (std::max)(m_lookTurn.Overshoot, -m_lookTurn.Sign * error);
+				if (deltaTime > 0.0f) {
+					const float speed = std::abs(DirectX::XMScalarModAngle(bodyYaw - m_lookTurn.PreviousYaw)) / deltaTime;
+					m_lookTurn.PeakSpeed = (std::max)(m_lookTurn.PeakSpeed, speed);
+					if (m_phaseTime <= TurnEarlySeconds) {
+						m_lookTurn.EarlySpeed = (std::max)(m_lookTurn.EarlySpeed, speed);
+					}
+				}
+				m_lookTurn.PreviousYaw = bodyYaw;
+				if (m_phaseTime <= TurnHeadLeadSeconds) {
+					m_lookTurn.HeadLead = (std::max)(m_lookTurn.HeadLead, m_lookTurn.Sign * enemy.Controller->GetLookYaw());
+				}
+				if (m_lookTurn.SettleError < 0.0f && m_phaseTime >= TurnSettleCheckSeconds) {
+					m_lookTurn.SettleError = std::abs(error);
+				}
+				if (m_phaseTime >= TurnHeadReturnSeconds) {
+					const float turnSpeed = enemy.Controller->GetTurnSpeed();
+					const float head = std::abs(enemy.Controller->GetLookYaw());
+					const bool overshootOk = m_lookTurn.Overshoot <= TurnOvershootTolerance;
+					const bool speedOk = m_lookTurn.PeakSpeed <= turnSpeed * TurnSpeedTolerance;
+					const bool easeInOk = m_lookTurn.EarlySpeed < turnSpeed * TurnEarlySpeedRatio;
+					const bool leadOk = m_lookTurn.HeadLead >= TurnHeadLeadAngle;
+					const bool settleOk = m_lookTurn.SettleError >= 0.0f && m_lookTurn.SettleError <= TurnSettleTolerance;
+					const bool headOk = head <= TurnHeadReturnTolerance;
+					FinishCase(overshootOk && speedOk && easeInOk && leadOk && settleOk && headOk,
+						Format("行き先を越えた量 %.2f 度、速さの最大 %.0f 度/秒（上限 %.0f）", DirectX::XMConvertToDegrees(m_lookTurn.Overshoot),
+							DirectX::XMConvertToDegrees(m_lookTurn.PeakSpeed), DirectX::XMConvertToDegrees(turnSpeed)) +
+						Format("、回り始め %.2f 秒までの速さ %.0f 度/秒", TurnEarlySeconds, DirectX::XMConvertToDegrees(m_lookTurn.EarlySpeed)) +
+						Format("、頭の先行 %.1f 度", DirectX::XMConvertToDegrees(m_lookTurn.HeadLead)) +
+						Format("、%.1f 秒で行き先とのずれ %.2f 度", TurnSettleCheckSeconds, DirectX::XMConvertToDegrees(m_lookTurn.SettleError)) +
+						Format("、%.1f 秒で頭のずれ %.2f 度", TurnHeadReturnSeconds, DirectX::XMConvertToDegrees(head)));
 				}
 				break;
 			}
