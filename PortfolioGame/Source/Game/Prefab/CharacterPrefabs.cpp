@@ -88,6 +88,9 @@ namespace Game {
 				const char* CrouchToProne = nullptr;
 				const char* ProneToCrouch = nullptr;
 				const char* ProneToStand = nullptr;
+				// その場で足を踏み替えて左・右へ向きを変える（警備兵）。
+				const char* TurnLeft = nullptr;
+				const char* TurnRight = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -118,7 +121,19 @@ namespace Game {
 				nullptr,
 				nullptr,
 				nullptr,
-				"Assets/Characters/GasMask/Sitting Dazed.fbx" };
+				"Assets/Characters/GasMask/Sitting Dazed.fbx",
+				nullptr,
+				nullptr,
+				nullptr,
+				nullptr,
+				nullptr,
+				nullptr,
+				nullptr,
+				nullptr,
+				nullptr,
+				// Mixamo の Turn 90 Left / Right（ライフルを持ったまま、その場で 90° 回る。1秒）。
+				"Assets/Characters/GasMask/Rifle Turn Left 90.fbx",
+				"Assets/Characters/GasMask/Rifle Turn Right 90.fbx" };
 
 			// 手に持つ銃。Quaternius の Ultimate Gun Pack（CC0）から Tools/import_gun_pack.py で取り込んだモデル。
 			// モデルの向きは、銃口が+X、上が+Y、原点はグリップの中心。画像は無く、材質の色で塗られている。
@@ -193,6 +208,8 @@ namespace Game {
 				clips.CrouchToProne = LoadMotion(assets.CrouchToProne, false);
 				clips.ProneToCrouch = LoadMotion(assets.ProneToCrouch, false);
 				clips.ProneToStand = LoadMotion(assets.ProneToStand, false);
+				clips.TurnLeft = LoadMotion(assets.TurnLeft, false);
+				clips.TurnRight = LoadMotion(assets.TurnRight, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。

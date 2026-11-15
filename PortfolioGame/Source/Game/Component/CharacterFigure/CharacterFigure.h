@@ -25,6 +25,7 @@ namespace Game {
 		// プレイヤーと警備兵の見た目（企画書「見た目（初版の値）」）。骨で動かす人型のモデルに、状態に合ったモーションを再生させる。
 		// どのモーションを再生するかは、プレイヤー・警備兵の状態と、実際に動いた速さから毎フレーム決める。
 		// 歩き・走りは、モーションが自然に進む速さと実際の速さの比で再生の速さを決めるので、足が床を滑らない。
+		// 警備兵がその場で大きく向きを変える間は、足を踏み替えて回るモーションを、体が回った角度に合う位置で再生する（同じく足が滑らない）。
 		// モーションの切り替えは約0.1秒で混ぜる。Transform・Collider・カメラは変えない（見た目だけ）。
 		// 押し戻し後の位置で決めるためLateUpdateで動く。骨の位置（頭の高さ・右手）を読むので、Animatorより後に追加する
 		// （モーションの切り替えが1フレーム遅れるだけで、手に持つ物は手とずれない）。
@@ -56,6 +57,10 @@ namespace Game {
 				Clip CrouchToProne;
 				Clip ProneToCrouch;
 				Clip ProneToStand;
+				// 警備兵が、その場で左・右へ足を踏み替えて向きを変える（旋回）。腰の回りは取り込みで取り除いてある（GetRootTurn）。
+				// 無ければ、待機のまま体を回す。
+				Clip TurnLeft;
+				Clip TurnRight;
 			};
 
 			// 調整値。ここの初期値の上から、保存データ（Assets/Prefabs/Prefabs.json）の値を読み込む。
@@ -83,6 +88,9 @@ namespace Game {
 				float CoverTurnSeconds = 0.2f;
 				// 再生の速さを決める速さは、1フレームごとの揺れを均す（この秒数でほぼ追いつく）。
 				float SpeedSmoothingSeconds = 0.08f;
+				// 警備兵が、その場でこれ以上（ラジアン）向きを変える時だけ、足を踏み替えて回るモーションを再生する。
+				// 小さな向き替えは、頭と上半身の先行だけで済ませる（待機のまま体を回す）。
+				float TurnClipMinAngle = Engine::PI * 45.0f / 180.0f;
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
@@ -193,6 +201,10 @@ namespace Game {
 			const Clip& SelectBaseClip(const MotionTargets& targets, bool& outIsLocomotion, bool& outIsCoverPose) const noexcept;
 			// カバーで止まっている時の、背中を壁に付けた姿勢のモーション。無ければ空。
 			const Clip& SelectCoverClip(bool crouching, bool wallOnRight) const noexcept;
+			// 警備兵がその場で大きく向きを変えている間の、足を踏み替えて回るモーションと、その再生位置（秒）。
+			// 再生位置は時間で進めず、体（Transform）が回った角度から決める（モーションの腰の回り方を逆に引く）。
+			// 回り方が合計と違う時（90°の素材で180°回るなど）は、角度の比で合わせる。使わない時はnullptr。
+			const Clip* SelectTurnClip(const MotionTargets& targets, float& outTime) noexcept;
 			// クリップが足を滑らせずに進む速さ（ワールド単位/秒、等倍で再生した時）。進まないクリップは0。
 			float GetNaturalSpeed(const Clip& clip) const noexcept;
 			void ApplyVisibility();
@@ -267,6 +279,9 @@ namespace Game {
 			float m_coverWallShift = 0.0f;
 			// 直前のフレームで、カバー中（構えていない）だったか。カバーを出たフレームのモーションの切り替えも、カバーの秒数で混ぜる。
 			bool m_wasInCover = false;
+			// 足を踏み替えて回るモーションを再生している向き（左-1・右+1。再生していなければ0）。
+			// 回り始めに角度が大きければ始め、その向き替えが終わるまで続ける（途中で残りが減っても切り替えない）。
+			float m_turnClipSide = 0.0f;
 			// 直前のフレームでしゃがんでいたか・伏せていたかと、しゃがむ・立つ秒数で混ぜる残りの秒数。
 			bool m_wasCrouching = false;
 			bool m_wasProne = false;

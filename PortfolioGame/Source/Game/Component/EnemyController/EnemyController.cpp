@@ -31,6 +31,8 @@ namespace Game {
 			constexpr float HeadLeadSmoothSeconds = 0.12f;
 			// 向きがこれより行き先に近ければ、向き終えたとして回る速さを0にする（ラジアン）。
 			constexpr float TurnSettleAngle = 1.0e-4f;
+			// その場で向きを変えている途中とみなす、1フレームに回した角度・行き先までの残りの下限（ラジアン。約0.06°）。
+			constexpr float InPlaceTurnEpsilon = 1.0e-3f;
 			// 巡回・見て回る地点は1歩で届けば着いたとみなす。最後に知った位置は少し手前で着いたとみなす。
 			constexpr float WaypointArriveDistance = 0.0f;
 			constexpr float LostPositionArriveDistance = 20.0f;
@@ -148,6 +150,10 @@ namespace Game {
 				return;
 			}
 			m_hasStarted = true;
+			// このフレームに体を回した角度と、位置を動かしたかは、毎フレーム数え直す。
+			m_turnStepThisFrame = 0.0f;
+			m_turnRemainingThisFrame = 0.0f;
+			m_hasMovedThisFrame = false;
 
 			// 主人公や壁との押し戻しで高さがずれても、巡回路の高さへ戻す（床とは判定しないため）。
 			Engine::Vector3 position = m_transform->GetPosition();
@@ -162,6 +168,7 @@ namespace Game {
 				if (m_sleepTimer <= 0.0f) {
 					WakeUp();
 				}
+				m_inPlaceTurn = InPlaceTurn{};
 				return;
 			}
 
@@ -202,6 +209,7 @@ namespace Game {
 			if (!m_hasTurnedThisFrame) {
 				m_turnVelocity = 0.0f;
 			}
+			UpdateInPlaceTurn();
 			UpdateHead(deltaTime);
 			// このフレームのLateUpdate（EnemyVision）が、今の状態の緩急で視認係数を動かす。
 			ApplyVisibilityRates();
@@ -227,6 +235,7 @@ namespace Game {
 			m_lookYaw = 0.0f;
 			m_lookVelocity = 0.0f;
 			m_lookTarget = 0.0f;
+			m_inPlaceTurn = InPlaceTurn{};
 		}
 
 		EnemyController::AlertLevel EnemyController::GetAlertLevel() const noexcept
@@ -254,6 +263,7 @@ namespace Game {
 			if (halted) {
 				ResetHead();
 				m_turnVelocity = 0.0f;
+				m_inPlaceTurn = InPlaceTurn{};
 			}
 		}
 
@@ -369,6 +379,7 @@ namespace Game {
 			ResetProgress();
 			ResetHead();
 			m_turnVelocity = 0.0f;
+			m_inPlaceTurn = InPlaceTurn{};
 			if (m_vision) {
 				m_vision->SetBlinded(true);
 			}
@@ -397,6 +408,7 @@ namespace Game {
 			m_lastSearchReport = SearchReport{};
 			ResetHead();
 			m_turnVelocity = 0.0f;
+			m_inPlaceTurn = InPlaceTurn{};
 			ApplyVisibilityRates();
 		}
 
@@ -1084,6 +1096,7 @@ namespace Game {
 			}
 
 			const float step = speed * deltaTime;
+			m_hasMovedThisFrame = true;
 			if (distance - arriveDistance <= step) {
 				// 行き過ぎないよう、着いたとみなす距離までぴったり進める。
 				m_transform->SetPosition(position + toTarget / distance * (distance - arriveDistance));
@@ -1159,6 +1172,8 @@ namespace Game {
 			if (std::abs(remainingAfter) <= TurnSettleAngle) {
 				m_turnVelocity = 0.0f;
 			}
+			m_turnStepThisFrame += turnStep;
+			m_turnRemainingThisFrame = remainingAfter;
 			if (turnStep != 0.0f) {
 				m_transform->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(
 					DirectX::XMScalarModAngle(currentYaw + turnStep), 0.0f, 0.0f));
@@ -1179,6 +1194,29 @@ namespace Game {
 			m_transform->SetRotation(
 				Engine::Quaternion::CreateFromYawPitchRoll(YawOf(flat), 0.0f, 0.0f));
 			m_turnVelocity = 0.0f;
+			m_inPlaceTurn = InPlaceTurn{};
+		}
+
+		void EnemyController::UpdateInPlaceTurn() noexcept
+		{
+			// 歩かずに体を回したフレームだけが、その場の向き替え。行き先を向いていて回らなかった・歩いた（向きを変えながら歩き出した）フレームで終わる。
+			// 向き終えた後も、向きの計算の誤差で、ごくわずかに回し続けるフレームがある。それは回っていない扱いにする
+			// （そうしないと、向き終えた後も向き替えが続き、次の向き替えまで1回として数えてしまう）。
+			const bool isTurningInPlace = m_hasTurnedThisFrame && !m_hasMovedThisFrame &&
+				(std::abs(m_turnStepThisFrame) > InPlaceTurnEpsilon || std::abs(m_turnRemainingThisFrame) > InPlaceTurnEpsilon);
+			if (!isTurningInPlace) {
+				m_inPlaceTurn = InPlaceTurn{};
+				return;
+			}
+			// 回り始めと、行き先が反対の側へ移って回る向きが変わった時は、そこから数え直す。
+			const float total = m_inPlaceTurn.TurnedAngle + m_turnStepThisFrame + m_turnRemainingThisFrame;
+			const bool isReversed = m_inPlaceTurn.IsTurning && total * m_inPlaceTurn.TotalAngle < 0.0f;
+			if (!m_inPlaceTurn.IsTurning || isReversed) {
+				m_inPlaceTurn.IsTurning = true;
+				m_inPlaceTurn.TurnedAngle = 0.0f;
+			}
+			m_inPlaceTurn.TurnedAngle += m_turnStepThisFrame;
+			m_inPlaceTurn.TotalAngle = m_inPlaceTurn.TurnedAngle + m_turnRemainingThisFrame;
 		}
 
 		float EnemyController::GetYaw() const noexcept

@@ -232,7 +232,12 @@ namespace Game {
 			bool isCoverPose = false;
 			// 伏せる・起きる途中は、その移り変わりのモーションを、操作側が決めた秒数で再生し終えるよう、速さを合わせて1回だけ再生する。
 			const bool isTransition = targets.TransitionClip && *targets.TransitionClip && targets.TransitionSeconds > 0.0f;
-			const Clip& baseClip = isTransition ? *targets.TransitionClip : SelectBaseClip(targets, isLocomotion, isCoverPose);
+			// 警備兵がその場で大きく向きを変えている間は、足を踏み替えて回るモーションを、体が回った角度に合う位置で見せる。
+			float turnClipTime = 0.0f;
+			const Clip* turnClip = isTransition ? nullptr : SelectTurnClip(targets, turnClipTime);
+			const Clip& baseClip = isTransition ? *targets.TransitionClip
+				: turnClip ? *turnClip
+				: SelectBaseClip(targets, isLocomotion, isCoverPose);
 			Animator::PlayOptions options;
 			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
 			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
@@ -262,6 +267,11 @@ namespace Game {
 				options.Speed = baseClip->GetDuration() / targets.TransitionSeconds;
 				options.Restart = targets.TransitionKind != m_lastTransitionKind;
 			}
+			if (turnClip) {
+				// 再生位置は、下で体の回った角度から決める（時間では進めない）。
+				options.Loop = false;
+				options.Speed = 0.0f;
+			}
 			m_lastTransitionKind = targets.TransitionKind;
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
 			if (naturalSpeed > 0.0f) {
@@ -275,6 +285,9 @@ namespace Game {
 				m_motionGroundSpeed = 0.0f;
 			}
 			m_animator->Play(baseClip, options);
+			if (turnClip) {
+				m_animator->SetTime(turnClipTime);
+			}
 
 			// しゃがんでいる間（高い壁で腰を落としている間も）は、ライフルを持つ腕を素手の腕で上書きする。
 			// 背中を壁に付けた姿勢・眠りは、そのモーションの腕のまま。構えは、この上に上半身ごと重なる。
@@ -300,6 +313,11 @@ namespace Game {
 			// 伏せた体を前後の壁に収めるずらし量は、一定の速さで追う（壁際で伏せる・向きを変える時に、体が飛ばないように）。
 			m_proneShift = Approach(m_proneShift, m_player ? m_player->GetProneBodyShift() : 0.0f, deltaTime * ProneShiftSpeed);
 			ApplyBlendState();
+			// 足を踏み替えて回る間は、このフレームの体の向きに合う姿勢を、すぐ作り直す（Animatorはこれより先に動いたので、
+			// そのままでは1フレーム前の角度の姿勢が見え、その1フレームぶん足が床の上で回る）。
+			if (turnClip) {
+				m_animator->Evaluate();
+			}
 
 			// 眠っている間は体を暗くする（企画書「見た目（初版の値）」）。
 			if (targets.IsSleeping != m_isSleeping) {
@@ -487,6 +505,32 @@ namespace Game {
 				return wallOnRight ? m_clips.CoverCrouchRight : m_clips.CoverCrouchLeft;
 			}
 			return wallOnRight ? m_clips.CoverStandRight : m_clips.CoverStandLeft;
+		}
+
+		const CharacterFigure::Clip* CharacterFigure::SelectTurnClip(const MotionTargets& targets, float& outTime) noexcept
+		{
+			outTime = 0.0f;
+			const EnemyController::InPlaceTurn turn =
+				m_enemy ? m_enemy->GetInPlaceTurn() : EnemyController::InPlaceTurn{};
+			const float side = turn.TotalAngle < 0.0f ? -1.0f : 1.0f;
+			const Clip& clip = side < 0.0f ? m_clips.TurnLeft : m_clips.TurnRight;
+			// その場で回っていない（歩いている・眠っている・回り終えた）か、その向きのモーションが無い・回らないモーションなら使わない。
+			if (!turn.IsTurning || targets.IsMoving || targets.IsSleeping || !clip || clip->GetRootTurn() * side <= 0.0f) {
+				m_turnClipSide = 0.0f;
+				return nullptr;
+			}
+			// 回り始めに、合計の角度が大きい時だけ始める。始めたら、その向き替えが終わるまで続ける。
+			if (m_turnClipSide != side) {
+				if (std::abs(turn.TotalAngle) < m_tuning.TurnClipMinAngle) {
+					m_turnClipSide = 0.0f;
+					return nullptr;
+				}
+				m_turnClipSide = side;
+			}
+			// 体が回った割合だけ、モーションの腰も回った所を再生する。
+			const float ratio = std::abs(turn.TotalAngle) > 0.0f ? std::clamp(turn.TurnedAngle / turn.TotalAngle, 0.0f, 1.0f) : 1.0f;
+			outTime = clip->FindTimeAtRootTurn(clip->GetRootTurn() * ratio);
+			return &clip;
 		}
 
 		const CharacterFigure::Clip& CharacterFigure::SelectBaseClip(
@@ -777,6 +821,10 @@ namespace Game {
 			}
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
+			// その場で向きを変えるモーションを持つ人型（警備兵）だけ出す。
+			if (m_clips.TurnLeft || m_clips.TurnRight) {
+				visitor.Angle("turnClipMinAngle", "足を踏み替えて回る最小の角度", m_tuning.TurnClipMinAngle, 0.0f, 180.0f);
+			}
 			// 銃を持つ人型だけ、持ち方を出す（プレイヤーは麻酔銃、警備兵はライフル）。
 			if (m_weapon && visitor.BeginGroup("銃の持ち方")) {
 				visitor.Vec3("weaponOffset", "右手からの位置", m_tuning.WeaponOffset, { -40.0f, 40.0f, "%.1f" });

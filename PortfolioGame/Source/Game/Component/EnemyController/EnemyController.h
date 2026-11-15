@@ -84,6 +84,15 @@ namespace Game {
 			// その場で見回している途中か（体を止めて、頭と上半身で左右を見ている）。
 			bool IsLookingAround() const noexcept { return m_isLooking; }
 
+			// 歩かずに、その場で体（Transform）の向きを変えている様子。角度はラジアンで、+Xの側へ回ると正（頭の向きと同じ）。
+			// 見た目（CharacterFigure）が、足を踏み替えて回るモーションの再生位置を、体が回った角度に合わせるのに使う。
+			struct InPlaceTurn {
+				bool IsTurning = false;		// その場で回っている途中か（回り終えたフレームまで）。歩き出した・止まった・回らなかったフレームはfalse
+				float TotalAngle = 0.0f;	// この向き替えで合計どれだけ回るか（回った角度 ＋ 行き先までの残り）。符号が回る向き
+				float TurnedAngle = 0.0f;	// 回り始めてから、ここまでに回った角度（TotalAngleと同じ符号）
+			};
+			const InPlaceTurn& GetInPlaceTurn() const noexcept { return m_inPlaceTurn; }
+
 			// 巡回・捜索で歩く速さと、戦闘態勢・追跡で走る速さ（units/s）。
 			void SetPatrolSpeed(float speed) noexcept;
 			float GetPatrolSpeed() const noexcept { return m_patrolSpeed; }
@@ -233,6 +242,8 @@ namespace Game {
 			bool TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept;
 			void FaceDirectionImmediately(const Engine::Vector3& direction) noexcept;
 			float GetYaw() const noexcept;
+			// このフレームに、歩かずに体を回したかから、その場の向き替えの様子（m_inPlaceTurn）を進める。Updateの終わりに呼ぶ。
+			void UpdateInPlaceTurn() noexcept;
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			EnemyVision* m_vision = nullptr;						// 同じGameObjectが所有する。
@@ -251,6 +262,11 @@ namespace Game {
 			// 体が回っている速さ（ラジアン/秒。+Xの側へ回ると正）と、このフレームに向きを変えたか（変えなかったフレームは止まっているので0に戻す）。
 			float m_turnVelocity = 0.0f;
 			bool m_hasTurnedThisFrame = false;
+			// このフレームに体を回した角度と、行き先までの残り（TurnTowardsが書く）。このフレームに位置を動かしたか（MoveTowardsが書く）。
+			float m_turnStepThisFrame = 0.0f;
+			float m_turnRemainingThisFrame = 0.0f;
+			bool m_hasMovedThisFrame = false;
+			InPlaceTurn m_inPlaceTurn;
 			float m_waitSeconds = 1.0f;
 			float m_chaseStopDistance = 35.0f;
 			float m_searchRadius = 150.0f;
