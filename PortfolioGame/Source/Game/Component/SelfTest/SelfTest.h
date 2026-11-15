@@ -131,6 +131,7 @@ namespace Game {
 				EnemyRediscover,	// 追跡の間に見つけると、発見の反応を挟まずに100の戦闘態勢へ戻ることを確かめる。
 				EnemyLookAround,	// 見回しの間は体の向きが変わらず、頭を向けた側の物が見え（反対側は見えず）、見た目の銃も同じ側へ回ることを確かめる。
 				EnemyTurnSettle,	// 向きを変える時は緩やかに回り始め、頭が先に行き先を向き、速さの上限を超えず、行き過ぎずに行き先で止まることを確かめる。
+				EnemyTurnFeet,		// その場で90°向きを変える間は足を踏み替えて回るモーションを再生し、床に着いている足の向きと位置が変わらない（滑らない）ことを確かめる。
 				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
 								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
 			MotionBlocked,	// 壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まることを確かめる。
@@ -263,6 +264,19 @@ namespace Game {
 				float SettleError = -1.0f;		// 向き終えたかを見る時の、行き先とのずれ（まだ見ていなければ負）
 			};
 			LookTurnRecord m_lookTurn;
+			// その場で向きを変える間の足の記録（項目の始めに空にする）。添字の[0]は左足、[1]は右足。
+			// 回り始めからの秒数・床からの高さ・向き（つま先の方。+Zを0、+Xの側へ正）・位置を、旋回のモーションへ混ぜ終えた後のフレームごとに残す。
+			struct FootSample {
+				float Time = 0.0f;
+				float Height = 0.0f;
+				float Yaw = 0.0f;
+				Engine::Vector3 Position = Engine::Vector3::Zero;
+			};
+			std::vector<FootSample> m_footSamples[2];
+			float m_turnStartYaw = 0.0f;		// その場で回り始めた時の体の向き
+			float m_turnElapsed = -1.0f;		// その場で回り始めてからの秒数（まだ回り始めていなければ負）
+			int m_turnClipFrames = 0;			// 測ったフレームのうち、旋回のモーションを再生していたフレームの数
+			int m_turnMeasuredFrames = 0;
 			int m_failedCount = 0;
 		};
 	} // namespace Component

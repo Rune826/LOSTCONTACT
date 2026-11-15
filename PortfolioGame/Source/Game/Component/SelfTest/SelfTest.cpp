@@ -22,7 +22,10 @@
 #include "../StageResultOverlay/StageResultOverlay.h"
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
+#include "../../../Engine/Component/Animator/Animator.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
+#include "../../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
+#include "../../../Engine/Resource/Animation/AnimationClipResource.h"
 #include "../../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../../Engine/Renderer/Renderer.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
@@ -303,6 +306,23 @@ namespace Game {
 			constexpr float TurnSettleTolerance = Engine::PI * 1.0f / 180.0f;
 			constexpr float TurnHeadReturnSeconds = 1.4f;
 			constexpr float TurnHeadReturnTolerance = Engine::PI * 3.0f / 180.0f;
+			// 足を踏み替えて回る項目。起きた時に向く点（体の正面から+Xの側へ90°）。回り始めてからこの秒数（旋回のモーションへ混ぜる約0.1秒）の後から測る。
+			constexpr float TurnFeetTargetAngle = Engine::PI * 0.5f;
+			constexpr float TurnFeetBlendSkipSeconds = 0.15f;
+			// 足が床に着いているとみなす、その足の一番低い高さからの差（ワールド単位。踏み出す足は約1上がる）と、
+			// 着いてから測り始めるまでの秒数（モーションの足は、床の高さまで下りた後も、平らに着くまで少しひねる。その間は数えない）。
+			constexpr float TurnFeetGroundTolerance = 0.05f;
+			constexpr float TurnFeetSettleSeconds = 0.05f;
+			// 床に着いている間に、足の向き・位置が変わってよい上限（待機のまま体を回すと、向きは体と一緒に約90°変わる）。
+			constexpr float TurnFeetYawTolerance = Engine::PI * 3.0f / 180.0f;
+			constexpr float TurnFeetSlideTolerance = 0.5f;
+			// 回り終えたとみなす、行き先までの角度の下限（90°から少し手前まで）と、回り終えるまで待つ上限。
+			constexpr float TurnFeetMinTurned = Engine::PI * 85.0f / 180.0f;
+			constexpr float TurnFeetTimeout = 3.0f;
+			// 床に着いている足を数えるのに要る、1つの足あたりのフレーム数の下限。
+			constexpr int TurnFeetMinGroundFrames = 3;
+			constexpr const char* FootBoneNames[2] = { "mixamorig:LeftFoot", "mixamorig:RightFoot" };
+			constexpr const char* ToeBoneNames[2] = { "mixamorig:LeftToeBase", "mixamorig:RightToeBase" };
 
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
@@ -892,6 +912,15 @@ namespace Game {
 				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward + TurnTargetAngle) * TurnTargetDistance;
 				m_targets.Enemies[EnemyB].Controller->Sleep(TurnWakeSleepSeconds, m_noisePosition);
 			} });
+			// その場の向き替え（企画書「見た目（初版の値）」）。鬼Bを北向きに置いてすぐ起こし、真横（右へ90°）の撃たれた位置の方を向かせる。
+			m_cases.push_back({ "その場で90°向きを変える間は足を踏み替えて回り、床に着いた足が滑らない", CaseKind::EnemyTurnFeet, [this]() {
+				PlaceEnemy(EnemyB, LookWatcherPosition, FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(LookPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward + TurnFeetTargetAngle) * TurnTargetDistance;
+				m_targets.Enemies[EnemyB].Controller->Sleep(TurnWakeSleepSeconds, m_noisePosition);
+			} });
 			// 鬼Bを動かして主人公を見つけさせ、戦闘態勢になったら北へ2秒走る。
 			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
@@ -974,6 +1003,13 @@ namespace Game {
 			m_enemyMarkTime = 0.0f;
 			m_enemyMinimumVisibility = 1.0e9f;
 			m_lookTurn = LookTurnRecord{};
+			for (std::vector<FootSample>& samples : m_footSamples) {
+				samples.clear();
+			}
+			m_turnStartYaw = 0.0f;
+			m_turnElapsed = -1.0f;
+			m_turnClipFrames = 0;
+			m_turnMeasuredFrames = 0;
 			for (float& duration : m_enemyDurations) {
 				duration = 0.0f;
 			}
@@ -3241,6 +3277,115 @@ namespace Game {
 						Format("、頭の先行 %.1f 度", DirectX::XMConvertToDegrees(m_lookTurn.HeadLead)) +
 						Format("、%.1f 秒で行き先とのずれ %.2f 度", TurnSettleCheckSeconds, DirectX::XMConvertToDegrees(m_lookTurn.SettleError)) +
 						Format("、%.1f 秒で頭のずれ %.2f 度", TurnHeadReturnSeconds, DirectX::XMConvertToDegrees(head)));
+				}
+				break;
+			}
+			case CaseKind::EnemyTurnFeet: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				Engine::GameObject* guardObject = enemy.Body->GetOwner();
+				const auto* animator = guardObject ? guardObject->GetComponent<Engine::Component::Animator>() : nullptr;
+				const auto* renderer = guardObject ? guardObject->GetComponent<Engine::Component::SkinnedModelRenderer>() : nullptr;
+				if (!animator || !renderer) {
+					FinishCase(false, "鬼Bに見た目（Animator・SkinnedModelRenderer）が無い");
+					break;
+				}
+				const float bodyYaw = BodyYaw(*enemy.Body);
+				const EnemyController::InPlaceTurn& turn = enemy.Controller->GetInPlaceTurn();
+				if (m_turnElapsed < 0.0f) {
+					// 段階0: 起きて、その場で回り始めるのを待つ。
+					if (turn.IsTurning) {
+						m_turnElapsed = 0.0f;
+						m_turnStartYaw = bodyYaw - turn.TurnedAngle;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても、その場で回り始めない", m_caseTime));
+					}
+					break;
+				}
+				const float turned = std::abs(DirectX::XMScalarModAngle(bodyYaw - m_turnStartYaw));
+				if (!turn.IsTurning || m_turnElapsed >= TurnFeetTimeout) {
+					// 回り終えた。左右の足それぞれで、床に着いていた間（一番低い高さに近い間。着いて落ち着くまでは除く）の、向きと位置の変わりの最大を見る。
+					float maxYawDrift = 0.0f;
+					float maxSlide = 0.0f;
+					int groundFrames[2] = {};
+					for (int foot = 0; foot < 2; ++foot) {
+						const std::vector<FootSample>& samples = m_footSamples[foot];
+						if (samples.empty()) {
+							continue;
+						}
+						float lowest = samples.front().Height;
+						for (const FootSample& sample : samples) {
+							lowest = (std::min)(lowest, sample.Height);
+						}
+						// 床に着いている間ずつ、着いて落ち着いた最初のフレームからの変わりを測る（踏み替えて着き直した後は、そこから測り直す）。
+						bool isGrounded = false;
+						bool hasBase = false;
+						float landedTime = 0.0f;
+						FootSample groundStart;
+						for (const FootSample& sample : samples) {
+							if (sample.Height > lowest + TurnFeetGroundTolerance) {
+								isGrounded = false;
+								hasBase = false;
+								continue;
+							}
+							if (!isGrounded) {
+								isGrounded = true;
+								landedTime = sample.Time;
+							}
+							if (sample.Time - landedTime < TurnFeetSettleSeconds) {
+								continue;
+							}
+							++groundFrames[foot];
+							if (!hasBase) {
+								hasBase = true;
+								groundStart = sample;
+								continue;
+							}
+							maxYawDrift = (std::max)(maxYawDrift, std::abs(DirectX::XMScalarModAngle(sample.Yaw - groundStart.Yaw)));
+							maxSlide = (std::max)(maxSlide, HorizontalDistance(sample.Position, groundStart.Position));
+						}
+					}
+					const bool turnedOk = turned >= TurnFeetMinTurned && turn.IsTurning == false;
+					const bool clipOk = m_turnMeasuredFrames > 0 && m_turnClipFrames == m_turnMeasuredFrames;
+					const bool groundOk = groundFrames[0] >= TurnFeetMinGroundFrames && groundFrames[1] >= TurnFeetMinGroundFrames;
+					const bool feetOk = maxYawDrift <= TurnFeetYawTolerance && maxSlide <= TurnFeetSlideTolerance;
+					FinishCase(turnedOk && clipOk && groundOk && feetOk,
+						Format("%.2f 秒で %.1f 度回り、旋回のモーションを %.0f", m_turnElapsed, DirectX::XMConvertToDegrees(turned), m_turnClipFrames) +
+						Format("/%.0f フレーム再生。床に着いていたフレーム 左足 %.0f・右足 %.0f", m_turnMeasuredFrames, groundFrames[0], groundFrames[1]) +
+						Format("、着いている足の向きの変わり 最大 %.2f 度（上限 %.0f 度）", DirectX::XMConvertToDegrees(maxYawDrift),
+							DirectX::XMConvertToDegrees(TurnFeetYawTolerance)) +
+						Format("・位置の変わり 最大 %.2f（上限 %.1f）", maxSlide, TurnFeetSlideTolerance));
+					break;
+				}
+				// 段階1: 回っている間、旋回のモーションへ混ぜ終えた後のフレームごとに、左右の足の高さ・向き・位置を残す。
+				m_turnElapsed += deltaTime;
+				if (m_turnElapsed < TurnFeetBlendSkipSeconds) {
+					break;
+				}
+				++m_turnMeasuredFrames;
+				const auto& clip = animator->GetClip(0);
+				if (clip && clip->GetRootTurn() != 0.0f) {
+					++m_turnClipFrames;
+				}
+				// 骨の行列（モデルの座標）→ 見た目だけの追加行列 → Transform、の順に掛けるとワールドの座標になる。
+				const Engine::Matrix4x4 toWorld = renderer->GetModelOffset() * enemy.Body->GetMatrix();
+				const int footBones[2] = { animator->FindBone(FootBoneNames[0]), animator->FindBone(FootBoneNames[1]) };
+				const int toeBones[2] = { animator->FindBone(ToeBoneNames[0]), animator->FindBone(ToeBoneNames[1]) };
+				if (footBones[0] < 0 || footBones[1] < 0 || toeBones[0] < 0 || toeBones[1] < 0) {
+					FinishCase(false, "鬼Bのモデルに、足・つま先の骨が無い");
+					break;
+				}
+				for (int foot = 0; foot < 2; ++foot) {
+					const int footBone = footBones[foot];
+					const int toeBone = toeBones[foot];
+					const Engine::Vector3 ankle = Engine::Vector3::Transform(animator->GetBoneModelMatrix(footBone).Translation(), toWorld);
+					const Engine::Vector3 toe = Engine::Vector3::Transform(animator->GetBoneModelMatrix(toeBone).Translation(), toWorld);
+					FootSample sample;
+					sample.Time = m_turnElapsed;
+					sample.Height = ankle.y - enemy.Body->GetPosition().y;
+					sample.Yaw = std::atan2(toe.x - ankle.x, toe.z - ankle.z);
+					sample.Position = ankle;
+					m_footSamples[foot].push_back(sample);
 				}
 				break;
 			}
