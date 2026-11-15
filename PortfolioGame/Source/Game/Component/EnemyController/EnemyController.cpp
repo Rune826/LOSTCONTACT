@@ -341,12 +341,49 @@ namespace Game {
 			}
 		}
 
-		void EnemyController::AddAlly(const EnemyController* ally)
+		void EnemyController::AddAlly(EnemyController* ally)
 		{
 			if (ally && ally != this) {
 				m_allies.push_back(ally);
 				m_noticedSleepCounts.push_back(ally->GetSleepCount());
 			}
+		}
+
+		void EnemyController::SetAlertRadius(float radius) noexcept
+		{
+			if (IsFiniteNonNegative(radius)) {
+				m_alertRadius = radius;
+			}
+		}
+
+		void EnemyController::ReceiveAlert(const Engine::Vector3& knownPosition) noexcept
+		{
+			if (!m_transform || !m_vision || m_isHalted ||
+				m_state == State::Sleep || m_state == State::Discovered) {
+				return;
+			}
+			m_knownPosition = knownPosition;
+			m_hasKnownPosition = true;
+			// 伝えられた側からは、さらに伝えない。
+			EnterCombat(false);
+			ApplyVisibilityRates();
+		}
+
+		bool EnemyController::IsSharingSight() const noexcept
+		{
+			return (m_state == State::Combat || m_state == State::Pursuit) &&
+				m_vision && m_vision->CanSeeTarget() && m_vision->HasLastSeenPosition();
+		}
+
+		bool EnemyController::FindAllySighting(Engine::Vector3& outPosition) const noexcept
+		{
+			for (const EnemyController* ally : m_allies) {
+				if (ally && ally->IsSharingSight()) {
+					outPosition = ally->m_vision->GetLastSeenPosition();
+					return true;
+				}
+			}
+			return false;
 		}
 
 		Engine::Vector3 EnemyController::GetPosition() const noexcept
@@ -421,6 +458,8 @@ namespace Game {
 		{
 			const float visibility = m_vision->GetVisibility();
 			const bool isSeeing = SyncKnownPositionFromSight();
+			// 自分か、戦闘扱いの仲間に見えているか（戦闘態勢の間だけ使う）。
+			bool isKnown = isSeeing;
 			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前の主人公を優先する。
 			Engine::Vector3 noticedPosition;
 			switch (m_state) {
@@ -470,12 +509,21 @@ namespace Game {
 				// 反応が終わると、UpdateDiscoveredが戦闘態勢へ移す。
 				break;
 			case State::Combat:
-				if (isSeeing) {
-					// 見えている間は100のまま。見失ってからの時間も数え直す。
+				// 自分には見えていなくても、戦闘扱いの仲間が見えていれば、その位置を知る。
+				if (!isSeeing && FindAllySighting(noticedPosition)) {
+					m_knownPosition = noticedPosition;
+					m_hasKnownPosition = true;
+					isKnown = true;
+				}
+				if (isKnown) {
+					// 誰かに見えている間は100のまま。見失ってからの時間も数え直す。
 					m_vision->SetVisibility(EnemyVision::MaxVisibility);
 					m_lostTimer = 0.0f;
-					m_hasArrived = false;
-					m_isLooking = false;
+					// 知った位置から離れていれば向かい直す。もう着いているなら、その場で見回して自分の目でも探す。
+					if (isSeeing || HorizontalDistance(m_transform->GetPosition(), m_knownPosition) > LostPositionArriveDistance) {
+						m_hasArrived = false;
+						m_isLooking = false;
+					}
 				}
 				else if (visibility < m_pursuitThreshold) {
 					EnterPursuit();
@@ -483,8 +531,14 @@ namespace Game {
 				break;
 			case State::Pursuit:
 				if (isSeeing) {
-					// 戦闘扱いの間に見つけたら、反応なしで戦闘態勢へ戻る。
-					EnterCombat();
+					// 戦闘扱いの間に見つけたら、反応なしで戦闘態勢へ戻り、周りへも伝える。
+					EnterCombat(true);
+				}
+				else if (FindAllySighting(noticedPosition)) {
+					// 仲間が見つけた。その位置を知って戦闘態勢へ戻る（自分からは伝えない）。
+					m_knownPosition = noticedPosition;
+					m_hasKnownPosition = true;
+					EnterCombat(false);
 				}
 				else if (visibility < m_combatEndThreshold) {
 					EnterSearchAfterCombat();
@@ -627,7 +681,8 @@ namespace Game {
 			}
 			m_reactTimer += deltaTime;
 			if (m_reactTimer >= m_discoverReactSeconds) {
-				EnterCombat();
+				// 反応が終わった。戦闘態勢になり、周りへ伝える。
+				EnterCombat(true);
 			}
 		}
 
@@ -800,7 +855,7 @@ namespace Game {
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
 		}
 
-		void EnemyController::EnterCombat() noexcept
+		void EnemyController::EnterCombat(bool alertAllies) noexcept
 		{
 			m_state = State::Combat;
 			m_lostTimer = 0.0f;
@@ -811,6 +866,16 @@ namespace Game {
 			m_searchPoints.clear();
 			ResetProgress();
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
+			if (!alertAllies || !m_hasKnownPosition) {
+				return;
+			}
+			// 半径内の仲間へ、知っている位置ごと伝える。眠っている仲間・止められている仲間は、受け取っても変わらない。
+			const Engine::Vector3 position = m_transform->GetPosition();
+			for (EnemyController* ally : m_allies) {
+				if (ally && HorizontalDistance(ally->GetPosition(), position) <= m_alertRadius) {
+					ally->ReceiveAlert(m_knownPosition);
+				}
+			}
 		}
 
 		void EnemyController::EnterPursuit() noexcept
@@ -1008,6 +1073,7 @@ namespace Game {
 			ReflectFloat(visitor, "searchVisibility", "捜索に入った時に引き上げる視認係数", m_searchVisibility, { 0.0f, 100.0f, "%.0f" }, [this](float value) { SetSearchVisibility(value); });
 			ReflectFloat(visitor, "discoverReactSeconds", "発見で反応する秒数", m_discoverReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetDiscoverReactSeconds(value); });
 			ReflectFloat(visitor, "combatHoldSeconds", "見失っても100のままの秒数", m_combatHoldSeconds, { 0.0f, 30.0f, "%.1f" }, [this](float value) { SetCombatHoldSeconds(value); });
+			ReflectFloat(visitor, "alertRadius", "戦闘態勢を仲間へ伝える半径", m_alertRadius, { 0.0f, 3000.0f, "%.0f" }, [this](float value) { SetAlertRadius(value); });
 
 			// 状態ごとの緩急。上がる倍率と、見えていない間に1秒で下がる量。
 			visitor.Float("cautionRiseMultiplier", "上がる倍率（巡回・警戒）", m_cautionRiseMultiplier, { 0.0f, 5.0f, "%.2f" });

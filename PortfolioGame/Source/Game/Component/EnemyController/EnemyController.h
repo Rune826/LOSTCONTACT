@@ -24,6 +24,7 @@ namespace Game {
 		// 見失うと視認係数が下がり、最後に知った位置の周りを探す（追跡）。さらに下がると戦闘扱いを解いて、捜索→警戒→巡回の順に戻る。
 		// 視認係数の上がる倍率と下がる速さは状態ごとに違い、毎フレームEnemyVisionへ渡す。
 		// 巡回・警戒・捜索中に物音（NoiseManager）や眠っている仲間に気づくと、その地点を捜索しに行く。
+		// 自分の目で見て戦闘態勢になった時は、周りの仲間へ伝えて戦闘態勢にする。戦闘扱いの誰かが見えている間は、戦闘扱いの全員が今の位置を知る。
 		// 麻酔銃が当たると、その場で眠って何も見ず・聞かず、起きると撃たれた位置の方を向いて警戒から再開する。
 		// 移動はTransformへ直接書き、壁との押し戻しはColliderManagerに任せる（経路探索はしない）。
 		class EnemyController final : public Engine::Component::Component {
@@ -122,8 +123,20 @@ namespace Game {
 			void ResetState() noexcept;
 			// 起きた時の視認係数（0～100）。
 			void SetWakeVisibility(float level) noexcept;
-			// 眠っているのに気づける仲間の鬼。Sceneが所有し、このComponentより長く生存させる。
-			void AddAlly(const EnemyController* ally);
+			// 仲間の鬼。眠っているのに気づく相手で、戦闘態勢を伝え、見えている位置を共有する相手でもある。
+			// Sceneが所有し、このComponentより長く生存させる。
+			void AddAlly(EnemyController* ally);
+			// 自分の目で見て戦闘態勢になった時に、この水平距離以内の起きている仲間へ伝える。
+			void SetAlertRadius(float radius) noexcept;
+			float GetAlertRadius() const noexcept { return m_alertRadius; }
+			// 仲間から戦闘態勢を伝えられた時に呼ばれる。反応なしで戦闘態勢になり、knownPositionへ走る。
+			// 眠っている間・止められている間・自分の発見の反応中は変わらない。伝えられた側からは、さらに伝えない。
+			void ReceiveAlert(const Engine::Vector3& knownPosition) noexcept;
+			// 戦闘態勢・追跡の間に、自分の目で主人公が見えているか。仲間が位置を共有するために読む。
+			bool IsSharingSight() const noexcept;
+			// 最後に知った主人公の位置。HasKnownPositionがfalseの間は使わない。
+			bool HasKnownPosition() const noexcept { return m_hasKnownPosition; }
+			const Engine::Vector3& GetKnownPosition() const noexcept { return m_knownPosition; }
 			// 足元の位置。Transformがなければ原点。
 			Engine::Vector3 GetPosition() const noexcept;
 			// 巡回で地点に着いた回数と、壁に阻まれて次の地点へ移った回数。巡回路がステージと合っているかの検査に使う。
@@ -176,7 +189,10 @@ namespace Game {
 			// 捜索の途中で行き先を変える。立ち止まり直しはしない。
 			void RetargetSearch(const Engine::Vector3& target) noexcept;
 			void EnterDiscovered() noexcept;
-			void EnterCombat() noexcept;
+			// alertAlliesなら、周りの仲間へ伝える（自分の目で見て戦闘態勢になった時）。
+			void EnterCombat(bool alertAllies) noexcept;
+			// 見えている仲間（戦闘扱い）がいれば、その仲間が見ている位置を返す。
+			bool FindAllySighting(Engine::Vector3& outPosition) const noexcept;
 			void EnterPursuit() noexcept;
 			// 追跡から、戦闘扱いを解いた捜索へ移る。見て回っている途中なら、そのまま続ける。
 			void EnterSearchAfterCombat() noexcept;
@@ -227,6 +243,8 @@ namespace Game {
 			float m_searchVisibility = 40.0f;
 			float m_discoverReactSeconds = 0.7f;
 			float m_combatHoldSeconds = 3.0f;
+			// 企画書「警備兵の連携」。
+			float m_alertRadius = 600.0f;
 			// 状態ごとの緩急（企画書「視認係数の上がり方と下がり方（初版の値）」）。上がる倍率と、見えていない間に1秒で下がる量。
 			float m_cautionRiseMultiplier = 1.0f;
 			float m_searchRiseMultiplier = 1.0f;
@@ -242,7 +260,7 @@ namespace Game {
 			std::uint32_t m_sleepCount = 0;
 			Engine::Vector3 m_wakeLookPosition = Engine::Vector3::Zero;
 			// 仲間の鬼（非所有）と、それぞれの何回目の眠りに気づいたか（m_alliesと同じ並び）。
-			std::vector<const EnemyController*> m_allies;
+			std::vector<EnemyController*> m_allies;
 			std::vector<std::uint32_t> m_noticedSleepCounts;
 
 			// 最後に知った主人公の位置（見えた位置・音の地点・眠った仲間のそば）。警戒で向く先と、捜索・戦闘態勢・追跡の行き先。
