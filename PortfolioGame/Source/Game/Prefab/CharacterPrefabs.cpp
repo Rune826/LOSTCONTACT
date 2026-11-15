@@ -35,7 +35,7 @@ namespace Game {
 
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
-			// 気づきゲージは頭の少し上に出す。
+			// 頭上の印（捜索の「？」・発見の「！」・眠りの「Zz」）は頭の少し上に出す。
 			constexpr float EnemyGaugeHeight = PlayerHeight + 20.0f;
 
 			// 企画書「カバー（初版の値）」。体の表面から12以内の壁へ、壁へ向かう向きから35°以内で0.2秒押し続けると入る。横移動は毎秒40。
@@ -311,7 +311,7 @@ namespace Game {
 				{ CollisionLayer::Player, CollisionLayer::Wall }));
 			collider->SetStatic(false);
 
-			// EnemyControllerとEnemyAwarenessHudがInitでEnemyVisionを参照するため、視界を先に追加する。
+			// EnemyControllerがInitでEnemyVisionを参照するため、視界を先に追加する。
 			auto* vision = enemy->AddComponent<Game::Component::EnemyVision>(player);
 			vision->SetEyeHeight(EnemyEyeHeight);
 			// 頭は背丈の少し下、胴は背丈の半分へ視線を通す。しゃがむと両方が低くなる。
