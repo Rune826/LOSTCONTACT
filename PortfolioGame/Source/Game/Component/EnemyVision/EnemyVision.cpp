@@ -98,6 +98,14 @@ namespace Game {
 			m_visibility = 0.0f;
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
+			m_lookYaw = 0.0f;
+		}
+
+		void EnemyVision::SetLookYaw(float radians) noexcept
+		{
+			if (std::isfinite(radians)) {
+				m_lookYaw = radians;
+			}
 		}
 
 		bool EnemyVision::CanSeeTargetNow()
@@ -383,17 +391,16 @@ namespace Game {
 
 		Engine::Vector3 EnemyVision::GetForward() const noexcept
 		{
-			if (!m_transform) {
-				return Engine::Vector3::UnitZ;
+			// 体（Transform）の向きへ、頭の向きのずれを足した向き。
+			float yaw = m_lookYaw;
+			if (m_transform) {
+				const Engine::Vector3 forward = Engine::Vector3::Transform(
+					Engine::Vector3::UnitZ, m_transform->GetRotation());
+				if (forward.x * forward.x + forward.z * forward.z > DirectionEpsilon) {
+					yaw += std::atan2(forward.x, forward.z);
+				}
 			}
-			Engine::Vector3 forward = Engine::Vector3::Transform(
-				Engine::Vector3::UnitZ, m_transform->GetRotation());
-			forward.y = 0.0f;
-			if (forward.LengthSquared() <= DirectionEpsilon) {
-				return Engine::Vector3::UnitZ;
-			}
-			forward.Normalize();
-			return forward;
+			return Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
 		}
 
 		void EnemyVision::OnDrawGizmos()

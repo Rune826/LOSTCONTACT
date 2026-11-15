@@ -35,6 +35,12 @@ namespace Game {
 			constexpr const char* RightShoulderBone = "mixamorig:RightShoulder";
 			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";
 			constexpr const char* RightFootBone = "mixamorig:RightFoot";
+			// 警備兵の頭の向きを回す骨と、それぞれが受け持つ割合（根の側から順。背骨で4割、首と頭で6割。合わせて1）。
+			constexpr const char* LookBoneNames[] = {
+				"mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2", "mixamorig:Neck", "mixamorig:Head" };
+			constexpr float LookBoneShares[] = { 0.10f, 0.15f, 0.15f, 0.25f, 0.35f };
+			// これより小さい頭の向きは回さない（ラジアン）。
+			constexpr float LookYawEpsilon = 1.0e-4f;
 			// 歩きの足の運びを測る時に、1周を何か所で見るか。
 			constexpr int StridePhaseSamples = 64;
 
@@ -106,6 +112,11 @@ namespace Game {
 			m_leftArmBone = m_animator->FindBone(LeftArmBone);
 			m_leftForeArmBone = m_animator->FindBone(LeftForeArmBone);
 			m_leftHandBone = m_animator->FindBone(LeftHandBone);
+			static_assert(sizeof(LookBoneNames) / sizeof(LookBoneNames[0]) == LookBoneCount, "骨の名前と数を合わせる");
+			static_assert(sizeof(LookBoneShares) / sizeof(LookBoneShares[0]) == LookBoneCount, "割合と骨の数を合わせる");
+			for (int i = 0; i < LookBoneCount; ++i) {
+				m_lookBones[i] = m_animator->FindBone(LookBoneNames[i]);
+			}
 
 			// 立って待機している時の頭の上が、指定の背丈になるようにモデルを縮める。
 			// TransformのScaleは1のままにし、見た目だけの追加行列で合わせる（当たり判定などへ影響させない）。
@@ -298,7 +309,25 @@ namespace Game {
 			}
 
 			ApplyVisibility();
+			ApplyLookYaw();
 			UpdateAttachments();
+		}
+
+		void CharacterFigure::ApplyLookYaw()
+		{
+			if (!m_enemy || !m_animator || m_isSleeping) {
+				return;
+			}
+			const float lookYaw = m_enemy->GetLookYaw();
+			if (!std::isfinite(lookYaw) || std::abs(lookYaw) < LookYawEpsilon) {
+				return;
+			}
+			// 根の側から順に回す。背骨を回すと先の骨（首・頭・腕・銃を持つ手）も一緒に回るので、頭では割合の合計だけ向く。
+			for (int i = 0; i < LookBoneCount; ++i) {
+				if (m_lookBones[i] >= 0) {
+					m_animator->RotateBoneAroundUp(m_lookBones[i], lookYaw * LookBoneShares[i]);
+				}
+			}
 		}
 
 		void CharacterFigure::UpdateCoverYaw(bool isCoverPose, float turnSeconds, float deltaTime)
@@ -376,6 +405,7 @@ namespace Game {
 			ApplyBlendState();
 			m_animator->Evaluate();
 			ApplyVisibility();
+			ApplyLookYaw();
 			UpdateAttachments();
 		}
 

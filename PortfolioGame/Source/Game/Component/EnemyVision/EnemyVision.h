@@ -17,7 +17,7 @@ namespace Game {
 		class PlayerController;
 		class PlayerHiding;
 
-		// 鬼の前方の扇形に主人公が見えているかを調べ、見えている間だけ視認係数（0～100）を上げる。
+		// 鬼の頭が向いている前方の扇形に主人公が見えているかを調べ、見えている間だけ視認係数（0～100）を上げる。
 		// 押し戻し後の位置で判定するためLateUpdateで動き、結果は次フレームのEnemyController::Updateが使う。
 		// 見えているかは、目の高さから主人公の頭と胴への視線が壁・床に遮られないかをレイで確かめる。
 		// 主人公の姿勢（しゃがみ・走り）が分かれば、視線を通す高さと視認係数の上がる速さを変える。
@@ -39,6 +39,11 @@ namespace Game {
 			float GetViewDistance() const noexcept { return m_viewDistance; }
 			void SetHalfAngle(float radians) noexcept;
 			float GetHalfAngle() const noexcept { return m_halfAngle; }
+
+			// 頭の向き（体＝Transformの向きからのずれ。ラジアン。+Xの側へ向くと正）。扇形はこの向きを正面にする。
+			// EnemyControllerが毎フレーム渡す（見回しは体を止めて頭だけで見るので、見える範囲も頭に付いて動く）。
+			void SetLookYaw(float radians) noexcept;
+			float GetLookYaw() const noexcept { return m_lookYaw; }
 
 			// 鬼の足元から目までの高さ。
 			void SetEyeHeight(float height) noexcept;
@@ -120,6 +125,7 @@ namespace Game {
 			Engine::Component::Transform* m_target = nullptr;		// 主人公のTransform。所有権は持たない。
 			const PlayerController* m_targetPosture = nullptr;		// 主人公の姿勢。所有権は持たない。
 			const PlayerHiding* m_targetHiding = nullptr;			// 主人公が隠れているか。所有権は持たない。
+			float m_lookYaw = 0.0f;		// 頭の向き（体からのずれ）
 			float m_viewDistance = 600.0f;
 			float m_halfAngle = DirectX::XMConvertToRadians(45.0f);
 			float m_eyeHeight = 80.0f;

@@ -16,6 +16,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Easing.h"
 #include "../../Prefab/PrefabSettings.h"
 
 namespace Game {
@@ -42,8 +43,21 @@ namespace Game {
 			constexpr float SearchRayHeight = Prefab::PlayerChestHeight;
 			constexpr Engine::LayerMask SearchBlockMask =
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
-			// 見回しでは、立ち止まった時の正面から左右へこの角度まで首を振る。
-			constexpr float LookSweepAngle = Engine::PI / 3.0f;	// 60度
+			// 見回しでは、体を止めたまま頭と上半身で、片側→反対側→正面と向ける。向ける角度と止まって見る秒数は、1回ごとにこの範囲で変える。
+			constexpr float LookAngleMin = Engine::PI * 40.0f / 180.0f;
+			constexpr float LookAngleMax = Engine::PI * 65.0f / 180.0f;
+			constexpr float LookHoldMin = 0.4f;
+			constexpr float LookHoldMax = 0.9f;
+			// 止まって見る秒数は、それぞれ見回し1回の長さのこの割合まで（短い見回しでも、向きを移す時間を残す）。
+			constexpr float LookHoldMaxRatio = 0.35f;
+			// 見回しの形を決める、黄金比などの端数（回数を掛けて端数を取ると、0〜1にむらなく散る）。
+			constexpr float LookSequenceA = 0.6180340f;
+			constexpr float LookSequenceB = 0.7548777f;
+			constexpr float LookSequenceC = 0.5698403f;
+			constexpr float LookSequenceD = 0.4142136f;
+			// 何もしていない時に、頭を正面へ戻す秒数（ばねでだいたい追い付くまで）と、寄せる秒数の下限。
+			constexpr float LookReturnSmoothSeconds = 0.2f;
+			constexpr float LookMinSmoothSeconds = 0.05f;
 			// 眠った仲間へ視線を通す高さ（足元から）。体の真ん中あたり。
 			constexpr float SleepingAllySightHeight = Prefab::PlayerChestHeight;
 			// 眠った仲間を調べに行く時は、体に触れる手前（自分の側へこの距離）を目指す。
@@ -78,6 +92,16 @@ namespace Game {
 			{
 				return std::isfinite(value) && value >= 0.0f;
 			}
+
+			float Fraction(float value) noexcept
+			{
+				return value - std::floor(value);
+			}
+
+			float Lerp(float from, float to, float ratio) noexcept
+			{
+				return from + (to - from) * ratio;
+			}
 		}
 
 		EnemyController::EnemyController(std::vector<Engine::Vector3> waypoints) noexcept
@@ -104,6 +128,8 @@ namespace Game {
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
 			m_state = State::Patrol;
 			ResetProgress();
+			UpdateLookSeed();
+			ResetHead();
 			ApplyVisibilityRates();
 		}
 
@@ -133,6 +159,10 @@ namespace Game {
 				return;
 			}
 
+			// 頭は、何もしなければ正面へ戻す。見回し・向き替えが、このフレームの向ける先を書き換える。
+			m_lookTarget = 0.0f;
+			m_lookSmoothSeconds = LookReturnSmoothSeconds;
+
 			// 状態は前フレームのLateUpdateで確定した視認係数から決める。
 			UpdateState();
 			switch (m_state) {
@@ -161,6 +191,7 @@ namespace Game {
 			case State::Sleep:
 				break;
 			}
+			UpdateHead(deltaTime);
 			// このフレームのLateUpdate（EnemyVision）が、今の状態の緩急で視認係数を動かす。
 			ApplyVisibilityRates();
 		}
@@ -181,6 +212,10 @@ namespace Game {
 			m_returnToNearest = false;
 			m_allies.clear();
 			m_noticedSleepCounts.clear();
+			// 視界は先に片付いているかもしれないので、頭の向きは自分の値だけを戻す。
+			m_lookYaw = 0.0f;
+			m_lookVelocity = 0.0f;
+			m_lookTarget = 0.0f;
 		}
 
 		EnemyController::AlertLevel EnemyController::GetAlertLevel() const noexcept
@@ -200,6 +235,14 @@ namespace Game {
 		bool EnemyController::IsRunningPace() const noexcept
 		{
 			return m_state == State::Combat || (m_state == State::Pursuit && !m_hasArrived);
+		}
+
+		void EnemyController::SetHalted(bool halted) noexcept
+		{
+			m_isHalted = halted;
+			if (halted) {
+				ResetHead();
+			}
 		}
 
 		void EnemyController::SetPatrolSpeed(float speed) noexcept
@@ -305,6 +348,7 @@ namespace Game {
 			m_reactTimer = 0.0f;
 			m_lostTimer = 0.0f;
 			ResetProgress();
+			ResetHead();
 			if (m_vision) {
 				m_vision->SetBlinded(true);
 			}
@@ -331,6 +375,7 @@ namespace Game {
 			m_lostTimer = 0.0f;
 			m_searchRetargets = 0;
 			m_lastSearchReport = SearchReport{};
+			ResetHead();
 			ApplyVisibilityRates();
 		}
 
@@ -741,13 +786,9 @@ namespace Game {
 		{
 			const bool hasNextPoint = visitPoints && m_searchIndex < m_searchPoints.size();
 			if (m_isLooking) {
-				// 立ち止まった時の正面を中心に、左・右・正面と首を振る。
+				// 体は止めたまま、頭と上半身で片側→反対側→正面と見る。
 				m_lookTimer += deltaTime;
-				const float phase = m_searchLookSeconds > 0.0f
-					? std::clamp(m_lookTimer / m_searchLookSeconds, 0.0f, 1.0f)
-					: 1.0f;
-				const float lookYaw = m_lookBaseYaw + std::sin(phase * Engine::PI * 2.0f) * LookSweepAngle;
-				TurnTowards(DirectionOf(lookYaw), deltaTime);
+				UpdateLookSweep();
 				if (m_lookTimer >= m_searchLookSeconds) {
 					m_isLooking = false;
 					// 見て回る地点が尽きたら、その場で見回し続ける。
@@ -931,8 +972,72 @@ namespace Game {
 		{
 			m_isLooking = true;
 			m_lookTimer = 0.0f;
-			m_lookBaseYaw = GetYaw();
+			// 1回ごとに、最初に向く側・向く角度・止まって見る秒数を少しずつ変える。乱数は使わず、回数と鬼ごとの値から決める。
+			const float sequence = static_cast<float>(m_lookCount) + m_lookSeed;
+			++m_lookCount;
+			const float angleRatioA = Fraction(sequence * LookSequenceA);
+			const float angleRatioB = Fraction(sequence * LookSequenceB);
+			const float holdRatio = Fraction(sequence * LookSequenceC);
+			m_lookFirstSide = Fraction(sequence * LookSequenceD + 0.25f) < 0.5f ? 1.0f : -1.0f;
+			m_lookAngleA = Lerp(LookAngleMin, LookAngleMax, angleRatioA);
+			m_lookAngleB = Lerp(LookAngleMin, LookAngleMax, angleRatioB);
+			const float holdLimit = m_searchLookSeconds * LookHoldMaxRatio;
+			m_lookHoldA = (std::min)(Lerp(LookHoldMin, LookHoldMax, holdRatio), holdLimit);
+			m_lookHoldB = (std::min)(Lerp(LookHoldMin, LookHoldMax, Fraction(holdRatio + 0.5f)), holdLimit);
 			ResetProgress();
+		}
+
+		void EnemyController::UpdateLookSweep() noexcept
+		{
+			if (!(m_searchLookSeconds > 0.0f)) {
+				return;
+			}
+			// 向きを移す時間を、片側へ1・反対側へ2（倍の角度を回る）・正面へ1の割合で分ける。
+			const float travel = (std::max)(0.0f, m_searchLookSeconds - m_lookHoldA - m_lookHoldB) * 0.25f;
+			const float endHoldA = travel + m_lookHoldA;
+			const float endHoldB = endHoldA + travel * 2.0f + m_lookHoldB;
+			float moveSeconds = travel;
+			if (m_lookTimer < endHoldA) {
+				m_lookTarget = m_lookFirstSide * m_lookAngleA;
+			}
+			else if (m_lookTimer < endHoldB) {
+				m_lookTarget = -m_lookFirstSide * m_lookAngleB;
+				moveSeconds = travel * 2.0f;
+			}
+			else {
+				m_lookTarget = 0.0f;
+			}
+			// ばねは、寄せる秒数の約2倍で9割がた着くので、移す時間の半分にする。
+			m_lookSmoothSeconds = (std::max)(moveSeconds * 0.5f, LookMinSmoothSeconds);
+		}
+
+		void EnemyController::UpdateHead(float deltaTime) noexcept
+		{
+			m_lookYaw = Engine::Easing::SmoothDamp(m_lookYaw, m_lookTarget, m_lookVelocity, m_lookSmoothSeconds, deltaTime);
+			if (m_vision) {
+				m_vision->SetLookYaw(m_lookYaw);
+			}
+		}
+
+		void EnemyController::ResetHead() noexcept
+		{
+			m_lookYaw = 0.0f;
+			m_lookVelocity = 0.0f;
+			m_lookTarget = 0.0f;
+			if (m_vision) {
+				m_vision->SetLookYaw(0.0f);
+			}
+		}
+
+		void EnemyController::UpdateLookSeed() noexcept
+		{
+			// 最初の巡回地点の座標から、0〜10の決まった値を作る（鬼ごとに見回しの形がずれ、そろって同じ向きを見ない）。
+			if (m_waypoints.empty()) {
+				m_lookSeed = 0.0f;
+				return;
+			}
+			const Engine::Vector3& first = m_waypoints.front();
+			m_lookSeed = Fraction(std::abs(first.x * 0.0137f + first.z * 0.0291f)) * 10.0f;
 		}
 
 		EnemyController::MoveResult EnemyController::MoveTowards(
@@ -1051,7 +1156,7 @@ namespace Game {
 			float searchRadius = m_searchRadius;
 			float searchLookSeconds = m_searchLookSeconds;
 			bool changed = visitor.Float("searchRadius", "捜索で見て回る範囲", searchRadius, { 0.0f, 600.0f, "%.0f" });
-			changed |= visitor.Float("searchLookSeconds", "捜索で見回す秒数", searchLookSeconds, { 0.0f, 10.0f, "%.2f" });
+			changed |= visitor.Float("searchLookSeconds", "1回の見回しの秒数（片側→反対側→正面）", searchLookSeconds, { 0.0f, 10.0f, "%.2f" });
 			if (changed) {
 				SetSearchParameters(searchRadius, searchLookSeconds);
 			}
@@ -1126,6 +1231,8 @@ namespace Game {
 			}
 			EnterPatrol(false);
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
+			UpdateLookSeed();
+			ResetHead();
 		}
 	} // namespace Component
 } // namespace Game

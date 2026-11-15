@@ -27,6 +27,7 @@ namespace Game {
 		// 自分の目で見て戦闘態勢になった時は、周りの仲間へ伝えて戦闘態勢にする。戦闘扱いの誰かが見えている間は、戦闘扱いの全員が今の位置を知る。
 		// 麻酔銃が当たると、その場で眠って何も見ず・聞かず、起きると撃たれた位置の方を向いて警戒から再開する。
 		// 移動はTransformへ直接書き、壁との押し戻しはColliderManagerに任せる（経路探索はしない）。
+		// 見回す時は体（Transform）を止めて、頭の向き（GetLookYaw）だけで左右を見る。視界はEnemyVisionが頭の向きに合わせる。
 		class EnemyController final : public Engine::Component::Component {
 		public:
 			enum class State {
@@ -73,9 +74,15 @@ namespace Game {
 			};
 			const SearchReport& GetLastSearchReport() const noexcept { return m_lastSearchReport; }
 
-			// trueの間は移動も向き直りも状態の変化もしない。捕獲後に全ての鬼を止めるために使う。
-			void SetHalted(bool halted) noexcept { m_isHalted = halted; }
+			// trueの間は移動も向き直りも状態の変化もしない。捕獲後に全ての鬼を止めるために使う。止めた時は頭を正面へ戻す。
+			void SetHalted(bool halted) noexcept;
 			bool IsHalted() const noexcept { return m_isHalted; }
+
+			// 頭の向き（体＝Transformの向きからのずれ。ラジアン。+Xの側へ向くと正）。見回しでは体を止めて頭と上半身だけを向け、
+			// 向きを変える時は頭が先に行き先を向く。視界（EnemyVision）はこの向きに付いて動き、見た目（CharacterFigure）は上半身・首・頭へ配分して回す。
+			float GetLookYaw() const noexcept { return m_lookYaw; }
+			// その場で見回している途中か（体を止めて、頭と上半身で左右を見ている）。
+			bool IsLookingAround() const noexcept { return m_isLooking; }
 
 			// 巡回・捜索で歩く速さと、戦闘態勢・追跡で走る速さ（units/s）。
 			void SetPatrolSpeed(float speed) noexcept;
@@ -172,6 +179,14 @@ namespace Game {
 			void UpdatePursuit(float deltaTime) noexcept;
 			// 着いた所で見回し、visitPointsなら捜索の地点も歩いて回る（地点が尽きたら、その場で見回し続ける）。
 			void UpdateLookAround(float deltaTime, bool visitPoints) noexcept;
+			// 見回しの途中の時刻から、頭を向ける先と、そこへ寄せる秒数を決める（片側→止まる→反対側→止まる→正面）。
+			void UpdateLookSweep() noexcept;
+			// 頭の向きを、このフレームの向ける先へ寄せ、視界へ渡す。
+			void UpdateHead(float deltaTime) noexcept;
+			// 頭をすぐ正面へ戻す（止めた時・眠った時・状態をやり直した時）。
+			void ResetHead() noexcept;
+			// 巡回路の最初の地点から、見回しの形を鬼ごとにずらす決まった値を作る。
+			void UpdateLookSeed() noexcept;
 			// 今の状態に合わせた、視認係数の上がる倍率と下がる速さをEnemyVisionへ渡す。
 			void ApplyVisibilityRates() noexcept;
 			// 見えていれば、最後に知った位置を主人公の今の位置にする。見えていたらtrue。
@@ -231,7 +246,7 @@ namespace Game {
 			float m_waitSeconds = 1.0f;
 			float m_chaseStopDistance = 35.0f;
 			float m_searchRadius = 150.0f;
-			float m_searchLookSeconds = 1.0f;
+			float m_searchLookSeconds = 2.6f;
 			float m_hearingReactSeconds = 0.5f;
 			float m_wakeVisibility = 20.0f;
 
@@ -278,8 +293,23 @@ namespace Game {
 			std::vector<Engine::Vector3> m_searchPoints;
 			std::size_t m_searchIndex = 0;
 			float m_lookTimer = 0.0f;
-			float m_lookBaseYaw = 0.0f;
 			bool m_isLooking = false;
+			// 1回の見回しの形（StartLookで決める）。最初に向く側（+1か-1）、片側・反対側へ向く角度、それぞれで止まって見る秒数。
+			float m_lookFirstSide = 1.0f;
+			float m_lookAngleA = 0.0f;
+			float m_lookAngleB = 0.0f;
+			float m_lookHoldA = 0.0f;
+			float m_lookHoldB = 0.0f;
+			// これまでに始めた見回しの回数と、鬼ごとにずらす値。乱数を使わず、この2つから見回しの形を決める（自己検証が毎回同じに動く）。
+			std::uint32_t m_lookCount = 0;
+			float m_lookSeed = 0.0f;
+
+			// 頭の向き（体からのずれ）と、その変わる速さ。毎フレーム、向ける先（m_lookTarget）へばねで寄せる。
+			// 向ける先は、何もしなければ正面（0）。見回し・向き替えが、そのフレームの向ける先と寄せる秒数を書く。
+			float m_lookYaw = 0.0f;
+			float m_lookVelocity = 0.0f;
+			float m_lookTarget = 0.0f;
+			float m_lookSmoothSeconds = 0.2f;
 
 			// 壁に阻まれたかの判定。目標までの最短距離が縮まらない時間を数える。
 			float m_bestDistance = 0.0f;

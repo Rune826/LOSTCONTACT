@@ -197,6 +197,9 @@ namespace Game {
 			float GetNaturalSpeed(const Clip& clip) const noexcept;
 			void ApplyVisibility();
 			void UpdateAttachments();
+			// 警備兵の頭の向き（EnemyController::GetLookYaw）を、上半身・首・頭へ配分して、上向きの軸まわりに回す。
+			// 姿勢を作った後、手に持つ物を付ける前（UpdateAttachments）に呼ぶ。銃と左手は上半身ごと付いて来る。脚・腰は回さない。
+			void ApplyLookYaw();
 			// 見た目の体をTransformの向きから回す角度（m_coverYaw）と、壁へ寄せる向きを、1フレームぶん進める。
 			// isCoverPoseは、背中を壁に付けた姿勢のモーションを再生しているか。turnSecondsは体を回す秒数（0より大きい値）。
 			void UpdateCoverYaw(bool isCoverPose, float turnSeconds, float deltaTime);
@@ -230,6 +233,9 @@ namespace Game {
 			int m_leftArmBone = -1;
 			int m_leftForeArmBone = -1;
 			int m_leftHandBone = -1;
+			// 警備兵の頭の向きを配分して回す骨（背骨3本・首・頭。根の側から順）。
+			static constexpr int LookBoneCount = 5;
+			int m_lookBones[LookBoneCount] = { -1, -1, -1, -1, -1 };
 			int m_upperLayer = -1;			// 上半身に構えを重ねるレイヤー
 			int m_coverLayer = -1;			// 全身にしゃがみ待機を重ねて腰を落とすレイヤー
 			int m_leftArmLayer = -1;		// しゃがみの腕を素手の腕で上書きするレイヤー（左右の肩から先）
