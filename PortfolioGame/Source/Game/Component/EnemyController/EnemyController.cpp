@@ -126,7 +126,7 @@ namespace Game {
 				return;
 			}
 
-			// 状態は前フレームのLateUpdateで確定した気づきゲージから決める。
+			// 状態は前フレームのLateUpdateで確定した視認係数から決める。
 			UpdateState();
 			switch (m_state) {
 			case State::Patrol:
@@ -250,10 +250,10 @@ namespace Game {
 			}
 		}
 
-		void EnemyController::SetWakeSuspicion(float level) noexcept
+		void EnemyController::SetWakeVisibility(float level) noexcept
 		{
 			if (std::isfinite(level)) {
-				m_wakeSuspicion = std::clamp(level, 0.0f, 1.0f);
+				m_wakeVisibility = std::clamp(level, 0.0f, EnemyVision::MaxVisibility);
 			}
 		}
 
@@ -278,7 +278,7 @@ namespace Game {
 			ResetProgress();
 			if (m_vision) {
 				m_vision->SetBlinded(false);
-				m_vision->SetSuspicion(m_wakeSuspicion, m_wakeLookPosition);
+				m_vision->RaiseVisibility(m_wakeVisibility, m_wakeLookPosition);
 			}
 		}
 
@@ -324,15 +324,15 @@ namespace Game {
 
 		void EnemyController::UpdateState() noexcept
 		{
-			const float awareness = m_vision ? m_vision->GetAwareness() : 0.0f;
+			const float visibility = m_vision ? m_vision->GetVisibility() : 0.0f;
 			// 物音は巡回・捜索・調べる状態でだけ聞く。不審・追跡中は目の前の主人公を優先する。
 			Engine::Vector3 noisePosition;
 			switch (m_state) {
 			case State::Patrol:
-				if (awareness >= 1.0f) {
+				if (visibility >= EnemyVision::MaxVisibility) {
 					EnterChase();
 				}
-				else if (awareness > 0.0f) {
+				else if (visibility > 0.0f) {
 					m_state = State::Suspicious;
 				}
 				else if (NoticeSleepingAlly(noisePosition) || HearNoise(noisePosition)) {
@@ -340,10 +340,10 @@ namespace Game {
 				}
 				break;
 			case State::Suspicious:
-				if (awareness >= 1.0f) {
+				if (visibility >= EnemyVision::MaxVisibility) {
 					EnterChase();
 				}
-				else if (awareness <= 0.0f) {
+				else if (visibility <= 0.0f) {
 					// 中断した地点への巡回を、向き直りから再開する。
 					EnterPatrol(false);
 				}
@@ -352,7 +352,7 @@ namespace Game {
 				// 見失った後は、最後に見た位置に着いた時にUpdateChaseが捜索へ移す。
 				break;
 			case State::Search:
-				if (awareness >= 1.0f) {
+				if (visibility >= EnemyVision::MaxVisibility) {
 					EnterChase();
 				}
 				else if (NoticeSleepingAlly(noisePosition) || HearNoise(noisePosition)) {
@@ -365,10 +365,10 @@ namespace Game {
 			case State::Sleep:
 				break;
 			case State::Investigate:
-				if (awareness >= 1.0f) {
+				if (visibility >= EnemyVision::MaxVisibility) {
 					EnterChase();
 				}
-				else if (awareness > 0.0f) {
+				else if (visibility > 0.0f) {
 					m_state = State::Suspicious;
 				}
 				else if (HearNoise(noisePosition)) {
@@ -705,7 +705,7 @@ namespace Game {
 				SetSearchParameters(searchRadius, searchLookSeconds, searchDuration);
 			}
 			ReflectFloat(visitor, "hearingReactSeconds", "物音で立ち止まる秒数", m_hearingReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetHearingReactSeconds(value); });
-			ReflectFloat(visitor, "wakeSuspicion", "起きた時の気づきゲージ", m_wakeSuspicion, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetWakeSuspicion(value); });
+			ReflectFloat(visitor, "wakeVisibility", "起きた時の視認係数", m_wakeVisibility, { 0.0f, 100.0f, "%.0f" }, [this](float value) { SetWakeVisibility(value); });
 
 			visitor.SetScope(Engine::Editor::PropertyScope::Instance);
 			std::vector<Engine::Vector3> waypoints = m_waypoints;

@@ -96,7 +96,7 @@ namespace Game {
 				CheckGeometry();
 				m_step = Step::StartSafety;
 				m_stepTime = 0.0f;
-				m_maximumAwareness = 0.0f;
+				m_maximumVisibility = 0.0f;
 				break;
 			case Step::StartSafety:
 				UpdateStartSafety(deltaTime);
@@ -260,12 +260,12 @@ namespace Game {
 			m_stepTime += deltaTime;
 			bool chased = false;
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
-				m_maximumAwareness = (std::max)(m_maximumAwareness, enemy.Vision->GetAwareness());
+				m_maximumVisibility = (std::max)(m_maximumVisibility, enemy.Vision->GetVisibility());
 				chased = chased || enemy.Controller->GetState() == EnemyController::State::Chase;
 			}
 			if (m_stepTime >= StartSafetySeconds) {
-				Report(m_maximumAwareness <= 0.0f && !chased, "開始直後は、止まっている主人公がどの鬼にも気づかれない",
-					Format("開始から %.0f 秒、気づきの最大 %.2f", StartSafetySeconds, m_maximumAwareness));
+				Report(m_maximumVisibility <= 0.0f && !chased, "開始直後は、止まっている主人公がどの鬼にも気づかれない",
+					Format("開始から %.0f 秒、視認係数の最大 %.1f", StartSafetySeconds, m_maximumVisibility));
 				BeginPatrolLap();
 			}
 		}
@@ -277,7 +277,7 @@ namespace Game {
 			m_startBlocked.clear();
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
 				enemy.Vision->SetTarget(nullptr);
-				enemy.Vision->ResetAwareness();
+				enemy.Vision->ResetVisibility();
 				enemy.Controller->SetPatrolSpeed(enemy.Controller->GetPatrolSpeed() * PatrolSpeedMultiplier);
 				m_startArrived.push_back(enemy.Controller->GetPatrolArrivedCount());
 				m_startBlocked.push_back(enemy.Controller->GetPatrolBlockedCount());

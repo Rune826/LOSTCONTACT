@@ -56,7 +56,7 @@ namespace Game {
 			constexpr float TranquilizerSleepSeconds = 30.0f;
 			constexpr float TranquilizerShotNoiseRadius = 150.0f;
 			constexpr float TranquilizerImpactNoiseRadius = 300.0f;
-			constexpr float EnemyWakeSuspicion = 0.5f;
+			constexpr float EnemyWakeVisibility = 50.0f;
 			// 構えの肩越し視点。注視点から60まで寄り、注視点を右へ30ずらす。0.15秒で切り替える。
 			// 構えの視点：右肩のすぐ後ろ。視点が水平の時、プレイヤーの腰から上が画面の左下に大きく映り、頭の上が画面の上から約3割に来る。
 			constexpr float AimCameraDistance = 40.0f;
@@ -322,7 +322,7 @@ namespace Game {
 			auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
 			// 追跡中は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
 			controller->SetChaseStopDistance(EnemyChaseStopDistance);
-			controller->SetWakeSuspicion(EnemyWakeSuspicion);
+			controller->SetWakeVisibility(EnemyWakeVisibility);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
 			// 見た目（戦闘服にガスマスクの人型のモデルと、いつも持つライフル）。EnemyControllerの状態（追跡・眠り）を読むため、その後に追加する。
 			if (auto* figure = AddCharacterFigure(*enemy, GuardAssets, GuardWeapon)) {

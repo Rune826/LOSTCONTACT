@@ -82,7 +82,7 @@ namespace Game {
 			Targets m_targets;
 			Step m_step = Step::Geometry;
 			float m_stepTime = 0.0f;
-			float m_maximumAwareness = 0.0f;
+			float m_maximumVisibility = 0.0f;
 			std::vector<std::uint32_t> m_startArrived;
 			std::vector<std::uint32_t> m_startBlocked;
 			std::vector<std::string> m_results;

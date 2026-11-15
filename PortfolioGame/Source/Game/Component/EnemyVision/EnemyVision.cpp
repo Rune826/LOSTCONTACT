@@ -63,15 +63,15 @@ namespace Game {
 				return;
 			}
 
-			// 決着して止めている間は、見ずにゲージもそのままにする。
+			// 決着して止めている間は、見ずに視認係数もそのままにする。
 			if (m_isPaused) {
 				m_canSeeTarget = false;
 				return;
 			}
-			// 眠っている間は何も見ず、ゲージは空のまま。
+			// 眠っている間は何も見ず、視認係数は0のまま。
 			if (m_isBlinded) {
 				m_canSeeTarget = false;
-				m_awareness = 0.0f;
+				m_visibility = 0.0f;
 				return;
 			}
 
@@ -80,13 +80,13 @@ namespace Game {
 			if (m_canSeeTarget) {
 				m_lastSeenPosition = m_target->GetPosition();
 				m_hasLastSeenPosition = true;
-				// 近いほど短い秒数で満タンになり、しゃがむと遅く、走ると速く溜まる。
-				m_awareness += deltaTime / GetFillSeconds(distance) * GetPostureFillMultiplier();
+				// 近いほど短い秒数で100になり、しゃがむと遅く、走ると速く上がる。
+				m_visibility += MaxVisibility * deltaTime / GetFillSeconds(distance) * GetPostureFillMultiplier();
 			}
 			else {
-				m_awareness -= deltaTime / m_drainSeconds;
+				m_visibility -= MaxVisibility * deltaTime / m_drainSeconds;
 			}
-			m_awareness = std::clamp(m_awareness, 0.0f, 1.0f);
+			m_visibility = std::clamp(m_visibility, 0.0f, MaxVisibility);
 		}
 
 		void EnemyVision::Uninit()
@@ -95,7 +95,7 @@ namespace Game {
 			m_target = nullptr;
 			m_targetPosture = nullptr;
 			m_targetHiding = nullptr;
-			m_awareness = 0.0f;
+			m_visibility = 0.0f;
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
 		}
@@ -112,26 +112,26 @@ namespace Game {
 			return CheckSight(distance);
 		}
 
-		void EnemyVision::ResetAwareness() noexcept
+		void EnemyVision::ResetVisibility() noexcept
 		{
-			m_awareness = 0.0f;
+			m_visibility = 0.0f;
 			m_canSeeTarget = false;
 			m_hasLastSeenPosition = false;
 		}
 
-		void EnemyVision::ForceFullAwareness(const Engine::Vector3& lastSeenPosition) noexcept
+		void EnemyVision::ForceFullVisibility(const Engine::Vector3& lastSeenPosition) noexcept
 		{
-			m_awareness = 1.0f;
+			m_visibility = MaxVisibility;
 			m_lastSeenPosition = lastSeenPosition;
 			m_hasLastSeenPosition = true;
 		}
 
-		void EnemyVision::SetSuspicion(float level, const Engine::Vector3& lookPosition) noexcept
+		void EnemyVision::RaiseVisibility(float level, const Engine::Vector3& lookPosition) noexcept
 		{
 			if (!std::isfinite(level)) {
 				return;
 			}
-			m_awareness = std::clamp((std::max)(m_awareness, level), 0.0f, 1.0f);
+			m_visibility = std::clamp((std::max)(m_visibility, level), 0.0f, MaxVisibility);
 			m_lastSeenPosition = lookPosition;
 			m_hasLastSeenPosition = true;
 		}
@@ -140,7 +140,7 @@ namespace Game {
 		{
 			m_isBlinded = blinded;
 			if (blinded) {
-				m_awareness = 0.0f;
+				m_visibility = 0.0f;
 				m_canSeeTarget = false;
 			}
 		}
@@ -382,13 +382,13 @@ namespace Game {
 
 		void EnemyVision::OnDrawGizmos()
 		{
-			// 視界の扇形を床の少し上に描く。色はゲージ0で緑、溜まり中で黄、満タンで赤。
+			// 視界の扇形を床の少し上に描く。色は視認係数0で緑、上がっている途中で黄、100で赤。
 			if (!m_transform) {
 				return;
 			}
-			const ImU32 color = m_awareness >= 1.0f
+			const ImU32 color = m_visibility >= MaxVisibility
 				? FanFoundColor
-				: (m_awareness > 0.0f ? FanNoticeColor : FanIdleColor);
+				: (m_visibility > 0.0f ? FanNoticeColor : FanIdleColor);
 			const Engine::Vector3 forward = GetForward();
 			Engine::Editor::Gizmos::FanXZ(
 				m_transform->GetPosition() + Engine::Vector3(0.0f, FanHeight, 0.0f),
@@ -418,8 +418,8 @@ namespace Game {
 			}
 			float crouching = m_crouchingFillMultiplier;
 			float running = m_runningFillMultiplier;
-			changed = visitor.Float("crouchingFillMultiplier", "ゲージの速さの倍率（しゃがみ）", crouching, { 0.0f, 3.0f, "%.2f" });
-			changed |= visitor.Float("runningFillMultiplier", "ゲージの速さの倍率（走り）", running, { 0.0f, 3.0f, "%.2f" });
+			changed = visitor.Float("crouchingFillMultiplier", "視認係数の上がる倍率（しゃがみ）", crouching, { 0.0f, 3.0f, "%.2f" });
+			changed |= visitor.Float("runningFillMultiplier", "視認係数の上がる倍率（走り）", running, { 0.0f, 3.0f, "%.2f" });
 			if (changed) {
 				SetPostureFillMultipliers(crouching, running);
 			}
@@ -431,19 +431,19 @@ namespace Game {
 				SetTargetProneSightHeights(head, chest);
 			}
 			float prone = m_proneFillMultiplier;
-			if (visitor.Float("proneFillMultiplier", "ゲージの速さの倍率（匍匐）", prone, { 0.0f, 3.0f, "%.2f" })) {
+			if (visitor.Float("proneFillMultiplier", "視認係数の上がる倍率（匍匐）", prone, { 0.0f, 3.0f, "%.2f" })) {
 				SetProneFillMultiplier(prone);
 			}
 			float nearDistance = m_nearDistance;
 			float nearFillSeconds = m_nearFillSeconds;
 			float farFillSeconds = m_farFillSeconds;
 			changed = visitor.Float("nearDistance", "近いとみなす距離", nearDistance, { 0.0f, 1500.0f, "%.0f" });
-			changed |= visitor.Float("nearFillSeconds", "近い時に満タンになる秒数", nearFillSeconds, { 0.05f, 10.0f, "%.2f" });
-			changed |= visitor.Float("farFillSeconds", "遠い時に満タンになる秒数", farFillSeconds, { 0.05f, 10.0f, "%.2f" });
+			changed |= visitor.Float("nearFillSeconds", "近い時に0から100になる秒数", nearFillSeconds, { 0.05f, 10.0f, "%.2f" });
+			changed |= visitor.Float("farFillSeconds", "遠い時に0から100になる秒数", farFillSeconds, { 0.05f, 10.0f, "%.2f" });
 			if (changed) {
 				SetFillSeconds(nearDistance, nearFillSeconds, farFillSeconds);
 			}
-			ReflectFloat(visitor, "drainSeconds", "満タンから空になる秒数", m_drainSeconds, { 0.05f, 10.0f, "%.2f" }, [this](float value) { SetDrainSeconds(value); });
+			ReflectFloat(visitor, "drainSeconds", "100から0になる秒数", m_drainSeconds, { 0.05f, 10.0f, "%.2f" }, [this](float value) { SetDrainSeconds(value); });
 		}
 	} // namespace Component
 } // namespace Game

@@ -143,7 +143,7 @@ namespace Game {
 			const Engine::Vector3 seenPosition = m_transform->GetPosition();
 			for (EnemyVision* watcher : m_watchers) {
 				if (watcher && watcher->CanSeeTargetNow()) {
-					watcher->ForceFullAwareness(seenPosition);
+					watcher->ForceFullVisibility(seenPosition);
 					m_isExposed = true;
 				}
 			}

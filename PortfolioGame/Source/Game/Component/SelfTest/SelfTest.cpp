@@ -209,7 +209,7 @@ namespace Game {
 			constexpr float SpecShotNoiseRadius = 150.0f;
 			constexpr float SpecImpactNoiseRadius = 300.0f;
 			constexpr float SpecFireInterval = 1.0f;
-			constexpr float SpecWakeSuspicion = 0.5f;
+			constexpr float SpecWakeVisibility = 50.0f;
 			// 構えの肩越し視点は注視点を右へ19ずらすので、まっすぐ北を向いて撃つと弾は主人公のX+19を通る。
 			constexpr float AimShoulderOffset = 19.0f;
 			// 構えの切り替え（0.25秒）が終わるまで待ってから撃つ。
@@ -653,7 +653,7 @@ namespace Game {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, false);
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
-				m_targets.Enemies[EnemyB].Vision->ForceFullAwareness(LockerFront);
+				m_targets.Enemies[EnemyB].Vision->ForceFullVisibility(LockerFront);
 			} });
 			// 麻酔銃。主人公は(300,150)で北を向いて構える。鬼Bは北へ150（X+30）に置き、背を向けさせる。
 			m_cases.push_back({ "構えていないと麻酔銃は撃てない", CaseKind::TranqNoAim, [this]() {
@@ -779,7 +779,7 @@ namespace Game {
 				}
 				ParkEnemies();
 				HideLowCover();
-				ResetAllAwareness();
+				ResetAllVisibility();
 				// 視界を切った項目の後でも、鬼は主人公を見る状態へ戻す。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Vision->SetTarget(m_targets.Player);
@@ -820,20 +820,20 @@ namespace Game {
 			case CaseKind::Fill: {
 				const float distance = GetEnemyDistance(EnemyB);
 				const float expected = ExpectedFillSeconds(distance);
-				if (vision->GetAwareness() >= 1.0f) {
+				if (vision->GetVisibility() >= Game::Component::EnemyVision::MaxVisibility) {
 					const bool passed = std::abs(m_caseTime - expected) <= FillTolerance;
 					FinishCase(passed, Format("満タンまで %.3f 秒（期待 %.3f 秒、距離 %.1f）",
 						m_caseTime, expected, distance));
 				}
 				else if (m_caseTime > expected + 1.0f) {
 					FinishCase(false, Format("%.1f 秒で満タンにならない（気づき %.2f、期待 %.3f 秒）",
-						m_caseTime, vision->GetAwareness(), expected));
+						m_caseTime, vision->GetVisibility(), expected));
 				}
 				break;
 			}
 			case CaseKind::NoFill:
-				if (vision->GetAwareness() > 0.0f) {
-					FinishCase(false, Format("%.3f 秒で気づきが溜まり始めた（%.3f）", m_caseTime, vision->GetAwareness()));
+				if (vision->GetVisibility() > 0.0f) {
+					FinishCase(false, Format("%.3f 秒で気づきが溜まり始めた（%.3f）", m_caseTime, vision->GetVisibility()));
 				}
 				else if (m_caseTime >= NoFillSeconds) {
 					FinishCase(true, Format("%.1f 秒間、気づき 0 のまま", m_caseTime));
@@ -1017,8 +1017,8 @@ namespace Game {
 				EnemyVision* watcher = m_targets.Enemies[EnemyB].Vision;
 				if (m_phase == 0) {
 					if (m_caseTime >= HideWaitBeforeExit) {
-						if (watcher->GetAwareness() > 0.0f) {
-							FinishCase(false, Format("隠れている間に気づき %.2f が溜まった", watcher->GetAwareness()));
+						if (watcher->GetVisibility() > 0.0f) {
+							FinishCase(false, Format("隠れている間に気づき %.2f が溜まった", watcher->GetVisibility()));
 							break;
 						}
 						m_targets.Hiding->RequestToggle();
@@ -1034,7 +1034,7 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				const float expected = ExpectedFillSeconds(GetEnemyDistance(EnemyB));
-				if (watcher->GetAwareness() >= 1.0f) {
+				if (watcher->GetVisibility() >= Game::Component::EnemyVision::MaxVisibility) {
 					FinishCase(std::abs(m_phaseTime - expected) <= FillTolerance + 0.02f,
 						Format("隠れている %.1f 秒間は気づき 0、出てから %.3f 秒で満タン（期待 %.3f 秒）",
 							HideWaitBeforeExit, m_phaseTime, expected));
@@ -1050,8 +1050,8 @@ namespace Game {
 					// 見えている状態で隠れる。
 					m_targets.Hiding->RequestToggle();
 					const bool hidden = m_targets.Hiding->IsHidden();
-					FinishCase(hidden && watcher->GetAwareness() >= 1.0f && m_targets.Hiding->IsExposed(),
-						Format("鬼に見えている状態で隠れた直後の気づき %.2f", watcher->GetAwareness()) +
+					FinishCase(hidden && watcher->GetVisibility() >= Game::Component::EnemyVision::MaxVisibility && m_targets.Hiding->IsExposed(),
+						Format("鬼に見えている状態で隠れた直後の気づき %.2f", watcher->GetVisibility()) +
 						(m_targets.Hiding->IsExposed() ? "、見られていた扱い" : "、見られていない扱い"));
 				}
 				else if (m_caseTime >= SeenEnteringTimeout) {
@@ -1067,10 +1067,10 @@ namespace Game {
 						PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, true);
 						m_targets.Hiding->RequestToggle();
 						m_toggleResult = m_targets.Hiding->IsHidden() && !m_targets.Hiding->IsExposed();
-						m_recordedDistance = watcher->GetAwareness();	// 背を向けた瞬間に隠れた時の気づき
+						m_recordedDistance = watcher->GetVisibility();	// 背を向けた瞬間に隠れた時の気づき
 						// 出て、気づきを空にし、背を向けたまま次へ。
 						m_targets.Hiding->RequestToggle();
-						watcher->ResetAwareness();
+						watcher->ResetVisibility();
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
@@ -1086,8 +1086,8 @@ namespace Game {
 					m_targets.Hiding->RequestToggle();
 					const bool hidden = m_targets.Hiding->IsHidden();
 					const bool exposed = m_targets.Hiding->IsExposed();
-					const float awareness = watcher->GetAwareness();
-					FinishCase(m_toggleResult && hidden && exposed && awareness >= 1.0f,
+					const float awareness = watcher->GetVisibility();
+					FinishCase(m_toggleResult && hidden && exposed && awareness >= Game::Component::EnemyVision::MaxVisibility,
 						std::string(m_toggleResult ? "見ていた鬼が背を向けた瞬間に隠れると、見られていない扱い" : "見ていた鬼が背を向けた瞬間に隠れても、見られた扱いになった") +
 						Format("（気づき %.2f）", m_recordedDistance) +
 						(exposed ? "。背を向けていた鬼が振り向いた瞬間に隠れると、見られた扱い" : "。背を向けていた鬼が振り向いた瞬間に隠れても、見られていない扱い") +
@@ -1447,7 +1447,7 @@ namespace Game {
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
 					// 壁に沿って端まで動き、端で止まっている間ずっと、鬼の気づきが0のままか見る。
-					m_maximumAwareness = (std::max)(m_maximumAwareness, watcher.Vision->GetAwareness());
+					m_maximumAwareness = (std::max)(m_maximumAwareness, watcher.Vision->GetVisibility());
 					if (m_phaseTime >= CoverSlideTotalSeconds + CoverHiddenWatchSeconds) {
 						m_recordedDistance = m_maximumAwareness;
 						m_startPosition = m_targets.Player->GetPosition();
@@ -1900,7 +1900,7 @@ namespace Game {
 					break;
 				}
 				m_phaseTime += deltaTime;
-				m_maximumAwareness = (std::max)(m_maximumAwareness, enemy.Vision->GetAwareness());
+				m_maximumAwareness = (std::max)(m_maximumAwareness, enemy.Vision->GetVisibility());
 				if (m_phaseTime >= SleepWatchSeconds) {
 					const bool stillSleeping = enemy.Controller->IsSleeping();
 					FinishCase(stillSleeping && m_maximumAwareness <= 0.0f,
@@ -1930,7 +1930,7 @@ namespace Game {
 					if (!enemy.Controller->IsSleeping()) {
 						// 起きたフレーム。不審で、ゲージは半分（このフレームの減りの分だけ下がっている）。
 						m_shotTime = m_phaseTime;
-						m_maximumAwareness = enemy.Vision->GetAwareness();
+						m_maximumAwareness = enemy.Vision->GetVisibility();
 						m_note = Format("%.2f 秒で起きた（期待 %.0f 秒）", m_shotTime, current.Expected) +
 							(enemy.Controller->GetState() == EnemyController::State::Suspicious ? "、不審になった" : "、不審にならない") +
 							Format("、気づき %.2f", m_maximumAwareness);
@@ -1950,7 +1950,7 @@ namespace Game {
 						std::atan2(forward.x, forward.z) - std::atan2(toShooter.x, toShooter.z)));
 					const bool wakeOk = std::abs(m_shotTime - current.Expected) <= SleepTolerance;
 					const bool suspiciousOk = m_note.find("不審になった") != std::string::npos &&
-						m_maximumAwareness >= SpecWakeSuspicion - 0.05f && m_maximumAwareness <= SpecWakeSuspicion + 0.01f;
+						m_maximumAwareness >= SpecWakeVisibility - 5.0f && m_maximumAwareness <= SpecWakeVisibility + 1.0f;
 					const bool facingOk = yawError <= WakeFacingTolerance;
 					FinishCase(wakeOk && suspiciousOk && facingOk,
 						m_note + Format("、%.1f 秒後に撃たれた方とのずれ %.1f 度", WakeTurnCheckSeconds,
@@ -2774,10 +2774,10 @@ namespace Game {
 			m_targets.CornerBox->SetScale(Engine::Vector3::One);
 		}
 
-		void SelfTest::ResetAllAwareness()
+		void SelfTest::ResetAllVisibility()
 		{
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
-				enemy.Vision->ResetAwareness();
+				enemy.Vision->ResetVisibility();
 			}
 		}
 

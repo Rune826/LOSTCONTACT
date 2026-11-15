@@ -152,7 +152,7 @@ namespace Game {
 			void PlacePlayer(const Engine::Vector3& position, bool crouching);
 			void PlaceLowCover(const Engine::Vector3& position);
 			void HideLowCover();
-			void ResetAllAwareness();
+			void ResetAllVisibility();
 			float GetEnemyDistance(std::size_t index) const noexcept;
 			// 企画書「鬼の視界（初版の値）」「走る・しゃがむ（初版の値）」から、満タンまでの秒数を求める。
 			float ExpectedFillSeconds(float distance) const noexcept;

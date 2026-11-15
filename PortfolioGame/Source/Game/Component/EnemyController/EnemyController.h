@@ -18,7 +18,7 @@ namespace Game {
 	namespace Component {
 		class EnemyVision;
 
-		// 鬼の巡回・追跡・捜索を受け持つ。同じGameObjectのEnemyVisionが溜めた気づきゲージから状態を決める。
+		// 鬼の巡回・追跡・捜索を受け持つ。同じGameObjectのEnemyVisionが持つ視認係数（0～100）から状態を決める。
 		// 通常は巡回路を歩き、気づきかけたら立ち止まって確かめ、満タンで追跡する。
 		// 巡回・捜索中に物音（NoiseManager）が届くと、立ち止まって音の方を向いてから音の地点を調べに行く。
 		// 見失ったら最後に見た位置まで追い、それでも見えなければ周りを捜索してから巡回へ戻る。
@@ -85,8 +85,8 @@ namespace Game {
 			std::uint32_t GetSleepCount() const noexcept { return m_sleepCount; }
 			// 眠りをすぐに解き、見る状態へ戻して巡回を続ける（不審にはしない）。自己検証で条件をそろえる時に使う。
 			void ResetSleep() noexcept;
-			// 起きた時の気づきゲージ（0～1）。
-			void SetWakeSuspicion(float level) noexcept;
+			// 起きた時の視認係数（0～100）。
+			void SetWakeVisibility(float level) noexcept;
 			// 眠っているのに気づける仲間の鬼。Sceneが所有し、このComponentより長く生存させる。
 			void AddAlly(const EnemyController* ally);
 			// 足元の位置。Transformがなければ原点。
@@ -167,7 +167,7 @@ namespace Game {
 			float m_searchLookSeconds = 1.0f;
 			float m_searchDuration = 10.0f;
 			float m_hearingReactSeconds = 0.5f;
-			float m_wakeSuspicion = 0.5f;
+			float m_wakeVisibility = 50.0f;
 
 			// 眠りの状態。起きた時に向く位置と、眠った回数。
 			float m_sleepTimer = 0.0f;

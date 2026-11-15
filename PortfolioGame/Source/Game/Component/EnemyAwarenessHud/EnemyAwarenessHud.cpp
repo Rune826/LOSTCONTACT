@@ -95,7 +95,8 @@ namespace Game {
 			if (!m_transform || !m_vision || !m_controller || !IsActive()) {
 				return;
 			}
-			const float awareness = std::clamp(m_vision->GetAwareness(), 0.0f, 1.0f);
+			// 視認係数（0～100）を、ゲージを塗る割合（0～1）にする。
+			const float awareness = std::clamp(m_vision->GetVisibility() / EnemyVision::MaxVisibility, 0.0f, 1.0f);
 			const bool isInvestigating = m_controller->GetState() == EnemyController::State::Investigate;
 			const bool isSleeping = m_controller->IsSleeping();
 			if (awareness <= 0.0f && !isInvestigating && !isSleeping) {
