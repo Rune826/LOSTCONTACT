@@ -54,7 +54,7 @@ namespace Game {
 			constexpr float SpecWalkSpeed = 90.0f;
 			constexpr float SpecRunSpeed = 240.0f;
 			constexpr float SpecCrouchSpeed = 60.0f;
-			// 企画書「匍匐（初版の値）」：毎秒30、気づき0.25倍、長押し0.3秒。
+			// 企画書「匍匐（初版の値）」：毎秒30、視認係数の上がる倍率0.25倍、長押し0.3秒。
 			constexpr float SpecProneSpeed = 30.0f;
 			constexpr float SpecProneMultiplier = 0.25f;
 			constexpr float SpecProneHoldSeconds = 0.3f;
@@ -345,7 +345,7 @@ namespace Game {
 				return;
 			}
 			// 起動直後は、読み込みの後始末や、コマの出し方の切り替え（間に合わない時に出す間隔を延ばす）で、長いフレームが混ざる。
-			// 1フレームの長さで結果がずれる項目（気づきが満タンになるまでの秒数など）があるので、落ち着くまで待ってから始める。
+			// 1フレームの長さで結果がずれる項目（視認係数が100になるまでの秒数など）があるので、落ち着くまで待ってから始める。
 			constexpr float WarmupSeconds = 1.5f;
 			if (m_warmupTime < WarmupSeconds) {
 				m_warmupTime += deltaTime;
@@ -451,7 +451,7 @@ namespace Game {
 				m_isProneOk = true;
 				m_proneLockedMove = 0.0f;
 			} });
-			// 北の外壁へ走り込ませる（気づき・走りの項目と同じ所。位置は止まったまま）。走っている間はカバーに入らない。
+			// 北の外壁へ走り込ませる（視認係数・走りの項目と同じ所。位置は止まったまま）。走っている間はカバーに入らない。
 			m_cases.push_back({ "壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まる", CaseKind::MotionBlocked, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
@@ -861,7 +861,7 @@ namespace Game {
 			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
-				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
+				// 捕獲の検証は直前の戦闘態勢を引き継ぐので、配置と視認係数を戻さない。
 				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
 				if (m_enemyDefaults.empty()) {
 					for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -1130,7 +1130,7 @@ namespace Game {
 				if (m_phase == 0) {
 					if (m_caseTime >= HideWaitBeforeExit) {
 						if (watcher->GetVisibility() > 0.0f) {
-							FinishCase(false, Format("隠れている間に気づき %.2f が溜まった", watcher->GetVisibility()));
+							FinishCase(false, Format("隠れている間に視認係数が %.1f まで上がった", watcher->GetVisibility()));
 							break;
 						}
 						m_targets.Hiding->RequestToggle();
@@ -1148,7 +1148,7 @@ namespace Game {
 				const float expected = ExpectedFillSeconds(GetEnemyDistance(EnemyB));
 				if (watcher->GetVisibility() >= Game::Component::EnemyVision::MaxVisibility) {
 					FinishCase(std::abs(m_phaseTime - expected) <= FillTolerance + 0.02f,
-						Format("隠れている %.1f 秒間は気づき 0、出てから %.3f 秒で満タン（期待 %.3f 秒）",
+						Format("隠れている %.1f 秒間は視認係数 0、出てから %.3f 秒で 100（期待 %.3f 秒）",
 							HideWaitBeforeExit, m_phaseTime, expected));
 				}
 				else if (m_phaseTime > expected + 1.0f) {
@@ -1163,7 +1163,7 @@ namespace Game {
 					m_targets.Hiding->RequestToggle();
 					const bool hidden = m_targets.Hiding->IsHidden();
 					FinishCase(hidden && watcher->GetVisibility() >= Game::Component::EnemyVision::MaxVisibility && m_targets.Hiding->IsExposed(),
-						Format("鬼に見えている状態で隠れた直後の気づき %.2f", watcher->GetVisibility()) +
+						Format("鬼に見えている状態で隠れた直後の視認係数 %.1f", watcher->GetVisibility()) +
 						(m_targets.Hiding->IsExposed() ? "、見られていた扱い" : "、見られていない扱い"));
 				}
 				else if (m_caseTime >= SeenEnteringTimeout) {
@@ -1179,8 +1179,8 @@ namespace Game {
 						PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, true);
 						m_targets.Hiding->RequestToggle();
 						m_toggleResult = m_targets.Hiding->IsHidden() && !m_targets.Hiding->IsExposed();
-						m_recordedDistance = watcher->GetVisibility();	// 背を向けた瞬間に隠れた時の気づき
-						// 出て、気づきを空にし、背を向けたまま次へ。
+						m_recordedDistance = watcher->GetVisibility();	// 背を向けた瞬間に隠れた時の視認係数
+						// 出て、視認係数を0にし、背を向けたまま次へ。
 						m_targets.Hiding->RequestToggle();
 						watcher->ResetVisibility();
 						m_phase = 1;
@@ -1201,9 +1201,9 @@ namespace Game {
 					const float awareness = watcher->GetVisibility();
 					FinishCase(m_toggleResult && hidden && exposed && awareness >= Game::Component::EnemyVision::MaxVisibility,
 						std::string(m_toggleResult ? "見ていた鬼が背を向けた瞬間に隠れると、見られていない扱い" : "見ていた鬼が背を向けた瞬間に隠れても、見られた扱いになった") +
-						Format("（気づき %.2f）", m_recordedDistance) +
+						Format("（視認係数 %.1f）", m_recordedDistance) +
 						(exposed ? "。背を向けていた鬼が振り向いた瞬間に隠れると、見られた扱い" : "。背を向けていた鬼が振り向いた瞬間に隠れても、見られていない扱い") +
-						Format("（気づき %.2f）", awareness));
+						Format("（視認係数 %.1f）", awareness));
 				}
 				else if (m_phaseTime >= SeenEnteringTimeout) {
 					FinishCase(false, "背を向けた鬼にまだ見えている");
@@ -1558,7 +1558,7 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
-					// 壁に沿って端まで動き、端で止まっている間ずっと、鬼の気づきが0のままか見る。
+					// 壁に沿って端まで動き、端で止まっている間ずっと、鬼の視認係数が0のままか見る。
 					m_maximumAwareness = (std::max)(m_maximumAwareness, watcher.Vision->GetVisibility());
 					if (m_phaseTime >= CoverSlideTotalSeconds + CoverHiddenWatchSeconds) {
 						m_recordedDistance = m_maximumAwareness;
@@ -1570,14 +1570,14 @@ namespace Game {
 					}
 				}
 				else if (m_phase == 2) {
-					// 体を端の外へ出すと、鬼の視線が通って気づきが溜まり始める。
+					// 体を端の外へ出すと、鬼の視線が通って視認係数が上がり始める。
 					if (watcher.Vision->CanSeeTarget()) {
 						FinishCase(m_recordedDistance <= 0.0f,
-							Format("端 X=%.1f で止まっている間、気づきの最大 %.2f", m_startPosition.x, m_recordedDistance) +
+							Format("端 X=%.1f で止まっている間、視認係数の最大 %.1f", m_startPosition.x, m_recordedDistance) +
 							Format("。体を出すと %.2f 秒で鬼に見えた", m_phaseTime));
 					}
 					else if (m_phaseTime >= CoverSpottedTimeout) {
-						FinishCase(false, Format("端で止まっている間の気づきの最大 %.2f", m_recordedDistance) +
+						FinishCase(false, Format("端で止まっている間の視認係数の最大 %.1f", m_recordedDistance) +
 							Format("。体を出しても %.1f 秒見えない", m_phaseTime));
 					}
 				}
@@ -2004,7 +2004,7 @@ namespace Game {
 							FinishCase(false, m_note);
 							break;
 						}
-						// 眠っている鬼を主人公の方へ向け、見えるはずの距離でもゲージが溜まらないことを見る。
+						// 眠っている鬼を主人公の方へ向け、見えるはずの距離でも視認係数が上がらないことを見る。
 						enemy.Body->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceBackward, 0.0f, 0.0f));
 						m_phase = 1;
 						m_phaseTime = 0.0f;
@@ -2016,7 +2016,7 @@ namespace Game {
 				if (m_phaseTime >= SleepWatchSeconds) {
 					const bool stillSleeping = enemy.Controller->IsSleeping();
 					FinishCase(stillSleeping && m_maximumAwareness <= 0.0f,
-						m_note + Format("。正面 150 で %.1f 秒、気づきの最大 %.2f", SleepWatchSeconds, m_maximumAwareness) +
+						m_note + Format("。正面 150 で %.1f 秒、視認係数の最大 %.1f", SleepWatchSeconds, m_maximumAwareness) +
 						(stillSleeping ? "、眠ったまま" : "、起きてしまった"));
 				}
 				break;
