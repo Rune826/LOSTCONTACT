@@ -129,8 +129,8 @@ namespace Game {
 
 		bool StageFlow::IsCaughtBy(const EnemyController& enemy) const noexcept
 		{
-			// 巡回・不審・捜索中の鬼は、触れていても捕まえない。
-			if (enemy.GetState() != EnemyController::State::Chase) {
+			// 捕まえるのは戦闘態勢の鬼だけ。巡回・警戒・捜索・発見の反応中・追跡の鬼は、触れていても捕まえない。
+			if (enemy.GetState() != EnemyController::State::Combat) {
 				return false;
 			}
 			// 見られずに隠れている主人公は、鬼がそばまで来ても捕まえない。隠れる瞬間を見られていれば捕まる。

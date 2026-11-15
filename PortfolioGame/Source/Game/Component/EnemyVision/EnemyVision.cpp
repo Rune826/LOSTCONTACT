@@ -81,10 +81,10 @@ namespace Game {
 				m_lastSeenPosition = m_target->GetPosition();
 				m_hasLastSeenPosition = true;
 				// 近いほど短い秒数で100になり、しゃがむと遅く、走ると速く上がる。
-				m_visibility += MaxVisibility * deltaTime / GetFillSeconds(distance) * GetPostureFillMultiplier();
+				m_visibility += MaxVisibility * deltaTime / GetFillSeconds(distance) * GetPostureFillMultiplier() * m_riseMultiplier;
 			}
 			else {
-				m_visibility -= MaxVisibility * deltaTime / m_drainSeconds;
+				m_visibility -= m_decayPerSecond * deltaTime;
 			}
 			m_visibility = std::clamp(m_visibility, 0.0f, MaxVisibility);
 		}
@@ -134,6 +134,29 @@ namespace Game {
 			m_visibility = std::clamp((std::max)(m_visibility, level), 0.0f, MaxVisibility);
 			m_lastSeenPosition = lookPosition;
 			m_hasLastSeenPosition = true;
+		}
+
+		void EnemyVision::RaiseVisibility(float level) noexcept
+		{
+			if (std::isfinite(level)) {
+				m_visibility = std::clamp((std::max)(m_visibility, level), 0.0f, MaxVisibility);
+			}
+		}
+
+		void EnemyVision::SetVisibility(float level) noexcept
+		{
+			if (std::isfinite(level)) {
+				m_visibility = std::clamp(level, 0.0f, MaxVisibility);
+			}
+		}
+
+		void EnemyVision::SetVisibilityRates(float riseMultiplier, float decayPerSecond) noexcept
+		{
+			if (std::isfinite(riseMultiplier) && riseMultiplier >= 0.0f &&
+				std::isfinite(decayPerSecond) && decayPerSecond >= 0.0f) {
+				m_riseMultiplier = riseMultiplier;
+				m_decayPerSecond = decayPerSecond;
+			}
 		}
 
 		void EnemyVision::SetBlinded(bool blinded) noexcept
@@ -236,13 +259,6 @@ namespace Game {
 				m_nearDistance = nearDistance;
 				m_nearFillSeconds = nearFillSeconds;
 				m_farFillSeconds = farFillSeconds;
-			}
-		}
-
-		void EnemyVision::SetDrainSeconds(float seconds) noexcept
-		{
-			if (IsFinitePositive(seconds)) {
-				m_drainSeconds = seconds;
 			}
 		}
 
@@ -443,7 +459,6 @@ namespace Game {
 			if (changed) {
 				SetFillSeconds(nearDistance, nearFillSeconds, farFillSeconds);
 			}
-			ReflectFloat(visitor, "drainSeconds", "100から0になる秒数", m_drainSeconds, { 0.05f, 10.0f, "%.2f" }, [this](float value) { SetDrainSeconds(value); });
 		}
 	} // namespace Component
 } // namespace Game

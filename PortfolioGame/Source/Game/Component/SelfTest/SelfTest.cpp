@@ -47,8 +47,8 @@ namespace Game {
 			// 企画書の初版値。検証側でも書いておき、実装の値がずれたら失敗として気づけるようにする。
 			constexpr float SpecViewDistance = 600.0f;
 			constexpr float SpecNearDistance = 150.0f;
-			constexpr float SpecNearFillSeconds = 0.5f;
-			constexpr float SpecFarFillSeconds = 2.0f;
+			constexpr float SpecNearFillSeconds = 0.9f;
+			constexpr float SpecFarFillSeconds = 3.6f;
 			constexpr float SpecCrouchMultiplier = 0.5f;
 			constexpr float SpecRunMultiplier = 1.5f;
 			constexpr float SpecWalkSpeed = 90.0f;
@@ -209,7 +209,7 @@ namespace Game {
 			constexpr float SpecShotNoiseRadius = 150.0f;
 			constexpr float SpecImpactNoiseRadius = 300.0f;
 			constexpr float SpecFireInterval = 1.0f;
-			constexpr float SpecWakeVisibility = 50.0f;
+			constexpr float SpecWakeVisibility = 20.0f;
 			// 構えの肩越し視点は注視点を右へ19ずらすので、まっすぐ北を向いて撃つと弾は主人公のX+19を通る。
 			constexpr float AimShoulderOffset = 19.0f;
 			// 構えの切り替え（0.25秒）が終わるまで待ってから撃つ。
@@ -348,25 +348,25 @@ namespace Game {
 			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
 			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
 			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
-			m_cases.push_back({ "気づき・立ち・距離150で0.5秒", CaseKind::Fill, [this]() {
+			m_cases.push_back({ "視認係数・立ち・距離150で0から100まで0.9秒", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
 			} });
-			m_cases.push_back({ "気づき・しゃがみ・距離150で1.0秒（0.5倍）", CaseKind::Fill, [this]() {
+			m_cases.push_back({ "視認係数・しゃがみ・距離150で1.8秒（0.5倍）", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), true);
 			} });
-			m_cases.push_back({ "気づき・匍匐・距離150で2.0秒（0.25倍）", CaseKind::Fill, [this]() {
+			m_cases.push_back({ "視認係数・匍匐・距離150で3.6秒（0.25倍）", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
 				m_targets.PlayerControl->SetProne(true);
 			} });
-			m_cases.push_back({ "気づき・立ち・距離590で約1.97秒（距離で補間）", CaseKind::Fill, [this]() {
+			m_cases.push_back({ "視認係数・立ち・距離590で約3.54秒（距離で補間）", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 590.0f), false);
 			} });
 			// 走りは移動入力が要るので、北の外壁へ向かって走り込ませ、位置を止めたまま走らせる。
-			m_cases.push_back({ "気づき・走り・距離約150で約0.34秒（1.5倍）", CaseKind::Fill, [this]() {
+			m_cases.push_back({ "視認係数・走り・距離約150で約0.6秒（1.5倍）", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 500.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
@@ -588,7 +588,7 @@ namespace Game {
 			}, SpecRunStepInterval });
 			// 鬼Bの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
 			// 鬼は北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（主人公の後ろから北向き）に頭上の「？」が映る。
-			m_cases.push_back({ "物音を聞いた鬼は調べに行き、捜索して巡回へ戻る", CaseKind::Investigate, [this]() {
+			m_cases.push_back({ "物音を聞いた鬼は音の地点へ捜索しに行き、見回して巡回へ戻る", CaseKind::Investigate, [this]() {
 				m_investigateStartState = static_cast<int>(m_targets.Enemies[EnemyB].Controller->GetState());
 				m_investigateMinimum = 1.0e9f;
 				m_investigateEndDistance = -1.0f;
@@ -692,7 +692,7 @@ namespace Game {
 				m_viewPitch = 0.0f;
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			}, SpecShotNoiseRadius });
-			m_cases.push_back({ "眠った鬼は30秒で起き、撃たれた方を向いて不審になる", CaseKind::TranqWake, [this]() {
+			m_cases.push_back({ "眠った鬼は30秒で起き、撃たれた方を向いて警戒になる", CaseKind::TranqWake, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
 				PlacePlayer(ShooterPosition, false);
 				m_viewYaw = FaceForward;
@@ -719,7 +719,7 @@ namespace Game {
 				m_targets.Tranquilizer->RequestFire();
 			} });
 			// 鬼Aを(300,450)で眠らせ、鬼Bを(300,150)から北へ向けて動かす。鬼Bの視界の相手は外し、仲間だけを見させる。
-			m_cases.push_back({ "眠った鬼を見た鬼は、そばまで調べに行く（1回だけ）", CaseKind::TranqAllyNotice, [this]() {
+			m_cases.push_back({ "眠った鬼を見た鬼は、そばまで捜索しに行く（1回だけ）", CaseKind::TranqAllyNotice, [this]() {
 				const Engine::Vector3 sleeperPosition(300.0f, 0.0f, 450.0f);
 				PlaceEnemy(EnemyA, sleeperPosition, FaceForward, true);
 				m_targets.Enemies[EnemyA].Controller->Sleep(SpecSleepSeconds, sleeperPosition);
@@ -739,12 +739,12 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			// 鬼Bを動かして主人公を見つけさせ、追跡が始まったら北へ2秒走る。
-			m_cases.push_back({ "追跡されても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
+			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 			} });
 			// 直前の追跡を続けたまま立ち止まり、追いつかれて捕まるかを見る。捕獲で全て止まるので最後に置く。
-			m_cases.push_back({ "追跡中に立ち止まると捕まる", CaseKind::Capture, [this]() {
+			m_cases.push_back({ "戦闘態勢の鬼に追われている間に立ち止まると捕まる", CaseKind::Capture, [this]() {
 				m_targets.PlayerControl->ClearScriptedInput();
 			} });
 			m_cases.push_back({ "自己検証の間、音を一度も鳴らしていない", CaseKind::MuteCheck, nullptr });
@@ -773,9 +773,9 @@ namespace Game {
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
 				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
-				// 眠っている鬼は起こしてから配置する（不審にはしない）。
+				// 眠っている鬼は起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
-					enemy.Controller->ResetSleep();
+					enemy.Controller->ResetState();
 				}
 				ParkEnemies();
 				HideLowCover();
@@ -822,21 +822,21 @@ namespace Game {
 				const float expected = ExpectedFillSeconds(distance);
 				if (vision->GetVisibility() >= Game::Component::EnemyVision::MaxVisibility) {
 					const bool passed = std::abs(m_caseTime - expected) <= FillTolerance;
-					FinishCase(passed, Format("満タンまで %.3f 秒（期待 %.3f 秒、距離 %.1f）",
+					FinishCase(passed, Format("0から100まで %.3f 秒（期待 %.3f 秒、距離 %.1f）",
 						m_caseTime, expected, distance));
 				}
 				else if (m_caseTime > expected + 1.0f) {
-					FinishCase(false, Format("%.1f 秒で満タンにならない（気づき %.2f、期待 %.3f 秒）",
+					FinishCase(false, Format("%.1f 秒で100にならない（視認係数 %.1f、期待 %.3f 秒）",
 						m_caseTime, vision->GetVisibility(), expected));
 				}
 				break;
 			}
 			case CaseKind::NoFill:
 				if (vision->GetVisibility() > 0.0f) {
-					FinishCase(false, Format("%.3f 秒で気づきが溜まり始めた（%.3f）", m_caseTime, vision->GetVisibility()));
+					FinishCase(false, Format("%.3f 秒で視認係数が上がり始めた（%.3f）", m_caseTime, vision->GetVisibility()));
 				}
 				else if (m_caseTime >= NoFillSeconds) {
-					FinishCase(true, Format("%.1f 秒間、気づき 0 のまま", m_caseTime));
+					FinishCase(true, Format("%.1f 秒間、視認係数 0 のまま", m_caseTime));
 				}
 				break;
 			case CaseKind::Speed:
@@ -849,15 +849,15 @@ namespace Game {
 			case CaseKind::ChaseEscape: {
 				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
 				if (m_phase == 0) {
-					if (enemy->GetState() == EnemyController::State::Chase) {
-						// 追跡が始まった時点の距離を覚えて、北へ走り出す。
+					if (enemy->GetState() == EnemyController::State::Combat) {
+						// 戦闘態勢になった時点の距離を覚えて、北へ走り出す。
 						m_recordedDistance = GetEnemyDistance(EnemyB);
 						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
 					else if (m_caseTime >= ChaseStartTimeout) {
-						FinishCase(false, Format("%.1f 秒たっても追跡が始まらない", m_caseTime));
+						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime));
 					}
 					break;
 				}
@@ -868,10 +868,10 @@ namespace Game {
 				}
 				else if (m_phaseTime >= EscapeRunSeconds) {
 					const float distance = GetEnemyDistance(EnemyB);
-					const bool stillChasing = enemy->GetState() == EnemyController::State::Chase;
+					const bool stillChasing = enemy->GetState() == EnemyController::State::Combat;
 					FinishCase(distance >= m_recordedDistance + EscapeMinimumGain && stillChasing,
 						Format("距離 %.1f → %.1f（%.1f 秒走った）", m_recordedDistance, distance, m_phaseTime) +
-						(stillChasing ? "、鬼は追跡を続けている" : "、鬼が追跡をやめた"));
+						(stillChasing ? "、鬼は戦闘態勢のまま追っている" : "、鬼が戦闘態勢でなくなった"));
 				}
 				break;
 			}
@@ -925,7 +925,9 @@ namespace Game {
 				const float distance = HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition);
 				m_minimumDistance = (std::min)(m_minimumDistance, distance);	// 捜索の間も含めた最小（参考）
 				const EnemyController::State state = enemy->GetState();
-				if (state == EnemyController::State::Investigate) {
+				const EnemyController::SearchReport& report = enemy->GetLastSearchReport();
+				// 音の地点へ向かっている間（着く前）だけを測る。
+				if (state == EnemyController::State::Search && !report.HasValue) {
 					m_investigateMinimum = (std::min)(m_investigateMinimum, distance);
 				}
 				// 失敗した時に原因を追えるよう、調べ終えた理由と、項目を始めた時の鬼の状態・遅いフレームを結果に残す。
@@ -940,16 +942,15 @@ namespace Game {
 						Format("、%.0f フレーム", static_cast<double>(m_caseFrames)) +
 						Format("・最長 %.3f 秒）", m_caseMaxDeltaTime);
 				};
-				// 段階0: 調べ始める → 段階1: 捜索へ移る → 段階2: 巡回へ戻る。
-				if (m_phase == 0 && state == EnemyController::State::Investigate) {
+				// 段階0: 捜索を始める → 段階1: 音の地点に着いて見回す → 段階2: 警戒を経て巡回へ戻る。
+				if (m_phase == 0 && state == EnemyController::State::Search) {
 					m_phase = 1;
-					m_recordedDistance = m_caseTime;	// 調べ始めるまでの秒数
+					m_recordedDistance = m_caseTime;	// 捜索を始めるまでの秒数
 				}
-				else if (m_phase == 1 && state == EnemyController::State::Search) {
+				else if (m_phase == 1 && report.HasValue) {
 					m_phase = 2;
-					m_phaseTime = m_caseTime;			// 捜索へ移った時刻
-					// 着いて捜索へ移ったのか、阻まれて移ったのか。行き先は鳴らした音の地点のままだったか。
-					const EnemyController::InvestigateReport& report = enemy->GetLastInvestigateReport();
+					m_phaseTime = m_caseTime;			// 向かい終えた時刻
+					// 着いて見回し始めたのか、阻まれたのか。行き先は鳴らした音の地点のままだったか。
 					m_investigateArrived = report.HasValue && report.Arrived;
 					m_investigateEndDistance = HorizontalDistance(report.EndPosition, m_noisePosition);
 					m_investigateTargetGap = HorizontalDistance(report.Target, m_noisePosition);
@@ -960,7 +961,7 @@ namespace Game {
 					const bool arrivedOk = m_investigateArrived && m_investigateTargetGap >= 0.0f &&
 						m_investigateTargetGap <= 1.0f && m_investigateEndDistance <= InvestigateArriveTolerance;
 					FinishCase(arrivedOk,
-						Format("%.2f 秒で調べ始め、%.1f 秒で捜索へ、", m_recordedDistance, m_phaseTime) +
+						Format("%.2f 秒で捜索を始め、%.1f 秒で向かい終え、", m_recordedDistance, m_phaseTime) +
 						Format("%.1f 秒で巡回へ戻った。", m_caseTime) +
 						Format("音の地点の %.1f まで歩いて", m_investigateEndDistance) +
 						(m_investigateArrived ? "着いた" : "阻まれた") + details());
@@ -1100,7 +1101,7 @@ namespace Game {
 			}
 			case CaseKind::HideNotCaught: {
 				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
-				m_sawChase = m_sawChase || enemy->GetState() == EnemyController::State::Chase;
+				m_sawChase = m_sawChase || enemy->GetState() == EnemyController::State::Combat;
 				m_minimumDistance = (std::min)(m_minimumDistance, GetEnemyDistance(EnemyB));
 				if (m_targets.Stage->IsFinished()) {
 					FinishCase(false, Format("%.2f 秒で捕まった（距離 %.1f）", m_caseTime, GetEnemyDistance(EnemyB)));
@@ -1108,9 +1109,9 @@ namespace Game {
 				else if (m_caseTime >= NotCaughtWatchSeconds) {
 					const bool reachedCaptureRange = m_minimumDistance <= m_targets.Stage->GetCaptureDistance();
 					FinishCase(m_sawChase && reachedCaptureRange && m_targets.Hiding->IsHidden(),
-						Format("鬼は追跡して %.1f まで近づいた（捕獲距離 %.0f）が、", m_minimumDistance, m_targets.Stage->GetCaptureDistance()) +
+						Format("鬼は戦闘態勢で %.1f まで近づいた（捕獲距離 %.0f）が、", m_minimumDistance, m_targets.Stage->GetCaptureDistance()) +
 						Format("%.0f 秒間捕まらなかった", NotCaughtWatchSeconds) +
-						(m_sawChase ? "" : " ※鬼が追跡しなかった"));
+						(m_sawChase ? "" : " ※鬼が戦闘態勢にならなかった"));
 				}
 				break;
 			}
@@ -1928,12 +1929,12 @@ namespace Game {
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
 					if (!enemy.Controller->IsSleeping()) {
-						// 起きたフレーム。不審で、ゲージは半分（このフレームの減りの分だけ下がっている）。
+						// 起きたフレーム。警戒で、視認係数は起きた時の値（このフレームの下がる分だけ下がっている）。
 						m_shotTime = m_phaseTime;
 						m_maximumAwareness = enemy.Vision->GetVisibility();
 						m_note = Format("%.2f 秒で起きた（期待 %.0f 秒）", m_shotTime, current.Expected) +
-							(enemy.Controller->GetState() == EnemyController::State::Suspicious ? "、不審になった" : "、不審にならない") +
-							Format("、気づき %.2f", m_maximumAwareness);
+							(enemy.Controller->GetState() == EnemyController::State::Caution ? "、警戒になった" : "、警戒にならない") +
+							Format("、視認係数 %.1f", m_maximumAwareness);
 						m_phase = 2;
 						m_phaseTime = 0.0f;
 					}
@@ -1949,7 +1950,7 @@ namespace Game {
 					const float yawError = std::abs(DirectX::XMScalarModAngle(
 						std::atan2(forward.x, forward.z) - std::atan2(toShooter.x, toShooter.z)));
 					const bool wakeOk = std::abs(m_shotTime - current.Expected) <= SleepTolerance;
-					const bool suspiciousOk = m_note.find("不審になった") != std::string::npos &&
+					const bool suspiciousOk = m_note.find("警戒になった") != std::string::npos &&
 						m_maximumAwareness >= SpecWakeVisibility - 5.0f && m_maximumAwareness <= SpecWakeVisibility + 1.0f;
 					const bool facingOk = yawError <= WakeFacingTolerance;
 					FinishCase(wakeOk && suspiciousOk && facingOk,
@@ -2524,9 +2525,9 @@ namespace Game {
 					m_minimumDistance = (std::min)(m_minimumDistance,
 						HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition));
 				}
-				// 段階0: 調べ始める → 段階1: そばで捜索へ移る → 段階2: 捜索の間、調べ直さない。
+				// 段階0: 捜索を始める → 段階1: そばに着いて見回す → 段階2: 見回す間、向かい直さない。
 				if (m_phase == 0) {
-					if (state == EnemyController::State::Investigate) {
+					if (state == EnemyController::State::Search) {
 						m_recordedDistance = m_caseTime;
 						m_phase = 1;
 					}
@@ -2535,7 +2536,7 @@ namespace Game {
 					}
 				}
 				else if (m_phase == 1) {
-					if (state == EnemyController::State::Search) {
+					if (watcher->GetLastSearchReport().HasValue) {
 						m_phaseTime = 0.0f;
 						m_phase = 2;
 					}
@@ -2545,13 +2546,14 @@ namespace Game {
 				}
 				else {
 					m_phaseTime += deltaTime;
-					if (state == EnemyController::State::Investigate) {
-						FinishCase(false, "同じ眠りに2度気づいて、また調べに行った");
+					// 向かい直すと、着いた時の記録が消える。
+					if (!watcher->GetLastSearchReport().HasValue) {
+						FinishCase(false, "同じ眠りに2度気づいて、また向かい直した");
 					}
 					else if (m_phaseTime >= AllyRepeatWatchSeconds) {
 						FinishCase(m_minimumDistance <= AllyArriveTolerance,
-							Format("%.2f 秒で気づいて調べに行き、眠った鬼から %.1f の所で捜索へ移った", m_recordedDistance, m_minimumDistance) +
-							Format("。その後 %.0f 秒は調べ直さない", AllyRepeatWatchSeconds));
+							Format("%.2f 秒で気づいて捜索しに行き、眠った鬼から %.1f の所で見回し始めた", m_recordedDistance, m_minimumDistance) +
+							Format("。その後 %.0f 秒は向かい直さない", AllyRepeatWatchSeconds));
 					}
 				}
 				break;

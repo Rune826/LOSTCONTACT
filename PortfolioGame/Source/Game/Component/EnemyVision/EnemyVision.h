@@ -61,8 +61,8 @@ namespace Game {
 			// nearDistance以内ならnearFillSeconds、見える距離いっぱいならfarFillSecondsで0から100になる。
 			// 間の距離は秒数を直線補間する。
 			void SetFillSeconds(float nearDistance, float nearFillSeconds, float farFillSeconds) noexcept;
-			// 視界から外れたとき、100から0になるまでの秒数。
-			void SetDrainSeconds(float seconds) noexcept;
+			// 視認係数の上がる倍率と、見えていない間に1秒で下がる量。EnemyControllerが状態に合わせて毎フレーム渡す。
+			void SetVisibilityRates(float riseMultiplier, float decayPerSecond) noexcept;
 
 			// 視認係数の上限。
 			static constexpr float MaxVisibility = 100.0f;
@@ -74,6 +74,10 @@ namespace Game {
 			void ForceFullVisibility(const Engine::Vector3& lastSeenPosition) noexcept;
 			// 視認係数を少なくともlevelまで上げ、lookPositionを最後に見た位置にする。眠りから覚めた時に使う。
 			void RaiseVisibility(float level, const Engine::Vector3& lookPosition) noexcept;
+			// 視認係数を少なくともlevelまで上げる（最後に見た位置は変えない）。捜索に入った時に使う。
+			void RaiseVisibility(float level) noexcept;
+			// 視認係数をlevelにする。発見・戦闘態勢で100に保つ時に使う。
+			void SetVisibility(float level) noexcept;
 			// trueの間は何も見ず、視認係数を0のままにする。鬼が麻酔銃で眠っている間に使う。
 			void SetBlinded(bool blinded) noexcept;
 			// 止める（決着した後）。止めている間は見ず、視認係数も今の値のまま動かさない。
@@ -130,9 +134,11 @@ namespace Game {
 			float m_proneFillMultiplier = 0.25f;
 			float m_runningFillMultiplier = 1.5f;
 			float m_nearDistance = 150.0f;
-			float m_nearFillSeconds = 0.5f;
-			float m_farFillSeconds = 2.0f;
-			float m_drainSeconds = 2.0f;
+			float m_nearFillSeconds = 0.9f;
+			float m_farFillSeconds = 3.6f;
+			// 上がる倍率と、見えていない間に1秒で下がる量。EnemyControllerが渡すまでは、巡回・警戒と同じ値。
+			float m_riseMultiplier = 1.0f;
+			float m_decayPerSecond = 12.5f;
 
 			float m_visibility = 0.0f;
 			Engine::Vector3 m_lastSeenPosition = Engine::Vector3::Zero;

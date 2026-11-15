@@ -18,22 +18,31 @@ namespace Game {
 	namespace Component {
 		class EnemyVision;
 
-		// 鬼の巡回・追跡・捜索を受け持つ。同じGameObjectのEnemyVisionが持つ視認係数（0～100）から状態を決める。
-		// 通常は巡回路を歩き、気づきかけたら立ち止まって確かめ、満タンで追跡する。
-		// 巡回・捜索中に物音（NoiseManager）が届くと、立ち止まって音の方を向いてから音の地点を調べに行く。
-		// 見失ったら最後に見た位置まで追い、それでも見えなければ周りを捜索してから巡回へ戻る。
-		// 麻酔銃が当たると、その場で眠って何も見ず・聞かず、起きると撃たれた位置の方を向いて不審から再開する。
-		// 巡回・捜索中に眠っている仲間の鬼が見えると、そのそばまで調べに行く（眠り1回につき1度）。
+		// 鬼の巡回・警戒・捜索・発見・戦闘態勢・追跡を受け持つ。同じGameObjectのEnemyVisionが持つ視認係数（0～100）から状態を決める。
+		// 通常は巡回路を歩き、気づきかけたら立ち止まって確かめ（警戒）、さらに気づくと見えた位置まで歩いて確かめに来る（捜索）。
+		// 視認係数が発見の値を超えると100になり、短く反応してから（発見）走って追う（戦闘態勢）。
+		// 見失うと視認係数が下がり、最後に知った位置の周りを探す（追跡）。さらに下がると戦闘扱いを解いて、捜索→警戒→巡回の順に戻る。
+		// 視認係数の上がる倍率と下がる速さは状態ごとに違い、毎フレームEnemyVisionへ渡す。
+		// 巡回・警戒・捜索中に物音（NoiseManager）や眠っている仲間に気づくと、その地点を捜索しに行く。
+		// 麻酔銃が当たると、その場で眠って何も見ず・聞かず、起きると撃たれた位置の方を向いて警戒から再開する。
 		// 移動はTransformへ直接書き、壁との押し戻しはColliderManagerに任せる（経路探索はしない）。
 		class EnemyController final : public Engine::Component::Component {
 		public:
 			enum class State {
-				Patrol,		// 巡回路を歩いている。
-				Suspicious,	// 気づきかけ。立ち止まって確かめている。
-				Chase,		// 発見して追っている。見失っても最後に見た位置までは追う。
-				Search,		// 見失った位置の周りを探している。
-				Investigate,	// 物音を聞いて、音の地点を調べに行っている。眠った仲間のそばを調べに行く時もこの状態。
+				Patrol,		// 巡回路を歩いている。視認係数は0。
+				Caution,	// 警戒。気づきかけ。立ち止まって確かめている（警戒態勢）。
+				Search,		// 捜索。見えた位置・音の地点・眠った仲間のそばへ歩いて行き、周りを見回している。
+				Discovered,	// 発見。視認係数が100になり、立ち止まって反応している。終わると戦闘態勢になる。
+				Combat,		// 戦闘態勢。走って追っている。見失っても最後に知った位置までは走る。この状態の鬼だけが捕まえる。
+				Pursuit,	// 追跡。見失って視認係数が下がり、最後に知った位置の周りを探している（戦闘扱いのまま）。
 				Sleep,		// 麻酔銃で眠っている。動かず、見ず、聞かない。
+			};
+
+			// 状態をまとめた態勢。警戒態勢は警戒（Caution）の間だけで、捜索は非戦闘に入れる。
+			enum class AlertLevel {
+				Normal,		// 非戦闘（巡回・捜索・眠り）
+				Caution,	// 警戒態勢（警戒）
+				Combat,		// 戦闘（発見・戦闘態勢・追跡）
 			};
 
 			// waypointsは巡回する地点（足元の高さ）。先頭の地点から2番目の地点へ向かって歩き始める。
@@ -45,22 +54,29 @@ namespace Game {
 			void Uninit() override;
 
 			State GetState() const noexcept { return m_state; }
+			AlertLevel GetAlertLevel() const noexcept;
+			// 戦闘扱い（発見・戦闘態勢・追跡）か。
+			bool IsInCombat() const noexcept { return GetAlertLevel() == AlertLevel::Combat; }
+			// 一度戦闘になった後、まだ巡回へ戻り切っていないか（戦闘明けの捜索・警戒）。
+			bool IsAfterCombat() const noexcept { return m_isAfterCombat; }
+			// 走って動く状態か（戦闘態勢と、追跡で最後に知った位置へ向かう間）。見た目のモーションの切り替えに使う。
+			bool IsRunningPace() const noexcept;
 
-			// 直前に「調べる」を終えた時の記録（自己検証・調査用）。着いたのか阻まれたのかと、その時の行き先・位置。
-			struct InvestigateReport {
+			// 直前の捜索で、行き先へ向かい終えた時の記録（自己検証・調査用）。着いたのか阻まれたのかと、その時の行き先・位置。
+			struct SearchReport {
 				bool HasValue = false;
 				bool Arrived = false;			// false なら阻まれた（一定時間、目標へ近づけなかった）
-				Engine::Vector3 Target = Engine::Vector3::Zero;		// 終えた時の行き先（音の地点）
+				Engine::Vector3 Target = Engine::Vector3::Zero;		// 終えた時の行き先
 				Engine::Vector3 EndPosition = Engine::Vector3::Zero;	// 終えた時の自分の位置
-				int Retargets = 0;				// 調べている間に別の物音で行き先を変えた回数
+				int Retargets = 0;				// 向かっている間に別の物音などで行き先を変えた回数
 			};
-			const InvestigateReport& GetLastInvestigateReport() const noexcept { return m_lastInvestigateReport; }
+			const SearchReport& GetLastSearchReport() const noexcept { return m_lastSearchReport; }
 
 			// trueの間は移動も向き直りも状態の変化もしない。捕獲後に全ての鬼を止めるために使う。
 			void SetHalted(bool halted) noexcept { m_isHalted = halted; }
 			bool IsHalted() const noexcept { return m_isHalted; }
 
-			// 巡回・捜索で歩く速さと、追跡の速さ（units/s）。
+			// 巡回・捜索で歩く速さと、戦闘態勢・追跡で走る速さ（units/s）。
 			void SetPatrolSpeed(float speed) noexcept;
 			float GetPatrolSpeed() const noexcept { return m_patrolSpeed; }
 			void SetChaseSpeed(float speed) noexcept;
@@ -68,23 +84,42 @@ namespace Game {
 			// 向きを変える速さ（ラジアン/秒）と、巡回の各地点で立ち止まる秒数。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
 			void SetWaitSeconds(float seconds) noexcept;
-			// 主人公が見えている追跡中に、これ以上は近づかない水平距離。
+			// 主人公が見えている戦闘態勢中に、これ以上は近づかない水平距離。
 			void SetChaseStopDistance(float distance) noexcept;
 			float GetChaseStopDistance() const noexcept { return m_chaseStopDistance; }
-			// 捜索で見て回る範囲、各地点で見回す秒数、捜索をあきらめるまでの秒数。
-			void SetSearchParameters(float radius, float lookSeconds, float durationSeconds) noexcept;
+			// 捜索で見て回る範囲と、各地点で見回す秒数。
+			void SetSearchParameters(float radius, float lookSeconds) noexcept;
 			// 物音を聞いてから、立ち止まって音の方を向いている秒数。
 			void SetHearingReactSeconds(float seconds) noexcept;
 
-			// 麻酔銃が当たった時に呼ぶ。seconds秒眠り、起きるとshooterPositionの方を向いて不審になる。
+			// 視認係数のしきい値。捜索に入る値（これを超えると捜索）、発見の値（非戦闘でこれ以上なら発見）、
+			// 追跡に移る値（戦闘態勢でこれを下回ると追跡）、戦闘扱いを解く値（追跡でこれを下回ると捜索へ戻る）。
+			void SetThresholds(float search, float discover, float pursuit, float combatEnd) noexcept;
+			float GetSearchThreshold() const noexcept { return m_searchThreshold; }
+			float GetDiscoverThreshold() const noexcept { return m_discoverThreshold; }
+			float GetPursuitThreshold() const noexcept { return m_pursuitThreshold; }
+			float GetCombatEndThreshold() const noexcept { return m_combatEndThreshold; }
+			// 捜索に入った時（物音・眠った仲間に気づいた時も）に、視認係数をここまで引き上げる。
+			void SetSearchVisibility(float level) noexcept;
+			float GetSearchVisibility() const noexcept { return m_searchVisibility; }
+			// 発見してから戦闘態勢になるまで、立ち止まって反応している秒数。
+			void SetDiscoverReactSeconds(float seconds) noexcept;
+			float GetDiscoverReactSeconds() const noexcept { return m_discoverReactSeconds; }
+			// 戦闘態勢で見失ってから、視認係数が100のまま下がらない秒数。
+			void SetCombatHoldSeconds(float seconds) noexcept;
+			float GetCombatHoldSeconds() const noexcept { return m_combatHoldSeconds; }
+
+			// 麻酔銃が当たった時に呼ぶ。seconds秒眠り、起きるとshooterPositionの方を向いて警戒になる。
 			// 眠っている間に当たったら、眠りの残りをsecondsへ戻す（眠りの回数は増やさない）。
 			void Sleep(float seconds, const Engine::Vector3& shooterPosition) noexcept;
 			bool IsSleeping() const noexcept { return m_state == State::Sleep; }
 			float GetSleepRemaining() const noexcept { return m_sleepTimer; }
 			// これまでに眠った回数。眠っている仲間に気づいたかを、眠り1回ごとに覚えるために使う。
 			std::uint32_t GetSleepCount() const noexcept { return m_sleepCount; }
-			// 眠りをすぐに解き、見る状態へ戻して巡回を続ける（不審にはしない）。自己検証で条件をそろえる時に使う。
+			// 眠りをすぐに解き、見る状態へ戻して巡回を続ける（警戒にはしない）。自己検証で条件をそろえる時に使う。
 			void ResetSleep() noexcept;
+			// 状態を巡回へ戻し、戦闘扱い・捜索の途中の記録を消す（位置と巡回の進み具合はそのまま）。自己検証で条件をそろえる時に使う。
+			void ResetState() noexcept;
 			// 起きた時の視認係数（0～100）。
 			void SetWakeVisibility(float level) noexcept;
 			// 眠っているのに気づける仲間の鬼。Sceneが所有し、このComponentより長く生存させる。
@@ -104,7 +139,7 @@ namespace Game {
 			void ReplaceRoute(std::vector<Engine::Vector3> waypoints);
 			const std::vector<Engine::Vector3>& GetWaypoints() const noexcept { return m_waypoints; }
 
-			// 速さ・待ち時間・捜索の値を鬼の調整値として、巡回路を1体ごとの置き方として出す。
+			// 速さ・待ち時間・捜索の値・視認係数のしきい値と緩急を鬼の調整値として、巡回路を1体ごとの置き方として出す。
 			const char* GetTypeName() const noexcept override { return "EnemyController"; }
 			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
 
@@ -118,9 +153,16 @@ namespace Game {
 			void ResolveComponents() noexcept;
 			void UpdateState() noexcept;
 			void UpdatePatrol(float deltaTime) noexcept;
-			void UpdateChase(float deltaTime) noexcept;
 			void UpdateSearch(float deltaTime) noexcept;
-			void UpdateInvestigate(float deltaTime) noexcept;
+			void UpdateDiscovered(float deltaTime) noexcept;
+			void UpdateCombat(float deltaTime) noexcept;
+			void UpdatePursuit(float deltaTime) noexcept;
+			// 着いた所で見回し、visitPointsなら捜索の地点も歩いて回る（地点が尽きたら、その場で見回し続ける）。
+			void UpdateLookAround(float deltaTime, bool visitPoints) noexcept;
+			// 今の状態に合わせた、視認係数の上がる倍率と下がる速さをEnemyVisionへ渡す。
+			void ApplyVisibilityRates() noexcept;
+			// 見えていれば、最後に知った位置を主人公の今の位置にする。見えていたらtrue。
+			bool SyncKnownPositionFromSight() noexcept;
 			// 届いている物音があれば、その発生位置を返す。
 			bool HearNoise(Engine::Vector3& outPosition) const;
 			// まだ気づいていない眠った仲間が見えたら、そのそばの調べに行く位置を返す。
@@ -128,9 +170,18 @@ namespace Game {
 			void WakeUp() noexcept;
 
 			void EnterPatrol(bool fromNearestWaypoint) noexcept;
-			void EnterChase() noexcept;
-			void EnterSearch() noexcept;
-			void EnterInvestigate(const Engine::Vector3& noisePosition) noexcept;
+			void EnterCaution(bool returnToNearestWaypoint) noexcept;
+			// targetを捜索しに行く。reactなら、歩き出す前に立ち止まって行き先の方を向く（物音・眠った仲間）。
+			void EnterSearch(const Engine::Vector3& target, bool react) noexcept;
+			// 捜索の途中で行き先を変える。立ち止まり直しはしない。
+			void RetargetSearch(const Engine::Vector3& target) noexcept;
+			void EnterDiscovered() noexcept;
+			void EnterCombat() noexcept;
+			void EnterPursuit() noexcept;
+			// 追跡から、戦闘扱いを解いた捜索へ移る。見て回っている途中なら、そのまま続ける。
+			void EnterSearchAfterCombat() noexcept;
+			// 着いた所から前・左・右へレイを飛ばし、壁の手前までの範囲で見て回る地点を決めて、見回しを始める。
+			void BeginLookAround() noexcept;
 			void StartLook() noexcept;
 
 			// targetへ水平に進む。requireFacingなら向き直ってから歩き出す。
@@ -165,9 +216,26 @@ namespace Game {
 			float m_chaseStopDistance = 35.0f;
 			float m_searchRadius = 150.0f;
 			float m_searchLookSeconds = 1.0f;
-			float m_searchDuration = 10.0f;
 			float m_hearingReactSeconds = 0.5f;
-			float m_wakeVisibility = 50.0f;
+			float m_wakeVisibility = 20.0f;
+
+			// 視認係数のしきい値（企画書「警備兵の状態と視認係数」）。
+			float m_searchThreshold = 25.0f;
+			float m_discoverThreshold = 70.0f;
+			float m_pursuitThreshold = 80.0f;
+			float m_combatEndThreshold = 50.0f;
+			float m_searchVisibility = 40.0f;
+			float m_discoverReactSeconds = 0.7f;
+			float m_combatHoldSeconds = 3.0f;
+			// 状態ごとの緩急（企画書「視認係数の上がり方と下がり方（初版の値）」）。上がる倍率と、見えていない間に1秒で下がる量。
+			float m_cautionRiseMultiplier = 1.0f;
+			float m_searchRiseMultiplier = 1.0f;
+			float m_afterCombatRiseMultiplier = 1.5f;
+			float m_cautionDecay = 12.5f;
+			float m_searchDecay = 3.0f;
+			float m_combatDecay = 5.0f;
+			float m_pursuitDecay = 3.0f;
+			float m_afterCombatDecay = 2.5f;
 
 			// 眠りの状態。起きた時に向く位置と、眠った回数。
 			float m_sleepTimer = 0.0f;
@@ -177,16 +245,20 @@ namespace Game {
 			std::vector<const EnemyController*> m_allies;
 			std::vector<std::uint32_t> m_noticedSleepCounts;
 
-			// 物音を調べる状態。音の地点と、聞いてから立ち止まっている時間。
-			Engine::Vector3 m_investigateTarget = Engine::Vector3::Zero;
-			float m_reactTimer = 0.0f;
-			int m_investigateRetargets = 0;
-			InvestigateReport m_lastInvestigateReport;
+			// 最後に知った主人公の位置（見えた位置・音の地点・眠った仲間のそば）。警戒で向く先と、捜索・戦闘態勢・追跡の行き先。
+			Engine::Vector3 m_knownPosition = Engine::Vector3::Zero;
+			bool m_hasKnownPosition = false;
+			bool m_hasArrived = false;			// 行き先（最後に知った位置）に着いたか、阻まれて向かい終えたか。
+			bool m_isAfterCombat = false;		// 一度戦闘になった後、まだ巡回へ戻り切っていないか。
+			bool m_returnToNearest = false;		// 巡回へ戻る時、中断した地点でなく、いちばん近い地点から続けるか。
+			float m_reactTimer = 0.0f;			// 捜索で歩き出す前に立ち止まっている残り秒数と、発見で反応している秒数。
+			float m_lostTimer = 0.0f;			// 戦闘態勢で見失ってからの秒数。
+			int m_searchRetargets = 0;
+			SearchReport m_lastSearchReport;
 
-			// 捜索の状態。見て回る地点は捜索を始めた時に、壁の手前までの範囲で決める。
+			// 見て回る地点。行き先に着いた時に、壁の手前までの範囲で決める。
 			std::vector<Engine::Vector3> m_searchPoints;
 			std::size_t m_searchIndex = 0;
-			float m_searchTimer = 0.0f;
 			float m_lookTimer = 0.0f;
 			float m_lookBaseYaw = 0.0f;
 			bool m_isLooking = false;

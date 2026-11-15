@@ -24,14 +24,16 @@ namespace Game {
 			constexpr float DirectionEpsilon = 1.0e-6f;
 			// この角度以内まで向き直ってから歩き出す。歩きながら大きく曲がると巡回路から外れるため。
 			constexpr float FacingTolerance = 0.1f;	// 約5.7度
-			// 巡回・捜索の地点は1歩で届けば着いたとみなす。見失った位置は少し手前で着いたとみなす。
+			// 巡回・見て回る地点は1歩で届けば着いたとみなす。最後に知った位置は少し手前で着いたとみなす。
 			constexpr float WaypointArriveDistance = 0.0f;
 			constexpr float LostPositionArriveDistance = 20.0f;
 			// 目標までの距離がこの秒数のあいだ一定量も縮まなければ、壁に阻まれたとみなす。
 			constexpr float StuckSeconds = 1.5f;
 			constexpr float StuckMinProgress = 5.0f;
+			// 行き先がこれより動いた時だけ、行き先を変えた回数に数える（同じ物音は2フレーム聞こえる）。
+			constexpr float RetargetMinDistanceSquared = 1.0f;
 
-			// 捜索で見て回る向き（捜索を始めた時の正面から、前・左・右）。
+			// 見て回る向き（見回しを始めた時の正面から、前・左・右）。
 			constexpr std::array<float, 3> SearchYawOffsets = { 0.0f, -Engine::PI * 0.5f, Engine::PI * 0.5f };
 			// 見て回る地点は壁からこの距離だけ手前にする。これより近い地点しか取れない向きは調べない。
 			constexpr float SearchWallMargin = 30.0f;
@@ -71,6 +73,11 @@ namespace Game {
 			{
 				return std::isfinite(value) && value > 0.0f;
 			}
+
+			bool IsFiniteNonNegative(float value) noexcept
+			{
+				return std::isfinite(value) && value >= 0.0f;
+			}
 		}
 
 		EnemyController::EnemyController(std::vector<Engine::Vector3> waypoints) noexcept
@@ -97,7 +104,7 @@ namespace Game {
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
 			m_state = State::Patrol;
 			ResetProgress();
-
+			ApplyVisibilityRates();
 		}
 
 		void EnemyController::Update(float deltaTime)
@@ -105,7 +112,7 @@ namespace Game {
 			if (!m_transform || !m_vision) {
 				ResolveComponents();
 			}
-			if (!m_transform || m_isHalted || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+			if (!m_transform || !m_vision || m_isHalted || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
 				return;
 			}
 			m_hasStarted = true;
@@ -132,24 +139,30 @@ namespace Game {
 			case State::Patrol:
 				UpdatePatrol(deltaTime);
 				break;
-			case State::Suspicious:
-				// 歩かず、主人公を最後に見た位置へ向いて確かめる。
-				if (m_vision && m_vision->HasLastSeenPosition()) {
-					TurnTowards(m_vision->GetLastSeenPosition() - m_transform->GetPosition(), deltaTime);
+			case State::Caution:
+				// 歩かず、気づいた位置へ向いて確かめる。
+				if (m_hasKnownPosition) {
+					m_moveTarget = m_knownPosition;
+					TurnTowards(m_knownPosition - m_transform->GetPosition(), deltaTime);
 				}
-				break;
-			case State::Chase:
-				UpdateChase(deltaTime);
 				break;
 			case State::Search:
 				UpdateSearch(deltaTime);
 				break;
-			case State::Investigate:
-				UpdateInvestigate(deltaTime);
+			case State::Discovered:
+				UpdateDiscovered(deltaTime);
+				break;
+			case State::Combat:
+				UpdateCombat(deltaTime);
+				break;
+			case State::Pursuit:
+				UpdatePursuit(deltaTime);
 				break;
 			case State::Sleep:
 				break;
 			}
+			// このフレームのLateUpdate（EnemyVision）が、今の状態の緩急で視認係数を動かす。
+			ApplyVisibilityRates();
 		}
 
 		void EnemyController::Uninit()
@@ -162,60 +175,114 @@ namespace Game {
 			m_searchPoints.clear();
 			m_sleepTimer = 0.0f;
 			m_sleepCount = 0;
+			m_hasKnownPosition = false;
+			m_hasArrived = false;
+			m_isAfterCombat = false;
+			m_returnToNearest = false;
 			m_allies.clear();
 			m_noticedSleepCounts.clear();
 		}
 
+		EnemyController::AlertLevel EnemyController::GetAlertLevel() const noexcept
+		{
+			switch (m_state) {
+			case State::Caution:
+				return AlertLevel::Caution;
+			case State::Discovered:
+			case State::Combat:
+			case State::Pursuit:
+				return AlertLevel::Combat;
+			default:
+				return AlertLevel::Normal;
+			}
+		}
+
+		bool EnemyController::IsRunningPace() const noexcept
+		{
+			return m_state == State::Combat || (m_state == State::Pursuit && !m_hasArrived);
+		}
+
 		void EnemyController::SetPatrolSpeed(float speed) noexcept
 		{
-			if (std::isfinite(speed) && speed >= 0.0f) {
+			if (IsFiniteNonNegative(speed)) {
 				m_patrolSpeed = speed;
 			}
 		}
 
 		void EnemyController::SetChaseSpeed(float speed) noexcept
 		{
-			if (std::isfinite(speed) && speed >= 0.0f) {
+			if (IsFiniteNonNegative(speed)) {
 				m_chaseSpeed = speed;
 			}
 		}
 
 		void EnemyController::SetTurnSpeed(float radiansPerSecond) noexcept
 		{
-			if (std::isfinite(radiansPerSecond) && radiansPerSecond > 0.0f) {
+			if (IsFinitePositive(radiansPerSecond)) {
 				m_turnSpeed = radiansPerSecond;
 			}
 		}
 
 		void EnemyController::SetWaitSeconds(float seconds) noexcept
 		{
-			if (std::isfinite(seconds) && seconds >= 0.0f) {
+			if (IsFiniteNonNegative(seconds)) {
 				m_waitSeconds = seconds;
 			}
 		}
 
 		void EnemyController::SetChaseStopDistance(float distance) noexcept
 		{
-			if (std::isfinite(distance) && distance >= 0.0f) {
+			if (IsFiniteNonNegative(distance)) {
 				m_chaseStopDistance = distance;
 			}
 		}
 
-		void EnemyController::SetSearchParameters(
-			float radius, float lookSeconds, float durationSeconds) noexcept
+		void EnemyController::SetSearchParameters(float radius, float lookSeconds) noexcept
 		{
-			if (IsFinitePositive(radius) && std::isfinite(lookSeconds) && lookSeconds >= 0.0f &&
-				IsFinitePositive(durationSeconds)) {
+			if (IsFinitePositive(radius) && IsFiniteNonNegative(lookSeconds)) {
 				m_searchRadius = radius;
 				m_searchLookSeconds = lookSeconds;
-				m_searchDuration = durationSeconds;
 			}
 		}
 
 		void EnemyController::SetHearingReactSeconds(float seconds) noexcept
 		{
-			if (std::isfinite(seconds) && seconds >= 0.0f) {
+			if (IsFiniteNonNegative(seconds)) {
 				m_hearingReactSeconds = seconds;
+			}
+		}
+
+		void EnemyController::SetThresholds(float search, float discover, float pursuit, float combatEnd) noexcept
+		{
+			// 捜索に入る値 < 発見の値、戦闘扱いを解く値 < 追跡に移る値 の順を保つ。
+			const float maximum = EnemyVision::MaxVisibility;
+			if (IsFiniteNonNegative(search) && std::isfinite(discover) && search < discover && discover <= maximum &&
+				IsFiniteNonNegative(combatEnd) && std::isfinite(pursuit) && combatEnd < pursuit && pursuit <= maximum) {
+				m_searchThreshold = search;
+				m_discoverThreshold = discover;
+				m_pursuitThreshold = pursuit;
+				m_combatEndThreshold = combatEnd;
+			}
+		}
+
+		void EnemyController::SetSearchVisibility(float level) noexcept
+		{
+			if (std::isfinite(level)) {
+				m_searchVisibility = std::clamp(level, 0.0f, EnemyVision::MaxVisibility);
+			}
+		}
+
+		void EnemyController::SetDiscoverReactSeconds(float seconds) noexcept
+		{
+			if (IsFiniteNonNegative(seconds)) {
+				m_discoverReactSeconds = seconds;
+			}
+		}
+
+		void EnemyController::SetCombatHoldSeconds(float seconds) noexcept
+		{
+			if (IsFiniteNonNegative(seconds)) {
+				m_combatHoldSeconds = seconds;
 			}
 		}
 
@@ -227,11 +294,16 @@ namespace Game {
 			if (m_state != State::Sleep) {
 				++m_sleepCount;
 			}
+			// 発見の反応中に眠れば、戦闘態勢にならない（周りへも伝わらない）。
 			m_state = State::Sleep;
 			m_sleepTimer = seconds;
 			m_wakeLookPosition = shooterPosition;
 			m_searchPoints.clear();
 			m_isLooking = false;
+			m_hasArrived = false;
+			m_isAfterCombat = false;
+			m_reactTimer = 0.0f;
+			m_lostTimer = 0.0f;
 			ResetProgress();
 			if (m_vision) {
 				m_vision->SetBlinded(true);
@@ -248,6 +320,18 @@ namespace Game {
 			if (m_vision) {
 				m_vision->SetBlinded(false);
 			}
+		}
+
+		void EnemyController::ResetState() noexcept
+		{
+			ResetSleep();
+			EnterPatrol(false);
+			m_hasKnownPosition = false;
+			m_reactTimer = 0.0f;
+			m_lostTimer = 0.0f;
+			m_searchRetargets = 0;
+			m_lastSearchReport = SearchReport{};
+			ApplyVisibilityRates();
 		}
 
 		void EnemyController::SetWakeVisibility(float level) noexcept
@@ -272,14 +356,16 @@ namespace Game {
 
 		void EnemyController::WakeUp() noexcept
 		{
-			// 撃たれた位置の方を向いて確かめる（不審）。ゲージが空になれば、中断した巡回へ戻る。
+			// 撃たれた位置の方を向いて確かめる（警戒）。視認係数が0になれば巡回へ戻る。
 			m_sleepTimer = 0.0f;
-			m_state = State::Suspicious;
-			ResetProgress();
+			m_knownPosition = m_wakeLookPosition;
+			m_hasKnownPosition = true;
+			EnterCaution(m_returnToNearest);
 			if (m_vision) {
 				m_vision->SetBlinded(false);
 				m_vision->RaiseVisibility(m_wakeVisibility, m_wakeLookPosition);
 			}
+			ApplyVisibilityRates();
 		}
 
 		bool EnemyController::NoticeSleepingAlly(Engine::Vector3& outPosition)
@@ -310,7 +396,6 @@ namespace Game {
 			return false;
 		}
 
-
 		void EnemyController::ResolveComponents() noexcept
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -322,105 +407,141 @@ namespace Game {
 				: nullptr;
 		}
 
+		bool EnemyController::SyncKnownPositionFromSight() noexcept
+		{
+			if (!m_vision->CanSeeTarget() || !m_vision->HasLastSeenPosition()) {
+				return false;
+			}
+			m_knownPosition = m_vision->GetLastSeenPosition();
+			m_hasKnownPosition = true;
+			return true;
+		}
+
 		void EnemyController::UpdateState() noexcept
 		{
-			const float visibility = m_vision ? m_vision->GetVisibility() : 0.0f;
-			// 物音は巡回・捜索・調べる状態でだけ聞く。不審・追跡中は目の前の主人公を優先する。
-			Engine::Vector3 noisePosition;
+			const float visibility = m_vision->GetVisibility();
+			const bool isSeeing = SyncKnownPositionFromSight();
+			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前の主人公を優先する。
+			Engine::Vector3 noticedPosition;
 			switch (m_state) {
 			case State::Patrol:
-				if (visibility >= EnemyVision::MaxVisibility) {
-					EnterChase();
+			case State::Caution:
+				if (visibility >= m_discoverThreshold) {
+					EnterDiscovered();
 				}
-				else if (visibility > 0.0f) {
-					m_state = State::Suspicious;
+				else if (visibility > m_searchThreshold) {
+					// 見えた位置（見えていないのに上がった時は、視界が覚えている位置）を確かめに行く。
+					if (!isSeeing && m_vision->HasLastSeenPosition()) {
+						m_knownPosition = m_vision->GetLastSeenPosition();
+						m_hasKnownPosition = true;
+					}
+					EnterSearch(m_hasKnownPosition ? m_knownPosition : m_transform->GetPosition(), false);
 				}
-				else if (NoticeSleepingAlly(noisePosition) || HearNoise(noisePosition)) {
-					EnterInvestigate(noisePosition);
+				else if (NoticeSleepingAlly(noticedPosition) || HearNoise(noticedPosition)) {
+					EnterSearch(noticedPosition, true);
 				}
-				break;
-			case State::Suspicious:
-				if (visibility >= EnemyVision::MaxVisibility) {
-					EnterChase();
+				else if (m_state == State::Patrol) {
+					if (visibility > 0.0f) {
+						if (!isSeeing && m_vision->HasLastSeenPosition()) {
+							m_knownPosition = m_vision->GetLastSeenPosition();
+							m_hasKnownPosition = true;
+						}
+						EnterCaution(false);
+					}
 				}
 				else if (visibility <= 0.0f) {
-					// 中断した地点への巡回を、向き直りから再開する。
-					EnterPatrol(false);
+					// 警戒のまま0になった。中断した地点（捜索から落ち着いた時は、いちばん近い地点）から巡回を続ける。
+					EnterPatrol(m_returnToNearest);
 				}
-				break;
-			case State::Chase:
-				// 見失った後は、最後に見た位置に着いた時にUpdateChaseが捜索へ移す。
 				break;
 			case State::Search:
-				if (visibility >= EnemyVision::MaxVisibility) {
-					EnterChase();
+				if (visibility >= m_discoverThreshold) {
+					EnterDiscovered();
 				}
-				else if (NoticeSleepingAlly(noisePosition) || HearNoise(noisePosition)) {
-					EnterInvestigate(noisePosition);
+				else if (visibility <= m_searchThreshold) {
+					EnterCaution(true);
 				}
-				else if (m_searchTimer >= m_searchDuration) {
-					EnterPatrol(true);
+				else if (NoticeSleepingAlly(noticedPosition) || HearNoise(noticedPosition)) {
+					// 捜索の途中で気づいた新しい地点へ行き先を変える。立ち止まり直しはしない。
+					RetargetSearch(noticedPosition);
+				}
+				break;
+			case State::Discovered:
+				// 反応が終わると、UpdateDiscoveredが戦闘態勢へ移す。
+				break;
+			case State::Combat:
+				if (isSeeing) {
+					// 見えている間は100のまま。見失ってからの時間も数え直す。
+					m_vision->SetVisibility(EnemyVision::MaxVisibility);
+					m_lostTimer = 0.0f;
+					m_hasArrived = false;
+					m_isLooking = false;
+				}
+				else if (visibility < m_pursuitThreshold) {
+					EnterPursuit();
+				}
+				break;
+			case State::Pursuit:
+				if (isSeeing) {
+					// 戦闘扱いの間に見つけたら、反応なしで戦闘態勢へ戻る。
+					EnterCombat();
+				}
+				else if (visibility < m_combatEndThreshold) {
+					EnterSearchAfterCombat();
+				}
+				else if (HearNoise(noticedPosition)) {
+					// 探す位置を音の地点へ変える（視認係数は変えない）。
+					if (Engine::Vector3::DistanceSquared(noticedPosition, m_knownPosition) > RetargetMinDistanceSquared) {
+						m_hasArrived = false;
+						m_isLooking = false;
+						m_searchPoints.clear();
+					}
+					m_knownPosition = noticedPosition;
+					m_hasKnownPosition = true;
 				}
 				break;
 			case State::Sleep:
 				break;
-			case State::Investigate:
-				if (visibility >= EnemyVision::MaxVisibility) {
-					EnterChase();
-				}
-				else if (visibility > 0.0f) {
-					m_state = State::Suspicious;
-				}
-				else if (HearNoise(noisePosition)) {
-					// 調べている間に聞こえた新しい物音の地点へ行き先を変える。立ち止まり直しはしない。
-					// 同じ物音は2フレーム聞こえるので、行き先が実際に変わった時だけ数える。
-					if (Engine::Vector3::DistanceSquared(noisePosition, m_investigateTarget) > 1.0f) {
-						++m_investigateRetargets;
-					}
-					m_investigateTarget = noisePosition;
-				}
-				break;
 			}
 		}
 
-		void EnemyController::UpdateInvestigate(float deltaTime) noexcept
+		void EnemyController::ApplyVisibilityRates() noexcept
 		{
-			m_moveTarget = m_investigateTarget;
-			// 聞いてからしばらくは、立ち止まって音の方を向く。
-			if (m_reactTimer < m_hearingReactSeconds) {
-				m_reactTimer += deltaTime;
-				TurnTowards(m_investigateTarget - m_transform->GetPosition(), deltaTime);
+			if (!m_vision) {
 				return;
 			}
-			// 音の地点まで歩き、着くか壁に阻まれたら、そこで捜索する。
-			const MoveResult result = MoveTowards(
-				m_investigateTarget, m_patrolSpeed, LostPositionArriveDistance, true, true, deltaTime);
-			if (result != MoveResult::Moving) {
-				m_lastInvestigateReport.HasValue = true;
-				m_lastInvestigateReport.Arrived = result == MoveResult::Arrived;
-				m_lastInvestigateReport.Target = m_investigateTarget;
-				m_lastInvestigateReport.EndPosition = m_transform->GetPosition();
-				m_lastInvestigateReport.Retargets = m_investigateRetargets;
-				EnterSearch();
+			float riseMultiplier = 1.0f;
+			float decayPerSecond = 0.0f;
+			switch (m_state) {
+			case State::Patrol:
+			case State::Caution:
+				riseMultiplier = m_cautionRiseMultiplier;
+				decayPerSecond = m_cautionDecay;
+				break;
+			case State::Search:
+				riseMultiplier = m_isAfterCombat ? m_afterCombatRiseMultiplier : m_searchRiseMultiplier;
+				// 行き先に着くまでは下がらない（着く前に落ち着いて引き返さないように）。
+				decayPerSecond = !m_hasArrived ? 0.0f : (m_isAfterCombat ? m_afterCombatDecay : m_searchDecay);
+				break;
+			case State::Discovered:
+				break;
+			case State::Combat:
+				// 見失ってしばらくは100のまま。
+				decayPerSecond = m_lostTimer < m_combatHoldSeconds ? 0.0f : m_combatDecay;
+				break;
+			case State::Pursuit:
+				decayPerSecond = m_pursuitDecay;
+				break;
+			case State::Sleep:
+				break;
 			}
+			m_vision->SetVisibilityRates(riseMultiplier, decayPerSecond);
 		}
 
 		bool EnemyController::HearNoise(Engine::Vector3& outPosition) const
 		{
 			return m_transform &&
 				Game::Manager::NoiseManager::Instance().FindNearestAudible(m_transform->GetPosition(), outPosition);
-		}
-
-		void EnemyController::EnterInvestigate(const Engine::Vector3& noisePosition) noexcept
-		{
-			m_state = State::Investigate;
-			m_investigateTarget = noisePosition;
-			m_reactTimer = 0.0f;
-			m_investigateRetargets = 0;
-			// 記録は直前の「調べる」1回分だけにする（前に調べた時の記録を、今回の結果と取り違えない）。
-			m_lastInvestigateReport = InvestigateReport{};
-			m_searchPoints.clear();
-			ResetProgress();
 		}
 
 		void EnemyController::UpdatePatrol(float deltaTime) noexcept
@@ -454,45 +575,116 @@ namespace Game {
 			}
 		}
 
-		void EnemyController::UpdateChase(float deltaTime) noexcept
+		void EnemyController::UpdateSearch(float deltaTime) noexcept
 		{
-			if (!m_vision || !m_vision->HasLastSeenPosition()) {
-				EnterSearch();
+			m_moveTarget = m_knownPosition;
+			const Engine::Vector3 position = m_transform->GetPosition();
+			// 物音・眠った仲間に気づいてからしばらくは、立ち止まって行き先の方を向く。
+			if (m_reactTimer > 0.0f) {
+				m_reactTimer -= deltaTime;
+				TurnTowards(m_knownPosition - position, deltaTime);
 				return;
 			}
 
+			// 見えている間は見回しをやめ、見えた位置へ歩いて確かめに行く（近づくほど視認係数は速く上がる）。
+			if (m_vision->CanSeeTarget()) {
+				m_hasArrived = false;
+				m_isLooking = false;
+				m_searchPoints.clear();
+				ResetProgress();
+				if (HorizontalDistance(position, m_knownPosition) <= m_chaseStopDistance) {
+					TurnTowards(m_knownPosition - position, deltaTime);
+					return;
+				}
+				MoveTowards(m_knownPosition, m_patrolSpeed, m_chaseStopDistance, true, false, deltaTime);
+				return;
+			}
+
+			if (!m_hasArrived) {
+				// 行き先まで歩き、着くか壁に阻まれたら、そこで周りを見回す。
+				const MoveResult result = MoveTowards(
+					m_knownPosition, m_patrolSpeed, LostPositionArriveDistance, true, true, deltaTime);
+				if (result != MoveResult::Moving) {
+					m_lastSearchReport.HasValue = true;
+					m_lastSearchReport.Arrived = result == MoveResult::Arrived;
+					m_lastSearchReport.Target = m_knownPosition;
+					m_lastSearchReport.EndPosition = m_transform->GetPosition();
+					m_lastSearchReport.Retargets = m_searchRetargets;
+					m_hasArrived = true;
+					BeginLookAround();
+				}
+				return;
+			}
+			UpdateLookAround(deltaTime, true);
+		}
+
+		void EnemyController::UpdateDiscovered(float deltaTime) noexcept
+		{
+			// 立ち止まって、見つけた方を向いて反応する。
+			if (m_hasKnownPosition) {
+				m_moveTarget = m_knownPosition;
+				TurnTowards(m_knownPosition - m_transform->GetPosition(), deltaTime);
+			}
+			m_reactTimer += deltaTime;
+			if (m_reactTimer >= m_discoverReactSeconds) {
+				EnterCombat();
+			}
+		}
+
+		void EnemyController::UpdateCombat(float deltaTime) noexcept
+		{
+			const Engine::Vector3 position = m_transform->GetPosition();
+			if (!m_hasKnownPosition) {
+				m_knownPosition = position;
+				m_hasKnownPosition = true;
+			}
+
 			// EnemyVisionは見えている間、最後に見た位置を主人公の今の位置へ更新し続ける。
-			const Engine::Vector3 target = m_vision->GetLastSeenPosition();
+			const Engine::Vector3 target = m_knownPosition;
 			if (m_vision->CanSeeTarget()) {
 				// 主人公が逃げ続けている間は距離が縮まらないこともあるので、阻まれ判定はしない。
 				ResetProgress();
-				if (HorizontalDistance(m_transform->GetPosition(), target) <= m_chaseStopDistance) {
+				if (HorizontalDistance(position, target) <= m_chaseStopDistance) {
 					m_moveTarget = target;
-					TurnTowards(target - m_transform->GetPosition(), deltaTime);
+					TurnTowards(target - position, deltaTime);
 					return;
 				}
 				MoveTowards(target, m_chaseSpeed, m_chaseStopDistance, false, false, deltaTime);
 				return;
 			}
 
-			// 見失ったら最後に見た位置まで追い、着いても見えなければ捜索する。壁に阻まれた場合も同じ。
-			const MoveResult result = MoveTowards(
-				target, m_chaseSpeed, LostPositionArriveDistance, false, true, deltaTime);
-			if (result != MoveResult::Moving) {
-				EnterSearch();
-			}
-		}
-
-		void EnemyController::UpdateSearch(float deltaTime) noexcept
-		{
-			m_searchTimer += deltaTime;
-
-			// 捜索中に見えたら立ち止まってそちらを向く。ゲージが満タンになればUpdateStateが追跡へ移す。
-			if (m_vision && m_vision->CanSeeTarget()) {
-				TurnTowards(m_vision->GetLastSeenPosition() - m_transform->GetPosition(), deltaTime);
+			// 見失ったら最後に知った位置まで走り、着いたらその場で見回す。壁に阻まれた場合も同じ。
+			m_lostTimer += deltaTime;
+			if (!m_hasArrived) {
+				const MoveResult result = MoveTowards(
+					target, m_chaseSpeed, LostPositionArriveDistance, false, true, deltaTime);
+				if (result != MoveResult::Moving) {
+					m_hasArrived = true;
+					StartLook();
+				}
 				return;
 			}
+			UpdateLookAround(deltaTime, false);
+		}
 
+		void EnemyController::UpdatePursuit(float deltaTime) noexcept
+		{
+			if (!m_hasArrived) {
+				// 最後に知った位置（音を聞いた時は音の地点）まで走る。
+				const MoveResult result = MoveTowards(
+					m_knownPosition, m_chaseSpeed, LostPositionArriveDistance, false, true, deltaTime);
+				if (result != MoveResult::Moving) {
+					m_hasArrived = true;
+					BeginLookAround();
+				}
+				return;
+			}
+			UpdateLookAround(deltaTime, true);
+		}
+
+		void EnemyController::UpdateLookAround(float deltaTime, bool visitPoints) noexcept
+		{
+			const bool hasNextPoint = visitPoints && m_searchIndex < m_searchPoints.size();
 			if (m_isLooking) {
 				// 立ち止まった時の正面を中心に、左・右・正面と首を振る。
 				m_lookTimer += deltaTime;
@@ -503,11 +695,15 @@ namespace Game {
 				TurnTowards(DirectionOf(lookYaw), deltaTime);
 				if (m_lookTimer >= m_searchLookSeconds) {
 					m_isLooking = false;
-					// 見て回る地点が尽きたら、捜索をあきらめるまでその場で見回し続ける。
-					if (m_searchIndex >= m_searchPoints.size()) {
+					// 見て回る地点が尽きたら、その場で見回し続ける。
+					if (!hasNextPoint) {
 						StartLook();
 					}
 				}
+				return;
+			}
+			if (!hasNextPoint) {
+				StartLook();
 				return;
 			}
 
@@ -523,6 +719,11 @@ namespace Game {
 		{
 			m_state = State::Patrol;
 			m_waitTimer = 0.0f;
+			m_hasArrived = false;
+			m_isAfterCombat = false;
+			m_returnToNearest = false;
+			m_isLooking = false;
+			m_searchPoints.clear();
 			ResetProgress();
 			if (!fromNearestWaypoint || m_waypoints.empty() || !m_transform) {
 				return;
@@ -539,22 +740,109 @@ namespace Game {
 			}
 		}
 
-		void EnemyController::EnterChase() noexcept
+		void EnemyController::EnterCaution(bool returnToNearestWaypoint) noexcept
 		{
-			m_state = State::Chase;
+			m_state = State::Caution;
+			m_returnToNearest = returnToNearestWaypoint;
+			m_isLooking = false;
 			m_searchPoints.clear();
 			ResetProgress();
 		}
 
-		void EnemyController::EnterSearch() noexcept
+		void EnemyController::EnterSearch(const Engine::Vector3& target, bool react) noexcept
 		{
 			m_state = State::Search;
-			m_searchTimer = 0.0f;
+			m_knownPosition = target;
+			m_hasKnownPosition = true;
+			m_hasArrived = false;
+			m_returnToNearest = true;
+			m_reactTimer = react ? m_hearingReactSeconds : 0.0f;
+			m_searchRetargets = 0;
+			// 記録は直前の捜索1回分だけにする（前に調べた時の記録を、今回の結果と取り違えない）。
+			m_lastSearchReport = SearchReport{};
+			m_searchPoints.clear();
+			m_isLooking = false;
+			ResetProgress();
+			// 確かめに行くと決めた分だけ視認係数を引き上げる（しきい値ちょうどで見失っても、着いてすぐ引き返さない）。
+			m_vision->RaiseVisibility(m_searchVisibility);
+		}
+
+		void EnemyController::RetargetSearch(const Engine::Vector3& target) noexcept
+		{
+			// 同じ物音は2フレーム聞こえるので、行き先が実際に変わった時だけ向かい直す。
+			if (Engine::Vector3::DistanceSquared(target, m_knownPosition) > RetargetMinDistanceSquared) {
+				++m_searchRetargets;
+				// 向かい直すので、前の行き先へ着いた時の記録は消す。
+				m_lastSearchReport = SearchReport{};
+				m_hasArrived = false;
+				m_isLooking = false;
+				m_searchPoints.clear();
+			}
+			m_knownPosition = target;
+			m_hasKnownPosition = true;
+			m_vision->RaiseVisibility(m_searchVisibility);
+		}
+
+		void EnemyController::EnterDiscovered() noexcept
+		{
+			m_state = State::Discovered;
+			m_reactTimer = 0.0f;
+			m_isAfterCombat = false;
+			m_returnToNearest = true;
+			m_isLooking = false;
+			m_searchPoints.clear();
+			ResetProgress();
+			// 見えていないのに発見になった時（隠れる瞬間を見られた時）は、視界が覚えている位置を使う。
+			if (m_vision->HasLastSeenPosition()) {
+				m_knownPosition = m_vision->GetLastSeenPosition();
+				m_hasKnownPosition = true;
+			}
+			m_vision->SetVisibility(EnemyVision::MaxVisibility);
+		}
+
+		void EnemyController::EnterCombat() noexcept
+		{
+			m_state = State::Combat;
+			m_lostTimer = 0.0f;
+			m_hasArrived = false;
+			m_isAfterCombat = false;
+			m_returnToNearest = true;
+			m_isLooking = false;
+			m_searchPoints.clear();
+			ResetProgress();
+			m_vision->SetVisibility(EnemyVision::MaxVisibility);
+		}
+
+		void EnemyController::EnterPursuit() noexcept
+		{
+			m_state = State::Pursuit;
+			m_isLooking = false;
+			m_searchPoints.clear();
+			ResetProgress();
+			// もう最後に知った位置に着いているなら、そこから周りを見て回る。
+			if (m_hasArrived) {
+				BeginLookAround();
+			}
+		}
+
+		void EnemyController::EnterSearchAfterCombat() noexcept
+		{
+			// 見て回っている途中（地点・見回し）はそのまま続け、歩く速さと緩急だけが変わる。
+			m_state = State::Search;
+			m_isAfterCombat = true;
+			m_returnToNearest = true;
+			m_reactTimer = 0.0f;
+			m_searchRetargets = 0;
+			m_lastSearchReport = SearchReport{};
+		}
+
+		void EnemyController::BeginLookAround() noexcept
+		{
 			m_searchIndex = 0;
 			m_searchPoints.clear();
 			ResetProgress();
 
-			// 見失った位置から前・左・右へレイを飛ばし、壁の手前までの範囲で見て回る地点を決める。
+			// 今いる所から前・左・右へレイを飛ばし、壁の手前までの範囲で見て回る地点を決める。
 			const Engine::Vector3 center = m_transform->GetPosition();
 			const Engine::Vector3 rayOrigin = center + Engine::Vector3(0.0f, SearchRayHeight, 0.0f);
 			const float baseYaw = GetYaw();
@@ -570,7 +858,7 @@ namespace Game {
 					m_searchPoints.push_back(center + direction * distance);
 				}
 			}
-			// まず見失ったその場で見回してから、地点を回る。
+			// まずその場で見回してから、地点を回る。
 			StartLook();
 		}
 
@@ -673,12 +961,12 @@ namespace Game {
 
 		void EnemyController::OnDrawGizmos()
 		{
-			// 向かっている目標（白）と、捜索で見て回る地点（水色）を床の上に丸で示す。
+			// 向かっている目標（白）と、見て回る地点（水色）を床の上に丸で示す。
 			if (!m_transform) {
 				return;
 			}
 			const Engine::Vector3 lift(0.0f, 2.0f, 0.0f);
-			if (m_state == State::Search) {
+			if (m_state == State::Search || m_state == State::Pursuit) {
 				for (const Engine::Vector3& point : m_searchPoints) {
 					Engine::Editor::Gizmos::Marker(point + lift, SearchPointColor, MarkerRadius);
 				}
@@ -690,22 +978,46 @@ namespace Game {
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			using Engine::Editor::ReflectFloat;
-			ReflectFloat(visitor, "patrolSpeed", "巡回の速さ", m_patrolSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetPatrolSpeed(value); });
-			ReflectFloat(visitor, "chaseSpeed", "追跡の速さ", m_chaseSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetChaseSpeed(value); });
+			ReflectFloat(visitor, "patrolSpeed", "歩く速さ（巡回・捜索）", m_patrolSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetPatrolSpeed(value); });
+			ReflectFloat(visitor, "chaseSpeed", "走る速さ（戦闘態勢・追跡）", m_chaseSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetChaseSpeed(value); });
 			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 10.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
-			ReflectFloat(visitor, "chaseStopDistance", "追跡で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
+			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
 			float searchRadius = m_searchRadius;
 			float searchLookSeconds = m_searchLookSeconds;
-			float searchDuration = m_searchDuration;
 			bool changed = visitor.Float("searchRadius", "捜索で見て回る範囲", searchRadius, { 0.0f, 600.0f, "%.0f" });
 			changed |= visitor.Float("searchLookSeconds", "捜索で見回す秒数", searchLookSeconds, { 0.0f, 10.0f, "%.2f" });
-			changed |= visitor.Float("searchDuration", "捜索をあきらめる秒数", searchDuration, { 0.0f, 60.0f, "%.1f" });
 			if (changed) {
-				SetSearchParameters(searchRadius, searchLookSeconds, searchDuration);
+				SetSearchParameters(searchRadius, searchLookSeconds);
 			}
 			ReflectFloat(visitor, "hearingReactSeconds", "物音で立ち止まる秒数", m_hearingReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetHearingReactSeconds(value); });
 			ReflectFloat(visitor, "wakeVisibility", "起きた時の視認係数", m_wakeVisibility, { 0.0f, 100.0f, "%.0f" }, [this](float value) { SetWakeVisibility(value); });
+
+			// 視認係数のしきい値。順が崩れる組み合わせ（捜索 >= 発見 など）は受け付けない。
+			float searchThreshold = m_searchThreshold;
+			float discoverThreshold = m_discoverThreshold;
+			float pursuitThreshold = m_pursuitThreshold;
+			float combatEndThreshold = m_combatEndThreshold;
+			changed = visitor.Float("searchThreshold", "捜索に入る視認係数（これを超える）", searchThreshold, { 0.0f, 100.0f, "%.0f" });
+			changed |= visitor.Float("discoverThreshold", "発見になる視認係数", discoverThreshold, { 0.0f, 100.0f, "%.0f" });
+			changed |= visitor.Float("pursuitThreshold", "追跡に移る視認係数（これを下回る）", pursuitThreshold, { 0.0f, 100.0f, "%.0f" });
+			changed |= visitor.Float("combatEndThreshold", "戦闘扱いを解く視認係数（これを下回る）", combatEndThreshold, { 0.0f, 100.0f, "%.0f" });
+			if (changed) {
+				SetThresholds(searchThreshold, discoverThreshold, pursuitThreshold, combatEndThreshold);
+			}
+			ReflectFloat(visitor, "searchVisibility", "捜索に入った時に引き上げる視認係数", m_searchVisibility, { 0.0f, 100.0f, "%.0f" }, [this](float value) { SetSearchVisibility(value); });
+			ReflectFloat(visitor, "discoverReactSeconds", "発見で反応する秒数", m_discoverReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetDiscoverReactSeconds(value); });
+			ReflectFloat(visitor, "combatHoldSeconds", "見失っても100のままの秒数", m_combatHoldSeconds, { 0.0f, 30.0f, "%.1f" }, [this](float value) { SetCombatHoldSeconds(value); });
+
+			// 状態ごとの緩急。上がる倍率と、見えていない間に1秒で下がる量。
+			visitor.Float("cautionRiseMultiplier", "上がる倍率（巡回・警戒）", m_cautionRiseMultiplier, { 0.0f, 5.0f, "%.2f" });
+			visitor.Float("searchRiseMultiplier", "上がる倍率（捜索）", m_searchRiseMultiplier, { 0.0f, 5.0f, "%.2f" });
+			visitor.Float("afterCombatRiseMultiplier", "上がる倍率（戦闘明けの捜索）", m_afterCombatRiseMultiplier, { 0.0f, 5.0f, "%.2f" });
+			visitor.Float("cautionDecay", "毎秒下がる量（警戒）", m_cautionDecay, { 0.0f, 100.0f, "%.1f" });
+			visitor.Float("searchDecay", "毎秒下がる量（捜索・着いた後）", m_searchDecay, { 0.0f, 100.0f, "%.1f" });
+			visitor.Float("combatDecay", "毎秒下がる量（戦闘態勢）", m_combatDecay, { 0.0f, 100.0f, "%.1f" });
+			visitor.Float("pursuitDecay", "毎秒下がる量（追跡）", m_pursuitDecay, { 0.0f, 100.0f, "%.1f" });
+			visitor.Float("afterCombatDecay", "毎秒下がる量（戦闘明けの捜索）", m_afterCombatDecay, { 0.0f, 100.0f, "%.1f" });
 
 			visitor.SetScope(Engine::Editor::PropertyScope::Instance);
 			std::vector<Engine::Vector3> waypoints = m_waypoints;
@@ -746,10 +1058,8 @@ namespace Game {
 				}
 				m_baseHeight = m_transform->GetPosition().y;
 			}
+			EnterPatrol(false);
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
-			m_waitTimer = 0.0f;
-			m_state = State::Patrol;
-			ResetProgress();
 		}
 	} // namespace Component
 } // namespace Game

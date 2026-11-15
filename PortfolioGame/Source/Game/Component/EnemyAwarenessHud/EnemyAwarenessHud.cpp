@@ -97,7 +97,7 @@ namespace Game {
 			}
 			// 視認係数（0～100）を、ゲージを塗る割合（0～1）にする。
 			const float awareness = std::clamp(m_vision->GetVisibility() / EnemyVision::MaxVisibility, 0.0f, 1.0f);
-			const bool isInvestigating = m_controller->GetState() == EnemyController::State::Investigate;
+			const bool isInvestigating = m_controller->GetState() == EnemyController::State::Search;
 			const bool isSleeping = m_controller->IsSleeping();
 			if (awareness <= 0.0f && !isInvestigating && !isSleeping) {
 				return;
@@ -137,7 +137,7 @@ namespace Game {
 			const float halfHeight = GaugeHeight * scale * 0.5f;
 			const ImVec2 minCorner(center.x - halfWidth, center.y - halfHeight);
 			const ImVec2 maxCorner(center.x + halfWidth, center.y + halfHeight);
-			const ImU32 fillColor = m_controller->GetState() == EnemyController::State::Chase
+			const ImU32 fillColor = m_controller->IsInCombat()
 				? AlertedColor
 				: SuspiciousColor;
 

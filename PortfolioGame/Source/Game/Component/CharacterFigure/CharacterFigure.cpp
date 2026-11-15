@@ -444,7 +444,7 @@ namespace Game {
 			}
 			else if (m_enemy) {
 				targets.IsSleeping = m_enemy->IsSleeping();
-				targets.IsRunning = m_enemy->GetState() == EnemyController::State::Chase;
+				targets.IsRunning = m_enemy->IsRunningPace();
 				targets.IsMoving = moving && !targets.IsSleeping;
 			}
 			return targets;

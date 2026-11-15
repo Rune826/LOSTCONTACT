@@ -18,7 +18,7 @@ namespace Game {
 		class PlayerHiding;
 
 		// ステージの勝敗を一度だけ確定する。主人公の体が目標地点に触れたら「クリア」、
-		// 追跡中の鬼が主人公へ捕獲距離まで近づいたら「捕まった」にし、主人公の操作とすべての鬼を止める。
+		// 戦闘態勢の鬼が主人公へ捕獲距離まで近づいたら「捕まった」にし、主人公の操作とすべての鬼を止める。
 		// 同じフレームに両方が起きたらクリアを優先する。押し戻し後の位置で判定するためLateUpdateで動く。
 		// 主人公と鬼は別GameObjectの非所有参照。Sceneはこのコンポーネントを主人公・鬼より先に破棄する。
 		class StageFlow final : public Engine::Component::Component {
@@ -45,7 +45,7 @@ namespace Game {
 			// 目標地点。centerを中心に一辺halfSize×2の正方形（水平）で、主人公の体（半径playerRadius）が触れたらクリア。
 			void SetGoal(const Engine::Vector3& center, float halfSize, float playerRadius) noexcept;
 			bool HasGoal() const noexcept { return m_hasGoal; }
-			// 追跡中の鬼と主人公の水平距離がこれ以下なら捕まる。
+			// 戦闘態勢の鬼と主人公の水平距離がこれ以下なら捕まる。
 			void SetCaptureDistance(float distance) noexcept;
 			float GetCaptureDistance() const noexcept { return m_captureDistance; }
 

@@ -261,7 +261,7 @@ namespace Game {
 			bool chased = false;
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
 				m_maximumVisibility = (std::max)(m_maximumVisibility, enemy.Vision->GetVisibility());
-				chased = chased || enemy.Controller->GetState() == EnemyController::State::Chase;
+				chased = chased || enemy.Controller->IsInCombat();
 			}
 			if (m_stepTime >= StartSafetySeconds) {
 				Report(m_maximumVisibility <= 0.0f && !chased, "開始直後は、止まっている主人公がどの鬼にも気づかれない",
