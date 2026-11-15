@@ -236,6 +236,39 @@ namespace Game {
 			// 床を撃つときの見下ろす角度。主人公の100ほど前の床に当たる。
 			constexpr float FloorShotPitch = 0.6f;	// 約34度
 
+			// 企画書「警備兵の状態と視認係数」「視認係数の上がり方と下がり方（初版の値）」「警備兵の連携」。
+			constexpr float SpecSearchThreshold = 25.0f;
+			constexpr float SpecSearchVisibility = 40.0f;
+			constexpr float SpecPursuitThreshold = 80.0f;
+			constexpr float SpecCombatEndThreshold = 50.0f;
+			constexpr float SpecDiscoverReactSeconds = 0.7f;
+			constexpr float SpecCombatHoldSeconds = 3.0f;
+			constexpr float SpecCautionDecay = 12.5f;
+			constexpr float SpecSearchDecay = 3.0f;
+			constexpr float SpecCombatDecay = 5.0f;
+			constexpr float SpecPursuitDecay = 3.0f;
+			constexpr float SpecAfterCombatDecay = 2.5f;
+			// 鬼の状態の項目の立ち位置。鬼Bは(300,150)で北を向き、主人公は北へ150の(300,300)。壁のない列で、約1.2秒で戦闘態勢になる。
+			const Engine::Vector3 AlertWatcherPosition(300.0f, 0.0f, 150.0f);
+			const Engine::Vector3 AlertPlayerPosition(300.0f, 0.0f, 300.0f);
+			// 見失わせる時に主人公を退かす所（鬼Bの行き先・見て回る地点から離れていて、捕まらない）。
+			const Engine::Vector3 AlertPlayerAwayPosition(100.0f, 0.0f, 100.0f);
+			// 仲間（鬼A）を置く所。伝える半径を200に縮めて、鬼Bから150（内側）と250（外側）で確かめる。
+			constexpr float AlertTestRadius = 200.0f;
+			const Engine::Vector3 AlertAllyInsidePosition(450.0f, 0.0f, 150.0f);
+			const Engine::Vector3 AlertAllyOutsidePosition(550.0f, 0.0f, 150.0f);
+			constexpr float EnemyStateTimeout = 4.0f;
+			// 警戒で、視認係数がここまで上がってから見失わせる。
+			constexpr float CautionCutVisibility = 10.0f;
+			// 状態が移るまでの秒数の許容（実時間のフレームで測るので、長い区間ほど広めに取る）。
+			constexpr float StateShortTolerance = 0.15f;
+			constexpr float StateLongTolerance = 0.4f;
+			constexpr float DiscoverReactTolerance = 0.06f;
+			// 位置の共有の項目。主人公を歩かせて見ている秒数、見えなくしてから下がり始めを見るまでの秒数、知っている位置のずれの許容。
+			constexpr float SharedWatchSeconds = 4.0f;
+			constexpr float SharedLostExtraSeconds = 1.5f;
+			constexpr float SharedPositionTolerance = 10.0f;
+
 			constexpr float FaceForward = 0.0f;					// +Z
 			constexpr float FaceBackward = Engine::PI;			// -Z
 			constexpr float FaceRight = Engine::PI * 0.5f;		// +X
@@ -738,7 +771,63 @@ namespace Game {
 				PlacePlayer(ClearStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
-			// 鬼Bを動かして主人公を見つけさせ、追跡が始まったら北へ2秒走る。
+			// 鬼の状態（企画書「警備兵の状態と視認係数」）。鬼Bを動かし、主人公は止めたまま見つけさせる。
+			// 遠く（距離590）でゆっくり上がる所で警戒にし、視認係数が10になったら見えなくする。
+			m_cases.push_back({ "警戒の間に見失うと、捜索にならずに巡回へ戻る（毎秒12.5下がる）", CaseKind::EnemyCautionReturn, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, false);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 590.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			// 距離400。捜索になった瞬間に見えなくし、見えた位置まで歩いて来るかを見る。
+			m_cases.push_back({ "視認係数が25を超えると40になり、見えた位置へ捜索しに来て、着くまで下がらない", CaseKind::EnemySearchApproach, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, false);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 400.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "警戒・捜索を経て発見になり、100で立ち止まって0.7秒後に戦闘態勢になる", CaseKind::EnemyDiscoverReact, [this]() {
+				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+				PlacePlayer(AlertPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			// 仲間（鬼A）は半径の内側に置き、動かず・主人公を見ないようにする。
+			m_cases.push_back({ "発見の反応中に眠らせると、戦闘態勢にならず、仲間へも伝わらない", CaseKind::EnemyDiscoverSleep, [this]() {
+				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+				PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, false);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				m_targets.Enemies[EnemyA].Controller->SetPatrolSpeed(0.0f);
+				PlacePlayer(AlertPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "戦闘態勢になると半径内の仲間は戦闘態勢になり、半径の外の仲間はならない", CaseKind::EnemyAlertRadius, [this]() {
+				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+				m_targets.Enemies[EnemyB].Controller->SetAlertRadius(AlertTestRadius);
+				PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, false);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				m_targets.Enemies[EnemyA].Controller->SetPatrolSpeed(0.0f);
+				PlacePlayer(AlertPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			// 鬼Bは南の端から見つけさせて止め（見え続ける）、主人公を北へ歩かせる。鬼Aは離れた所で動かず、主人公を見ない。
+			m_cases.push_back({ "戦闘扱いの1体が見えている間、見えていない仲間も今の位置を知って100のまま", CaseKind::EnemySharedSight, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 50.0f), FaceForward, false);
+				PlaceEnemy(EnemyA, Engine::Vector3(500.0f, 0.0f, 300.0f), FaceRight, false);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				m_targets.Enemies[EnemyA].Controller->SetPatrolSpeed(0.0f);
+				m_targets.Enemies[EnemyA].Controller->SetChaseSpeed(0.0f);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 200.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に戻る（7秒・10秒・10秒・2秒）", CaseKind::EnemyCoolDown, [this]() {
+				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+				PlacePlayer(AlertPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "追跡の間に見つけると、発見の反応を挟まずに100の戦闘態勢へ戻る", CaseKind::EnemyRediscover, [this]() {
+				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+				PlacePlayer(AlertPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			// 鬼Bを動かして主人公を見つけさせ、戦闘態勢になったら北へ2秒走る。
 			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
@@ -773,6 +862,19 @@ namespace Game {
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
 				// 捕獲の検証は直前の追跡を引き継ぐので、配置と気づきを戻さない。
+				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
+				if (m_enemyDefaults.empty()) {
+					for (const EnemyRefs& enemy : m_targets.Enemies) {
+						m_enemyDefaults.push_back({ enemy.Controller->GetPatrolSpeed(), enemy.Controller->GetChaseSpeed(),
+							enemy.Controller->GetAlertRadius() });
+					}
+				}
+				for (std::size_t i = 0; i < m_targets.Enemies.size(); ++i) {
+					EnemyController* controller = m_targets.Enemies[i].Controller;
+					controller->SetPatrolSpeed(m_enemyDefaults[i].PatrolSpeed);
+					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
+					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
+				}
 				// 眠っている鬼は起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Controller->ResetState();
@@ -800,6 +902,15 @@ namespace Game {
 			m_startPlayed = Engine::Manager::AudioManager::Instance().GetPlayedCount();
 			m_minimumDistance = 1.0e9f;
 			m_sawChase = false;
+			m_enemySawCaution = false;
+			m_enemySawSearch = false;
+			m_enemySawDiscovered = false;
+			m_enemyLevelsOk = true;
+			m_enemyMarkTime = 0.0f;
+			m_enemyMinimumVisibility = 1.0e9f;
+			for (float& duration : m_enemyDurations) {
+				duration = 0.0f;
+			}
 			m_startShotCount = m_targets.Tranquilizer->GetShotCount();
 			m_maximumAwareness = 0.0f;
 			m_shotTime = 0.0f;
@@ -2555,6 +2666,387 @@ namespace Game {
 							Format("%.2f 秒で気づいて捜索しに行き、眠った鬼から %.1f の所で見回し始めた", m_recordedDistance, m_minimumDistance) +
 							Format("。その後 %.0f 秒は向かい直さない", AllyRepeatWatchSeconds));
 					}
+				}
+				break;
+			}
+			case CaseKind::EnemyCautionReturn: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyController::State state = enemy.Controller->GetState();
+				const float visibility = enemy.Vision->GetVisibility();
+				if (state != EnemyController::State::Patrol && state != EnemyController::State::Caution) {
+					FinishCase(false, Format("%.2f 秒で警戒・巡回以外の状態になった（視認係数 %.1f）", m_caseTime, visibility));
+					break;
+				}
+				if (m_phase == 0) {
+					if (state == EnemyController::State::Caution && visibility >= CautionCutVisibility) {
+						// 警戒の間は警戒態勢。ここで見えなくする。
+						m_enemyLevelsOk = enemy.Controller->GetAlertLevel() == EnemyController::AlertLevel::Caution;
+						m_recordedDistance = visibility;
+						enemy.Vision->SetTarget(nullptr);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても警戒にならない（視認係数 %.1f）", m_caseTime, visibility));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (state == EnemyController::State::Patrol) {
+					const float expected = m_recordedDistance / SpecCautionDecay;
+					FinishCase(m_enemyLevelsOk && std::abs(m_phaseTime - expected) <= StateShortTolerance,
+						Format("視認係数 %.1f で見失い、%.2f 秒で巡回へ戻った（期待 %.2f 秒）", m_recordedDistance, m_phaseTime, expected) +
+						(m_enemyLevelsOk ? "。警戒の間は警戒態勢" : "。警戒の間に警戒態勢になっていない"));
+				}
+				else if (m_phaseTime >= EnemyStateTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても巡回へ戻らない（視認係数 %.1f）", m_phaseTime, visibility));
+				}
+				break;
+			}
+			case CaseKind::EnemySearchApproach: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyController::State state = enemy.Controller->GetState();
+				const float visibility = enemy.Vision->GetVisibility();
+				const EnemyController::SearchReport& report = enemy.Controller->GetLastSearchReport();
+				if (enemy.Controller->IsInCombat()) {
+					FinishCase(false, Format("%.2f 秒で戦闘扱いになった（視認係数 %.1f）", m_caseTime, visibility));
+					break;
+				}
+				if (m_phase == 0) {
+					// 段階0: 捜索になる（引き上げられる）。なった瞬間に見えなくする。
+					if (state == EnemyController::State::Search) {
+						m_recordedDistance = visibility;
+						m_noisePosition = m_targets.Player->GetPosition();
+						enemy.Vision->SetTarget(nullptr);
+						m_enemyMarkTime = m_caseTime;
+						m_phase = 1;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても捜索にならない（視認係数 %.1f）", m_caseTime, visibility));
+					}
+					break;
+				}
+				if (m_phase == 1) {
+					// 段階1: 見えた位置へ歩く。着くまで視認係数は下がらない。
+					m_enemyMinimumVisibility = (std::min)(m_enemyMinimumVisibility, visibility);
+					if (report.HasValue) {
+						m_investigateArrived = report.Arrived;
+						m_investigateEndDistance = HorizontalDistance(report.EndPosition, m_noisePosition);
+						m_shotTime = visibility;			// 着いた時の視認係数
+						m_enemyDurations[0] = m_caseTime - m_enemyMarkTime;
+						m_enemyMarkTime = m_caseTime;
+						m_phase = 2;
+					}
+					else if (m_caseTime >= InvestigateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても見えた位置に着かない", m_caseTime));
+					}
+					break;
+				}
+				if (m_phase == 2) {
+					// 段階2: 着いてから毎秒3で下がり、捜索の値（25）以下で警戒になる。
+					if (state == EnemyController::State::Caution) {
+						m_enemyDurations[1] = m_caseTime - m_enemyMarkTime;
+						m_phase = 3;
+					}
+					else if (m_caseTime - m_enemyMarkTime >= InvestigateTimeout) {
+						FinishCase(false, Format("着いてから %.1f 秒たっても警戒へ落ち着かない", m_caseTime - m_enemyMarkTime));
+					}
+					break;
+				}
+				// 段階3: 警戒から巡回へ戻る。
+				if (state == EnemyController::State::Patrol) {
+					const float expected = (m_shotTime - SpecSearchThreshold) / SpecSearchDecay;
+					const bool raisedOk = m_recordedDistance >= SpecSearchVisibility - 0.5f;
+					const bool heldOk = m_enemyMinimumVisibility >= m_recordedDistance - 1.0f;
+					const bool arrivedOk = m_investigateArrived && m_investigateEndDistance <= InvestigateArriveTolerance;
+					const bool settleOk = std::abs(m_enemyDurations[1] - expected) <= StateLongTolerance;
+					FinishCase(raisedOk && heldOk && arrivedOk && settleOk,
+						Format("捜索になった時の視認係数 %.1f、向かう間の最小 %.1f、%.1f 秒で", m_recordedDistance, m_enemyMinimumVisibility, m_enemyDurations[0]) +
+						Format("見えた位置の %.1f まで歩いて", m_investigateEndDistance) + (m_investigateArrived ? "着いた" : "阻まれた") +
+						Format("。着いてから %.2f 秒で警戒へ（期待 %.2f 秒）", m_enemyDurations[1], expected));
+				}
+				else if (m_caseTime >= InvestigateTimeout * 2.0f) {
+					FinishCase(false, Format("%.1f 秒で終わらない", m_caseTime));
+				}
+				break;
+			}
+			case CaseKind::EnemyDiscoverReact: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyController::State state = enemy.Controller->GetState();
+				const float visibility = enemy.Vision->GetVisibility();
+				m_enemySawCaution = m_enemySawCaution || state == EnemyController::State::Caution;
+				m_enemySawSearch = m_enemySawSearch || state == EnemyController::State::Search;
+				if (m_phase == 0) {
+					if (state == EnemyController::State::Discovered) {
+						// 発見になった。100になっていて、戦闘扱い。ここからは動かない。
+						m_enemyLevelsOk = visibility >= Game::Component::EnemyVision::MaxVisibility - 0.1f &&
+							enemy.Controller->GetAlertLevel() == EnemyController::AlertLevel::Combat;
+						m_recordedDistance = visibility;
+						m_enemyMarkTime = m_caseTime;
+						m_startPosition = enemy.Body->GetPosition();
+						m_maximumAwareness = 0.0f;	// 反応中に動いた距離の最大
+						m_phase = 1;
+					}
+					else if (state == EnemyController::State::Combat) {
+						FinishCase(false, "発見の反応を挟まずに戦闘態勢になった");
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても発見にならない（視認係数 %.1f）", m_caseTime, visibility));
+					}
+					break;
+				}
+				m_maximumAwareness = (std::max)(m_maximumAwareness, HorizontalDistance(enemy.Body->GetPosition(), m_startPosition));
+				if (state == EnemyController::State::Combat) {
+					const float reactSeconds = m_caseTime - m_enemyMarkTime;
+					const bool passedThrough = m_enemySawCaution && m_enemySawSearch;
+					FinishCase(passedThrough && m_enemyLevelsOk && m_maximumAwareness <= 0.5f &&
+						std::abs(reactSeconds - SpecDiscoverReactSeconds) <= DiscoverReactTolerance && !m_targets.Stage->IsFinished(),
+						Format("%.2f 秒で発見（視認係数 %.1f）、反応 %.3f 秒で戦闘態勢", m_enemyMarkTime, m_recordedDistance, reactSeconds) +
+						Format("（期待 %.1f 秒）。反応中に動いた距離 %.2f", SpecDiscoverReactSeconds, m_maximumAwareness) +
+						(passedThrough ? "。警戒・捜索を経た" : "。警戒か捜索を通っていない"));
+				}
+				else if (state != EnemyController::State::Discovered || m_caseTime - m_enemyMarkTime >= EnemyStateTimeout) {
+					FinishCase(false, Format("発見から %.2f 秒、戦闘態勢にならない", m_caseTime - m_enemyMarkTime));
+				}
+				break;
+			}
+			case CaseKind::EnemyDiscoverSleep: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyRefs& ally = m_targets.Enemies[EnemyA];
+				const EnemyController::State state = enemy.Controller->GetState();
+				if (m_phase == 0) {
+					if (state == EnemyController::State::Discovered) {
+						// 反応中に麻酔銃が当たったことにする。
+						enemy.Controller->Sleep(SpecSleepSeconds, m_targets.Player->GetPosition());
+						m_recordedDistance = HorizontalDistance(ally.Body->GetPosition(), enemy.Body->GetPosition());
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (state == EnemyController::State::Combat) {
+						FinishCase(false, "発見の反応を挟まずに戦闘態勢になった");
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても発見にならない", m_caseTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (ally.Controller->IsInCombat()) {
+					FinishCase(false, Format("眠らせた %.2f 秒後に、仲間が戦闘扱いになった", m_phaseTime));
+				}
+				else if (!enemy.Controller->IsSleeping()) {
+					FinishCase(false, Format("眠らせた %.2f 秒後に、眠りが解けた", m_phaseTime));
+				}
+				else if (m_phaseTime >= SpecDiscoverReactSeconds * 2.0f) {
+					FinishCase(true, Format("発見の反応中に眠らせて %.1f 秒、眠ったままで、%.0f 離れた仲間は戦闘扱いにならない",
+						m_phaseTime, m_recordedDistance));
+				}
+				break;
+			}
+			case CaseKind::EnemyAlertRadius: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyRefs& ally = m_targets.Enemies[EnemyA];
+				const EnemyController::State state = enemy.Controller->GetState();
+				if (m_phase == 0 || m_phase == 1) {
+					if (state == EnemyController::State::Combat) {
+						const float allyDistance = HorizontalDistance(ally.Body->GetPosition(), enemy.Body->GetPosition());
+						if (m_phase == 0) {
+							// 半径の内側。同じフレームのうちに戦闘態勢になり、発見した鬼の知っている位置を受け取っている。
+							const bool allyCombat = ally.Controller->GetState() == EnemyController::State::Combat;
+							const float gap = ally.Controller->HasKnownPosition()
+								? HorizontalDistance(ally.Controller->GetKnownPosition(), m_targets.Player->GetPosition())
+								: -1.0f;
+							m_toggleResult = allyCombat && gap >= 0.0f && gap <= SharedPositionTolerance;
+							m_note = Format("距離 %.0f の仲間は", allyDistance) + (allyCombat ? "戦闘態勢になった" : "戦闘態勢にならない") +
+								Format("（知っている位置のずれ %.1f）", gap);
+							// 置き直して、今度は半径の外側で確かめる。
+							for (const EnemyRefs& each : m_targets.Enemies) {
+								each.Controller->ResetState();
+								each.Vision->ResetVisibility();
+							}
+							PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+							PlaceEnemy(EnemyA, AlertAllyOutsidePosition, FaceRight, false);
+							m_phase = 1;
+							m_enemyMarkTime = m_caseTime;
+						}
+						else {
+							// 発見した鬼を止めて（捕まえに来ない）、仲間がしばらく戦闘扱いにならないことを見る。
+							enemy.Controller->SetHalted(true);
+							m_recordedDistance = allyDistance;
+							m_phase = 2;
+							m_phaseTime = 0.0f;
+						}
+					}
+					else if (m_caseTime - m_enemyMarkTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime - m_enemyMarkTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (ally.Controller->IsInCombat()) {
+					FinishCase(false, m_note + Format("。距離 %.0f（半径 %.0f の外）の仲間も戦闘扱いになった", m_recordedDistance, AlertTestRadius));
+				}
+				else if (m_phaseTime >= 1.0f) {
+					FinishCase(m_toggleResult,
+						m_note + Format("。距離 %.0f の仲間は %.1f 秒たっても戦闘扱いにならない（伝える半径 %.0f）",
+							m_recordedDistance, m_phaseTime, AlertTestRadius));
+				}
+				break;
+			}
+			case CaseKind::EnemySharedSight: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyRefs& ally = m_targets.Enemies[EnemyA];
+				const float allyVisibility = ally.Vision->GetVisibility();
+				if (m_phase == 0) {
+					if (enemy.Controller->GetState() == EnemyController::State::Combat) {
+						if (ally.Controller->GetState() != EnemyController::State::Combat) {
+							FinishCase(false, "見つけた鬼が戦闘態勢になっても、仲間に伝わらない");
+							break;
+						}
+						// 見つけた鬼はその場に止める（見え続ける）。主人公を北へ歩かせる。
+						enemy.Controller->SetHalted(true);
+						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+						m_maximumAwareness = 0.0f;	// 仲間の知っている位置と、主人公の位置のずれの最大
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phase == 1) {
+					// 見えている間：見えていない仲間も、歩いている主人公の今の位置を知り、100のまま（見失った扱いにならない）。
+					m_maximumAwareness = (std::max)(m_maximumAwareness,
+						HorizontalDistance(ally.Controller->GetKnownPosition(), m_targets.Player->GetPosition()));
+					m_enemyMinimumVisibility = (std::min)(m_enemyMinimumVisibility, allyVisibility);
+					if (ally.Controller->GetState() != EnemyController::State::Combat) {
+						FinishCase(false, Format("%.2f 秒で、仲間が戦闘態勢でなくなった（視認係数 %.1f）", m_phaseTime, allyVisibility));
+					}
+					else if (m_phaseTime >= SharedWatchSeconds) {
+						m_recordedDistance = HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition);
+						// 見つけた鬼にも見えなくする。ここからは仲間も見失った扱いになり、3秒の後に下がり始める。
+						m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+						enemy.Vision->SetTarget(nullptr);
+						m_phase = 2;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				if (m_phaseTime >= SpecCombatHoldSeconds + SharedLostExtraSeconds) {
+					const float expected = Game::Component::EnemyVision::MaxVisibility - SpecCombatDecay * SharedLostExtraSeconds;
+					const bool sharedOk = m_maximumAwareness <= SharedPositionTolerance &&
+						m_enemyMinimumVisibility >= Game::Component::EnemyVision::MaxVisibility - 0.5f;
+					const bool lostOk = std::abs(allyVisibility - expected) <= SpecCombatDecay * StateLongTolerance;
+					FinishCase(sharedOk && lostOk && m_recordedDistance >= 200.0f,
+						Format("主人公が %.0f 歩く間、仲間の知っている位置のずれは最大 %.1f、視認係数の最小 %.1f", m_recordedDistance, m_maximumAwareness, m_enemyMinimumVisibility) +
+						Format("。見えなくして %.1f 秒後の仲間の視認係数 %.1f（期待 %.1f）", m_phaseTime, allyVisibility, expected));
+				}
+				break;
+			}
+			case CaseKind::EnemyCoolDown: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyController::State state = enemy.Controller->GetState();
+				const EnemyController::AlertLevel level = enemy.Controller->GetAlertLevel();
+				if (m_phase == 0) {
+					if (state == EnemyController::State::Combat) {
+						// 見えなくして、主人公を離れた所へ退かす（最後に知った位置へ走って来ても捕まらない）。
+						enemy.Vision->SetTarget(nullptr);
+						PlacePlayer(AlertPlayerAwayPosition, false);
+						m_enemyMarkTime = m_caseTime;
+						m_phase = 1;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime));
+					}
+					break;
+				}
+				// 段階1: 戦闘態勢 → 段階2: 追跡 → 段階3: 捜索（戦闘明け）→ 段階4: 警戒 → 巡回。
+				const EnemyController::State expectedStates[] = {
+					EnemyController::State::Combat, EnemyController::State::Pursuit,
+					EnemyController::State::Search, EnemyController::State::Caution, EnemyController::State::Patrol };
+				const EnemyController::AlertLevel expectedLevels[] = {
+					EnemyController::AlertLevel::Combat, EnemyController::AlertLevel::Combat,
+					EnemyController::AlertLevel::Normal, EnemyController::AlertLevel::Caution };
+				if (state == expectedStates[m_phase]) {
+					m_enemyDurations[m_phase - 1] = m_caseTime - m_enemyMarkTime;
+					m_enemyMarkTime = m_caseTime;
+					++m_phase;
+					if (m_phase == 5) {
+						// 100で3秒 + 80まで毎秒5、50まで毎秒3、25まで毎秒2.5、0まで毎秒12.5。
+						const float maximum = Game::Component::EnemyVision::MaxVisibility;
+						const float expected[] = {
+							SpecCombatHoldSeconds + (maximum - SpecPursuitThreshold) / SpecCombatDecay,
+							(SpecPursuitThreshold - SpecCombatEndThreshold) / SpecPursuitDecay,
+							(SpecCombatEndThreshold - SpecSearchThreshold) / SpecAfterCombatDecay,
+							SpecSearchThreshold / SpecCautionDecay };
+						bool timesOk = true;
+						for (int i = 0; i < 4; ++i) {
+							timesOk = timesOk && std::abs(m_enemyDurations[i] - expected[i]) <= StateLongTolerance;
+						}
+						FinishCase(timesOk && m_enemyLevelsOk,
+							Format("戦闘態勢 %.2f 秒、追跡 %.2f 秒、捜索 %.2f 秒、", m_enemyDurations[0], m_enemyDurations[1], m_enemyDurations[2]) +
+							Format("警戒 %.2f 秒で巡回へ戻った", m_enemyDurations[3]) +
+							Format("（期待 %.1f・%.1f・%.1f・", expected[0], expected[1], expected[2]) + Format("%.1f 秒）", expected[3]) +
+							(m_enemyLevelsOk ? "" : " ※途中の態勢・戦闘明けの扱いが違う"));
+					}
+				}
+				else if (state != expectedStates[m_phase - 1]) {
+					FinishCase(false, Format("段階 %.0f で、順と違う状態（%.0f）になった", static_cast<double>(m_phase), static_cast<double>(static_cast<int>(state))));
+				}
+				else {
+					// 今の状態の間の態勢と、戦闘明けの扱い（捜索・警戒の間だけ）を見る。
+					const bool afterCombatExpected = m_phase == 3 || m_phase == 4;
+					m_enemyLevelsOk = m_enemyLevelsOk && level == expectedLevels[m_phase - 1] &&
+						enemy.Controller->IsAfterCombat() == afterCombatExpected;
+					if (m_caseTime - m_enemyMarkTime >= InvestigateTimeout) {
+						FinishCase(false, Format("段階 %.0f が %.1f 秒たっても終わらない", static_cast<double>(m_phase), m_caseTime - m_enemyMarkTime));
+					}
+				}
+				break;
+			}
+			case CaseKind::EnemyRediscover: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyController::State state = enemy.Controller->GetState();
+				if (m_phase == 0) {
+					if (state == EnemyController::State::Combat) {
+						enemy.Vision->SetTarget(nullptr);
+						PlacePlayer(AlertPlayerAwayPosition, false);
+						m_enemyMarkTime = m_caseTime;
+						m_phase = 1;
+					}
+					else if (m_caseTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime));
+					}
+					break;
+				}
+				if (m_phase == 1) {
+					if (state == EnemyController::State::Pursuit) {
+						// 追跡になった。鬼と主人公を最初の位置へ置き直し、また見えるようにする。
+						m_recordedDistance = m_caseTime - m_enemyMarkTime;
+						PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+						PlacePlayer(AlertPlayerPosition, false);
+						enemy.Vision->SetTarget(m_targets.Player);
+						m_phase = 2;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime - m_enemyMarkTime >= InvestigateTimeout) {
+						FinishCase(false, Format("見失って %.1f 秒たっても追跡にならない", m_caseTime - m_enemyMarkTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				m_enemySawDiscovered = m_enemySawDiscovered || state == EnemyController::State::Discovered;
+				if (state == EnemyController::State::Combat) {
+					const float visibility = enemy.Vision->GetVisibility();
+					FinishCase(!m_enemySawDiscovered && visibility >= Game::Component::EnemyVision::MaxVisibility - 0.1f &&
+						m_phaseTime <= StateShortTolerance,
+						Format("見失って %.2f 秒で追跡。また見えてから %.3f 秒で戦闘態勢（視認係数 %.1f）", m_recordedDistance, m_phaseTime, visibility) +
+						(m_enemySawDiscovered ? "、発見の反応を挟んだ" : "、発見の反応は挟まない"));
+				}
+				else if (m_phaseTime >= 1.0f) {
+					FinishCase(false, Format("また見えてから %.1f 秒たっても戦闘態勢へ戻らない", m_phaseTime));
 				}
 				break;
 			}

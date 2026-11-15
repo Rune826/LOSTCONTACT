@@ -120,7 +120,15 @@ namespace Game {
 				CameraAimFraming,	// 構えると視点が上がって画角が狭まり（ズーム）、離すと戻ることを確かめる。
 			CameraPosture,	// 見る高さが、立ち→しゃがみ→匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さになることを確かめる。
 				CameraSmoothing,	// 視点の回転と追従が、飛ばずに滑らかに追い付き、置き直しでは一瞬で合うことを確かめる。
-				TranqAllyNotice,	// 眠っている鬼を見た鬼が、そのそばまで調べに行くことを確かめる（眠り1回に1度）。
+				TranqAllyNotice,	// 眠っている鬼を見た鬼が、そのそばまで捜索しに行くことを確かめる（眠り1回に1度）。
+				EnemyCautionReturn,	// 警戒（警戒態勢）の間に見失うと、捜索にならずに巡回へ戻ることを確かめる。
+				EnemySearchApproach,	// 視認係数が捜索の値を超えると引き上げられ、見えた位置へ歩いて行き、着くまで下がらないことを確かめる。
+				EnemyDiscoverReact,	// 警戒・捜索を経て発見になり、100になって立ち止まり、決めた秒数の後に戦闘態勢になることを確かめる。
+				EnemyDiscoverSleep,	// 発見の反応中に眠らせると、戦闘態勢にならず、仲間へも伝わらないことを確かめる。
+				EnemyAlertRadius,	// 自分の目で見て戦闘態勢になると、半径内の仲間は戦闘態勢になり、半径の外の仲間はならないことを確かめる。
+				EnemySharedSight,	// 戦闘扱いの1体が見えている間、見えていない仲間も今の位置を知って100のままで、見えなくなると下がり始めることを確かめる。
+				EnemyCoolDown,		// 見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に、決めた秒数で戻ることを確かめる。
+				EnemyRediscover,	// 追跡の間に見つけると、発見の反応を挟まずに100の戦闘態勢へ戻ることを確かめる。
 				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
 								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
 			MotionBlocked,	// 壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まることを確かめる。
@@ -219,6 +227,20 @@ namespace Game {
 			bool m_isProneOk = true;
 			Engine::Vector3 m_pronePosition = Engine::Vector3::Zero;
 			float m_proneLockedMove = 0.0f;
+			// 鬼の状態の項目。通った状態、段階ごとの時刻、項目が変える鬼の調整値（項目の始めに元へ戻す）。
+			bool m_enemySawCaution = false;
+			bool m_enemySawSearch = false;
+			bool m_enemySawDiscovered = false;
+			bool m_enemyLevelsOk = true;
+			float m_enemyMarkTime = 0.0f;
+			float m_enemyDurations[4] = {};
+			float m_enemyMinimumVisibility = 0.0f;
+			struct EnemyDefaults {
+				float PatrolSpeed = 0.0f;
+				float ChaseSpeed = 0.0f;
+				float AlertRadius = 0.0f;
+			};
+			std::vector<EnemyDefaults> m_enemyDefaults;
 			int m_failedCount = 0;
 		};
 	} // namespace Component
