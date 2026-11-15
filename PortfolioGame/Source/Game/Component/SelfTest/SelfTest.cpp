@@ -217,7 +217,8 @@ namespace Game {
 			constexpr float ShotTimeout = 0.3f;
 			constexpr float SleepWatchSeconds = 2.0f;
 			constexpr float SleepTolerance = 0.1f;
-			constexpr float WakeTurnCheckSeconds = 0.8f;
+			// 起きてから、撃たれた方を向いたかを見る秒数。向きを変える時は加速・減速するので、180°の振り向きに約0.9秒かかる。
+			constexpr float WakeTurnCheckSeconds = 1.2f;
 			constexpr float WakeFacingTolerance = 0.18f;	// 約10度
 			constexpr float FireBlockedCheckSeconds = 0.5f;
 			constexpr float SecondFireDelay = 1.05f;

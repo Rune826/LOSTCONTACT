@@ -89,8 +89,11 @@ namespace Game {
 			float GetPatrolSpeed() const noexcept { return m_patrolSpeed; }
 			void SetChaseSpeed(float speed) noexcept;
 			float GetChaseSpeed() const noexcept { return m_chaseSpeed; }
-			// 向きを変える速さ（ラジアン/秒）と、巡回の各地点で立ち止まる秒数。
+			// 向きを変える速さの上限（ラジアン/秒）と、巡回の各地点で立ち止まる秒数。
 			void SetTurnSpeed(float radiansPerSecond) noexcept;
+			float GetTurnSpeed() const noexcept { return m_turnSpeed; }
+			// 向きを変える時に、止まった所から上限の速さまで加速する秒数（止まる手前の減速も同じ緩さ）。0なら等速で回る。
+			void SetTurnSmoothSeconds(float seconds) noexcept;
 			void SetWaitSeconds(float seconds) noexcept;
 			// 主人公が見えている戦闘態勢中に、これ以上は近づかない水平距離。
 			void SetChaseStopDistance(float distance) noexcept;
@@ -225,7 +228,8 @@ namespace Game {
 				bool checkProgress,
 				float deltaTime) noexcept;
 			void ResetProgress() noexcept;
-			// 水平方向directionへ、1フレームの上限内で向きを変える。向き終わっていればtrue。
+			// 水平方向directionへ、加速・減速しながら向きを変える（行き過ぎない）。頭は先に行き先の方を向く。
+			// 歩き出してよい所まで向いていればtrue。
 			bool TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept;
 			void FaceDirectionImmediately(const Engine::Vector3& direction) noexcept;
 			float GetYaw() const noexcept;
@@ -243,6 +247,10 @@ namespace Game {
 			float m_patrolSpeed = 65.0f;
 			float m_chaseSpeed = 120.0f;
 			float m_turnSpeed = DirectX::XMConvertToRadians(270.0f);
+			float m_turnSmoothSeconds = 0.25f;
+			// 体が回っている速さ（ラジアン/秒。+Xの側へ回ると正）と、このフレームに向きを変えたか（変えなかったフレームは止まっているので0に戻す）。
+			float m_turnVelocity = 0.0f;
+			bool m_hasTurnedThisFrame = false;
 			float m_waitSeconds = 1.0f;
 			float m_chaseStopDistance = 35.0f;
 			float m_searchRadius = 150.0f;

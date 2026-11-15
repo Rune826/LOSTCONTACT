@@ -23,8 +23,14 @@ namespace Game {
 	namespace Component {
 		namespace {
 			constexpr float DirectionEpsilon = 1.0e-6f;
-			// この角度以内まで向き直ってから歩き出す。歩きながら大きく曲がると巡回路から外れるため。
-			constexpr float FacingTolerance = 0.1f;	// 約5.7度
+			// この角度以内まで向き直ったら歩き出す（残りは歩きながら向く）。進む向きは行き先へまっすぐなので、巡回路からは外れない。
+			// 狭すぎると、止まって回り切ってから歩き出す「間」が目立つ。
+			constexpr float FacingTolerance = 0.35f;	// 約20度
+			// 向きを変える時、頭は体より先に行き先の方を向く。体から見てこの角度まで先に向け、この秒数で寄せる（体より速く着く）。
+			constexpr float HeadLeadMaxAngle = Engine::PI * 50.0f / 180.0f;
+			constexpr float HeadLeadSmoothSeconds = 0.12f;
+			// 向きがこれより行き先に近ければ、向き終えたとして回る速さを0にする（ラジアン）。
+			constexpr float TurnSettleAngle = 1.0e-4f;
 			// 巡回・見て回る地点は1歩で届けば着いたとみなす。最後に知った位置は少し手前で着いたとみなす。
 			constexpr float WaypointArriveDistance = 0.0f;
 			constexpr float LostPositionArriveDistance = 20.0f;
@@ -162,6 +168,7 @@ namespace Game {
 			// 頭は、何もしなければ正面へ戻す。見回し・向き替えが、このフレームの向ける先を書き換える。
 			m_lookTarget = 0.0f;
 			m_lookSmoothSeconds = LookReturnSmoothSeconds;
+			m_hasTurnedThisFrame = false;
 
 			// 状態は前フレームのLateUpdateで確定した視認係数から決める。
 			UpdateState();
@@ -190,6 +197,10 @@ namespace Game {
 				break;
 			case State::Sleep:
 				break;
+			}
+			// 向きを変えなかったフレームは、体は止まっている。次に回り始める時は、止まった所から加速する。
+			if (!m_hasTurnedThisFrame) {
+				m_turnVelocity = 0.0f;
 			}
 			UpdateHead(deltaTime);
 			// このフレームのLateUpdate（EnemyVision）が、今の状態の緩急で視認係数を動かす。
@@ -242,6 +253,7 @@ namespace Game {
 			m_isHalted = halted;
 			if (halted) {
 				ResetHead();
+				m_turnVelocity = 0.0f;
 			}
 		}
 
@@ -263,6 +275,13 @@ namespace Game {
 		{
 			if (IsFinitePositive(radiansPerSecond)) {
 				m_turnSpeed = radiansPerSecond;
+			}
+		}
+
+		void EnemyController::SetTurnSmoothSeconds(float seconds) noexcept
+		{
+			if (IsFiniteNonNegative(seconds)) {
+				m_turnSmoothSeconds = seconds;
 			}
 		}
 
@@ -349,6 +368,7 @@ namespace Game {
 			m_lostTimer = 0.0f;
 			ResetProgress();
 			ResetHead();
+			m_turnVelocity = 0.0f;
 			if (m_vision) {
 				m_vision->SetBlinded(true);
 			}
@@ -376,6 +396,7 @@ namespace Game {
 			m_searchRetargets = 0;
 			m_lastSearchReport = SearchReport{};
 			ResetHead();
+			m_turnVelocity = 0.0f;
 			ApplyVisibilityRates();
 		}
 
@@ -1101,11 +1122,52 @@ namespace Game {
 			const float targetYaw = YawOf(flat);
 			const float currentYaw = GetYaw();
 			const float yawDelta = DirectX::XMScalarModAngle(targetYaw - currentYaw);
-			const float maxStep = m_turnSpeed * deltaTime;
-			const float turnStep = std::clamp(yawDelta, -maxStep, maxStep);
-			m_transform->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(
-				DirectX::XMScalarModAngle(currentYaw + turnStep), 0.0f, 0.0f));
-			return std::abs(yawDelta - turnStep) <= FacingTolerance;
+			m_hasTurnedThisFrame = true;
+
+			float turnStep = 0.0f;
+			if (!(m_turnSmoothSeconds > 0.0f)) {
+				// 緩急なし。上限の速さのまま回る。
+				const float maxStep = m_turnSpeed * deltaTime;
+				turnStep = std::clamp(yawDelta, -maxStep, maxStep);
+				m_turnVelocity = turnStep / deltaTime;
+			}
+			else {
+				// 止まった所から加速し、上限の速さで回り、行き先の手前で減速して止まる（台形の速さ）。
+				// 減速は、今の残りからちょうど止まれる速さ sqrt(2 × 加速度 × 残り) を超えないようにする。
+				const float acceleration = m_turnSpeed / m_turnSmoothSeconds;
+				const float remaining = std::abs(yawDelta);
+				const float direction = yawDelta < 0.0f ? -1.0f : 1.0f;
+				const float wantedSpeed = (std::min)(m_turnSpeed, std::sqrt(2.0f * acceleration * remaining));
+				const float wantedVelocity = direction * wantedSpeed;
+				const bool isSameDirection = m_turnVelocity * direction > 0.0f;
+				if (isSameDirection && std::abs(m_turnVelocity) > wantedSpeed) {
+					// 速すぎる。止まれる速さまで落とす。
+					m_turnVelocity = wantedVelocity;
+				}
+				else {
+					const float maxChange = acceleration * deltaTime;
+					m_turnVelocity += std::clamp(wantedVelocity - m_turnVelocity, -maxChange, maxChange);
+				}
+				turnStep = m_turnVelocity * deltaTime;
+				// 行き過ぎない。着いたら止める。
+				if (turnStep * direction >= remaining) {
+					turnStep = yawDelta;
+					m_turnVelocity = 0.0f;
+				}
+			}
+			const float remainingAfter = yawDelta - turnStep;
+			if (std::abs(remainingAfter) <= TurnSettleAngle) {
+				m_turnVelocity = 0.0f;
+			}
+			if (turnStep != 0.0f) {
+				m_transform->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(
+					DirectX::XMScalarModAngle(currentYaw + turnStep), 0.0f, 0.0f));
+			}
+
+			// 頭は体より先に、行き先の方を向く（体が追い付くと残りが0になり、頭も正面へ戻る）。
+			m_lookTarget = std::clamp(remainingAfter, -HeadLeadMaxAngle, HeadLeadMaxAngle);
+			m_lookSmoothSeconds = HeadLeadSmoothSeconds;
+			return std::abs(remainingAfter) <= FacingTolerance;
 		}
 
 		void EnemyController::FaceDirectionImmediately(const Engine::Vector3& direction) noexcept
@@ -1116,6 +1178,7 @@ namespace Game {
 			}
 			m_transform->SetRotation(
 				Engine::Quaternion::CreateFromYawPitchRoll(YawOf(flat), 0.0f, 0.0f));
+			m_turnVelocity = 0.0f;
 		}
 
 		float EnemyController::GetYaw() const noexcept
@@ -1150,7 +1213,8 @@ namespace Game {
 			using Engine::Editor::ReflectFloat;
 			ReflectFloat(visitor, "patrolSpeed", "歩く速さ（巡回・捜索）", m_patrolSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetPatrolSpeed(value); });
 			ReflectFloat(visitor, "chaseSpeed", "走る速さ（戦闘態勢・追跡）", m_chaseSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetChaseSpeed(value); });
-			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 10.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さの上限（度/秒）", m_turnSpeed, 10.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			ReflectFloat(visitor, "turnSmoothSeconds", "向きを変える時に上限まで加速する秒数", m_turnSmoothSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
 			float searchRadius = m_searchRadius;
