@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../EnemyVision/EnemyVision.h"
+#include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -36,9 +37,20 @@ namespace Game {
 			// 巡回・見て回る地点は1歩で届けば着いたとみなす。最後に知った位置は少し手前で着いたとみなす。
 			constexpr float WaypointArriveDistance = 0.0f;
 			constexpr float LostPositionArriveDistance = 20.0f;
-			// 目標までの距離がこの秒数のあいだ一定量も縮まなければ、壁に阻まれたとみなす。
+			// 経路の残りの長さがこの秒数のあいだ一定量も縮まなければ、阻まれたとみなす。
 			constexpr float StuckSeconds = 1.5f;
 			constexpr float StuckMinProgress = 5.0f;
+			// 行き先がこれより動いたら、経路を引き直す。戦闘態勢の間は、行き先が動かなくてもこの間隔で引き直す
+			// （逃げる主人公が角を曲がっても、回り込む経路へ乗り換える）。
+			constexpr float RepathTargetDistance = 30.0f;
+			constexpr float CombatRepathSeconds = 0.4f;
+			// 経路の曲がる角へ、これより近ければ着いたとみなして次へ進む（向きが決まらないほど近い点を向かない）。
+			constexpr float PathCornerReachDistance = 1.0f;
+			// 歩いている途中の曲がり角で、これより大きく曲がる時は（向き直ってから歩く呼び方なら）止まって向き直る。
+			// それより小さければ、歩きながら向きを変える。
+			constexpr float PathCornerStopAngle = Engine::PI * 100.0f / 180.0f;
+			// 経路の終点が行き先から寄せられていた時（行き先が壁際・物の中）に、行き先を最後の点として足すかの境目。
+			constexpr float PathGoalSnapEpsilon = 0.5f;
 			// 行き先がこれより動いた時だけ、行き先を変えた回数に数える（同じ物音は2フレーム聞こえる）。
 			constexpr float RetargetMinDistanceSquared = 1.0f;
 
@@ -75,6 +87,7 @@ namespace Game {
 			constexpr float MarkerRadius = 6.0f;
 			constexpr ImU32 MoveTargetColor = IM_COL32(255, 255, 255, 230);
 			constexpr ImU32 SearchPointColor = IM_COL32(120, 200, 255, 230);
+			constexpr ImU32 PathColor = IM_COL32(255, 170, 60, 230);
 
 			float YawOf(const Engine::Vector3& direction) noexcept
 			{
@@ -136,6 +149,7 @@ namespace Game {
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
 			m_state = State::Patrol;
 			ResetProgress();
+			ClearPath();
 			UpdateLookSeed();
 			ResetHead();
 			ApplyVisibilityRates();
@@ -223,6 +237,7 @@ namespace Game {
 			m_isHalted = false;
 			m_waitTimer = 0.0f;
 			m_searchPoints.clear();
+			ClearPath();
 			m_sleepTimer = 0.0f;
 			m_sleepCount = 0;
 			m_hasKnownPosition = false;
@@ -377,6 +392,7 @@ namespace Game {
 			m_reactTimer = 0.0f;
 			m_lostTimer = 0.0f;
 			ResetProgress();
+			ClearPath();
 			ResetHead();
 			m_turnVelocity = 0.0f;
 			m_inPlaceTurn = InPlaceTurn{};
@@ -390,6 +406,7 @@ namespace Game {
 			if (m_state == State::Sleep) {
 				m_state = State::Patrol;
 				ResetProgress();
+				ClearPath();
 			}
 			m_sleepTimer = 0.0f;
 			if (m_vision) {
@@ -627,6 +644,7 @@ namespace Game {
 						m_hasArrived = false;
 						m_isLooking = false;
 						m_searchPoints.clear();
+						ClearPath();
 					}
 					m_knownPosition = noticedPosition;
 					m_hasKnownPosition = true;
@@ -704,6 +722,7 @@ namespace Game {
 				m_targetIndex = (m_targetIndex + 1) % m_waypoints.size();
 				m_waitTimer = m_waitSeconds;
 				ResetProgress();
+				ClearPath();
 			}
 		}
 
@@ -854,6 +873,7 @@ namespace Game {
 			m_isLooking = false;
 			m_searchPoints.clear();
 			ResetProgress();
+			ClearPath();
 			if (!fromNearestWaypoint || m_waypoints.empty() || !m_transform) {
 				return;
 			}
@@ -876,6 +896,7 @@ namespace Game {
 			m_isLooking = false;
 			m_searchPoints.clear();
 			ResetProgress();
+			ClearPath();
 		}
 
 		void EnemyController::EnterSearch(const Engine::Vector3& target, bool react) noexcept
@@ -892,6 +913,7 @@ namespace Game {
 			m_searchPoints.clear();
 			m_isLooking = false;
 			ResetProgress();
+			ClearPath();
 			// 確かめに行くと決めた分だけ視認係数を引き上げる（しきい値ちょうどで見失っても、着いてすぐ引き返さない）。
 			m_vision->RaiseVisibility(m_searchVisibility);
 		}
@@ -906,6 +928,7 @@ namespace Game {
 				m_hasArrived = false;
 				m_isLooking = false;
 				m_searchPoints.clear();
+				ClearPath();
 			}
 			m_knownPosition = target;
 			m_hasKnownPosition = true;
@@ -921,6 +944,7 @@ namespace Game {
 			m_isLooking = false;
 			m_searchPoints.clear();
 			ResetProgress();
+			ClearPath();
 			// 見えていないのに発見になった時（隠れる瞬間を見られた時）は、視界が覚えている位置を使う。
 			if (m_vision->HasLastSeenPosition()) {
 				m_knownPosition = m_vision->GetLastSeenPosition();
@@ -939,6 +963,7 @@ namespace Game {
 			m_isLooking = false;
 			m_searchPoints.clear();
 			ResetProgress();
+			ClearPath();
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
 			if (!alertAllies || !m_hasKnownPosition) {
 				return;
@@ -958,6 +983,7 @@ namespace Game {
 			m_isLooking = false;
 			m_searchPoints.clear();
 			ResetProgress();
+			ClearPath();
 			// もう最後に知った位置に着いているなら、そこから周りを見て回る。
 			if (m_hasArrived) {
 				BeginLookAround();
@@ -980,6 +1006,7 @@ namespace Game {
 			m_searchIndex = 0;
 			m_searchPoints.clear();
 			ResetProgress();
+			ClearPath();
 
 			// 今いる所から前・左・右へレイを飛ばし、壁の手前までの範囲で見て回る地点を決める。
 			const Engine::Vector3 center = m_transform->GetPosition();
@@ -1018,6 +1045,7 @@ namespace Game {
 			m_lookHoldA = (std::min)(Lerp(LookHoldMin, LookHoldMax, holdRatio), holdLimit);
 			m_lookHoldB = (std::min)(Lerp(LookHoldMin, LookHoldMax, Fraction(holdRatio + 0.5f)), holdLimit);
 			ResetProgress();
+			ClearPath();
 		}
 
 		void EnemyController::UpdateLookSweep() noexcept
@@ -1079,43 +1107,108 @@ namespace Game {
 			float arriveDistance,
 			bool requireFacing,
 			bool checkProgress,
-			float deltaTime) noexcept
+			float deltaTime)
 		{
 			m_moveTarget = target;
 			const Engine::Vector3 position = m_transform->GetPosition();
-			Engine::Vector3 toTarget = target - position;
-			toTarget.y = 0.0f;
-			const float distance = toTarget.Length();
+			const float distance = HorizontalDistance(position, target);
 			if (!std::isfinite(distance) || distance <= (std::max)(arriveDistance, DirectionEpsilon)) {
+				ClearPath();
 				return MoveResult::Arrived;
 			}
 
-			const bool isFacing = TurnTowards(toTarget, deltaTime);
-			if (requireFacing && !isFacing) {
+			// 経路を引く。初めて向かう時・行き先が大きく動いた時・戦闘態勢で一定時間たった時。
+			bool needsPlan = !m_hasPathPlan || HorizontalDistance(target, m_pathGoal) > RepathTargetDistance;
+			if (m_state == State::Combat) {
+				m_repathTimer -= deltaTime;
+				needsPlan = needsPlan || m_repathTimer <= 0.0f;
+			}
+			if (needsPlan) {
+				// 行き先が変わったなら、阻まれたかの判定も数え直す（同じ行き先へ引き直しただけなら続ける）。
+				if (!m_hasPathPlan || HorizontalDistance(target, m_pathGoal) > RepathTargetDistance) {
+					ResetProgress();
+				}
+				PlanPath(target);
+			}
+			if (!m_isPathFound) {
+				// 行けない所（床の無い所・囲まれた所）。その場で阻まれたことにして、次の行動へ移らせる。
+				ClearPath();
+				return MoveResult::Blocked;
+			}
+
+			// 着いている曲がり角を飛ばして、次に向かう点を決める。最後の点は、今の行き先に置き換える
+			// （経路を引いた後に行き先が少し動いても、最後の区間は今の行き先へ向かう）。
+			const auto pointAt = [&](std::size_t index) {
+				return index + 1 >= m_path.size() ? target : m_path[index];
+			};
+			while (m_pathIndex + 1 < m_path.size() &&
+				HorizontalDistance(position, m_path[m_pathIndex]) <= PathCornerReachDistance) {
+				++m_pathIndex;
+			}
+
+			Engine::Vector3 toPoint = pointAt(m_pathIndex) - position;
+			toPoint.y = 0.0f;
+			const bool isFacing = TurnTowards(toPoint, deltaTime);
+			// 歩き出す前は向き直るのを待つ。歩いている途中は、大きく曲がる角でだけ止まって向き直る。
+			const bool mustFace = requireFacing &&
+				(!m_isWalkingPath || std::abs(m_turnRemainingThisFrame) > PathCornerStopAngle);
+			if (mustFace && !isFacing) {
 				return MoveResult::Moving;
 			}
 
-			const float step = speed * deltaTime;
+			// 経路の上を、このフレームに進める長さだけ進む（曲がり角を越える分は、次の区間へ持ち越す）。
+			float step = speed * deltaTime;
 			m_hasMovedThisFrame = true;
-			if (distance - arriveDistance <= step) {
-				// 行き過ぎないよう、着いたとみなす距離までぴったり進める。
-				m_transform->SetPosition(position + toTarget / distance * (distance - arriveDistance));
-				return MoveResult::Arrived;
+			m_isWalkingPath = true;
+			Engine::Vector3 current = position;
+			while (step > 0.0f) {
+				const bool isLast = m_pathIndex + 1 >= m_path.size();
+				Engine::Vector3 toNext = pointAt(m_pathIndex) - current;
+				toNext.y = 0.0f;
+				const float length = toNext.Length();
+				if (isLast) {
+					if (length - arriveDistance <= step) {
+						// 行き過ぎないよう、着いたとみなす距離までぴったり進める。
+						if (length > DirectionEpsilon) {
+							current += toNext / length * (length - arriveDistance);
+						}
+						m_transform->SetPosition(current);
+						ClearPath();
+						return MoveResult::Arrived;
+					}
+					current += toNext / length * step;
+					break;
+				}
+				if (length <= step) {
+					current.x += toNext.x;
+					current.z += toNext.z;
+					step -= length;
+					++m_pathIndex;
+					continue;
+				}
+				current += toNext / length * step;
+				break;
 			}
-			m_transform->SetPosition(position + toTarget / distance * step);
+			m_transform->SetPosition(current);
 
 			if (!checkProgress) {
 				return MoveResult::Moving;
 			}
-			// 押し戻し後の位置で測った距離が、しばらく縮まらなければ阻まれている。
-			if (!m_hasBestDistance || distance < m_bestDistance - StuckMinProgress) {
-				m_bestDistance = distance;
+			// 経路の残りの長さが、しばらく縮まらなければ阻まれている（押し戻されて進めない・押し合っている）。
+			// 押し戻しは次のColliderManagerで起きるので、前のフレームまでの押し戻しの結果がここで効く。
+			const float remaining = GetRemainingPathLength(current, target);
+			if (!m_hasBestDistance || remaining < m_bestDistance - StuckMinProgress) {
+				m_bestDistance = remaining;
 				m_stuckTimer = 0.0f;
 				m_hasBestDistance = true;
 				return MoveResult::Moving;
 			}
 			m_stuckTimer += deltaTime;
-			return m_stuckTimer >= StuckSeconds ? MoveResult::Blocked : MoveResult::Moving;
+			if (m_stuckTimer >= StuckSeconds) {
+				ClearPath();
+				return MoveResult::Blocked;
+			}
+			return MoveResult::Moving;
 		}
 
 		void EnemyController::ResetProgress() noexcept
@@ -1123,6 +1216,54 @@ namespace Game {
 			m_hasBestDistance = false;
 			m_bestDistance = 0.0f;
 			m_stuckTimer = 0.0f;
+		}
+
+		void EnemyController::ClearPath() noexcept
+		{
+			m_path.clear();
+			m_pathIndex = 0;
+			m_hasPathPlan = false;
+			m_isPathFound = false;
+			m_isWalkingPath = false;
+			m_repathTimer = 0.0f;
+		}
+
+		bool EnemyController::PlanPath(const Engine::Vector3& target)
+		{
+			m_hasPathPlan = true;
+			m_pathGoal = target;
+			m_pathIndex = 0;
+			m_repathTimer = CombatRepathSeconds;
+			++m_pathPlanCount;
+			const Game::Manager::NavigationManager& navigation = Game::Manager::NavigationManager::Instance();
+			if (!navigation.HasMesh()) {
+				// メッシュが無い（組み立てていないSceneなど）時は、まっすぐ向かって押し戻しに任せる。
+				m_path.assign(1, target);
+				m_isPathFound = true;
+				return true;
+			}
+			m_isPathFound = navigation.FindPath(m_transform->GetPosition(), target, m_path);
+			if (m_isPathFound && HorizontalDistance(m_path.back(), target) > PathGoalSnapEpsilon) {
+				// 行き先が通れない所（壁際・物の中）にあり、終点が手前へ寄せられた。寄せた点まで経路で行き、
+				// 最後は行き先へまっすぐ向かう（着けなければ、押し戻されて阻まれる）。
+				m_path.push_back(target);
+			}
+			return m_isPathFound;
+		}
+
+		float EnemyController::GetRemainingPathLength(const Engine::Vector3& position, const Engine::Vector3& target) const noexcept
+		{
+			if (m_path.empty()) {
+				return HorizontalDistance(position, target);
+			}
+			float length = 0.0f;
+			Engine::Vector3 previous = position;
+			for (std::size_t index = m_pathIndex; index < m_path.size(); ++index) {
+				const Engine::Vector3& point = index + 1 >= m_path.size() ? target : m_path[index];
+				length += HorizontalDistance(previous, point);
+				previous = point;
+			}
+			return length;
 		}
 
 		bool EnemyController::TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept
@@ -1232,11 +1373,19 @@ namespace Game {
 
 		void EnemyController::OnDrawGizmos()
 		{
-			// 向かっている目標（白）と、見て回る地点（水色）を床の上に丸で示す。
+			// 向かっている目標（白）と、見て回る地点（水色）を床の上に丸で示し、今の経路の残り（橙）を線で結ぶ。
 			if (!m_transform) {
 				return;
 			}
 			const Engine::Vector3 lift(0.0f, 2.0f, 0.0f);
+			if (m_hasPathPlan && m_isPathFound) {
+				Engine::Vector3 previous = m_transform->GetPosition();
+				for (std::size_t index = m_pathIndex; index < m_path.size(); ++index) {
+					const Engine::Vector3& point = index + 1 >= m_path.size() ? m_moveTarget : m_path[index];
+					Engine::Editor::Gizmos::Line(previous + lift, point + lift, PathColor);
+					previous = point;
+				}
+			}
 			if (m_state == State::Search || m_state == State::Pursuit) {
 				for (const Engine::Vector3& point : m_searchPoints) {
 					Engine::Editor::Gizmos::Marker(point + lift, SearchPointColor, MarkerRadius);
@@ -1316,6 +1465,7 @@ namespace Game {
 				m_targetIndex = m_waypoints.size() - 1;
 			}
 			ResetProgress();
+			ClearPath();
 		}
 
 		void EnemyController::SetWaypoints(std::vector<Engine::Vector3> waypoints)
