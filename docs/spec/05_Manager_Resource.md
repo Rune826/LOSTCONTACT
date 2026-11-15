@@ -498,12 +498,12 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | 骨で動かすモデル | `.pgskn` | `PGSK` | メッシュに骨があれば |
   | モーション | `.pganm` | `PGAN` | 骨の動きのあるアニメーションがあれば（最初の 1 本） |
 
-- **共通のヘッダー**（`FileHeader`、32 バイト）: 識別子 / 版（`FormatVersion`。今は 1）/ ファイル全体の大きさ / 変換した時の元ファイルの大きさと更新日時。
+- **共通のヘッダー**（`FileHeader`、32 バイト）: 識別子 / 版（`FormatVersion`。今は 2。1 → 2 はモーションに腰の回り方を足した時）/ ファイル全体の大きさ / 変換した時の元ファイルの大きさと更新日時。
   OBJ は、同じ名前の `.mtl` の大きさと日時も合わせて数える（材質だけ書き替えた時も古いと分かる）。
 - **中身の並び**（数値はリトルエンディアン、文字列は「長さ `uint32_t` + 中身」）:
   - `.pgmdl`: 材質の数 →［`MaterialRecord` 72 バイト・色の画像の文字列］→ メッシュの数 →［`MeshRecord` 16 バイト・頂点 32 バイト × 数・インデックス `uint32_t` × 数］→ `BoundsRecord`
   - `.pgskn`: 骨の数 →［`BoneRecord` 108 バイト・骨の名前］→ 材質 → メッシュ（頂点は 64 バイト）→ `BoundsRecord`
-  - `.pganm`: `ClipRecord`（長さ・取り除いた進む量）・進むぶんを取り除いた骨の名前 → トラックの数 →［骨の名前・位置 / 回転 / 拡大率それぞれ「キーの数・時刻・値」］
+  - `.pganm`: `ClipRecord` 20 バイト（長さ・取り除いた進む量・取り除いた回る角度）・進むぶんを取り除いた骨の名前 → 回り方（キーの数・時刻・回った角度。回らない動きは 0 個）→ トラックの数 →［骨の名前・位置 / 回転 / 拡大率それぞれ「キーの数・時刻・値」］
 - **頂点は GPU へ渡す並びのまま入っている。** `StaticVertexRecord` / `SkinnedVertexRecord` は `ModelVertex` / `SkinnedVertex` と同じ大きさ・同じ並び
   （`ModelResource.cpp` / `SkinnedModelResource.cpp` の `static_assert` で確かめる）。ゲームは読んだ中身を写さずに `CreateBuffer` へ渡す。
 - **材質は「ファイルに書かれていた値だけ」を旗つきで持つ**（`MaterialFlags`）。書かれていない値は、ゲーム側の `MaterialResource` の既定値のまま。
@@ -524,7 +524,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   元のファイルが残っていて、大きさか日時が変換した時と違えば、**警告を出して読み続ける**
   （素材だけ差し替えてビルドし忘れた時に気づくため。配った先に元のファイルが無ければ、何も確かめない）。
 
-### 変換ツール（`Tools/AssetConverter/` — `main.cpp` 211 行・`AssimpImport.h/.cpp` 30 / 709 行）
+### 変換ツール（`Tools/AssetConverter/` — `main.cpp` 211 行・`AssimpImport.h/.cpp` 30 / 835 行）
 
 - **使い方**: `AssetConverter <Assets のフォルダ> [--force]`。フォルダの下の `.fbx` / `.obj` を名前の順に全部たどる。
 - **変換するかの判断**（`IsUpToDate`）: 変換後のファイルの先頭 32 バイトだけを読み、「今の版で、今の元ファイルから作った物」が 1 つ以上あって、
@@ -653,13 +653,13 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - `Offset` は骨ごとに 1 つ（最初に出てきたメッシュの値）。メッシュごとにノードの位置が違うモデルでは合わなくなる（Mixamo は全メッシュが同じノード）。
   - 頂点バッファは `IMMUTABLE`。頂点は頂点シェーダーで動かすので、CPU から書き替えない。
 
-## AnimationClipResource（`Source/Engine/Resource/Animation/` — 74 / 199 行）
+## AnimationClipResource（`Source/Engine/Resource/Animation/` — 85 / 179 行）
 
 - **役割**: 1 本の動き（歩き・待機など）。モデルファイルの**最初のアニメーション**を、骨の名前ごとのキーとして持つ。
-  読むのは変換後のファイル（`.pganm`）。キーを秒へ直す・前へ進むぶんを取り除く、までを変換ツール（`ConvertAnimationClip`）が済ませてある。
+  読むのは変換後のファイル（`.pganm`）。キーを秒へ直す・その場で向きを変えるぶんと前へ進むぶんを取り除く、までを変換ツール（`ConvertAnimationClip`）が済ませてある。
   骨は名前で対応させるので、同じ骨格（同じ骨の名前と長さ）のモデルで共有できる。再生時刻や混ぜ具合は持たない（`Animator` が持つ）。
 - **公開 API**: `Load(path)` / `Unload()` / `IsLoaded()` / `GetDuration()`（秒）/ `GetTracks()` /
-  `Sample(trackIndex, time, translation, rotation, scale)` / `GetRootTravel()` / `GetRootTravelBone()`
+  `Sample(trackIndex, time, translation, rotation, scale)` / `GetRootTravel()` / `GetRootTravelBone()` / `GetRootTurn()` / `FindTimeAtRootTurn(angle)`
 - **トラック**（`AnimationTrack`）: `BoneName` と、位置・回転・拡大率のキー（時刻は秒の昇順、成分ごとに数が違ってよい）。
   時刻は `キーの刻み ÷ 1 秒あたりの刻み数`（ファイルに無ければ 30）。
 - **`Sample`**: 時刻を挟む 2 つのキーを二分探索（`upper_bound`）で見つけ、位置・拡大率は `Lerp`、回転は `Slerp` で補間する。
@@ -669,6 +669,15 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   最後のキーが最初のキーの位置へ戻るので、繰り返しても継ぎ目で飛ばない。引いた量（水平、モデルの単位）を `GetRootTravel()` で返す。
   **`長さ ÷ GetDuration()` がその動きの自然な速さ**で、移動速度に合わせた再生速度（足を滑らせない）の計算に使える。
   Mixamo で「In Place」に印を付けて落とすとこの距離が失われるので、付けずに落とす。
+- **その場で向きを変えるぶんの除去**（変換ツールの `RemoveRootTurn`。前へ進むぶんより先に行う）: 親の側に動く骨が無いトラック（人型なら腰。`FindRootTrack`）の回転のキーから、
+  親の上向きの軸（+Y）まわりのねじれの角度 `2 × atan2(y, w)`（`TwistAroundUp`。体を前へ倒した伏せの姿勢でも決まる）をキーごとに求め、隣のキーと半周以上飛ばないようにつなげる。
+  最初と最後のキーで **60° 以上**回っていれば「その場で向きを変える動き（旋回）」とみなし、キーごとに **ねじれを全部打ち消す**（親の座標で −ねじれ だけ回したものを左から掛ける）。
+  腰の位置のキーも、その時刻のねじれだけ逆に回す（体全体を、モデルの原点を通る上向きの軸まわりに回し戻すのと同じ）。最初から少し向いている素材も、体の前がモデルの前を向いた姿勢になる。
+  打ち消した回り方（回転のキーの時刻ごとの、最初のキーから回った角度）と合計を書き、`GetRootTurn()`（ラジアン。Transform のヨーと同じく +X の側へ正）と
+  `FindTimeAtRootTurn(angle)`（その角度まで回った時刻。最初にその角度へ届いたキーの間を割合で補う）で使う。
+  60° 未満は何もしない（伏せる・起きる移り変わりは、体の向きは変えないが腰のねじれが約 37° 変わるので当たらないようにした）。
+  腰の親（Mixamo の `RootNode`）は回っていない物とする。回らないモーション（待機・歩き・走り・眠り・プレイヤーの全モーション）は、版 1 の時と中身が 1 バイトも変わらない事を確かめた。
+  その場で回る動きを使うのは警備兵の旋回（`CharacterFigure` → [09](09_ゲーム実装.md)）。
 - **依存**: `Model/AssetBinaryFormat.h` / `Model/AssetBinaryLoader`
 - **被参照**: `AnimationManager`（キャッシュ）、`Animator`（`shared_ptr` で保持）
 
@@ -682,6 +691,16 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `GasMask/Walk With Rifle.fbx` | 3.367 | 425.9 |
   | `GasMask/Rifle Run Slow.fbx` | 0.867 | 200.0 |
   | `GasMask/Rifle Run Fast.fbx` | 0.667 | 284.7 |
+
+  その場で向きを変える動き（取り除いた回る角度。左が負）:
+
+  | クリップ | 長さ（秒） | 回る角度 | 回り方 |
+  | --- | --- | --- | --- |
+  | `GasMask/Rifle Turn Left 90.fbx`（Mixamo の Turn 90 Left） | 1.000 | −90.0° | ほぼ一定の速さ（0.5 秒で −44°）。右足 → 左足の順に踏み替える |
+  | `GasMask/Rifle Turn Right 90.fbx`（Mixamo の Turn 90 Right） | 1.000 | +90.0° | 前半で速く回り（0.33 秒で 44°・0.57 秒で 71°）、後半はゆっくり。左足 → 右足の順に踏み替える |
+
+  どちらも、取り除く前は体が約 55° 右を向いた所から回り始め（取り除くと 0°）、腰は最後に原点へ戻る（前へ進む量は 0）。
+  始めと終わりの姿勢は同じ（90° 回しただけ）で、`Rifle Idle` と比べると、腰が 4 低く（94.9 / 98.8）、足幅が広い（左右の足首の間 約 55 / 約 38。モデルの単位）。
 
 ## ShaderResource（`Source/Engine/Resource/Shader/` — 48 / 394 行）
 
