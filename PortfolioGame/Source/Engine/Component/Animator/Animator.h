@@ -17,7 +17,8 @@ namespace Engine {
 		class SkinnedModelRenderer;
 
 		// 同じGameObjectのSkinnedModelRendererへ、アニメーションクリップから作った姿勢を毎フレーム渡すコンポーネント。
-		//  - クリップの切り替えは、切り替える直前の姿勢から新しいクリップへ、指定の秒数で混ぜる（クロスフェード）。
+		//  - クリップの切り替えは慣性補間で行う。切り替えた後は新しいクリップだけを再生し、切り替える直前の姿勢との差（骨ごとの位置・回転・拡大率）を、
+		//    直前に姿勢が動いていた速さを引き継いで、指定の秒数でちょうど0になるよう滑らかに縮める（古いクリップは再生し続けない）。
 		//  - レイヤーを足すと、指定した骨から先だけを別のクリップで上書きできる（歩きながら上半身だけ構える、など）。
 		// 位置は動かさない（Transformはゲーム側が動かす）。押し戻し後の状態で決めた動きを映すためLateUpdateで動く。
 		// どのクリップを再生するかをLateUpdateで決めるComponentは、このComponentより先に追加すれば同じフレームに反映される。
@@ -26,7 +27,7 @@ namespace Engine {
 		class Animator : public Component {
 		public:
 			struct PlayOptions {
-				// 前の姿勢から混ぜて切り替える秒数。0なら即座に切り替える。
+				// 切り替える直前の姿勢との差を、慣性補間で0まで縮める秒数。0なら即座に切り替える。
 				float FadeSeconds = 0.1f;
 				// 最後まで行ったら頭へ戻って繰り返すか。falseなら最後の姿勢で止まる。
 				bool Loop = true;
@@ -105,17 +106,17 @@ namespace Engine {
 
 			// 確かめ用の再生。始めると、元のレイヤー（再生位置・重み）には触らず、このクリップだけで全身の姿勢を作る。
 			// 終えると元のレイヤーの姿勢へ戻る。ゲームが進むと（LateUpdateが呼ばれると）自動で終わる。
-			// 始めた時は、今見えている姿勢からSetPreviewFadeSecondsの秒数で混ぜる。
+			// 始めた時は、今見えている姿勢から、SetPreviewFadeSecondsの秒数の慣性補間で移る（止まっていたとみなす）。
 			void BeginPreview(std::shared_ptr<Resource::AnimationClipResource> clip);
 			void EndPreview();
 			bool IsPreviewing() const noexcept { return m_isPreviewing; }
 			const std::shared_ptr<Resource::AnimationClipResource>& GetPreviewClip() const noexcept { return m_preview.Clip; }
 			float GetPreviewTime() const noexcept { return m_preview.Time; }
-			// 確かめ用の再生位置を秒で決める（混ぜている途中なら、混ぜ終えた姿勢にする）。
+			// 確かめ用の再生位置を秒で決める（移っている途中なら、移り終えた姿勢にする）。
 			void SetPreviewTime(float seconds);
 			// 確かめ用の再生をdeltaTime秒だけ進める。loopがfalseなら最後の姿勢で止まる。
 			void AdvancePreview(float deltaTime, bool loop);
-			// 確かめ用の再生を始める時に混ぜる秒数。どのモーションを再生するか決めるComponentが、自分の混ぜる秒数を渡しておく。
+			// 確かめ用の再生を始める時に移る秒数。どのモーションを再生するか決めるComponentが、自分の切り替えの秒数を渡しておく。
 			void SetPreviewFadeSeconds(float seconds) noexcept;
 
 		private:
@@ -126,21 +127,52 @@ namespace Engine {
 				std::vector<Vector3> Scales;
 			};
 
+			// 慣性補間の1本ぶんの差の縮み方。始めの差（正）と、その差が変わっていた速さから、終わる時に差・速さ・加速度が0になる5次式を作る。
+			struct InertialCurve {
+				float X0 = 0.0f;
+				float V0 = 0.0f;
+				float A0 = 0.0f;
+				float A = 0.0f;
+				float B = 0.0f;
+				float C = 0.0f;
+				float Duration = 0.0f;	// 差が0になるまでの秒数（0なら差は無い）
+				void Set(float x0, float v0, float blendSeconds) noexcept;
+				float Evaluate(float time) const noexcept;
+			};
+			// 骨ごとの、切り替えた時の差。位置と拡大率は差の向き、回転は差の回転軸に沿って縮める。
+			struct InertialBone {
+				Vector3 TranslationAxis = Vector3::Zero;
+				Vector3 RotationAxis = Vector3::Zero;
+				Vector3 ScaleAxis = Vector3::Zero;
+				InertialCurve Translation;
+				InertialCurve Rotation;
+				InertialCurve Scale;
+			};
+
 			struct Layer {
 				std::shared_ptr<Resource::AnimationClipResource> Clip;
 				std::vector<int> TrackBones;	// クリップのトラックごとの、動かす骨の番号（骨が無ければ-1）
 				std::vector<float> Mask;		// 骨ごとの、このレイヤーが効く度合い（0か1）
 				int RootBone = -1;				// このレイヤーが上書きし始める骨（レイヤー0は-1）
 				bool KeepsModelOrientation = false;	// RootBoneの向きを、モデルの座標での向きで合わせるか
-				LocalPose Pose;					// 直前に作った、このレイヤーの姿勢
-				LocalPose FadeFrom;				// 切り替える直前の姿勢。ここから今のクリップへ混ぜる
+				LocalPose Pose;					// 直前に作った、このレイヤーの姿勢（慣性補間の差を足した後。画面に出ている姿勢）
+				LocalPose PreviousPose;			// その1フレーム前の姿勢（切り替えた時に、姿勢が動いていた速さを求める）
+				float PreviousDeltaTime = 0.0f;	// PreviousPoseからPoseまでの秒数
+				// 切り替えた後、まだ差を求めていない（次に姿勢を作る時に、新しいクリップの姿勢と比べて求める）。
+				// 切り替えた直後にSetTimeで再生位置を決め直しても、決め直した位置の姿勢と比べられる。
+				bool HasPendingTransition = false;
+				LocalPose TransitionFrom;		// 切り替える直前の姿勢
+				LocalPose TransitionFromPrevious;	// その1フレーム前の姿勢
+				float TransitionDeltaTime = 0.0f;	// その2つの間の秒数（0なら、止まっていたとみなす）
+				std::vector<InertialBone> Inertial;	// 骨ごとの、縮めている途中の差
+				float FadeSeconds = 0.0f;		// 差を0まで縮める秒数
+				float FadeElapsed = 0.0f;		// 切り替えてからの秒数
 				float Time = 0.0f;
 				float Speed = 1.0f;
 				float Weight = 1.0f;
-				float FadeSeconds = 0.0f;
-				float FadeElapsed = 0.0f;
 				bool Loop = true;
 				bool HasPose = false;
+				bool HasPreviousPose = false;
 				bool IsFinished = false;
 			};
 
@@ -149,6 +181,12 @@ namespace Engine {
 			}
 			void ResizePose(LocalPose& pose) const;
 			void EvaluateLayer(Layer& layer);
+			// 切り替えを始める。fromは切り替える直前の姿勢、fromPreviousはその1フレーム前（deltaTimeが0以下なら、止まっていたとみなす）。
+			static void BeginTransition(Layer& layer, const LocalPose& from, const LocalPose& fromPrevious, float deltaTime, float blendSeconds);
+			// 新しいクリップの姿勢（layer.Pose）と、切り替える直前の姿勢から、骨ごとの差と縮み方を求める。
+			static void ComputeInertialOffsets(Layer& layer);
+			// layer.Poseに、縮めている途中の差を足す。
+			static void ApplyInertialOffsets(Layer& layer);
 			// レイヤーの姿勢でのboneの「モデルの座標での向き」を、今の最終姿勢（boneより根の側）の上で再現する、親から見た回転を返す。
 			Quaternion MakeRotationKeepingModelOrientation(const Layer& layer, int bone) const;
 			// rootBoneと、その先の全部の骨（子・孫…）を、モデルの座標の点pivotを中心にrotationだけ回す。

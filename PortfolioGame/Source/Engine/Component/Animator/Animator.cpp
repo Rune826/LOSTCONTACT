@@ -9,10 +9,140 @@
 #include "../../Resource/Animation/AnimationClipResource.h"
 #include "../../Resource/Model/SkinnedModelResource.h"
 #include "../../Utility/Debug.h"
-#include "../../Utility/Easing.h"
 
 namespace Engine {
 	namespace Component {
+		namespace {
+			// これより小さい差（位置・拡大率はワールド単位、回転はラジアン）は、慣性補間で縮めずに捨てる。
+			constexpr float InertialEpsilon = 1.0e-5f;
+		}
+
+		// -----------------------------------------------------------------------------
+		// 慣性補間（切り替える直前の姿勢との差を、動いていた速さを引き継いで0まで縮める）
+		// -----------------------------------------------------------------------------
+		void Animator::InertialCurve::Set(float x0, float v0, float blendSeconds) noexcept
+		{
+			Duration = 0.0f;
+			if (!std::isfinite(x0) || !(x0 > InertialEpsilon) || !std::isfinite(blendSeconds) || !(blendSeconds > 0.0f)) {
+				return;
+			}
+			// 差が広がる向きへ動いていた時は、その速さを捨てる（引き継ぐと、差がいったん広がってから戻り、行き過ぎて見える）。
+			const float velocity = std::isfinite(v0) ? (std::min)(v0, 0.0f) : 0.0f;
+			// 差が縮む向きへ速く動いていた時は、その速さのまま縮み切れる秒数で終える（秒数いっぱい掛けると、0を越えて行き過ぎる）。
+			float duration = blendSeconds;
+			if (velocity < 0.0f) {
+				duration = (std::min)(duration, -5.0f * x0 / velocity);
+			}
+			// 始めの加速度は、差を0へ戻す向き（正）だけ使う。止まっていた時は x0 × (1 − 10s³ + 15s⁴ − 6s⁵) の形になる。
+			const float duration2 = duration * duration;
+			const float acceleration = (std::max)(0.0f, (-8.0f * velocity * duration - 20.0f * x0) / duration2);
+			X0 = x0;
+			V0 = velocity;
+			A0 = acceleration;
+			A = -(acceleration * duration2 + 6.0f * velocity * duration + 12.0f * x0) / (2.0f * duration2 * duration2 * duration);
+			B = (3.0f * acceleration * duration2 + 16.0f * velocity * duration + 30.0f * x0) / (2.0f * duration2 * duration2);
+			C = -(3.0f * acceleration * duration2 + 12.0f * velocity * duration + 20.0f * x0) / (2.0f * duration2 * duration);
+			Duration = duration;
+		}
+
+		float Animator::InertialCurve::Evaluate(float time) const noexcept
+		{
+			if (!(Duration > 0.0f) || time >= Duration) {
+				return 0.0f;
+			}
+			const float t = (std::max)(time, 0.0f);
+			return ((((A * t + B) * t + C) * t + A0 * 0.5f) * t + V0) * t + X0;
+		}
+
+		void Animator::BeginTransition(Layer& layer, const LocalPose& from, const LocalPose& fromPrevious, float deltaTime, float blendSeconds)
+		{
+			layer.TransitionFrom = from;
+			layer.TransitionFromPrevious = fromPrevious;
+			layer.TransitionDeltaTime = std::isfinite(deltaTime) ? (std::max)(deltaTime, 0.0f) : 0.0f;
+			layer.FadeSeconds = blendSeconds;
+			layer.FadeElapsed = 0.0f;
+			layer.HasPendingTransition = true;
+		}
+
+		void Animator::ComputeInertialOffsets(Layer& layer)
+		{
+			const std::size_t boneCount = layer.Pose.Rotations.size();
+			layer.Inertial.assign(boneCount, InertialBone{});
+			if (layer.TransitionFrom.Rotations.size() != boneCount || layer.TransitionFromPrevious.Rotations.size() != boneCount) {
+				return;
+			}
+			const float deltaTime = layer.TransitionDeltaTime;
+			const float blendSeconds = layer.FadeSeconds;
+			// 位置・拡大率：差の向きを軸にして、その向きの長さを縮める。1フレーム前の差を同じ軸へ写して、差が変わっていた速さを求める。
+			const auto setVector = [deltaTime, blendSeconds](const Vector3& from, const Vector3& fromPrevious, const Vector3& target,
+				Vector3& outAxis, InertialCurve& outCurve) {
+				const Vector3 offset = from - target;
+				const float length = offset.Length();
+				if (!(length > InertialEpsilon)) {
+					return;
+				}
+				outAxis = offset / length;
+				const float previous = (fromPrevious - target).Dot(outAxis);
+				outCurve.Set(length, deltaTime > 0.0f ? (length - previous) / deltaTime : 0.0f, blendSeconds);
+			};
+			for (std::size_t bone = 0; bone < boneCount; ++bone) {
+				InertialBone& inertial = layer.Inertial[bone];
+				setVector(layer.TransitionFrom.Translations[bone], layer.TransitionFromPrevious.Translations[bone],
+					layer.Pose.Translations[bone], inertial.TranslationAxis, inertial.Translation);
+				setVector(layer.TransitionFrom.Scales[bone], layer.TransitionFromPrevious.Scales[bone],
+					layer.Pose.Scales[bone], inertial.ScaleAxis, inertial.Scale);
+
+				// 回転：新しいクリップの回転のあとに掛ける差の回転（新しい回転 → 差 ＝ 直前の回転）を、軸と角度にして角度を縮める。
+				Quaternion inverseTarget;
+				layer.Pose.Rotations[bone].Inverse(inverseTarget);
+				Quaternion offset = inverseTarget * layer.TransitionFrom.Rotations[bone];
+				offset.Normalize();
+				if (offset.w < 0.0f) {
+					offset = -offset;
+				}
+				const float angle = 2.0f * std::acos(std::clamp(offset.w, -1.0f, 1.0f));
+				const float sinHalf = std::sqrt((std::max)(0.0f, 1.0f - offset.w * offset.w));
+				if (!(angle > InertialEpsilon) || !(sinHalf > InertialEpsilon)) {
+					continue;
+				}
+				inertial.RotationAxis = Vector3(offset.x, offset.y, offset.z) / sinHalf;
+				Quaternion previous = inverseTarget * layer.TransitionFromPrevious.Rotations[bone];
+				previous.Normalize();
+				if (previous.Dot(offset) < 0.0f) {
+					previous = -previous;
+				}
+				// 1フレーム前の差の、同じ軸まわりの角度。
+				const float previousAngle =
+					2.0f * std::atan2(Vector3(previous.x, previous.y, previous.z).Dot(inertial.RotationAxis), previous.w);
+				inertial.Rotation.Set(angle, deltaTime > 0.0f ? (angle - previousAngle) / deltaTime : 0.0f, blendSeconds);
+			}
+		}
+
+		void Animator::ApplyInertialOffsets(Layer& layer)
+		{
+			const std::size_t boneCount = (std::min)(layer.Pose.Rotations.size(), layer.Inertial.size());
+			const float time = layer.FadeElapsed;
+			for (std::size_t bone = 0; bone < boneCount; ++bone) {
+				const InertialBone& inertial = layer.Inertial[bone];
+				const float translation = inertial.Translation.Evaluate(time);
+				if (translation != 0.0f) {
+					layer.Pose.Translations[bone] += inertial.TranslationAxis * translation;
+				}
+				const float scale = inertial.Scale.Evaluate(time);
+				if (scale != 0.0f) {
+					layer.Pose.Scales[bone] += inertial.ScaleAxis * scale;
+				}
+				const float angle = inertial.Rotation.Evaluate(time);
+				if (angle != 0.0f) {
+					const float halfAngle = angle * 0.5f;
+					const Vector3 axis = inertial.RotationAxis * std::sin(halfAngle);
+					Quaternion rotation = layer.Pose.Rotations[bone] * Quaternion(axis.x, axis.y, axis.z, std::cos(halfAngle));
+					rotation.Normalize();
+					layer.Pose.Rotations[bone] = rotation;
+				}
+			}
+		}
+
 		void Animator::Init()
 		{
 			m_renderer = m_owner ? m_owner->GetComponent<SkinnedModelRenderer>() : nullptr;
@@ -32,7 +162,6 @@ namespace Engine {
 			base.Mask.assign(boneCount, 1.0f);
 			base.Weight = 1.0f;
 			ResizePose(base.Pose);
-			ResizePose(base.FadeFrom);
 			m_layers.push_back(std::move(base));
 		}
 
@@ -86,7 +215,6 @@ namespace Engine {
 			layer.RootBone = root;
 			layer.KeepsModelOrientation = keepModelOrientation;
 			ResizePose(layer.Pose);
-			ResizePose(layer.FadeFrom);
 			m_layers.push_back(std::move(layer));
 			return static_cast<int>(m_layers.size()) - 1;
 		}
@@ -123,15 +251,16 @@ namespace Engine {
 				return;
 			}
 
-			// 切り替える直前の姿勢を覚え、そこから新しいクリップへ混ぜる。
-			// 途中で何度切り替えても、その時に見えている姿勢から始まるので、姿勢が飛ばない。
-			const bool canFade = layer.HasPose && options.FadeSeconds > 0.0f;
-			if (canFade) {
-				layer.FadeFrom = layer.Pose;
-				layer.FadeSeconds = options.FadeSeconds;
-				layer.FadeElapsed = 0.0f;
+			// 切り替える直前の姿勢（画面に出ている姿勢）と、その1フレーム前の姿勢を覚え、慣性補間で新しいクリップへ移る。
+			// 途中で何度切り替えても、その時に見えている姿勢と動いていた速さから始まるので、姿勢も動きの速さも飛ばない。
+			const bool canBlend = layer.HasPose && std::isfinite(options.FadeSeconds) && options.FadeSeconds > 0.0f;
+			if (canBlend) {
+				BeginTransition(layer, layer.Pose, layer.HasPreviousPose ? layer.PreviousPose : layer.Pose,
+					layer.HasPreviousPose ? layer.PreviousDeltaTime : 0.0f, options.FadeSeconds);
 			}
 			else {
+				layer.HasPendingTransition = false;
+				layer.Inertial.clear();
 				layer.FadeSeconds = 0.0f;
 				layer.FadeElapsed = 0.0f;
 			}
@@ -233,6 +362,13 @@ namespace Engine {
 
 			// 各レイヤーの再生時刻と、切り替えの経過時間を進める。
 			for (Layer& layer : m_layers) {
+				// 前のフレームの姿勢を、1フレーム前の姿勢として取っておく（切り替えた時に、動いていた速さを求める）。
+				// 姿勢はこの後に作り直すので、入れ替えるだけでよい。
+				layer.HasPreviousPose = layer.HasPose;
+				if (layer.HasPose) {
+					std::swap(layer.PreviousPose, layer.Pose);
+				}
+				layer.PreviousDeltaTime = deltaTime;
 				if (!layer.Clip) {
 					continue;
 				}
@@ -282,18 +418,17 @@ namespace Engine {
 					layer.Pose.Scales[bone]);
 			}
 
-			// 切り替えの途中なら、切り替える直前の姿勢から今のクリップの姿勢へ寄せる。
+			// 切り替えた後、初めて姿勢を作る時に、新しいクリップの姿勢と切り替える直前の姿勢の差を求める。
+			if (layer.HasPendingTransition) {
+				layer.HasPendingTransition = false;
+				ComputeInertialOffsets(layer);
+				// 覚えておいた姿勢は、差を求めたら要らない。
+				layer.TransitionFrom = {};
+				layer.TransitionFromPrevious = {};
+			}
+			// 切り替えの途中なら、新しいクリップの姿勢に、縮めている途中の差を足す。
 			if (layer.FadeSeconds > 0.0f && layer.FadeElapsed < layer.FadeSeconds) {
-				const float ratio = Easing::SmoothStep(layer.FadeElapsed / layer.FadeSeconds);
-				const std::size_t boneCount = layer.Pose.Rotations.size();
-				for (std::size_t bone = 0; bone < boneCount; ++bone) {
-					layer.Pose.Translations[bone] =
-						Vector3::Lerp(layer.FadeFrom.Translations[bone], layer.Pose.Translations[bone], ratio);
-					layer.Pose.Rotations[bone] =
-						Quaternion::Slerp(layer.FadeFrom.Rotations[bone], layer.Pose.Rotations[bone], ratio);
-					layer.Pose.Scales[bone] =
-						Vector3::Lerp(layer.FadeFrom.Scales[bone], layer.Pose.Scales[bone], ratio);
-				}
+				ApplyInertialOffsets(layer);
 			}
 			layer.HasPose = true;
 		}
@@ -325,6 +460,8 @@ namespace Engine {
 				// 作らなかった姿勢は古くなるので、持っていない扱いにする（この間にPlayで切り替えても、古い姿勢から混ぜない）。
 				if (layerIndex > 0 && layer.Weight <= 0.0f) {
 					layer.HasPose = false;
+					layer.HasPendingTransition = false;
+					layer.Inertial.clear();
 					continue;
 				}
 				EvaluateLayer(layer);
@@ -529,10 +666,16 @@ namespace Engine {
 			if (!m_model || !m_renderer || !clip || !clip->IsLoaded()) {
 				return;
 			}
-			// 今見えている姿勢（元のレイヤーの姿勢か、前に確かめていたクリップの姿勢）から混ぜて始める。
-			m_preview.FadeFrom = m_finalPose;
-			m_preview.FadeSeconds = m_previewFadeSeconds;
-			m_preview.FadeElapsed = 0.0f;
+			// 今見えている姿勢（元のレイヤーの姿勢か、前に確かめていたクリップの姿勢）から、止まっていたとみなして慣性補間で移る。
+			if (m_previewFadeSeconds > 0.0f) {
+				BeginTransition(m_preview, m_finalPose, m_finalPose, 0.0f, m_previewFadeSeconds);
+			}
+			else {
+				m_preview.HasPendingTransition = false;
+				m_preview.Inertial.clear();
+				m_preview.FadeSeconds = 0.0f;
+				m_preview.FadeElapsed = 0.0f;
+			}
 			ResizePose(m_preview.Pose);
 			BindTracks(m_preview, *clip);
 			m_preview.Clip = std::move(clip);
