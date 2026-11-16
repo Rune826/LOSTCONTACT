@@ -1,4 +1,4 @@
-#include "SelfTest.h"
+﻿#include "SelfTest.h"
 
 #include <algorithm>
 #include <cmath>
@@ -81,6 +81,16 @@ namespace Game {
 			// 壁沿いでほぼ反対へ向きを変える段階。入力の北向きの成分（西へ1に対して）と、回り終えるまで待つ秒数（約170°、毎秒180°）。
 			constexpr float ProneDetourForwardInput = 0.2f;
 			constexpr float ProneDetourSeconds = 2.5f;
+			// 足から下がる項目。開けた所で北を向いて伏せ、Sだけで1秒、S＋Dで0.5秒下がる。その後、区画の間の壁（Z=225）の南で
+			// 南を向いて伏せ、壁の方（足の側）へ下がり続ける。下がる速さの許容は、匍匐の速さの項目と同じ5%。
+			const Engine::Vector3 ProneBackOpenStart(300.0f, 0.0f, 100.0f);
+			const Engine::Vector3 ProneBackWallStart(150.0f, 0.0f, 120.0f);
+			constexpr float ProneBackSeconds = 1.0f;
+			constexpr float ProneBackTurnSeconds = 0.5f;
+			constexpr float ProneBackWallSeconds = 3.0f;
+			constexpr float ProneBackSpeedTolerance = 0.05f;
+			// S＋Dで0.5秒下がった時に、頭が左へ振れている角度の下限（向きを変える速さ180°/秒なら約90°）。
+			constexpr float ProneBackMinTurnDegrees = 60.0f;
 			constexpr float SpecWalkNoiseRadius = 100.0f;
 			constexpr float SpecRunNoiseRadius = 250.0f;
 			constexpr float SpecWalkStepInterval = 0.5f;
@@ -583,6 +593,16 @@ namespace Game {
 				m_targets.PlayerControl->SetProne(true);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 				m_isProneOk = true;
+			} });
+			m_cases.push_back({ "匍匐中にSで向きを保って足から下がり（這う動きは逆再生）、S＋Dで下がりながら頭が左へ振れ、足は壁の手前で止まる",
+				CaseKind::ProneBack, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(ProneBackOpenStart, false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_targets.PlayerControl->SetProne(true);
+				m_targets.PlayerControl->SetScriptedInput(-1.0f, 0.0f, false, true);
+				m_isProneOk = true;
+				m_sawReversedCrawl = false;
 			} });
 			// 見た目の人型。立って0.4秒、しゃがんで0.4秒で背丈を測り、立って北へ1秒歩き、1秒走る間の足の裏の高さを見る。
 			m_cases.push_back({ "見た目の背丈は立ち90・しゃがみ55、歩き・走りのモーションは実際の速さに合い足が滑らない", CaseKind::FigureHeight, [this]() {
@@ -2802,6 +2822,61 @@ namespace Game {
 							Format("壁沿いでほぼ反対へ入力：入力の向きとの内積 %.2f、回る間のはみ出しの最大 %.1f", facing, m_recordedDistance));
 						FinishCase(m_isProneOk, m_note);
 					}
+				}
+				break;
+			}
+			case CaseKind::ProneBack: {
+				PlayerController* player = m_targets.PlayerControl;
+				m_phaseTime += deltaTime;
+				const auto record = [this](bool ok, const std::string& what) {
+					if (!ok) {
+						m_isProneOk = false;
+					}
+					m_note += std::string(m_note.empty() ? "" : "、") + what + (ok ? "" : "（外れ）");
+				};
+				const float yaw = BodyYaw(*m_targets.Player);
+				// 這う動きが逆に再生されているか（足から下がっている間）。
+				if (player->IsCrawlingBackward() && m_targets.PlayerFigure->GetPlaybackSpeed() < 0.0f) {
+					m_sawReversedCrawl = true;
+				}
+				if (m_phase == 0 && m_phaseTime >= ProneBackSeconds) {
+					// Sだけ：北を向いたまま、南へ下がる速さで動いている。
+					const Engine::Vector3 moved = m_targets.Player->GetPosition() - m_startPosition;
+					const float speed = -moved.z / m_phaseTime;
+					const float expected = player->GetProneBackSpeed();
+					record(std::abs(speed - expected) <= expected * ProneBackSpeedTolerance && std::abs(moved.x) <= 0.5f &&
+						std::abs(yaw) <= 0.01f && player->IsCrawlingBackward() && m_sawReversedCrawl,
+						Format("Sで南へ毎秒 %.1f（期待 %.1f）、向きのずれ %.1f°", speed, expected, DirectX::XMConvertToDegrees(yaw)) +
+						(m_sawReversedCrawl ? "、這う動きは逆再生" : "、這う動きが逆再生になっていない"));
+					// S＋D：下がりながら、足が体の右へ・頭が左（西）へ振れる。
+					m_recordedDistance = m_targets.Player->GetPosition().z;
+					player->SetScriptedInput(-1.0f, 1.0f, false, true);
+					++m_phase;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 1 && m_phaseTime >= ProneBackTurnSeconds) {
+					const float turned = -DirectX::XMConvertToDegrees(yaw);
+					const float backed = m_recordedDistance - m_targets.Player->GetPosition().z;
+					record(turned >= ProneBackMinTurnDegrees && backed > 0.0f && player->IsCrawlingBackward(),
+						Format("S＋Dで頭が左へ %.0f°振れ、南へ %.1f 下がった", turned, backed));
+					// 壁の南で南を向いて伏せ、足の側（北の壁）へ下がり続ける。
+					PlacePlayer(ProneBackWallStart, false);
+					m_targets.Player->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceBackward, 0.0f, 0.0f));
+					player->SetProne(true);
+					player->SetScriptedInput(-1.0f, 0.0f, false, true);
+					++m_phase;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 2 && m_phaseTime >= ProneBackWallSeconds) {
+					// 足（体の後ろの端）と北の壁の隙間。見た目の体を前（南）へずらしていれば、その分だけ足は壁から離れる。
+					Engine::Collision::RaycastHit hit;
+					const float wallDistance = Engine::Manager::ColliderManager::Instance().Raycast(
+						m_targets.Player->GetPosition() + Engine::Vector3(0.0f, ProneWallRayHeight, 0.0f), Engine::Vector3::UnitZ, 500.0f,
+						Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall), hit) ? hit.Distance : 500.0f;
+					const float gap = wallDistance - player->GetProneBodyBack() + player->GetProneBodyShift();
+					record(std::abs(gap - ProneWallClearance) <= 1.0f && player->GetProneBodyOverlap() <= 0.01f,
+						Format("壁へ下がった足と壁の隙間 %.1f（体の後ろ %.1f、ずらし %.1f）", gap, player->GetProneBodyBack(), player->GetProneBodyShift()));
+					FinishCase(m_isProneOk, m_note);
 				}
 				break;
 			}

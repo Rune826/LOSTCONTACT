@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -145,6 +145,8 @@ namespace Game {
 			MotionBlocked,	// 壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まることを確かめる。
 			ProneWall,		// 匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れる向きへずれ、
 							// 壁際で向きを変える（壁の方を向く・ほぼ反対を向く）と、頭や足が壁に入らないよう体が壁から離れながら回り切ることを確かめる。
+			ProneBack,		// 匍匐中にSを押すと、向きを保ったまま足から下がり（這う動きは逆に再生）、A/Dを足すと下がりながら回り、
+							// 足が壁の手前で止まることを確かめる。
 			};
 
 			struct Case {
@@ -238,6 +240,8 @@ namespace Game {
 			bool m_isProneOk = true;
 			Engine::Vector3 m_pronePosition = Engine::Vector3::Zero;
 			float m_proneLockedMove = 0.0f;
+			// 足から下がる項目で、這う動きが逆に再生されているのを見たか。
+			bool m_sawReversedCrawl = false;
 			// 鬼の状態の項目。通った状態、段階ごとの時刻、項目が変える鬼の調整値（項目の始めに元へ戻す）。
 			bool m_enemySawCaution = false;
 			bool m_enemySawSearch = false;
