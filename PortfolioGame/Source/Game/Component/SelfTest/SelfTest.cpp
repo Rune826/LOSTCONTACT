@@ -347,6 +347,29 @@ namespace Game {
 			const Engine::Vector3 NavBoxCoverPosition(300.0f, 0.0f, 300.0f);
 			const Engine::Vector3 NavBoxEnemyPosition(300.0f, 0.0f, 240.0f);
 			const Engine::Vector3 NavBoxPlayerPosition(300.0f, 0.0f, 340.0f);
+			// 歩き方（ステアリング）の項目。2体の間隔の項目で並べて置く所と、2体が向かう物音、合格とする間の下限、2体とも向かい終えてから見続ける秒数。
+			// 鬼は体が触れる距離（半径15の2倍＝30）より近づく一歩を止めるが、2体が同じフレームに動くので、1だけ見込む（これより近いと体が重なる）。
+			const Engine::Vector3 SeparationEnemyAPosition(470.0f, 0.0f, 100.0f);
+			const Engine::Vector3 SeparationEnemyBPosition(530.0f, 0.0f, 100.0f);
+			const Engine::Vector3 SeparationNoisePosition(500.0f, 0.0f, 300.0f);
+			constexpr float SeparationMinGap = 29.0f;
+			constexpr float SeparationWatchSeconds = 1.0f;
+			// 加減速の項目。鬼を置く所と物音（まっすぐ北へ260）、物音の手前で着いたとみなす距離（EnemyControllerと同じ20）。
+			// 歩き出してからこの秒数の速さは、歩く速さのこの割合より遅い（いきなり最高の速さにならない）、最高は歩く速さのこの割合以上、
+			// 着く直前はこの割合以下、行き先を越えてよい量、速さの変わり方が加速度の上限を超えてよい割合。
+			const Engine::Vector3 EaseEnemyPosition(450.0f, 0.0f, 40.0f);
+			const Engine::Vector3 EaseNoisePosition(450.0f, 0.0f, 300.0f);
+			constexpr float EaseArriveDistance = 20.0f;
+			constexpr float EaseEarlySeconds = 0.1f;
+			constexpr float EaseEarlyRatio = 0.6f;
+			constexpr float EasePeakRatio = 0.95f;
+			constexpr float EaseLastRatio = 0.5f;
+			constexpr float EaseOvershootTolerance = 0.05f;
+			constexpr float EaseAccelerationTolerance = 1.05f;
+			// 角を丸く回る項目。進む向きが変わる速さの上限（度/秒。角でいきなり曲がると、1フレームで約90°変わり、毎秒数千度になる）と、
+			// 進む向きを測る、1フレームに動いた距離の下限。
+			constexpr float CornerMaxTurnRate = 400.0f;
+			constexpr float CornerMinMove = 0.05f;
 			// 主人公の退かし先（経路探索の項目で、鬼の行き先や視界に入らない所）。
 			const Engine::Vector3 NavPlayerAwayPosition(550.0f, 0.0f, 550.0f);
 
@@ -986,6 +1009,37 @@ namespace Game {
 				PlaceEnemy(EnemyB, NavBoxEnemyPosition, FaceForward, false);
 				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(NavBoxPlayerPosition);
 			} });
+			// 歩き方（企画書「警備兵の連携」の間隔、「見た目（初版の値）」の歩き方）。
+			// 鬼Aと鬼Bを60離して並べ、視界を切って、同じ物音（北へ200）へ捜索しに行かせる。
+			m_cases.push_back({ "2体を同じ地点へ向かわせても、体が重ならない（間が29以上あく）", CaseKind::EnemySeparation, [this]() {
+				PlaceEnemy(EnemyA, SeparationEnemyAPosition, FaceForward, false);
+				PlaceEnemy(EnemyB, SeparationEnemyBPosition, FaceForward, false);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 550.0f), false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = SeparationNoisePosition;
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
+			} });
+			// 鬼Bを北向きに置き、視界を切って、まっすぐ北の物音へ歩かせる。
+			m_cases.push_back({ "歩き出しは加速し、行き先の手前で減速して、行き先を行き過ぎずに止まる", CaseKind::EnemyArriveEase, [this]() {
+				PlaceEnemy(EnemyB, EaseEnemyPosition, FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(NavPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = EaseNoisePosition;
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
+			} });
+			// 壁の向こうの物音の項目と同じ配置で、角での進む向きの変わり方と、通れない所にいないかを見る。
+			m_cases.push_back({ "壁を回り込む時、角で進む向きが急に変わらず（丸く回り）、通れない所へ入らない", CaseKind::EnemyCornerRound, [this]() {
+				m_navMaxDetour = 0.0f;
+				PlaceEnemy(EnemyB, NavWallSouthPoint, FaceForward, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(NavPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_noisePosition = NavWallNorthPoint;
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
+			} });
 			// 鬼Bを動かして主人公を見つけさせ、戦闘態勢になったら北へ2秒走る。
 			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
@@ -1073,6 +1127,7 @@ namespace Game {
 			m_enemyMarkTime = 0.0f;
 			m_enemyMinimumVisibility = 1.0e9f;
 			m_lookTurn = LookTurnRecord{};
+			m_steer = SteerRecord{};
 			for (std::vector<FootSample>& samples : m_footSamples) {
 				samples.clear();
 			}
@@ -3553,6 +3608,110 @@ namespace Game {
 					const Engine::Vector3 position = enemy.Body->GetPosition();
 					FinishCase(false, Format("%.1f 秒たっても捕まる距離まで近づけない（最も近づいた距離 %.1f・", m_caseTime, m_minimumDistance) +
 						Format("位置 %.1f, %.1f）", position.x, position.z) + (m_navSawTarget ? "" : "。戦闘態勢で一度も見えていない"));
+				}
+				break;
+			}
+			case CaseKind::EnemySeparation: {
+				const EnemyRefs& enemyA = m_targets.Enemies[EnemyA];
+				const EnemyRefs& enemyB = m_targets.Enemies[EnemyB];
+				const float gap = HorizontalDistance(enemyA.Body->GetPosition(), enemyB.Body->GetPosition());
+				m_minimumDistance = (std::min)(m_minimumDistance, gap);
+				const EnemyController::SearchReport& reportA = enemyA.Controller->GetLastSearchReport();
+				const EnemyController::SearchReport& reportB = enemyB.Controller->GetLastSearchReport();
+				if (reportA.HasValue && reportB.HasValue && m_steer.FinishTime < 0.0f) {
+					m_steer.FinishTime = m_caseTime;
+				}
+				const auto describe = [this](const char* name, const EnemyController::SearchReport& report) {
+					return std::string(name) + (report.Arrived ? "は着いた" : "は阻まれた") +
+						Format("（物音から %.1f）", HorizontalDistance(report.EndPosition, m_noisePosition));
+				};
+				if (m_steer.FinishTime >= 0.0f && m_caseTime - m_steer.FinishTime >= SeparationWatchSeconds) {
+					FinishCase(m_minimumDistance >= SeparationMinGap,
+						Format("2体の間の最小 %.1f（下限 %.0f）、", m_minimumDistance, SeparationMinGap) +
+						Format("向かい終えて %.0f 秒後の間 %.1f。", SeparationWatchSeconds, gap) +
+						describe("鬼A", reportA) + "、" + describe("鬼B", reportB));
+				}
+				else if (m_caseTime >= NavPathTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても2体とも向かい終えない（間の最小 %.1f）", m_caseTime, m_minimumDistance));
+				}
+				break;
+			}
+			case CaseKind::EnemyArriveEase: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const float speed = enemy.Controller->GetMoveSpeed();
+				const float walkSpeed = enemy.Controller->GetPatrolSpeed();
+				const EnemyController::SearchReport& report = enemy.Controller->GetLastSearchReport();
+				const float distance = HorizontalDistance(enemy.Body->GetPosition(), m_noisePosition);
+				m_steer.Overshoot = (std::max)(m_steer.Overshoot, EaseArriveDistance - distance);
+				if (!report.HasValue) {
+					if (m_steer.StartTime < 0.0f && speed > 0.0f) {
+						m_steer.StartTime = m_caseTime;
+					}
+					if (m_steer.StartTime >= 0.0f) {
+						if (m_caseTime - m_steer.StartTime <= EaseEarlySeconds) {
+							m_steer.EarlySpeed = (std::max)(m_steer.EarlySpeed, speed);
+						}
+						m_steer.PeakSpeed = (std::max)(m_steer.PeakSpeed, speed);
+						m_steer.MaxAcceleration = (std::max)(m_steer.MaxAcceleration, std::abs(speed - m_steer.PreviousSpeed) / deltaTime);
+						m_steer.LastSpeed = speed;
+					}
+					m_steer.PreviousSpeed = speed;
+				}
+				if (report.HasValue) {
+					const float acceleration = enemy.Controller->GetMoveAcceleration();
+					const bool earlyOk = m_steer.EarlySpeed <= walkSpeed * EaseEarlyRatio;
+					const bool peakOk = m_steer.PeakSpeed >= walkSpeed * EasePeakRatio;
+					const bool lastOk = m_steer.LastSpeed >= 0.0f && m_steer.LastSpeed <= walkSpeed * EaseLastRatio;
+					const bool overshootOk = m_steer.Overshoot <= EaseOvershootTolerance;
+					const bool accelerationOk = m_steer.MaxAcceleration <= acceleration * EaseAccelerationTolerance;
+					FinishCase(report.Arrived && earlyOk && peakOk && lastOk && overshootOk && accelerationOk,
+						Format("歩き出して %.1f 秒の速さの最大 %.1f、", EaseEarlySeconds, m_steer.EarlySpeed) +
+						Format("最高 %.1f（歩く速さ %.0f）、", m_steer.PeakSpeed, walkSpeed) +
+						Format("着く直前 %.1f、速さの変わり方の最大 %.0f/秒²", m_steer.LastSpeed, m_steer.MaxAcceleration) +
+						Format("（上限 %.0f）、行き先を越えた量 %.2f、", acceleration, (std::max)(0.0f, m_steer.Overshoot)) +
+						(report.Arrived ? "着いた" : "阻まれた"));
+				}
+				else if (m_caseTime >= NavPathTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても向かい終えない（速さの最高 %.1f）", m_caseTime, m_steer.PeakSpeed));
+				}
+				break;
+			}
+			case CaseKind::EnemyCornerRound: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const Engine::Navigation::NavMesh& mesh = Game::Manager::NavigationManager::Instance().GetMesh();
+				const Engine::Vector3 position = enemy.Body->GetPosition();
+				// 通れる所（マスの境目の上は、隣のどちらかが通れれば通れる）にいるか。
+				if (!mesh.IsStraightWalkable(position, position)) {
+					++m_steer.BlockedFrames;
+				}
+				m_navMaxDetour = (std::max)(m_navMaxDetour, std::abs(position.x - NavWallPoint.x));
+				if (m_steer.HasPosition) {
+					Engine::Vector3 moved = position - m_steer.PreviousPosition;
+					moved.y = 0.0f;
+					const float length = moved.Length();
+					if (length >= CornerMinMove) {
+						const Engine::Vector3 direction = moved / length;
+						if (m_steer.HasDirection) {
+							const float angle = std::acos(std::clamp(direction.Dot(m_steer.PreviousDirection), -1.0f, 1.0f));
+							m_steer.MaxTurnRate = (std::max)(m_steer.MaxTurnRate, DirectX::XMConvertToDegrees(angle) / deltaTime);
+						}
+						m_steer.PreviousDirection = direction;
+						m_steer.HasDirection = true;
+					}
+				}
+				m_steer.PreviousPosition = position;
+				m_steer.HasPosition = true;
+				const EnemyController::SearchReport& report = enemy.Controller->GetLastSearchReport();
+				if (report.HasValue) {
+					FinishCase(report.Arrived && m_steer.BlockedFrames == 0 && m_steer.MaxTurnRate <= CornerMaxTurnRate &&
+						m_navMaxDetour >= NavDetourMinOffset,
+						Format("%.1f 秒で", m_caseTime) + (report.Arrived ? "着いた" : "阻まれた") +
+						Format("。進む向きの変わり方の最大 %.0f 度/秒（上限 %.0f）、", m_steer.MaxTurnRate, CornerMaxTurnRate) +
+						Format("通れない所にいたフレーム %.0f、", static_cast<double>(m_steer.BlockedFrames)) +
+						Format("壁の真ん中から横へ最大 %.1f", m_navMaxDetour));
+				}
+				else if (m_caseTime >= NavPathTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても向かい終えない", m_caseTime));
 				}
 				break;
 			}

@@ -137,6 +137,9 @@ namespace Game {
 				EnemyPathNoise,		// 壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着くことを確かめる。
 				EnemyPathUnreachable,	// 床の無い所への経路は失敗し、そこの物音を聞いた鬼は歩き出さずに、その場で次の行動（見回し）へ移ることを確かめる。
 				EnemyPathAroundBox,	// 低い箱越しに主人公が見える戦闘態勢で、箱を押し続けずに回り込んで捕まる距離まで近づくことを確かめる（不具合G15）。
+				EnemySeparation,	// 2体を同じ地点へ向かわせても、体が重ならない（間が一定以上あく）ことを確かめる（不具合G16）。
+				EnemyArriveEase,	// 歩き出しは加速し、行き先の手前で減速して、行き先を行き過ぎずに止まることを確かめる。
+				EnemyCornerRound,	// 壁を回り込む時に、進む向きが角で急に変わらず（丸く回り）、通れない所へ入らないことを確かめる。
 				ProneControl,	// Ctrlの短押しでしゃがみ・立ち、長押しで伏せ、伏せる途中は動けず、匍匐中は構えられず足音が出ず、
 								// 短押しでしゃがみへ起き、Shiftで走ると立ち上がってから走ることを確かめる。
 			MotionBlocked,	// 壁に阻まれて進めない間も、入力があれば走る・這うモーションが続き、入力をやめると止まることを確かめる。
@@ -256,6 +259,24 @@ namespace Game {
 			bool m_navSawTarget = false;
 			bool m_navStaticOk = false;
 			std::uint32_t m_navStartPlanCount = 0;	// 項目を始めた時の、鬼Bが経路を引いた回数
+			// 歩き方（ステアリング）の項目の記録（項目の始めに初期値へ戻す）。
+			struct SteerRecord {
+				float StartTime = -1.0f;		// 歩き出した時刻（まだなら負）
+				float EarlySpeed = 0.0f;		// 歩き出してから少しの間の速さの最大
+				float PeakSpeed = 0.0f;			// 速さの最大
+				float PreviousSpeed = 0.0f;		// 直前のフレームの速さ
+				float LastSpeed = -1.0f;		// 着く直前のフレームの速さ
+				float MaxAcceleration = 0.0f;	// 1秒あたりの速さの変わり方の最大
+				float Overshoot = 0.0f;			// 着いたとみなす距離より行き先へ近づいた量の最大
+				float MaxTurnRate = 0.0f;		// 進む向きの1秒あたりの変わり方の最大（度）
+				int BlockedFrames = 0;			// 通れない所にいたフレームの数
+				bool HasDirection = false;
+				bool HasPosition = false;
+				Engine::Vector3 PreviousPosition = Engine::Vector3::Zero;
+				Engine::Vector3 PreviousDirection = Engine::Vector3::Zero;
+				float FinishTime = -1.0f;		// 2体とも向かい終えた時刻
+			};
+			SteerRecord m_steer;
 			// 見回し・向き替えの項目の記録（項目の始めに初期値へ戻す）。添字の[0]は+Xの側（右）、[1]は-Xの側（左）。
 			struct LookTurnRecord {
 				float StartYaw = 0.0f;			// 見回しを始めた時の体の向き
