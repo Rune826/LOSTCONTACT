@@ -6,7 +6,7 @@
 				"fieldOfView": 60.0,
 				"nearPlane": 0.1,
 				"farPlane": 2000.0,
-				"followOffset": [0.0, 110.0, -120.0],
+				"followOffset": [0.0, 110.0, -80.0],
 				"lookAtOffset": [0.0, 70.0, 0.0],
 				"mouseSensitivity": 0.1,
 				"minPitch": -80.0,
@@ -24,7 +24,7 @@
 				"aimFieldOfView": 50.0,
 				"crouchLookAtHeight": 45.0,
 				"proneLookAtHeight": 25.0,
-				"crouchAimLookAtHeight": 52.0,
+				"crouchAimLookAtHeight": 65.0,
 				"crouchHeightSeconds": 0.15
 			}
 		},
