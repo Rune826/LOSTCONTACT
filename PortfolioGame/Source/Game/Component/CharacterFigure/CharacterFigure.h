@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <memory>
 
@@ -129,6 +129,8 @@ namespace Game {
 			// 直前のLateUpdateで再生していた全身のモーションが、足を滑らせずに進む速さ（ワールド単位/秒）。
 			// 進まないモーション（待機など）は0。自己検証が、実際の速さと合っているかを確かめる。
 			float GetMotionGroundSpeed() const noexcept { return m_motionGroundSpeed; }
+			// 全身のモーションの再生の速さ（負なら逆再生。伏せたまま足から下がる間など）。自己検証用。
+			float GetPlaybackSpeed() const noexcept;
 			// カバーで落ち着いた姿勢（止まっていて構えていない）の見た目の体が、Transformの位置から
 			// Transformの向き（壁に沿って進む向き）の前・後ろへどこまで出ているか（ワールド単位）。crouchingは低い物陰でしゃがんでいる時。
 			// カバーで体が全部壁の陰に入る所を決める時に使う。姿勢が移り変わる途中の広がりは使わない（止まる位置が揺れないように）。
@@ -191,6 +193,7 @@ namespace Game {
 				bool IsInCover = false;	// カバー中で、構えていない
 				float Aim = 0.0f;
 				float IntendedSpeed = 0.0f;
+				bool IsCrawlingBackward = false;	// 伏せたまま足から下がっている（這う動きを逆に再生する）
 				float Cover = 0.0f;		// 立ちへしゃがみ待機を混ぜて腰を落とす度合い
 				float WallSide = 0.0f;	// 壁が体の右（+1）か左（-1）か。向きを変える途中は間の値
 			};

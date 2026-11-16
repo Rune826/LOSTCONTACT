@@ -1,4 +1,4 @@
-#include "CharacterFigure.h"
+﻿#include "CharacterFigure.h"
 
 #include <algorithm>
 #include <cmath>
@@ -280,6 +280,10 @@ namespace Game {
 				const float animationSpeed = (std::max)(m_smoothedSpeed, targets.IntendedSpeed);
 				options.Speed = std::clamp(animationSpeed / naturalSpeed, MinPlaybackSpeed, MaxPlaybackSpeed);
 				m_motionGroundSpeed = naturalSpeed * options.Speed;
+				// 伏せたまま足から下がる間は、這う動きを逆に再生する（手足の運びが、下がる向きに合う）。
+				if (targets.IsCrawlingBackward && baseClip == m_clips.ProneForward) {
+					options.Speed = -options.Speed;
+				}
 			}
 			else {
 				m_motionGroundSpeed = 0.0f;
@@ -474,6 +478,7 @@ namespace Game {
 				// カバー中は入力どおりの速さが0なので、今までどおり実際に動いた速さで決まる（壁へ押している間は、背中を付けた姿勢で止まる）。
 				targets.IntendedSpeed = m_player->GetIntendedSpeed();
 				targets.IsMoving = moving || targets.IntendedSpeed > 0.0f;
+				targets.IsCrawlingBackward = m_player->IsCrawlingBackward();
 				targets.Aim = m_player->IsAiming() ? 1.0f : 0.0f;
 				// 構え中はカバーの姿勢をやめ、立って（または低い物陰から立ち上がって）狙う。
 				targets.IsInCover = m_player->IsInCover() && !m_player->IsAiming();
@@ -579,6 +584,11 @@ namespace Game {
 				}
 			}
 			return m_clips.Idle;
+		}
+
+		float CharacterFigure::GetPlaybackSpeed() const noexcept
+		{
+			return m_animator ? m_animator->GetSpeed() : 0.0f;
 		}
 
 		float CharacterFigure::GetNaturalSpeed(const Clip& clip) const noexcept
