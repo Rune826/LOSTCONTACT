@@ -12,8 +12,6 @@ namespace Engine {
 		namespace {
 			// 2点が同じとみなす距離の2乗（ファンネルで、頂点が動いていないかを見る）。
 			constexpr float SamePointDistanceSquared = 1.0e-6f;
-			// まっすぐ歩けるかを調べる時に、線分をたどる間隔（マスの幅に対する割合）。
-			constexpr float StraightSampleRatio = 0.25f;
 			// マスの境目の上の点は、隣のどちらかのマスが通れれば通れるとみなす（マスの幅に対する割合）。
 			constexpr float BoundaryToleranceRatio = 1.0e-3f;
 			// 寄せた点を置く時に、マスの縁から内側へ離す量（マスの幅に対する割合）。境目の上に置くと、どのマスか決まらない。
@@ -174,13 +172,52 @@ namespace Engine {
 			};
 			const Vector2 start(from.x, from.z);
 			const Vector2 end(to.x, to.z);
+			if (!isWalkableNear(start.x, start.y) || !isWalkableNear(end.x, end.y)) {
+				return false;
+			}
+			// 線分が通るマスを、端から順に1つずつたどる（マスの縦横の境目を越える所で次のマスへ移る）。
+			// 線分がマスの中を通る区間ごとに、その区間の真ん中の点を調べる（境目に沿って通る区間は、隣のどちらかが通れれば通れる）。
+			// 以前は線分の上を一定の間隔（マスの幅の1/4）の点で調べていたので、通れないマスの角を点と点の間でかすめると見落とし、
+			// 警備兵が柱の角をかすめて通れないマスへ1フレーム入る事があった（コマの長さで、かすめるかどうかが変わった）。
+			const float gridStartX = (start.x - m_originX) / m_cellSize;
+			const float gridStartZ = (start.y - m_originZ) / m_cellSize;
+			const float gridDeltaX = (end.x - start.x) / m_cellSize;
+			const float gridDeltaZ = (end.y - start.y) / m_cellSize;
 			const float length = Vector2::Distance(start, end);
-			const int steps = (std::max)(1, static_cast<int>(std::ceil(length / (m_cellSize * StraightSampleRatio))));
-			for (int step = 0; step <= steps; ++step) {
-				const Vector2 sample = Vector2::Lerp(start, end, static_cast<float>(step) / static_cast<float>(steps));
-				if (!isWalkableNear(sample.x, sample.y)) {
-					return false;
+			// 次の縦の境目（x）・横の境目（z）を越える所までの割合と、境目1つぶん進む割合。動かない向きは越えない。
+			const auto firstCrossing = [](float position, float delta) {
+				if (delta > 0.0f) {
+					return (std::floor(position) + 1.0f - position) / delta;
 				}
+				if (delta < 0.0f) {
+					return (position - std::ceil(position) + 1.0f) / -delta;
+				}
+				return std::numeric_limits<float>::infinity();
+			};
+			float nextX = firstCrossing(gridStartX, gridDeltaX);
+			float nextZ = firstCrossing(gridStartZ, gridDeltaZ);
+			const float stepX = gridDeltaX != 0.0f ? 1.0f / std::abs(gridDeltaX) : std::numeric_limits<float>::infinity();
+			const float stepZ = gridDeltaZ != 0.0f ? 1.0f / std::abs(gridDeltaZ) : std::numeric_limits<float>::infinity();
+			// 越える境目の数より多くは回らない（計算の誤差で止まらなくなるのを防ぐ）。
+			const int maxCrossings = static_cast<int>(std::ceil(std::abs(gridDeltaX)) + std::ceil(std::abs(gridDeltaZ))) + 2;
+			float enter = 0.0f;
+			for (int crossing = 0; crossing <= maxCrossings && enter < 1.0f; ++crossing) {
+				const float exit = (std::min)({ nextX, nextZ, 1.0f });
+				// マスの角だけに触れる区間（長さがほとんど無い）は、境目の上の点と同じく、隣のマスで足りる。
+				if ((exit - enter) * length > tolerance) {
+					const Vector2 middle = Vector2::Lerp(start, end, (enter + exit) * 0.5f);
+					if (!isWalkableNear(middle.x, middle.y)) {
+						return false;
+					}
+				}
+				// 縦と横の境目を同時に越える（マスの頂点を通る）時は、両方を進める。
+				if (nextX <= exit) {
+					nextX += stepX;
+				}
+				if (nextZ <= exit) {
+					nextZ += stepZ;
+				}
+				enter = exit;
 			}
 			return true;
 		}
