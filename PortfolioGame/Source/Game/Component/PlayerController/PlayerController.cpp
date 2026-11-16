@@ -1,4 +1,4 @@
-#include "PlayerController.h"
+﻿#include "PlayerController.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,6 +62,7 @@ namespace Game {
 			// 走り・移動は毎フレームの入力から作り直し、早期リターン時に前フレームの値を残さない。
 			m_isRunning = false;
 			m_isMoving = false;
+			m_isCrawlingBackward = false;
 			m_intendedSpeed = 0.0f;
 			m_moveInputDirection = Engine::Vector3::Zero;
 
@@ -192,6 +193,32 @@ namespace Game {
 									targetYaw = std::atan2(m_coverFacing.x, m_coverFacing.z);
 								}
 							}
+							else if (m_isProne && forwardInput < 0.0f) {
+								// Sを押している間は、カメラの向きに関係なく、体の向きを保ったまま足から下がる（企画書「匍匐（初版の値）」）。
+								// A/Dも押していれば、車が下がりながら曲がるように回る（Dなら足が体の右へ、頭は左へ振れる）。
+								// 入力の向きへは向き直らない。
+								hasTargetYaw = false;
+								m_isCrawlingBackward = true;
+								m_intendedSpeed = m_proneBackSpeed;
+								Engine::Vector3 bodyForward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+								bodyForward.y = 0.0f;
+								if (bodyForward.LengthSquared() > MovementEpsilon) {
+									float bodyYaw = std::atan2(bodyForward.x, bodyForward.z);
+									if (rightInput != 0.0f) {
+										const float turnedYaw = DirectX::XMScalarModAngle(
+											bodyYaw - std::clamp(rightInput, -1.0f, 1.0f) * m_proneTurnSpeed * deltaTime);
+										if (CanTurnProne(nextPosition, bodyYaw, turnedYaw)) {
+											bodyYaw = turnedYaw;
+											m_transform->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(bodyYaw, 0.0f, 0.0f));
+										}
+									}
+									// 足（体の後ろの端）が壁の手前で止まるよう、後ろの空きから体の長さと隙間を引いた分までしか下がらない。
+									const Engine::Vector3 backward(-std::sin(bodyYaw), 0.0f, -std::cos(bodyYaw));
+									const ProneSpace space = MeasureProneSpace(nextPosition, bodyYaw);
+									const float room = (std::max)(0.0f, space.Back - ProneClearance - m_proneBodyBack);
+									nextPosition += backward * (std::min)(m_proneBackSpeed * deltaTime, room);
+								}
+							}
 							else if (m_isProne) {
 								// 伏せている間は、体の向き（頭の向き）へだけ這い進む。横や後ろへの入力では、まず体をその向きへ回し、
 								// 向きが合ってくるほど速く進む（伏せた体が横へ滑らないように）。
@@ -273,16 +300,7 @@ namespace Game {
 				// 前後どちらかへ動かせば収まる向きへは回れる（動かすのは、この下の「体を壁の間へ収める」）。
 				// 以前は、その場で収まる向きへしか回さなかったので、壁に沿って伏せている時に反対を向こうとすると、
 				// どちら回りでも頭か足が壁に当たる手前で止まり、進む向きにもならないので、動けなくなっていた。
-				bool canTurn = true;
-				if (m_isProne) {
-					float currentOverlap = 0.0f;
-					float newOverlap = 0.0f;
-					float push = 0.0f;
-					FitProneBody(MeasureProneSpace(nextPosition, currentYaw), currentOverlap);
-					FitProneBody(MeasureProneSpace(nextPosition, newYaw), newOverlap, &push);
-					canTurn = newOverlap <= currentOverlap + ProneOverlapEpsilon;
-				}
-				if (canTurn) {
+				if (!m_isProne || CanTurnProne(nextPosition, currentYaw, newYaw)) {
 					m_transform->SetRotation(
 						Engine::Quaternion::CreateFromYawPitchRoll(
 							newYaw,
@@ -361,6 +379,7 @@ namespace Game {
 			m_scriptedCrouchHeld = false;
 			m_isRunning = false;
 			m_isMoving = false;
+			m_isCrawlingBackward = false;
 			m_intendedSpeed = 0.0f;
 			m_isAiming = false;
 			m_isInCover = false;
@@ -525,10 +544,27 @@ namespace Game {
 			return shift;
 		}
 
+		bool PlayerController::CanTurnProne(const Engine::Vector3& position, float currentYaw, float newYaw) const
+		{
+			float currentOverlap = 0.0f;
+			float newOverlap = 0.0f;
+			float push = 0.0f;
+			FitProneBody(MeasureProneSpace(position, currentYaw), currentOverlap);
+			FitProneBody(MeasureProneSpace(position, newYaw), newOverlap, &push);
+			return newOverlap <= currentOverlap + ProneOverlapEpsilon;
+		}
+
 		void PlayerController::SetProneSpeed(float proneSpeed) noexcept
 		{
 			if (std::isfinite(proneSpeed) && proneSpeed >= 0.0f) {
 				m_proneSpeed = proneSpeed;
+			}
+		}
+
+		void PlayerController::SetProneBackSpeed(float speed) noexcept
+		{
+			if (std::isfinite(speed) && speed >= 0.0f) {
+				m_proneBackSpeed = speed;
 			}
 		}
 
@@ -718,6 +754,8 @@ namespace Game {
 			// しゃがむ・立つ時に、見た目のモーションを混ぜる秒数（操作の切り替えは押した瞬間。カメラの高さはPlayerCameraの秒数）。
 			ReflectFloat(visitor, "crouchChangeSeconds", "しゃがむ・立つ秒数", m_crouchChangeSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetCrouchChangeSeconds(value); });
 			ReflectFloat(visitor, "proneSpeed", "匍匐の速さ", m_proneSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetProneSpeed(value); });
+			ReflectFloat(visitor, "proneBackSpeed", "匍匐で足から下がる速さ", m_proneBackSpeed, { 0.0f, 200.0f, "%.1f" },
+				[this](float value) { SetProneBackSpeed(value); });
 			Engine::Editor::ReflectAngle(visitor, "proneTurnSpeed", "匍匐で向きを変える速さ（度/秒）", m_proneTurnSpeed, 0.0f, 1440.0f,
 				[this](float value) { if (std::isfinite(value) && value >= 0.0f) { m_proneTurnSpeed = value; } });
 			// Ctrlの長押しとみなす秒数と、伏せる・起きるのにかける秒数（その間は動けない）。

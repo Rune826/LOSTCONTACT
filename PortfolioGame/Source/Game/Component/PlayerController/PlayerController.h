@@ -84,6 +84,9 @@ namespace Game {
 
 			void SetProneSpeed(float proneSpeed) noexcept;
 			float GetProneSpeed() const noexcept { return m_proneSpeed; }
+			// 伏せたまま、Sで足から下がる速さ（units/s）。
+			void SetProneBackSpeed(float speed) noexcept;
+			float GetProneBackSpeed() const noexcept { return m_proneBackSpeed; }
 
 			// 姿勢の移り変わり（伏せる・起きる途中）。途中は動けず、向きも変えない。見た目（CharacterFigure）がモーションを選ぶのに使う。
 			enum class PostureTransition {
@@ -126,6 +129,9 @@ namespace Game {
 			float GetProneBodyShift() const noexcept { return m_proneBodyShift; }
 			// 上のずらし方をしても、見た目の体が前後の壁へはみ出す長さ（前後の空きが体より短い所）。収まっていれば0。
 			float GetProneBodyOverlap() const noexcept { return m_proneBodyOverlap; }
+			// 直前のUpdateで、伏せたままSで足から下がっていたか（壁に阻まれて下がれない間も、Sを押していればtrue）。
+			// 見た目が、這う動きを逆に再生するのに使う。
+			bool IsCrawlingBackward() const noexcept { return m_isCrawlingBackward; }
 
 			// キーボードの代わりに使う移動入力（前後・左右は-1～1、runは走るキー）。自己検証や演出から動かす時に使う。
 			// 設定中はWASDとShiftを読まない。Ctrlのしゃがみ切り替えは読む。
@@ -199,6 +205,9 @@ namespace Game {
 			// outPushを渡すと、ずらせる上限を超える分を「当たり判定を体の向きに沿って動かす量（前が正）」として返し、
 			// 動かせば収まる時のoutOverlapは0にする（前後の空きが体より短い時は、動かしても収まらないので0のまま）。
 			float FitProneBody(const ProneSpace& space, float& outOverlap, float* outPush = nullptr) const noexcept;
+			// 伏せた体をcurrentYawからnewYawへ回してよいか。回った後に、体を前後へ動かしても壁の間に収まらず、
+			// はみ出しが今より増えるなら回らない。
+			bool CanTurnProne(const Engine::Vector3& position, float currentYaw, float newYaw) const;
 
 			Engine::Component::Transform* m_transform = nullptr;
 			Engine::Component::CameraController* m_camera = nullptr;
@@ -207,6 +216,7 @@ namespace Game {
 			float m_runSpeed = 240.0f;
 			float m_crouchSpeed = 60.0f;
 			float m_proneSpeed = 30.0f;
+			float m_proneBackSpeed = 20.0f;
 			float m_turnSpeed = Engine::PI * 3.0f; // 1秒あたり540度。
 			// 伏せている間に向きを変える速さ（ラジアン/秒）。体が長く床に付いているので、ふだんより遅く回る。
 			float m_proneTurnSpeed = Engine::PI;
@@ -246,6 +256,7 @@ namespace Game {
 			bool m_isProne = false;
 			bool m_isRunning = false;
 			bool m_isMoving = false;
+			bool m_isCrawlingBackward = false;
 			float m_intendedSpeed = 0.0f;
 			bool m_isAiming = false;
 			bool m_isInCover = false;
