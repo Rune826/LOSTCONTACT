@@ -49,6 +49,15 @@ namespace Game {
 			// 歩いている途中の曲がり角で、これより大きく曲がる時は（向き直ってから歩く呼び方なら）止まって向き直る。
 			// それより小さければ、歩きながら向きを変える。
 			constexpr float PathCornerStopAngle = Engine::PI * 100.0f / 180.0f;
+			// 経路の曲がり角を、曲がる外側へずらす量（先を見る距離に対する割合）。ファンネルの角は壁際ぎりぎりなので、そのままでは
+			// 角の手前から先の点へ向かうと内側の壁へ入る。90°の角を先を見る距離で丸めた時に内側へ入る深さ（約0.35倍）だけ外へずらしておく。
+			constexpr float CornerClearanceRatio = 0.36f;
+			// 先の点までまっすぐ通れない時に、先を見る距離を縮めて探し直す割合（大きい順）。
+			constexpr std::array<float, 4> LookAheadRatios = { 1.0f, 0.7f, 0.45f, 0.25f };
+			// 曲がり角を過ぎたとみなす、角から入って来た向きへ越えた距離。
+			constexpr float PathCornerPassDistance = 0.5f;
+			// 仲間の体に触れる距離（体の半径の2倍）。これより近づく一歩は、近づく向きの成分を消す。
+			constexpr float AllyContactDistance = Prefab::PlayerRadius * 2.0f;
 			// 経路の終点が行き先から寄せられていた時（行き先が壁際・物の中）に、行き先を最後の点として足すかの境目。
 			constexpr float PathGoalSnapEpsilon = 0.5f;
 			// 行き先がこれより動いた時だけ、行き先を変えた回数に数える（同じ物音は2フレーム聞こえる）。
@@ -88,6 +97,7 @@ namespace Game {
 			constexpr ImU32 MoveTargetColor = IM_COL32(255, 255, 255, 230);
 			constexpr ImU32 SearchPointColor = IM_COL32(120, 200, 255, 230);
 			constexpr ImU32 PathColor = IM_COL32(255, 170, 60, 230);
+			constexpr ImU32 SeparationColor = IM_COL32(200, 160, 255, 90);
 
 			float YawOf(const Engine::Vector3& direction) noexcept
 			{
@@ -223,6 +233,10 @@ namespace Game {
 			if (!m_hasTurnedThisFrame) {
 				m_turnVelocity = 0.0f;
 			}
+			// 歩かなかったフレーム（立ち止まる・見回す・向き直るのを待つ）は、足も止まっている。次に歩き出す時は、止まった所から加速する。
+			if (!m_hasMovedThisFrame) {
+				m_moveSpeed = 0.0f;
+			}
 			UpdateInPlaceTurn();
 			UpdateHead(deltaTime);
 			// このフレームのLateUpdate（EnemyVision）が、今の状態の緩急で視認係数を動かす。
@@ -250,6 +264,7 @@ namespace Game {
 			m_lookYaw = 0.0f;
 			m_lookVelocity = 0.0f;
 			m_lookTarget = 0.0f;
+			m_moveSpeed = 0.0f;
 			m_inPlaceTurn = InPlaceTurn{};
 		}
 
@@ -278,6 +293,7 @@ namespace Game {
 			if (halted) {
 				ResetHead();
 				m_turnVelocity = 0.0f;
+				m_moveSpeed = 0.0f;
 				m_inPlaceTurn = InPlaceTurn{};
 			}
 		}
@@ -314,6 +330,35 @@ namespace Game {
 		{
 			if (IsFiniteNonNegative(seconds)) {
 				m_waitSeconds = seconds;
+			}
+		}
+
+		void EnemyController::SetPathLookAhead(float distance) noexcept
+		{
+			if (IsFiniteNonNegative(distance)) {
+				m_pathLookAhead = distance;
+			}
+		}
+
+		void EnemyController::SetMoveAcceleration(float acceleration) noexcept
+		{
+			if (IsFiniteNonNegative(acceleration)) {
+				m_moveAcceleration = acceleration;
+			}
+		}
+
+		void EnemyController::SetArriveSlowDistance(float distance) noexcept
+		{
+			if (IsFiniteNonNegative(distance)) {
+				m_arriveSlowDistance = distance;
+			}
+		}
+
+		void EnemyController::SetSeparation(float radius, float strength) noexcept
+		{
+			if (IsFiniteNonNegative(radius) && IsFiniteNonNegative(strength)) {
+				m_separationRadius = radius;
+				m_separationStrength = strength;
 			}
 		}
 
@@ -395,6 +440,7 @@ namespace Game {
 			ClearPath();
 			ResetHead();
 			m_turnVelocity = 0.0f;
+			m_moveSpeed = 0.0f;
 			m_inPlaceTurn = InPlaceTurn{};
 			if (m_vision) {
 				m_vision->SetBlinded(true);
@@ -425,6 +471,7 @@ namespace Game {
 			m_lastSearchReport = SearchReport{};
 			ResetHead();
 			m_turnVelocity = 0.0f;
+			m_moveSpeed = 0.0f;
 			m_inPlaceTurn = InPlaceTurn{};
 			ApplyVisibilityRates();
 		}
@@ -1136,59 +1183,115 @@ namespace Game {
 				return MoveResult::Blocked;
 			}
 
-			// 着いている曲がり角を飛ばして、次に向かう点を決める。最後の点は、今の行き先に置き換える
-			// （経路を引いた後に行き先が少し動いても、最後の区間は今の行き先へ向かう）。
+			// 経路の最後の点は、今の行き先に置き換えてたどる（経路を引いた後に行き先が少し動いても、最後の区間は今の行き先へ向かう）。
 			const auto pointAt = [&](std::size_t index) {
 				return index + 1 >= m_path.size() ? target : m_path[index];
 			};
-			while (m_pathIndex + 1 < m_path.size() &&
-				HorizontalDistance(position, m_path[m_pathIndex]) <= PathCornerReachDistance) {
+			const Game::Manager::NavigationManager& navigation = Game::Manager::NavigationManager::Instance();
+			const bool hasMesh = navigation.HasMesh();
+			// 着いた・過ぎた曲がり角と、先を見る距離の内側まで来ていて次の点までまっすぐ通れる曲がり角は飛ばす（角を丸く回る）。
+			// 過ぎたかは、角へ入って来た向きに角を越えたかで見る（体の向きに沿って歩くので、角の点そのものは通らない事がある）。
+			while (m_pathIndex + 1 < m_path.size()) {
+				const Engine::Vector3& corner = m_path[m_pathIndex];
+				const float cornerDistance = HorizontalDistance(position, corner);
+				const bool isReached = cornerDistance <= PathCornerReachDistance;
+				Engine::Vector3 incoming = corner - (m_pathIndex == 0 ? m_pathStart : m_path[m_pathIndex - 1]);
+				incoming.y = 0.0f;
+				const float incomingLength = incoming.Length();
+				Engine::Vector3 fromCorner = position - corner;
+				fromCorner.y = 0.0f;
+				const bool isPassed = incomingLength > DirectionEpsilon &&
+					fromCorner.Dot(incoming / incomingLength) > PathCornerPassDistance;
+				const bool canCut = hasMesh && cornerDistance <= m_pathLookAhead &&
+					navigation.GetMesh().IsStraightWalkable(position, pointAt(m_pathIndex + 1));
+				if (!isReached && !isPassed && !canCut) {
+					break;
+				}
 				++m_pathIndex;
 			}
 
-			Engine::Vector3 toPoint = pointAt(m_pathIndex) - position;
-			toPoint.y = 0.0f;
-			const bool isFacing = TurnTowards(toPoint, deltaTime);
+			// 向かう点：経路を先を見る距離だけたどった点。そこまでまっすぐ通れなければ（丸めると壁際の通れない所へ入る）、曲がり角そのもの。
+			bool isAimingCorner = false;
+			const Engine::Vector3 aim = ComputeSteeringPoint(position, target, isAimingCorner);
+			m_steerPoint = aim;
+			Engine::Vector3 toAim = aim - position;
+			toAim.y = 0.0f;
+			const float aimDistance = toAim.Length();
+			const Engine::Vector3 direction = aimDistance > DirectionEpsilon ? toAim / aimDistance : Engine::Vector3::Zero;
+
+			const bool isFacing = TurnTowards(toAim, deltaTime);
 			// 歩き出す前は向き直るのを待つ。歩いている途中は、大きく曲がる角でだけ止まって向き直る。
 			const bool mustFace = requireFacing &&
 				(!m_isWalkingPath || std::abs(m_turnRemainingThisFrame) > PathCornerStopAngle);
 			if (mustFace && !isFacing) {
+				m_moveSpeed = 0.0f;
 				return MoveResult::Moving;
 			}
 
-			// 経路の上を、このフレームに進める長さだけ進む（曲がり角を越える分は、次の区間へ持ち越す）。
-			float step = speed * deltaTime;
-			m_hasMovedThisFrame = true;
-			m_isWalkingPath = true;
-			Engine::Vector3 current = position;
-			while (step > 0.0f) {
-				const bool isLast = m_pathIndex + 1 >= m_path.size();
-				Engine::Vector3 toNext = pointAt(m_pathIndex) - current;
-				toNext.y = 0.0f;
-				const float length = toNext.Length();
-				if (isLast) {
-					if (length - arriveDistance <= step) {
-						// 行き過ぎないよう、着いたとみなす距離までぴったり進める。
-						if (length > DirectionEpsilon) {
-							current += toNext / length * (length - arriveDistance);
-						}
-						m_transform->SetPosition(current);
-						ClearPath();
-						return MoveResult::Arrived;
-					}
-					current += toNext / length * step;
-					break;
-				}
-				if (length <= step) {
-					current.x += toNext.x;
-					current.z += toNext.z;
-					step -= length;
-					++m_pathIndex;
-					continue;
-				}
-				current += toNext / length * step;
-				break;
+			// 体の向き（このフレームに回した後）。歩く向きは体の向きにする（体の回る速さの上限で、曲がり角は丸くなる。体の向きと進む向きもずれない）。
+			const Engine::Vector3 forward = DirectionOf(GetYaw());
+			// 速さ：行き先（着いたとみなす所）までの経路の残りが、減速を始める距離より短ければ、ちょうど止まれる速さまで落とす
+			// （残りに対して一定の減速。行き過ぎない）。体が向かう点からそれている間は、それている分だけ遅くする（急な角では減速して回る）。
+			// 動き出しと速さが変わる時は、加速度の上限で近づける。
+			const float remaining = (std::max)(0.0f, GetRemainingPathLength(position, target) - arriveDistance);
+			float wantedSpeed = speed;
+			if (m_arriveSlowDistance > 0.0f && remaining < m_arriveSlowDistance) {
+				wantedSpeed = speed * std::sqrt(remaining / m_arriveSlowDistance);
 			}
+			wantedSpeed *= (std::max)(0.0f, forward.Dot(direction));
+			if (m_moveAcceleration > 0.0f) {
+				const float maxChange = m_moveAcceleration * deltaTime;
+				m_moveSpeed += std::clamp(wantedSpeed - m_moveSpeed, -maxChange, maxChange);
+			}
+			else {
+				m_moveSpeed = wantedSpeed;
+			}
+			m_moveSpeed = std::clamp(m_moveSpeed, 0.0f, (std::max)(speed, 0.0f));
+			float step = m_moveSpeed * deltaTime;
+			m_isWalkingPath = true;
+
+			const bool isLastLeg = m_pathIndex + 1 >= m_path.size();
+			if (isLastLeg && remaining <= step) {
+				// 行き過ぎないよう、着いたとみなす距離までぴったり進める。
+				Engine::Vector3 toTarget = target - position;
+				toTarget.y = 0.0f;
+				const float length = toTarget.Length();
+				Engine::Vector3 arrived = position;
+				if (length > DirectionEpsilon) {
+					arrived += toTarget / length * (length - arriveDistance);
+				}
+				// 着く所に仲間が立っていれば、体が触れる手前で止まる（そこで着いたことにする）。
+				arrived = KeepAllyGap(position, arrived);
+				m_transform->SetPosition(arrived);
+				m_hasMovedThisFrame = true;
+				m_moveSpeed = 0.0f;
+				ClearPath();
+				return MoveResult::Arrived;
+			}
+			// 体の向きへ進む。その一歩が通れない所へ入る時だけ（丸く回ると内側の壁際へ寄る時）、向かう点の方へまっすぐ進む。
+			Engine::Vector3 moveDirection = forward;
+			if (hasMesh && step > 0.0f) {
+				const Engine::Navigation::NavMesh& mesh = navigation.GetMesh();
+				if (mesh.IsStraightWalkable(position, position) && !mesh.IsStraightWalkable(position, position + forward * step)) {
+					moveDirection = direction;
+				}
+			}
+			if (isAimingCorner && step >= aimDistance && moveDirection.Dot(direction) > 0.999f) {
+				// 曲がり角そのものへまっすぐ向かっている時は、角を越えない（越えると、次のフレームに引き返してしまう）。
+				step = aimDistance;
+				++m_pathIndex;
+			}
+			Engine::Vector3 current = position + moveDirection * step;
+			// 仲間との間隔：近くの仲間から離れる向きへ押す。押した先が通れない所なら、その分は捨てる。
+			const Engine::Vector3 separation = ComputeSeparation(position) * deltaTime;
+			if (separation.LengthSquared() > 0.0f) {
+				const Engine::Vector3 separated = current + separation;
+				if (!hasMesh || navigation.GetMesh().IsWalkable(separated) || !navigation.GetMesh().IsWalkable(current)) {
+					current = separated;
+				}
+			}
+			current = KeepAllyGap(position, current);
+			m_hasMovedThisFrame = HorizontalDistance(current, position) > 0.0f;
 			m_transform->SetPosition(current);
 
 			if (!checkProgress) {
@@ -1196,9 +1299,9 @@ namespace Game {
 			}
 			// 経路の残りの長さが、しばらく縮まらなければ阻まれている（押し戻されて進めない・押し合っている）。
 			// 押し戻しは次のColliderManagerで起きるので、前のフレームまでの押し戻しの結果がここで効く。
-			const float remaining = GetRemainingPathLength(current, target);
-			if (!m_hasBestDistance || remaining < m_bestDistance - StuckMinProgress) {
-				m_bestDistance = remaining;
+			const float remainingAfter = GetRemainingPathLength(current, target);
+			if (!m_hasBestDistance || remainingAfter < m_bestDistance - StuckMinProgress) {
+				m_bestDistance = remainingAfter;
 				m_stuckTimer = 0.0f;
 				m_hasBestDistance = true;
 				return MoveResult::Moving;
@@ -1232,6 +1335,7 @@ namespace Game {
 		{
 			m_hasPathPlan = true;
 			m_pathGoal = target;
+			m_pathStart = m_transform->GetPosition();
 			m_pathIndex = 0;
 			m_repathTimer = CombatRepathSeconds;
 			++m_pathPlanCount;
@@ -1243,12 +1347,161 @@ namespace Game {
 				return true;
 			}
 			m_isPathFound = navigation.FindPath(m_transform->GetPosition(), target, m_path);
+			if (m_isPathFound) {
+				WidenPathCorners(m_transform->GetPosition());
+			}
 			if (m_isPathFound && HorizontalDistance(m_path.back(), target) > PathGoalSnapEpsilon) {
 				// 行き先が通れない所（壁際・物の中）にあり、終点が手前へ寄せられた。寄せた点まで経路で行き、
 				// 最後は行き先へまっすぐ向かう（着けなければ、押し戻されて阻まれる）。
 				m_path.push_back(target);
 			}
 			return m_isPathFound;
+		}
+
+		void EnemyController::WidenPathCorners(const Engine::Vector3& start)
+		{
+			const Game::Manager::NavigationManager& navigation = Game::Manager::NavigationManager::Instance();
+			if (!navigation.HasMesh() || m_path.size() < 2 || !(m_pathLookAhead > 0.0f)) {
+				return;
+			}
+			const Engine::Navigation::NavMesh& mesh = navigation.GetMesh();
+			const float clearance = m_pathLookAhead * CornerClearanceRatio;
+			const auto flatDirection = [](const Engine::Vector3& from, const Engine::Vector3& to) {
+				Engine::Vector3 direction = to - from;
+				direction.y = 0.0f;
+				const float length = direction.Length();
+				return length > DirectionEpsilon ? direction / length : Engine::Vector3::Zero;
+			};
+			// 最後の点（行き先）は動かさない。曲がり角ごとに、入る向きと出る向きの差（曲がる外側）へずらし、
+			// ずらした点と前後の区間が通れる時だけ採る（通れなければ半分だけずらす。それも駄目ならそのまま）。
+			Engine::Vector3 previous = start;
+			for (std::size_t index = 0; index + 1 < m_path.size(); ++index) {
+				const Engine::Vector3 corner = m_path[index];
+				const Engine::Vector3& next = m_path[index + 1];
+				Engine::Vector3 outward = flatDirection(previous, corner) - flatDirection(corner, next);
+				const float length = outward.Length();
+				if (length > 1.0e-3f) {
+					outward /= length;
+					for (const float scale : { 1.0f, 0.5f }) {
+						const Engine::Vector3 moved = corner + outward * (clearance * scale);
+						if (mesh.IsWalkable(moved) && mesh.IsStraightWalkable(previous, moved) && mesh.IsStraightWalkable(moved, next)) {
+							m_path[index] = moved;
+							break;
+						}
+					}
+				}
+				previous = m_path[index];
+			}
+		}
+
+		Engine::Vector3 EnemyController::ComputeSteeringPoint(
+			const Engine::Vector3& position, const Engine::Vector3& target, bool& outIsCorner) const
+		{
+			outIsCorner = false;
+			const auto pointAt = [&](std::size_t index) {
+				return index + 1 >= m_path.size() ? target : m_path[index];
+			};
+			if (m_path.empty()) {
+				return target;
+			}
+			if (!(m_pathLookAhead > 0.0f)) {
+				// 先を見ない時は、曲がり角そのもの（最後の区間なら行き先）へ向かう。
+				outIsCorner = m_pathIndex + 1 < m_path.size();
+				return pointAt(m_pathIndex);
+			}
+			// 自分の位置から経路をdistanceだけたどった点。
+			const auto pointAlong = [&](float distance) {
+				float left = distance;
+				Engine::Vector3 previous = position;
+				Engine::Vector3 point = pointAt(m_pathIndex);
+				for (std::size_t index = m_pathIndex; index < m_path.size(); ++index) {
+					point = pointAt(index);
+					const float length = HorizontalDistance(previous, point);
+					if (length >= left) {
+						Engine::Vector3 toPoint = point - previous;
+						toPoint.y = 0.0f;
+						return length > DirectionEpsilon ? previous + toPoint / length * left : point;
+					}
+					left -= length;
+					previous = point;
+				}
+				return point;
+			};
+			// 次の曲がり角より手前の点（1本目の区間の上）なら、そのまま向かう。曲がり角の先の点なら、そこまでまっすぐ通れる時だけ向かう。
+			// 通れなければ、先を見る距離を段階的に縮めて探し（角に近づくほど、狙う点が角へ寄って来る）、どれも駄目なら曲がり角そのもの。
+			const Engine::Vector3 corner = pointAt(m_pathIndex);
+			const bool isLastLeg = m_pathIndex + 1 >= m_path.size();
+			const float cornerDistance = HorizontalDistance(position, corner);
+			const Game::Manager::NavigationManager& navigation = Game::Manager::NavigationManager::Instance();
+			for (const float ratio : LookAheadRatios) {
+				const float distance = m_pathLookAhead * ratio;
+				const Engine::Vector3 point = pointAlong(distance);
+				if (isLastLeg || cornerDistance >= distance || !navigation.HasMesh() ||
+					navigation.GetMesh().IsStraightWalkable(position, point)) {
+					return point;
+				}
+			}
+			outIsCorner = true;
+			return corner;
+		}
+
+		Engine::Vector3 EnemyController::ComputeSeparation(const Engine::Vector3& position) const noexcept
+		{
+			if (!(m_separationRadius > 0.0f) || !(m_separationStrength > 0.0f)) {
+				return Engine::Vector3::Zero;
+			}
+			// 半径の内側の仲間から離れる向きを、近いほど強く足す（眠っている・止められている仲間も、体があるので避ける）。
+			Engine::Vector3 push = Engine::Vector3::Zero;
+			for (const EnemyController* ally : m_allies) {
+				if (!ally) {
+					continue;
+				}
+				Engine::Vector3 away = position - ally->GetPosition();
+				away.y = 0.0f;
+				const float distance = away.Length();
+				if (distance >= m_separationRadius) {
+					continue;
+				}
+				// ちょうど同じ位置なら、自分の右へ離れる。
+				away = distance > DirectionEpsilon ? away / distance : DirectionOf(GetYaw() + Engine::PI * 0.5f);
+				push += away * (1.0f - distance / m_separationRadius);
+			}
+			const float length = push.Length();
+			if (length > 1.0f) {
+				push /= length;
+			}
+			return push * m_separationStrength;
+		}
+
+		Engine::Vector3 EnemyController::KeepAllyGap(const Engine::Vector3& position, const Engine::Vector3& next) const noexcept
+		{
+			if (!(m_separationRadius > 0.0f) || !(m_separationStrength > 0.0f)) {
+				return next;
+			}
+			// 体が触れる距離より近くなる仲間へは、近づく向きの成分を消す（横へは滑れるので、すれ違える）。鬼どうしには当たり判定が無いので、ここで重ならないようにする。
+			Engine::Vector3 move = next - position;
+			move.y = 0.0f;
+			for (const EnemyController* ally : m_allies) {
+				if (!ally) {
+					continue;
+				}
+				const Engine::Vector3 allyPosition = ally->GetPosition();
+				if (HorizontalDistance(position + move, allyPosition) >= AllyContactDistance) {
+					continue;
+				}
+				Engine::Vector3 away = position - allyPosition;
+				away.y = 0.0f;
+				const float distance = away.Length();
+				if (distance <= DirectionEpsilon) {
+					continue;
+				}
+				away /= distance;
+				const float approach = -move.Dot(away);
+				if (approach > 0.0f) {
+					move += away * approach;
+				}
+			}
+			return Engine::Vector3(position.x + move.x, next.y, position.z + move.z);
 		}
 
 		float EnemyController::GetRemainingPathLength(const Engine::Vector3& position, const Engine::Vector3& target) const noexcept
@@ -1385,6 +1638,12 @@ namespace Game {
 					Engine::Editor::Gizmos::Line(previous + lift, point + lift, PathColor);
 					previous = point;
 				}
+				// 経路の先の、このフレームに向かった点（角を丸く回る時は、角より先の点になる）。
+				Engine::Editor::Gizmos::Marker(m_steerPoint + lift, PathColor, MarkerRadius * 0.6f);
+			}
+			// 仲間から離れる半径（仲間が入ると押し合う）。
+			if (m_separationRadius > 0.0f && m_separationStrength > 0.0f) {
+				Engine::Editor::Gizmos::CircleXZ(m_transform->GetPosition() + lift, m_separationRadius, SeparationColor, 24);
 			}
 			if (m_state == State::Search || m_state == State::Pursuit) {
 				for (const Engine::Vector3& point : m_searchPoints) {
@@ -1404,6 +1663,12 @@ namespace Game {
 			ReflectFloat(visitor, "turnSmoothSeconds", "向きを変える時に上限まで加速する秒数", m_turnSmoothSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
+			// 歩き方（ステアリング）。
+			ReflectFloat(visitor, "pathLookAhead", "経路の先を見る距離（角を丸く回る）", m_pathLookAhead, { 0.0f, 150.0f, "%.1f" }, [this](float value) { SetPathLookAhead(value); });
+			ReflectFloat(visitor, "moveAcceleration", "歩く・走る速さを変える加速度（0で一瞬）", m_moveAcceleration, { 0.0f, 2000.0f, "%.0f" }, [this](float value) { SetMoveAcceleration(value); });
+			ReflectFloat(visitor, "arriveSlowDistance", "行き先の手前で減速を始める距離（0で減速しない）", m_arriveSlowDistance, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetArriveSlowDistance(value); });
+			ReflectFloat(visitor, "separationRadius", "仲間から離れる半径", m_separationRadius, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSeparation(value, m_separationStrength); });
+			ReflectFloat(visitor, "separationStrength", "仲間から離れる速さの上限（0で離れない）", m_separationStrength, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSeparation(m_separationRadius, value); });
 			float searchRadius = m_searchRadius;
 			float searchLookSeconds = m_searchLookSeconds;
 			bool changed = visitor.Float("searchRadius", "捜索で見て回る範囲", searchRadius, { 0.0f, 600.0f, "%.0f" });
@@ -1483,6 +1748,7 @@ namespace Game {
 			}
 			EnterPatrol(false);
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
+			m_moveSpeed = 0.0f;
 			UpdateLookSeed();
 			ResetHead();
 		}

@@ -26,8 +26,9 @@ namespace Game {
 		// 巡回・警戒・捜索中に物音（NoiseManager）や眠っている仲間に気づくと、その地点を捜索しに行く。
 		// 自分の目で見て戦闘態勢になった時は、周りの仲間へ伝えて戦闘態勢にする。戦闘扱いの誰かが見えている間は、戦闘扱いの全員が今の位置を知る。
 		// 麻酔銃が当たると、その場で眠って何も見ず・聞かず、起きると撃たれた位置の方を向いて警戒から再開する。
-		// 移動は、行き先までの経路をNavigationManagerのナビゲーションメッシュから引き、その折れ線の上を順にTransformへ直接書いて進む
-		// （壁や物を回り込む。今は等速）。経路が無い（つながっていない）時は、次の行動へ移る。壁との押し戻しは安全策として残る（ColliderManager）。
+		// 移動は、行き先までの経路をNavigationManagerのナビゲーションメッシュから引き、経路の少し先の点へ向かってTransformへ直接書いて進む
+		// （壁や物を回り込み、角は丸く回る）。動き出しは加速し、行き先の手前で減速して止まる。近くの仲間からは離れる向きに押して間を空ける。
+		// 経路が無い（つながっていない）時は、次の行動へ移る。壁との押し戻しは安全策として残る（ColliderManager）。
 		// 見回す時は体（Transform）を止めて、頭の向き（GetLookYaw）だけで左右を見る。視界はEnemyVisionが頭の向きに合わせる。
 		class EnemyController final : public Engine::Component::Component {
 		public:
@@ -105,6 +106,19 @@ namespace Game {
 			// 向きを変える時に、止まった所から上限の速さまで加速する秒数（止まる手前の減速も同じ緩さ）。0なら等速で回る。
 			void SetTurnSmoothSeconds(float seconds) noexcept;
 			void SetWaitSeconds(float seconds) noexcept;
+			// 歩き方（ステアリング）。経路を先へたどって向かう点までの距離、速さを変える加速度の上限（units/s²。0なら一瞬で変わる）、
+			// 行き先の手前で減速を始める距離（0なら減速しない）、仲間から離れる半径と、離れる速さの上限（units/s。0なら離れない）。
+			void SetPathLookAhead(float distance) noexcept;
+			float GetPathLookAhead() const noexcept { return m_pathLookAhead; }
+			void SetMoveAcceleration(float acceleration) noexcept;
+			float GetMoveAcceleration() const noexcept { return m_moveAcceleration; }
+			void SetArriveSlowDistance(float distance) noexcept;
+			float GetArriveSlowDistance() const noexcept { return m_arriveSlowDistance; }
+			void SetSeparation(float radius, float strength) noexcept;
+			float GetSeparationRadius() const noexcept { return m_separationRadius; }
+			float GetSeparationStrength() const noexcept { return m_separationStrength; }
+			// 今の歩く速さ（加減速の途中の値。止まっていれば0）。
+			float GetMoveSpeed() const noexcept { return m_moveSpeed; }
 			// 主人公が見えている戦闘態勢中に、これ以上は近づかない水平距離。
 			void SetChaseStopDistance(float distance) noexcept;
 			float GetChaseStopDistance() const noexcept { return m_chaseStopDistance; }
@@ -251,6 +265,14 @@ namespace Game {
 			void ClearPath() noexcept;
 			// targetまでの経路を引く。メッシュが無ければ、まっすぐ向かう1本の経路にする。引けたらtrue。
 			bool PlanPath(const Engine::Vector3& target);
+			// 経路の曲がり角を、曲がる外側へ少しずらす（角を丸く回る余地を作る。ずらした所と前後の区間が通れる時だけ）。startは経路の始点。
+			void WidenPathCorners(const Engine::Vector3& start);
+			// 向かう点（経路を先を見る距離だけたどった点）。そこまでまっすぐ通れなければ次の曲がり角そのものを返し、outIsCornerをtrueにする。
+			Engine::Vector3 ComputeSteeringPoint(const Engine::Vector3& position, const Engine::Vector3& target, bool& outIsCorner) const;
+			// positionからnextへの一歩のうち、体が触れる距離より近くなる仲間へ近づく向きの成分を消した、次の位置。
+			Engine::Vector3 KeepAllyGap(const Engine::Vector3& position, const Engine::Vector3& next) const noexcept;
+			// 近くの仲間から離れる向きの速さ（units/s）。
+			Engine::Vector3 ComputeSeparation(const Engine::Vector3& position) const noexcept;
 			// positionから、今の経路の残り（最後の点はtarget）をたどった長さ。
 			float GetRemainingPathLength(const Engine::Vector3& position, const Engine::Vector3& target) const noexcept;
 			// 水平方向directionへ、加速・減速しながら向きを変える（行き過ぎない）。頭は先に行き先の方を向く。
@@ -360,10 +382,19 @@ namespace Game {
 			std::vector<Engine::Vector3> m_path;
 			std::size_t m_pathIndex = 0;
 			Engine::Vector3 m_pathGoal = Engine::Vector3::Zero;	// 経路を引いた時の行き先
+			Engine::Vector3 m_pathStart = Engine::Vector3::Zero;	// 経路を引いた時の自分の位置（1つ目の曲がり角へ入る向きを知るのに使う）
 			bool m_hasPathPlan = false;		// 今の行き先へ経路を引いたか（引けなかった時もtrue。行き先が動くまで引き直さない）
 			bool m_isPathFound = false;		// 引けたか
 			bool m_isWalkingPath = false;	// 今の経路の上を歩き出したか（歩き出す前だけ、向き直るのを待つ）
 			float m_repathTimer = 0.0f;		// 戦闘態勢で、次に経路を引き直すまでの秒数
+			Engine::Vector3 m_steerPoint = Engine::Vector3::Zero;	// このフレームに向かった点（ギズモの表示用）
+			// 歩き方（ステアリング）の調整値と、今の歩く速さ。
+			float m_pathLookAhead = 30.0f;
+			float m_moveAcceleration = 240.0f;
+			float m_arriveSlowDistance = 40.0f;
+			float m_separationRadius = 40.0f;
+			float m_separationStrength = 60.0f;
+			float m_moveSpeed = 0.0f;
 			std::uint32_t m_pathPlanCount = 0;
 			Engine::Vector3 m_moveTarget = Engine::Vector3::Zero;	// ギズモの表示用。
 
