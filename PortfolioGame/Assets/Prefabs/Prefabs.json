@@ -67,7 +67,7 @@
 			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.7, "runStepVolume": 1.0 },
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},
-		"Floor": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"Floor": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 1.0 } },
 		"Wall": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
@@ -156,7 +156,7 @@
 		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } },
 		"Lamp": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 3.0, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3, "shadow": true }
+			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 6.0, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3, "shadow": true }
 		},
 		"PropBarrel": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
 		"PropComputer": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
