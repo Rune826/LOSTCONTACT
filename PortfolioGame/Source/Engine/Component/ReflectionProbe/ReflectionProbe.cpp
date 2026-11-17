@@ -48,19 +48,25 @@ namespace Engine {
 			if (m_slot < 0 || !IsActive()) {
 				return false;
 			}
-			return !m_isCaptured || m_capturedKey != environmentKey || m_capturedPosition != GetPosition();
+			return !HasImage() || m_capturedKey != environmentKey || m_capturedPosition != GetPosition();
+		}
+
+		bool ReflectionProbe::HasImage() const noexcept
+		{
+			return m_isCaptured && m_capturedGeneration == ReflectionProbeRenderer::GetGeneration();
 		}
 
 		void ReflectionProbe::MarkCaptured(std::uint64_t environmentKey) noexcept
 		{
 			m_isCaptured = true;
 			m_capturedKey = environmentKey;
+			m_capturedGeneration = ReflectionProbeRenderer::GetGeneration();
 			m_capturedPosition = GetPosition();
 		}
 
 		bool ReflectionProbe::BuildProbeData(ReflectionProbeRenderer::ProbeData& outData) const noexcept
 		{
-			if (m_slot < 0 || !m_isCaptured || !IsActive() || !(m_intensity > 0.0f)) {
+			if (m_slot < 0 || !HasImage() || !IsActive() || !(m_intensity > 0.0f)) {
 				return false;
 			}
 			const Vector3 position = GetPosition();

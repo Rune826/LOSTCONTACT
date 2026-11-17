@@ -21,12 +21,16 @@ namespace Engine {
 
 			// 撮る位置（Transformの位置）。
 			Vector3 GetPosition() const noexcept;
-			// 撮り直しが要るか。environmentKeyは、動かない物の配置・明かり・画像の世代をまとめた値（Game側が作る）。
+			// 撮り直しが要るか。environmentKeyは、動かない物の配置と見た目・明かりをまとめた値（Game側が作る）。
+			// 使える画像が無い時（HasImageがfalse）も、撮り直しが要る。
 			bool NeedsCapture(std::uint64_t environmentKey) const noexcept;
-			// 撮り終えたことを覚える（その時の位置・箱・environmentKey）。
+			// 使える画像を持っているか（一度撮っていて、その後に画像（ReflectionProbeRendererの配列）が作り直されていない）。
+			// 作り直された配列は空なので、撮り直すまでこのプローブは使わない。
+			bool HasImage() const noexcept;
+			// 撮り終えたことを覚える（その時の位置・environmentKey・画像の世代）。
 			void MarkCaptured(std::uint64_t environmentKey) noexcept;
 			int GetSlot() const noexcept { return m_slot; }
-			// シェーダーへ渡す形にする。まだ撮っていない・番号が無い・無効の時はfalse。
+			// シェーダーへ渡す形にする。使える画像が無い・番号が無い・無効の時はfalse。
 			bool BuildProbeData(ReflectionProbeRenderer::ProbeData& outData) const noexcept;
 
 			// 撮る位置の印と、効く箱を描く。
@@ -46,6 +50,7 @@ namespace Engine {
 			// 撮った時の様子（変わったら撮り直す）。
 			bool m_isCaptured = false;
 			std::uint64_t m_capturedKey = 0;
+			std::uint32_t m_capturedGeneration = 0;	// 撮った時の、画像の世代（ReflectionProbeRenderer::GetGeneration）
 			Vector3 m_capturedPosition = Vector3::Zero;
 		};
 	} // namespace Component
