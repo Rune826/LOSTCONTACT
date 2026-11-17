@@ -21,6 +21,7 @@
 #include "../Manager/AnimationManager/AnimationManager.h"
 #include "../Manager/GameObjectManager/GameObjectManager.h"
 #include "../Renderer/GraphicsSettings.h"
+#include "../Renderer/Renderer.h"
 #include "../Resource/Animation/AnimationClipResource.h"
 #include "../Resource/Model/SkinnedModelResource.h"
 #include "../Utility/Debug.h"
@@ -915,6 +916,29 @@ namespace Engine {
 			ImGui::SeparatorText("色");
 			isChanged |= ImGui::Checkbox("描く途中の画像を32ビットにする", &data.HdrCompactFormat);
 			ImGui::SetItemTooltip("3Dを描く途中の、明るさを頭打ちにしない画像の形式。入ならR11G11B10（読み書きが半分）、切ならR16G16B16A16。");
+
+			ImGui::SeparatorText("アンチエイリアス");
+			{
+				static const AntiAliasingMode modes[] = { AntiAliasingMode::Off, AntiAliasingMode::Fxaa, AntiAliasingMode::Msaa };
+				static const char* const modeNames[] = { "なし", "FXAA", "MSAA" };
+				isChanged |= ChoiceCombo("方式##antialiasing", data.AntiAliasing, modes, modeNames);
+				ImGui::SetItemTooltip("FXAA：描き終えた画像の縁を見つけてぼかす（軽い。細かな模様も少しぼける）。\n"
+					"MSAA：1画素を複数の点で描き、縁の画素だけ色を混ぜる（きれい。描く途中の画像のメモリが標本の数だけ増える）。");
+				ImGui::BeginDisabled(data.AntiAliasing != AntiAliasingMode::Msaa);
+				static const std::uint32_t samples[] = { 2, 4, 8 };
+				static const char* const sampleNames[] = { "2x", "4x", "8x" };
+				isChanged |= ChoiceCombo("標本の数##msaa", data.MsaaSamples, samples, sampleNames);
+				ImGui::EndDisabled();
+				// このPCが使えない数を選んだ時は、実際に描いている数を出す（今の設定で描いているフレームの値）。
+				if (settings.Get().AntiAliasing == AntiAliasingMode::Msaa) {
+					const std::uint32_t actual = Renderer::GetSceneSampleCount();
+					if (actual != settings.Get().MsaaSamples) {
+						ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+							actual > 1 ? "このPCでは %ux までなので、%ux で描いています。" : "このPCではMSAAを使えないので、MSAAなしで描いています。",
+							actual, actual);
+					}
+				}
+			}
 			ImGui::PopItemWidth();
 
 			if (isChanged) {
