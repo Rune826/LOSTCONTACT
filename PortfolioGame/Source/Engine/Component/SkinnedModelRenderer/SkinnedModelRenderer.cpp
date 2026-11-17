@@ -9,6 +9,7 @@
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/AnimationManager/AnimationManager.h"
 #include "../../Manager/ShaderManager/ShaderManager.h"
+#include "../../Renderer/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
 #include "../../Resource/Material/MaterialResource.h"
 #include "../../Resource/Model/SkinnedModelResource.h"
@@ -114,7 +115,8 @@ namespace Engine {
 					m_model->GetMaterial(mesh.MaterialIndex).GetData();
 				// 法線・ORM・発光の画像も貼る。
 				const std::int32_t companionBits =
-					Resource::BindCompanionTextures(&m_model->GetCompanionTextures(mesh.MaterialIndex), true);
+					Resource::BindCompanionTextures(
+						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled);
 				material.TextureEnabled = (textureEnabled ? Resource::MaterialData::TextureDiffuseBit : 0) | companionBits;
 				material.Diffuse.x *= m_colorTint.x;
 				material.Diffuse.y *= m_colorTint.y;

@@ -10,6 +10,7 @@
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/ModelManager/ModelManager.h"
 #include "../../Manager/ShaderManager/ShaderManager.h"
+#include "../../Renderer/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
 #include "../../Resource/Material/MaterialResource.h"
 #include "../../Resource/Model/ModelResource.h"
@@ -180,7 +181,8 @@ namespace Engine {
 						material.Diffuse.y = 1.0f;
 						material.Diffuse.z = 1.0f;
 					}
-					companionBits = Resource::BindCompanionTextures(&m_model->GetCompanionTextures(mesh.MaterialIndex), true);
+					companionBits = Resource::BindCompanionTextures(
+						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled);
 				}
 				else {
 					Resource::BindCompanionTextures(nullptr, true);
