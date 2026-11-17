@@ -547,8 +547,9 @@ namespace Game {
 			else
 #endif
 			{
-				// シーンマネージャー描画
+				// シーンマネージャー描画（HDRの画像へ描き、明るさを画面に収めてBackBufferへ写す）
 				SceneManager::Instance().Draw();
+				Renderer::ResolveScene();
 			}
 			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Scene);
 		}

@@ -109,8 +109,21 @@ namespace Engine {
     float Renderer::m_ShadowStrength = 1.0f;
     uint32_t Renderer::m_BackBufferWidth = 0;
     uint32_t Renderer::m_BackBufferHeight = 0;
+    HdrColorTarget Renderer::m_SceneColor;
+    ComPtr<ID3D11VertexShader> Renderer::m_ToneMapVertexShader;
+    ComPtr<ID3D11PixelShader> Renderer::m_ToneMapPixelShader;
+    ComPtr<ID3D11Buffer> Renderer::m_CameraBuffer;
+    float Renderer::m_Exposure = 1.0f;
+    ID3D11ShaderResourceView* Renderer::m_ResolveSource = nullptr;
+    ID3D11RenderTargetView* Renderer::m_ResolveDestination = nullptr;
+    ID3D11DepthStencilView* Renderer::m_ResolveDepth = nullptr;
 
     namespace {
+        // HLSLのCameraBuffer(b9)と同じ並び。
+        struct CameraConstants {
+            Vector3 CameraPosition;		// このフレームのカメラの位置（ワールド）
+            float Exposure;				// HDRの明るさに掛ける倍率（トーンマップの前）
+        };
         // HLSLのShadowBuffer(b6)と同じ並び。
         struct ShadowConstants {
             Matrix4x4 LightViewProjection;	// ワールドの位置を、光から見た画面の位置へ直す行列
@@ -191,6 +204,50 @@ namespace Engine {
     }
 
     // -----------------------------------------------------------------------------
+    // HdrColorTarget（3Dを描く途中の、頭打ちにしない色の画像）
+    // -----------------------------------------------------------------------------
+    bool HdrColorTarget::Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format)
+    {
+        if (RenderTargetView && Width == width && Height == height && Format == format) {
+            return true;
+        }
+        Release();
+        ID3D11Device* device = Renderer::GetDevice();
+        if (!device || width == 0 || height == 0) {
+            return false;
+        }
+        D3D11_TEXTURE2D_DESC textureDesc{};
+        textureDesc.Width = width;
+        textureDesc.Height = height;
+        textureDesc.MipLevels = 1;
+        textureDesc.ArraySize = 1;
+        textureDesc.Format = format;
+        textureDesc.SampleDesc.Count = 1;
+        textureDesc.Usage = D3D11_USAGE_DEFAULT;
+        textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&textureDesc, nullptr, Texture.GetAddressOf())) ||
+            FAILED(device->CreateRenderTargetView(Texture.Get(), nullptr, RenderTargetView.GetAddressOf())) ||
+            FAILED(device->CreateShaderResourceView(Texture.Get(), nullptr, ShaderResourceView.GetAddressOf()))) {
+            Release();
+            return false;
+        }
+        Width = width;
+        Height = height;
+        Format = format;
+        return true;
+    }
+
+    void HdrColorTarget::Release() noexcept
+    {
+        ShaderResourceView.Reset();
+        RenderTargetView.Reset();
+        Texture.Reset();
+        Width = 0;
+        Height = 0;
+        Format = DXGI_FORMAT_UNKNOWN;
+    }
+
+    // -----------------------------------------------------------------------------
     // RenderTarget（オフスクリーンの描画先）
     // -----------------------------------------------------------------------------
     bool RenderTarget::Resize(uint32_t width, uint32_t height)
@@ -228,6 +285,7 @@ namespace Engine {
 
     void RenderTarget::Release() noexcept
     {
+        m_HdrColor.Release();
         m_DepthStencilView.Reset();
         m_ShaderResourceView.Reset();
         m_RenderTargetView.Reset();
@@ -467,6 +525,13 @@ namespace Engine {
         if (!CreateLocalShadowMaps(graphics.LocalShadowMapSize)) {
             succeeded = false;
         }
+
+        // --- HDRの色をBackBufferへ写す（トーンマップ） ---
+        bufferDesc.ByteWidth = sizeof(CameraConstants);
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_CameraBuffer.GetAddressOf()), "定数バッファ（Camera）");
+        if (!CreateToneMapResources()) {
+            succeeded = false;
+        }
         m_LocalShadowSlotUsed.fill(false);
         m_AppliedGraphicsVersion = GraphicsSettings::Instance().GetVersion();
         if (!succeeded) {
@@ -525,6 +590,13 @@ namespace Engine {
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
         m_ObjectLightBuffer.Reset();
+        m_ResolveSource = nullptr;
+        m_ResolveDestination = nullptr;
+        m_ResolveDepth = nullptr;
+        m_SceneColor.Release();
+        m_ToneMapVertexShader.Reset();
+        m_ToneMapPixelShader.Reset();
+        m_CameraBuffer.Reset();
         ReportDebugLayerMessages();
         g_debugInfoQueue.Reset();
         m_LocalLightCount = 0;
@@ -582,11 +654,131 @@ namespace Engine {
      */
     void Renderer::Begin()
     {
-		// オフスクリーンへ描いた後でもBackBufferへ描けるよう、毎フレーム描画先を戻してから消す。
-        BindBackBuffer();
+		// 3DはBackBufferと同じ大きさのHDRの画像へ描き、ResolveSceneでBackBufferへ写す。
         InvalidateStateCache();
-        m_DeviceContext->ClearRenderTargetView(m_RenderTargetView.Get(), SceneClearColor);
-        m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+        BeginSceneColor(m_SceneColor, m_RenderTargetView.Get(), m_DepthStencilView.Get(), m_BackBufferWidth, m_BackBufferHeight);
+    }
+
+    void Renderer::BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
+        uint32_t width, uint32_t height)
+    {
+        m_ResolveSource = nullptr;
+        m_ResolveDestination = destination;
+        m_ResolveDepth = depth;
+        ID3D11RenderTargetView* target = destination;
+        // 背景色はsRGBで決めてあるので、リニアへ直してから消す（写した後に同じ色へ戻る。露出とトーンマップの分だけ変わる）。
+        float clearColor[4] = {
+            SrgbToLinear(SceneClearColor[0]), SrgbToLinear(SceneClearColor[1]), SrgbToLinear(SceneClearColor[2]), SceneClearColor[3] };
+        if (m_ToneMapPixelShader && hdr.Ensure(width, height, GetSceneColorFormat())) {
+            target = hdr.RenderTargetView.Get();
+            m_ResolveSource = hdr.ShaderResourceView.Get();
+        }
+        else {
+            // HDRの画像を作れない時は、写す先へ直接描く（明るさは頭打ちのまま。色は暗く出る）。
+            static bool hasReported = false;
+            if (!hasReported) {
+                hasReported = true;
+                LogError("HDRの描画先を作れませんでした。トーンマップなしで描きます。");
+            }
+            std::memcpy(clearColor, SceneClearColor, sizeof(clearColor));
+        }
+        // 前のフレームで写す時に読んだ画像を、描画先にする前に外しておく。
+        ID3D11ShaderResourceView* none = nullptr;
+        m_DeviceContext->PSSetShaderResources(0, 1, &none);
+        m_DeviceContext->OMSetRenderTargets(1, &target, depth);
+        SetFullViewport(m_DeviceContext.Get(), width, height);
+        m_DeviceContext->ClearRenderTargetView(target, clearColor);
+        m_DeviceContext->ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH, 1.0f, 0);
+    }
+
+    float Renderer::SrgbToLinear(float value) noexcept
+    {
+        return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
+    }
+
+    DXGI_FORMAT Renderer::GetSceneColorFormat() noexcept
+    {
+        return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    }
+
+    bool Renderer::CreateToneMapResources()
+    {
+        // 画面全体を覆う三角形を1枚描き、画素ごとにHDRの色を読んで、露出 → ACESの近似式（Narkowicz 2015）→ sRGB の順に直す。
+        static const char source[] =
+            "cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }\n"
+            "Texture2D<float4> SceneColor : register(t0);\n"
+            "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
+            "    float2 uv = float2((id << 1) & 2, id & 2);\n"
+            "    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);\n"
+            "}\n"
+            "float3 ToneMapAces(float3 x) {\n"
+            "    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));\n"
+            "}\n"
+            "float3 LinearToSrgb(float3 c) {\n"
+            "    float3 low = c * 12.92f;\n"
+            "    float3 high = 1.055f * pow(max(c, 0.0f), 1.0f / 2.4f) - 0.055f;\n"
+            "    return c <= 0.0031308f ? low : high;\n"
+            "}\n"
+            "float4 PS(float4 position : SV_Position) : SV_Target {\n"
+            "    float3 color = max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure;\n"
+            "    return float4(LinearToSrgb(ToneMapAces(color)), 1.0f);\n"
+            "}\n";
+        ComPtr<ID3DBlob> vertexBlob;
+        ComPtr<ID3DBlob> pixelBlob;
+        ComPtr<ID3DBlob> errorBlob;
+        const bool isCreated =
+            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ToneMap", nullptr, nullptr, "VS", "vs_5_0", 0, 0,
+                vertexBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
+            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ToneMap", nullptr, nullptr, "PS", "ps_5_0", 0, 0,
+                pixelBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
+            SUCCEEDED(m_Device->CreateVertexShader(vertexBlob->GetBufferPointer(), vertexBlob->GetBufferSize(), nullptr,
+                m_ToneMapVertexShader.GetAddressOf())) &&
+            SUCCEEDED(m_Device->CreatePixelShader(pixelBlob->GetBufferPointer(), pixelBlob->GetBufferSize(), nullptr,
+                m_ToneMapPixelShader.GetAddressOf()));
+        if (!isCreated) {
+            std::string message = "トーンマップのシェーダーを作れませんでした。";
+            if (errorBlob && errorBlob->GetBufferPointer()) {
+                message.append(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize());
+            }
+            LogError(message);
+            m_ToneMapPixelShader.Reset();
+        }
+        return isCreated;
+    }
+
+    void Renderer::ResolveScene()
+    {
+        ID3D11RenderTargetView* destination = m_ResolveDestination;
+        ID3D11DepthStencilView* depth = m_ResolveDepth;
+        ID3D11ShaderResourceView* source = m_ResolveSource;
+        m_ResolveSource = nullptr;
+        if (!source || !destination) {
+            return;
+        }
+        if (m_CameraBuffer) {
+            CameraConstants constants{};
+            constants.CameraPosition = m_CurrentViewMatrix.Invert().Translation();
+            constants.Exposure = m_Exposure;
+            m_DeviceContext->UpdateSubresource(m_CameraBuffer.Get(), 0, nullptr, &constants, 0, 0);
+            m_DeviceContext->PSSetConstantBuffers(9, 1, m_CameraBuffer.GetAddressOf());
+        }
+        // 写す先へ切り替え、頂点の無い三角形を1枚描く（大きさは同じなので、ビューポートはそのまま）。
+        m_DeviceContext->OMSetRenderTargets(1, &destination, depth);
+        m_DeviceContext->OMSetBlendState(m_BlendState[BS_NONE].Get(), nullptr, 0xffffffff);
+        m_DeviceContext->OMSetDepthStencilState(m_DepthStateDisable.Get(), 0);
+        m_DeviceContext->RSSetState(m_RasterizerState.Get());
+        m_DeviceContext->IASetInputLayout(nullptr);
+        m_DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_DeviceContext->VSSetShader(m_ToneMapVertexShader.Get(), nullptr, 0);
+        m_DeviceContext->PSSetShader(m_ToneMapPixelShader.Get(), nullptr, 0);
+        m_DeviceContext->PSSetShaderResources(0, 1, &source);
+        m_DeviceContext->Draw(3, 0);
+        // 次のフレームで描画先にできるよう、読んだ画像を外す。シェーダーとt0を変えたので、覚えも捨てる。
+        ID3D11ShaderResourceView* none = nullptr;
+        m_DeviceContext->PSSetShaderResources(0, 1, &none);
+        InvalidateStateCache();
+        SetBlendState(BS_ALPHABLEND);
+        SetDepthMode(DepthMode::ReadWrite);
     }
 
     void Renderer::BeginBackBuffer(const float clearColor[4])
@@ -601,11 +793,9 @@ namespace Engine {
         if (!target.m_RenderTargetView || !target.m_DepthStencilView) {
             return false;
         }
-        m_DeviceContext->OMSetRenderTargets(1, target.m_RenderTargetView.GetAddressOf(), target.m_DepthStencilView.Get());
-        SetFullViewport(m_DeviceContext.Get(), target.m_Width, target.m_Height);
         InvalidateStateCache();
-        m_DeviceContext->ClearRenderTargetView(target.m_RenderTargetView.Get(), SceneClearColor);
-        m_DeviceContext->ClearDepthStencilView(target.m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+        BeginSceneColor(target.m_HdrColor, target.m_RenderTargetView.Get(), target.m_DepthStencilView.Get(),
+            target.m_Width, target.m_Height);
         return true;
     }
 

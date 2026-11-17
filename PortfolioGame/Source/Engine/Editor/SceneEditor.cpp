@@ -190,6 +190,8 @@ namespace Engine {
 				if (Renderer::BeginRenderTarget(m_sceneView.Target)) {
 					Renderer::SetCameraOverride(m_view, m_projection);
 					drawScene();
+					// HDRの画像へ描いた3Dを、明るさを画面に収めてシーン窓の画像へ写す。
+					Renderer::ResolveScene();
 				}
 			}
 			Renderer::ClearCameraOverride();

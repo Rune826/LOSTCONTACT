@@ -132,8 +132,24 @@ namespace Engine {
 
     class Renderer;
 
+	// 3Dを描く途中の、明るさを頭打ちにしない色の画像（HDR）。光の計算はリニアの値でここへ書き、
+	// 最後に Renderer::ResolveScene が、明るさを画面に収めて（トーンマップ）sRGBへ直し、表示する描画先へ写す。
+	struct HdrColorTarget {
+		ComPtr<ID3D11Texture2D> Texture;
+		ComPtr<ID3D11RenderTargetView> RenderTargetView;
+		ComPtr<ID3D11ShaderResourceView> ShaderResourceView;
+		uint32_t Width = 0;
+		uint32_t Height = 0;
+		DXGI_FORMAT Format = DXGI_FORMAT_UNKNOWN;
+
+		// 大きさと形式がこの通りでなければ作り直す。作れなかった時はfalse（空のまま）。
+		bool Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format);
+		void Release() noexcept;
+	};
+
 	// オフスクリーンの描画先（色とその深度）。エディタのシーン窓が、3Dを画像として表示するために使う。
 	// 色はシェーダーから読める（ImGui::Imageへ渡せる）。Rendererより先に破棄するか、Releaseで手放す。
+	// 3Dは、同じ大きさのHDRの画像へ描いてから、Renderer::ResolveScene で色の画像へ写す。
     class RenderTarget : Engine::NonCopyable {
     public:
         RenderTarget() = default;
@@ -156,6 +172,7 @@ namespace Engine {
         ComPtr<ID3D11RenderTargetView> m_RenderTargetView;
         ComPtr<ID3D11ShaderResourceView> m_ShaderResourceView;
         ComPtr<ID3D11DepthStencilView> m_DepthStencilView;
+        HdrColorTarget m_HdrColor;
         uint32_t m_Width = 0;
         uint32_t m_Height = 0;
     };
@@ -285,7 +302,18 @@ namespace Engine {
         static uint32_t GetBackBufferWidth() noexcept { return m_BackBufferWidth; }
         static uint32_t GetBackBufferHeight() noexcept { return m_BackBufferHeight; }
 		// 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。描画先が空ならfalse。
+		// 3DはRenderTargetのHDRの画像へ描かれる。描き終えたらResolveSceneを呼ぶ。
         static bool BeginRenderTarget(RenderTarget& target);
+		// 3Dを描き終えた後に呼ぶ。HDRの画像の明るさを、露出を掛けてから画面に収め（ACESの近似式）、sRGBへ直して、
+		// 表示する描画先（BackBufferか、BeginRenderTargetで選んだRenderTarget）へ写す。以降の描画（ImGui）はその描画先へ書く。
+		// Begin・BeginRenderTargetの後に1回だけ効く（2回目以降は何もしない）。
+        static void ResolveScene();
+		// sRGBの値（画面で見た通りに決めた色）を、光の計算に使うリニアの値へ直す（0〜1の1成分）。
+		// 色はsRGBで持ち、明るさの倍率（ライトの強さなど）はリニアで持つ。シェーダーの ColorSpace.hlsli と同じ式。
+        static float SrgbToLinear(float value) noexcept;
+		// 露出（HDRの明るさに掛ける倍率）。カメラが毎フレーム決める。
+        static void SetExposure(float exposure) noexcept { m_Exposure = exposure; }
+        static float GetExposure() noexcept { return m_Exposure; }
 		// 描画先をBackBufferへ戻して、指定の色で消す（エディタの背景）。
         static void BeginBackBuffer(const float clearColor[4]);
 		// 3Dシーンの背景色。
@@ -460,6 +488,23 @@ namespace Engine {
         // BackBufferの描画先と深度Bufferを作る／描画先とビューポートへ設定する。
         static bool CreateBackBufferViews(uint32_t width, uint32_t height);
         static void BindBackBuffer();
+		// HDRの描画先へ切り替えて消し、ResolveSceneで写す先を覚える。HDRの画像を作れない時は、写す先へ直接描く。
+        static void BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
+            uint32_t width, uint32_t height);
+        static bool CreateToneMapResources();
+		// 3Dを描くHDRの画像の形式（描画設定で決まる）。
+        static DXGI_FORMAT GetSceneColorFormat() noexcept;
+
+		// BackBufferの大きさのHDRの画像と、トーンマップの道具（画面全体の三角形のシェーダー・露出を送る定数バッファb9）。
+        static HdrColorTarget m_SceneColor;
+        static ComPtr<ID3D11VertexShader> m_ToneMapVertexShader;
+        static ComPtr<ID3D11PixelShader> m_ToneMapPixelShader;
+        static ComPtr<ID3D11Buffer> m_CameraBuffer;
+        static float m_Exposure;
+		// 今のフレームでResolveSceneが読む画像と、写す先。
+        static ID3D11ShaderResourceView* m_ResolveSource;
+        static ID3D11RenderTargetView* m_ResolveDestination;
+        static ID3D11DepthStencilView* m_ResolveDepth;
 
         static uint32_t m_BackBufferWidth;
         static uint32_t m_BackBufferHeight;
