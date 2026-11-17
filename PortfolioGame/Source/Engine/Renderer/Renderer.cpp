@@ -127,11 +127,13 @@ namespace Engine {
     HdrColorTarget Renderer::m_SceneColor;
     ComPtr<ID3D11VertexShader> Renderer::m_ToneMapVertexShader;
     ComPtr<ID3D11PixelShader> Renderer::m_ToneMapPixelShader;
+    ComPtr<ID3D11PixelShader> Renderer::m_ToneMapMultisamplePixelShader;
     ComPtr<ID3D11Buffer> Renderer::m_CameraBuffer;
     float Renderer::m_Exposure = 1.0f;
     ID3D11ShaderResourceView* Renderer::m_ResolveSource = nullptr;
     ID3D11RenderTargetView* Renderer::m_ResolveDestination = nullptr;
     ID3D11DepthStencilView* Renderer::m_ResolveDepth = nullptr;
+    bool Renderer::m_IsResolveSourceMultisampled = false;
 
     namespace {
         // HLSLのCameraBuffer(b9)と同じ並び。
@@ -219,8 +221,9 @@ namespace Engine {
             context->RSSetViewports(1, &viewport);
         }
 
-        // 深度Buffer（D32_FLOAT）とそのViewを作る。
-        bool CreateDepthBuffer(ID3D11Device* device, uint32_t width, uint32_t height, ComPtr<ID3D11DepthStencilView>& view)
+        // 深度Buffer（D32_FLOAT）とそのViewを作る。sampleCountは、一緒に使う色の画像の標本の数（MSAAでなければ1）。
+        bool CreateDepthBuffer(ID3D11Device* device, uint32_t width, uint32_t height, ComPtr<ID3D11DepthStencilView>& view,
+            uint32_t sampleCount = 1)
         {
             D3D11_TEXTURE2D_DESC textureDesc{};
             textureDesc.Width = width;
@@ -228,7 +231,7 @@ namespace Engine {
             textureDesc.MipLevels = 1;
             textureDesc.ArraySize = 1;
             textureDesc.Format = DXGI_FORMAT_D32_FLOAT;
-            textureDesc.SampleDesc.Count = 1;
+            textureDesc.SampleDesc.Count = sampleCount;
             textureDesc.Usage = D3D11_USAGE_DEFAULT;
             textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
             ComPtr<ID3D11Texture2D> texture;
@@ -237,7 +240,7 @@ namespace Engine {
             }
             D3D11_DEPTH_STENCIL_VIEW_DESC viewDesc{};
             viewDesc.Format = textureDesc.Format;
-            viewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+            viewDesc.ViewDimension = sampleCount > 1 ? D3D11_DSV_DIMENSION_TEXTURE2DMS : D3D11_DSV_DIMENSION_TEXTURE2D;
             return SUCCEEDED(device->CreateDepthStencilView(texture.Get(), &viewDesc, view.ReleaseAndGetAddressOf()));
         }
     }
@@ -245,9 +248,10 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // HdrColorTarget（3Dを描く途中の、頭打ちにしない色の画像）
     // -----------------------------------------------------------------------------
-    bool HdrColorTarget::Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format)
+    bool HdrColorTarget::Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format, uint32_t sampleCount)
     {
-        if (RenderTargetView && Width == width && Height == height && Format == format) {
+        sampleCount = (std::max)(sampleCount, 1u);
+        if (RenderTargetView && Width == width && Height == height && Format == format && SampleCount == sampleCount) {
             return true;
         }
         Release();
@@ -261,29 +265,34 @@ namespace Engine {
         textureDesc.MipLevels = 1;
         textureDesc.ArraySize = 1;
         textureDesc.Format = format;
-        textureDesc.SampleDesc.Count = 1;
+        textureDesc.SampleDesc.Count = sampleCount;
         textureDesc.Usage = D3D11_USAGE_DEFAULT;
         textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        // Viewの形（Texture2DかTexture2DMSか）は、画像の標本の数から決まる（descにnullptrを渡す）。
         if (FAILED(device->CreateTexture2D(&textureDesc, nullptr, Texture.GetAddressOf())) ||
             FAILED(device->CreateRenderTargetView(Texture.Get(), nullptr, RenderTargetView.GetAddressOf())) ||
-            FAILED(device->CreateShaderResourceView(Texture.Get(), nullptr, ShaderResourceView.GetAddressOf()))) {
+            FAILED(device->CreateShaderResourceView(Texture.Get(), nullptr, ShaderResourceView.GetAddressOf())) ||
+            !CreateDepthBuffer(device, width, height, DepthStencilView, sampleCount)) {
             Release();
             return false;
         }
         Width = width;
         Height = height;
         Format = format;
+        SampleCount = sampleCount;
         return true;
     }
 
     void HdrColorTarget::Release() noexcept
     {
+        DepthStencilView.Reset();
         ShaderResourceView.Reset();
         RenderTargetView.Reset();
         Texture.Reset();
         Width = 0;
         Height = 0;
         Format = DXGI_FORMAT_UNKNOWN;
+        SampleCount = 0;
     }
 
     // -----------------------------------------------------------------------------
@@ -657,9 +666,11 @@ namespace Engine {
         m_ResolveSource = nullptr;
         m_ResolveDestination = nullptr;
         m_ResolveDepth = nullptr;
+        m_IsResolveSourceMultisampled = false;
         m_SceneColor.Release();
         m_ToneMapVertexShader.Reset();
         m_ToneMapPixelShader.Reset();
+        m_ToneMapMultisamplePixelShader.Reset();
         m_CameraBuffer.Reset();
         ReportDebugLayerMessages();
         g_debugInfoQueue.Reset();
@@ -730,13 +741,19 @@ namespace Engine {
         m_ResolveSource = nullptr;
         m_ResolveDestination = destination;
         m_ResolveDepth = depth;
+        m_IsResolveSourceMultisampled = false;
         ID3D11RenderTargetView* target = destination;
+        ID3D11DepthStencilView* targetDepth = depth;
         // 背景色はsRGBで決めてあるので、リニアへ直してから消す（写した後に同じ色へ戻る。露出とトーンマップの分だけ変わる）。
         float clearColor[4] = {
             SrgbToLinear(SceneClearColor[0]), SrgbToLinear(SceneClearColor[1]), SrgbToLinear(SceneClearColor[2]), SceneClearColor[3] };
-        if (m_ToneMapPixelShader && hdr.Ensure(width, height, GetSceneColorFormat())) {
+        // HDRの画像は、自分の深度（同じ標本の数）と一緒に使う。写す先の深度は、写した後（ImGui）で使う。
+        const uint32_t sampleCount = GetSceneSampleCount();
+        if (m_ToneMapPixelShader && hdr.Ensure(width, height, GetSceneColorFormat(), sampleCount)) {
             target = hdr.RenderTargetView.Get();
+            targetDepth = hdr.DepthStencilView.Get();
             m_ResolveSource = hdr.ShaderResourceView.Get();
+            m_IsResolveSourceMultisampled = sampleCount > 1;
         }
         else {
             // HDRの画像を作れない時は、写す先へ直接描く（明るさは頭打ちのまま。色は暗く出る）。
@@ -750,10 +767,50 @@ namespace Engine {
         // 前のフレームで写す時に読んだ画像を、描画先にする前に外しておく。
         ID3D11ShaderResourceView* none = nullptr;
         m_DeviceContext->PSSetShaderResources(0, 1, &none);
-        m_DeviceContext->OMSetRenderTargets(1, &target, depth);
+        m_DeviceContext->OMSetRenderTargets(1, &target, targetDepth);
         SetFullViewport(m_DeviceContext.Get(), width, height);
         m_DeviceContext->ClearRenderTargetView(target, clearColor);
-        m_DeviceContext->ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH, 1.0f, 0);
+        m_DeviceContext->ClearDepthStencilView(targetDepth, D3D11_CLEAR_DEPTH, 1.0f, 0);
+    }
+
+    uint32_t Renderer::GetSceneSampleCount()
+    {
+        const GraphicsSettingsData& settings = GraphicsSettings::Instance().Get();
+        if (settings.AntiAliasing != AntiAliasingMode::Msaa || !m_ToneMapMultisamplePixelShader || !m_Device) {
+            return 1;
+        }
+        const DXGI_FORMAT format = GetSceneColorFormat();
+        // 調べた結果を覚えておく（形式と、描画設定の標本の数が同じなら、毎フレーム調べ直さない）。
+        static DXGI_FORMAT cachedFormat = DXGI_FORMAT_UNKNOWN;
+        static uint32_t cachedRequested = 0;
+        static uint32_t cachedResult = 1;
+        if (format == cachedFormat && settings.MsaaSamples == cachedRequested) {
+            return cachedResult;
+        }
+        // 色の形式と深度（D32_FLOAT）の両方で、その標本の数を使えるか。色は、標本ごとに読める（Texture2DMSのLoad）必要もある。
+        const auto isSupported = [format](uint32_t count) {
+            UINT support = 0;
+            if (FAILED(m_Device->CheckFormatSupport(format, &support)) ||
+                !(support & D3D11_FORMAT_SUPPORT_MULTISAMPLE_RENDERTARGET) || !(support & D3D11_FORMAT_SUPPORT_MULTISAMPLE_LOAD)) {
+                return false;
+            }
+            UINT colorQuality = 0;
+            UINT depthQuality = 0;
+            return SUCCEEDED(m_Device->CheckMultisampleQualityLevels(format, count, &colorQuality)) && colorQuality > 0 &&
+                SUCCEEDED(m_Device->CheckMultisampleQualityLevels(DXGI_FORMAT_D32_FLOAT, count, &depthQuality)) && depthQuality > 0;
+        };
+        uint32_t count = settings.MsaaSamples;
+        while (count > 1 && !isSupported(count)) {
+            count /= 2;
+        }
+        if (count != settings.MsaaSamples) {
+            LogWarning("このPCでは、MSAA " + std::to_string(settings.MsaaSamples) + "x を使えません。" +
+                (count > 1 ? std::to_string(count) + "x で描きます。" : std::string("MSAAなしで描きます。")));
+        }
+        cachedFormat = format;
+        cachedRequested = settings.MsaaSamples;
+        cachedResult = count;
+        return count;
     }
 
     float Renderer::SrgbToLinear(float value) noexcept
@@ -772,9 +829,15 @@ namespace Engine {
         // 画面全体を覆う三角形を1枚描き、画素ごとにHDRの色を読んで、露出 → Hableの曲線（Uncharted 2）→ sRGB の順に直す。
         // 曲線は、ACESの近似式（Narkowicz 2015）より暗い所の締めが弱い物を選んだ。黒いスーツの主人公や、影の中の警備兵が
         // つぶれて黒い影絵にならないように（ACESでは、影の中の暗い色の物がほぼ黒になった。2026-11-17 に撮り比べて決めた）。
+        // MSAAの画像（MULTISAMPLE）は、標本ごとにトーンマップしてから平均する。先に平均すると（ResolveSubresource）、
+        // 明るい照明の前の縁は、平均した値もトーンマップで白へ飛び、ギザギザが残る。sRGBへ直すのは、平均した後。
         static const char source[] =
             "cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }\n"
+            "#if MULTISAMPLE\n"
+            "Texture2DMS<float4> SceneColor : register(t0);\n"
+            "#else\n"
             "Texture2D<float4> SceneColor : register(t0);\n"
+            "#endif\n"
             "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
             "    float2 uv = float2((id << 1) & 2, id & 2);\n"
             "    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);\n"
@@ -793,30 +856,55 @@ namespace Engine {
             "    return c <= 0.0031308f ? low : high;\n"
             "}\n"
             "float4 PS(float4 position : SV_Position) : SV_Target {\n"
-            "    float3 color = max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure;\n"
-            "    return float4(LinearToSrgb(ToneMap(color)), 1.0f);\n"
+            "#if MULTISAMPLE\n"
+            "    uint width, height, samples;\n"
+            "    SceneColor.GetDimensions(width, height, samples);\n"
+            "    float3 mapped = 0.0f;\n"
+            "    [loop] for (uint i = 0; i < samples; ++i) {\n"
+            "        mapped += ToneMap(max(SceneColor.Load(int2(position.xy), i).rgb, 0.0f) * Exposure);\n"
+            "    }\n"
+            "    mapped /= (float)samples;\n"
+            "#else\n"
+            "    float3 mapped = ToneMap(max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure);\n"
+            "#endif\n"
+            "    return float4(LinearToSrgb(mapped), 1.0f);\n"
             "}\n";
         ComPtr<ID3DBlob> vertexBlob;
         ComPtr<ID3DBlob> pixelBlob;
         ComPtr<ID3DBlob> errorBlob;
+        const D3D_SHADER_MACRO singleSample[] = { { "MULTISAMPLE", "0" }, { nullptr, nullptr } };
+        const D3D_SHADER_MACRO multisample[] = { { "MULTISAMPLE", "1" }, { nullptr, nullptr } };
+        const auto reportError = [&errorBlob](const char* what) {
+            std::string message = what;
+            if (errorBlob && errorBlob->GetBufferPointer()) {
+                message.append(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize());
+            }
+            LogError(message);
+        };
         const bool isCreated =
-            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ToneMap", nullptr, nullptr, "VS", "vs_5_0", 0, 0,
+            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ToneMap", singleSample, nullptr, "VS", "vs_5_0", 0, 0,
                 vertexBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
-            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ToneMap", nullptr, nullptr, "PS", "ps_5_0", 0, 0,
+            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ToneMap", singleSample, nullptr, "PS", "ps_5_0", 0, 0,
                 pixelBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
             SUCCEEDED(m_Device->CreateVertexShader(vertexBlob->GetBufferPointer(), vertexBlob->GetBufferSize(), nullptr,
                 m_ToneMapVertexShader.GetAddressOf())) &&
             SUCCEEDED(m_Device->CreatePixelShader(pixelBlob->GetBufferPointer(), pixelBlob->GetBufferSize(), nullptr,
                 m_ToneMapPixelShader.GetAddressOf()));
         if (!isCreated) {
-            std::string message = "トーンマップのシェーダーを作れませんでした。";
-            if (errorBlob && errorBlob->GetBufferPointer()) {
-                message.append(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize());
-            }
-            LogError(message);
+            reportError("トーンマップのシェーダーを作れませんでした。");
             m_ToneMapPixelShader.Reset();
+            return false;
         }
-        return isCreated;
+        // MSAAの方は、作れなくても描ける（GetSceneSampleCountが1を返し、MSAAなしで描く）。
+        ComPtr<ID3DBlob> multisampleBlob;
+        if (FAILED(D3DCompile(source, sizeof(source) - 1, "ToneMapMultisample", multisample, nullptr, "PS", "ps_5_0", 0, 0,
+                multisampleBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) ||
+            FAILED(m_Device->CreatePixelShader(multisampleBlob->GetBufferPointer(), multisampleBlob->GetBufferSize(), nullptr,
+                m_ToneMapMultisamplePixelShader.GetAddressOf()))) {
+            reportError("MSAAのトーンマップのシェーダーを作れませんでした。MSAAなしで描きます。");
+            m_ToneMapMultisamplePixelShader.Reset();
+        }
+        return true;
     }
 
     void Renderer::ResolveScene()
@@ -838,7 +926,8 @@ namespace Engine {
         m_DeviceContext->IASetInputLayout(nullptr);
         m_DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         m_DeviceContext->VSSetShader(m_ToneMapVertexShader.Get(), nullptr, 0);
-        m_DeviceContext->PSSetShader(m_ToneMapPixelShader.Get(), nullptr, 0);
+        m_DeviceContext->PSSetShader(
+            m_IsResolveSourceMultisampled ? m_ToneMapMultisamplePixelShader.Get() : m_ToneMapPixelShader.Get(), nullptr, 0);
         m_DeviceContext->PSSetShaderResources(0, 1, &source);
         m_DeviceContext->Draw(3, 0);
         // 次のフレームで描画先にできるよう、読んだ画像を外す。シェーダーとt0を変えたので、覚えも捨てる。

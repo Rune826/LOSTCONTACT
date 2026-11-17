@@ -135,16 +135,20 @@ namespace Engine {
 
 	// 3Dを描く途中の、明るさを頭打ちにしない色の画像（HDR）。光の計算はリニアの値でここへ書き、
 	// 最後に Renderer::ResolveScene が、明るさを画面に収めて（トーンマップ）sRGBへ直し、表示する描画先へ写す。
+	// MSAA（描画設定のアンチエイリアス）の時は、1画素に複数の標本を持つ画像にする。深度は、色と同じ標本の数が要るので、
+	// 写す先（BackBufferやエディタの画像）の深度とは別に、この画像が自分の深度を持つ。
 	struct HdrColorTarget {
 		ComPtr<ID3D11Texture2D> Texture;
 		ComPtr<ID3D11RenderTargetView> RenderTargetView;
 		ComPtr<ID3D11ShaderResourceView> ShaderResourceView;
+		ComPtr<ID3D11DepthStencilView> DepthStencilView;	// 色と同じ大きさ・同じ標本の数の深度
 		uint32_t Width = 0;
 		uint32_t Height = 0;
 		DXGI_FORMAT Format = DXGI_FORMAT_UNKNOWN;
+		uint32_t SampleCount = 0;	// 1画素の標本の数（MSAAでなければ1）
 
-		// 大きさと形式がこの通りでなければ作り直す。作れなかった時はfalse（空のまま）。
-		bool Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format);
+		// 大きさ・形式・標本の数がこの通りでなければ作り直す。作れなかった時はfalse（空のまま）。
+		bool Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format, uint32_t sampleCount);
 		void Release() noexcept;
 	};
 
@@ -313,6 +317,9 @@ namespace Engine {
 		// 表示する描画先（BackBufferか、BeginRenderTargetで選んだRenderTarget）へ写す。以降の描画（ImGui）はその描画先へ書く。
 		// Begin・BeginRenderTargetの後に1回だけ効く（2回目以降は何もしない）。
         static void ResolveScene();
+		// 3Dを描く画像の、1画素の標本の数（描画設定がMSAAの時だけ2以上）。描画設定の数をこのPCが使えない時は、
+		// 使える数まで下げた値（下げた時は、最初に1回だけ警告を出す）。
+        static uint32_t GetSceneSampleCount();
 		// sRGBの値（画面で見た通りに決めた色）を、光の計算に使うリニアの値へ直す（0〜1の1成分）。
 		// 色はsRGBで持ち、明るさの倍率（ライトの強さなど）はリニアで持つ。シェーダーの ColorSpace.hlsli と同じ式。
         static float SrgbToLinear(float value) noexcept;
@@ -519,15 +526,18 @@ namespace Engine {
         static DXGI_FORMAT GetSceneColorFormat() noexcept;
 
 		// BackBufferの大きさのHDRの画像と、トーンマップの道具（画面全体の三角形のシェーダー・露出を送る定数バッファb9）。
+		// MSAAの画像は、標本ごとにトーンマップしてから平均する別のシェーダー（m_ToneMapMultisamplePixelShader）で写す。
         static HdrColorTarget m_SceneColor;
         static ComPtr<ID3D11VertexShader> m_ToneMapVertexShader;
         static ComPtr<ID3D11PixelShader> m_ToneMapPixelShader;
+        static ComPtr<ID3D11PixelShader> m_ToneMapMultisamplePixelShader;
         static ComPtr<ID3D11Buffer> m_CameraBuffer;
         static float m_Exposure;
 		// 今のフレームでResolveSceneが読む画像と、写す先。
         static ID3D11ShaderResourceView* m_ResolveSource;
         static ID3D11RenderTargetView* m_ResolveDestination;
         static ID3D11DepthStencilView* m_ResolveDepth;
+        static bool m_IsResolveSourceMultisampled;
 
         static bool m_IsHighPerformanceGpuPreferred;
         static uint32_t m_BackBufferWidth;
