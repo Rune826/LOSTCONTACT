@@ -365,8 +365,11 @@ namespace {
 	}
 
 	// 反射のプローブ（IBL）。周りの景色（動かない物）を撮り、シェーダーへ渡す。
-	// 撮るのは、動かない物の配置と見た目・明かり（平行光源と照明の値）・画像の世代が変わった時と、プローブを動かした時だけ。
-	// 撮る重さを1フレームに集めないよう、撮り直しが要るプローブは1フレームに1つだけ撮る（ステージを読み込んだ直後は、数フレームで揃う）。
+	// 撮るのは、動かない物の配置と見た目・明かり（平行光源と照明の値）が変わった時、プローブを動かした時、画像を作り直した時だけ。
+	// ・使える画像がまだ無いプローブ（ステージを読み込んだ直後・リトライの直後・描画設定で画像を作り直した後）は、そのフレームに全部撮る。
+	//   1つずつ撮ると、揃うまでの数フレーム、撮れた部屋と撮れていない部屋（上下2色の環境光）が混ざり、部屋ごとに明るさが切り替わって見える。
+	// ・前の画像が残っていて、古くなっただけのプローブ（エディタで照明や物を動かした時）は、1フレームに1つずつ撮り直す
+	//   （撮り直すまでは、前の画像を使う。動かしている間、毎フレーム全部を撮り直さないため）。
 	// 撮る時は、照明の影と平行光源の影がもう描いてあるので、ふつうの光の計算で描ける（UpdateLocalLightsの後に呼ぶ）。
 	void UpdateReflectionProbes()
 	{
@@ -408,8 +411,13 @@ namespace {
 			}
 		}
 
+		bool hasRefreshed = false;		// 古くなっただけのプローブを、このフレームにもう撮り直したか
 		for (ReflectionProbe* probe : s_renderLists.Probes) {
 			if (!probe->NeedsCapture(environmentKey)) {
+				continue;
+			}
+			const bool hasImage = probe->HasImage();
+			if (hasImage && hasRefreshed) {
 				continue;
 			}
 			const Vector3 position = probe->GetPosition();
@@ -423,7 +431,7 @@ namespace {
 			}
 			ReflectionProbeRenderer::FinishCapture(probe->GetSlot());
 			probe->MarkCaptured(environmentKey);
-			break;
+			hasRefreshed = hasRefreshed || hasImage;
 		}
 
 		static std::vector<ReflectionProbeRenderer::ProbeData> probes;
