@@ -105,6 +105,7 @@ namespace Game {
 			}
 			SpawnEach(Kind::Light, [](const MapObjectRecord&) { return Prefab::CreateLight(); });
 			SpawnEach(Kind::Lamp, [](const MapObjectRecord&) { return Prefab::CreateLamp(); });
+			SpawnEach(Kind::ReflectionProbe, [](const MapObjectRecord&) { return Prefab::CreateReflectionProbe(); });
 
 			// 鬼を置く。巡回路は壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す（--stagecheckで確かめる）。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
@@ -183,7 +184,7 @@ namespace Game {
 
 		std::vector<std::string> GameScene::GetSpawnableKinds() const
 		{
-			std::vector<std::string> kinds = { Kind::Lamp, Kind::Crate, Kind::Locker, Kind::Wall, Kind::Pillar, Kind::Floor };
+			std::vector<std::string> kinds = { Kind::Lamp, Kind::ReflectionProbe, Kind::Crate, Kind::Locker, Kind::Wall, Kind::Pillar, Kind::Floor };
 			for (const Prefab::PropDefinition& definition : Prefab::GetPropDefinitions()) {
 				kinds.emplace_back(definition.Kind);
 			}
@@ -192,11 +193,15 @@ namespace Game {
 
 		Engine::Vector3 GameScene::AdjustAddPosition(std::string_view kind, const Engine::Vector3& position) const
 		{
-			// 照明は壁の上の縁あたりの高さ、床は厚みの分だけ下（上面がY=0になる）、ほかは床の上。
+			// 照明は壁の上の縁あたりの高さ、反射のプローブは人の目の高さ（部屋の真ん中あたり）、床は厚みの分だけ下（上面がY=0になる）、ほかは床の上。
 			constexpr float LampHeight = 170.0f;
+			constexpr float ProbeHeight = 90.0f;
 			Engine::Vector3 adjusted(position.x, 0.0f, position.z);
 			if (kind == Kind::Lamp) {
 				adjusted.y = LampHeight;
+			}
+			else if (kind == Kind::ReflectionProbe) {
+				adjusted.y = ProbeHeight;
 			}
 			else if (kind == Kind::Floor) {
 				adjusted.y = -Prefab::FloorThickness;
@@ -209,6 +214,9 @@ namespace Game {
 			// OnBuildと同じ作り方で1つ作る。プレイヤー・警備兵・進行など、ほかの物とのつなぎを組み直す必要がある種類は足せない。
 			if (record.Kind == Kind::Lamp) {
 				return Spawn(Prefab::CreateLamp(), record);
+			}
+			if (record.Kind == Kind::ReflectionProbe) {
+				return Spawn(Prefab::CreateReflectionProbe(), record);
 			}
 			if (record.Kind == Kind::Crate) {
 				return Spawn(Prefab::CreateCrate(), record);

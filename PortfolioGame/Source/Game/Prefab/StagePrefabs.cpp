@@ -8,6 +8,7 @@
 #include "../../Engine/Component/DirectionalLight/DirectionalLight.h"
 #include "../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
+#include "../../Engine/Component/ReflectionProbe/ReflectionProbe.h"
 #include "../../Engine/Component/TextureRenderer/TextureRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Resource/Model/ModelResource.h"
@@ -291,6 +292,14 @@ namespace Game {
 			AddSciFiKitModel(*lamp, "Prop_Light_Wide", Matrix4x4::CreateScale(StageTileSize / 400.0f));
 			lamp->AddComponent<LocalLight>();
 			return lamp;
+		}
+
+		std::unique_ptr<GameObject> CreateReflectionProbe()
+		{
+			auto probe = std::make_unique<GameObject>();
+			probe->AddComponent<Transform>();
+			probe->AddComponent<Engine::Component::ReflectionProbe>();
+			return probe;
 		}
 
 		std::unique_ptr<GameObject> CreateStageFlow(

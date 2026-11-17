@@ -46,6 +46,8 @@ namespace Game {
 		std::unique_ptr<Engine::GameObject> CreateProp(const PropDefinition& definition);
 		// 照明（場所ごとの明かり）。置いた位置から真下を照らすスポットライトと、照明器具の見た目。当たり判定は持たない。
 		std::unique_ptr<Engine::GameObject> CreateLamp();
+		// 反射のプローブ（IBL）。置いた位置から周りの景色を撮り、箱の中の物の環境光と映り込みに使う。見た目も当たり判定も持たない。
+		std::unique_ptr<Engine::GameObject> CreateReflectionProbe();
 
 		// ステージの決着（StageFlow）と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらより後に作る。
 		// 引数はどれも非所有参照で、作った物はこれらより先に破棄する。goalHalfSizeは目標地点の印の半分の幅。

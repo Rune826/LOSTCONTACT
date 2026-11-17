@@ -19,6 +19,7 @@ namespace Game {
 				{ Kind::Locker, "隠れ場所" },
 				{ Kind::Light, "平行光源" },
 				{ Kind::Lamp, "照明" },
+				{ Kind::ReflectionProbe, "反射のプローブ" },
 				{ Kind::Enemy, "鬼" },
 				{ Kind::StageFlow, "進行" },
 			};
