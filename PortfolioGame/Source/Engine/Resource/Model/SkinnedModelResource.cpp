@@ -26,6 +26,8 @@ namespace Engine {
 				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
 			static_assert(offsetof(SkinnedVertex, TexCoord) == offsetof(AssetBinary::SkinnedVertexRecord, TexCoord),
 				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
+			static_assert(offsetof(SkinnedVertex, Tangent) == offsetof(AssetBinary::SkinnedVertexRecord, Tangent),
+				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
 			static_assert(offsetof(SkinnedVertex, BoneIndices) == offsetof(AssetBinary::SkinnedVertexRecord, BoneIndices),
 				"SkinnedVertexと、変換後のファイルの頂点の並びを同じにする");
 			static_assert(offsetof(SkinnedVertex, BoneWeights) == offsetof(AssetBinary::SkinnedVertexRecord, BoneWeights),
@@ -134,6 +136,12 @@ namespace Engine {
 				if (record.Flags & AssetBinary::MaterialHasDiffuse) {
 					m_materials[materialIndex].SetDiffuse(
 						Color(record.Diffuse[0], record.Diffuse[1], record.Diffuse[2], 1.0f));
+				}
+				if (record.Flags & AssetBinary::MaterialHasMetallic) {
+					m_materials[materialIndex].SetMetallic(record.Metallic);
+				}
+				if (record.Flags & AssetBinary::MaterialHasRoughness) {
+					m_materials[materialIndex].SetRoughness(record.Roughness);
 				}
 				if (!(record.Flags & AssetBinary::MaterialHasDiffuseTexture)) {
 					continue;
@@ -254,7 +262,7 @@ namespace Engine {
 
 		const std::vector<D3D11_INPUT_ELEMENT_DESC>& SkinnedModelResource::GetInputLayout() noexcept
 		{
-			// オフセットはSkinnedVertexのPosition(12)・Normal(12)・TexCoord(8)・BoneIndices(16)・BoneWeights(16)に合わせる。
+			// オフセットはSkinnedVertexのPosition(12)・Normal(12)・TexCoord(8)・Tangent(16)・BoneIndices(16)・BoneWeights(16)に合わせる。
 			static const std::vector<D3D11_INPUT_ELEMENT_DESC> inputElements = {
 				{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -262,9 +270,11 @@ namespace Engine {
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
 				{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
-				{ "BLENDINDICES", 0, DXGI_FORMAT_R32G32B32A32_UINT, 0, 32,
+				{ "TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
-				{ "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 48,
+				{ "BLENDINDICES", 0, DXGI_FORMAT_R32G32B32A32_UINT, 0, 48,
+				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
+				{ "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 64,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 }
 			};
 			return inputElements;

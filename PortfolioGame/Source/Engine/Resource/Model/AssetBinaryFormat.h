@@ -43,7 +43,8 @@ namespace Engine {
 			constexpr std::uint32_t SkinnedModelMagic = MakeMagic('P', 'G', 'S', 'K');
 			constexpr std::uint32_t AnimationClipMagic = MakeMagic('P', 'G', 'A', 'N');
 			// 2：モーションに、取り除いた腰の回り方（その場で向きを変える動きの、時刻ごとの回った角度）を足した。
-			constexpr std::uint32_t FormatVersion = 2;
+			// 3：頂点に接線（法線の画像を使うため）を、材質に金属・粗さを足した。
+			constexpr std::uint32_t FormatVersion = 3;
 
 			// どのファイルも先頭に持つ。
 			struct FileHeader {
@@ -128,6 +129,8 @@ namespace Engine {
 				MaterialHasEmission = 1u << 3,
 				MaterialHasShininess = 1u << 4,
 				MaterialHasDiffuseTexture = 1u << 5,	// 続く文字列が、モデルファイルに書かれていた色の画像のパス
+				MaterialHasMetallic = 1u << 6,			// 金属（OBJの .mtl の Pm など）
+				MaterialHasRoughness = 1u << 7,		// 粗さ（OBJの .mtl の Pr など）
 			};
 
 			struct MaterialRecord {
@@ -137,8 +140,10 @@ namespace Engine {
 				float Specular[4]{};
 				float Emission[4]{};
 				float Shininess = 0.0f;
+				float Metallic = 0.0f;
+				float Roughness = 0.0f;
 			};
-			static_assert(sizeof(MaterialRecord) == 72, "MaterialRecordの大きさを変えた時は、FormatVersionを上げる");
+			static_assert(sizeof(MaterialRecord) == 80, "MaterialRecordの大きさを変えた時は、FormatVersionを上げる");
 
 			struct MeshRecord {
 				std::uint32_t VertexCount = 0;
@@ -149,22 +154,25 @@ namespace Engine {
 			static_assert(sizeof(MeshRecord) == 16, "MeshRecordの大きさを変えた時は、FormatVersionを上げる");
 
 			// 静的モデルの頂点。Engine::Resource::ModelVertex と同じ並び（ゲーム側のstatic_assertで確かめる）。
+			// 接線は、画像の横（U）が増える向き。wは、縦（V）が増える向きが法線×接線と同じなら1、逆なら-1。
 			struct StaticVertexRecord {
 				float Position[3]{};
 				float Normal[3]{ 0.0f, 1.0f, 0.0f };
 				float TexCoord[2]{};
+				float Tangent[4]{ 1.0f, 0.0f, 0.0f, 1.0f };
 			};
-			static_assert(sizeof(StaticVertexRecord) == 32, "StaticVertexRecordの大きさを変えた時は、FormatVersionを上げる");
+			static_assert(sizeof(StaticVertexRecord) == 48, "StaticVertexRecordの大きさを変えた時は、FormatVersionを上げる");
 
 			// 骨で動かすモデルの頂点。Engine::Resource::SkinnedVertex と同じ並び。
 			struct SkinnedVertexRecord {
 				float Position[3]{};
 				float Normal[3]{ 0.0f, 1.0f, 0.0f };
 				float TexCoord[2]{};
+				float Tangent[4]{ 1.0f, 0.0f, 0.0f, 1.0f };
 				std::uint32_t BoneIndices[4]{};
 				float BoneWeights[4]{};
 			};
-			static_assert(sizeof(SkinnedVertexRecord) == 64, "SkinnedVertexRecordの大きさを変えた時は、FormatVersionを上げる");
+			static_assert(sizeof(SkinnedVertexRecord) == 80, "SkinnedVertexRecordの大きさを変えた時は、FormatVersionを上げる");
 
 			// 骨1本。行列は Engine（SimpleMath）の流儀（行ベクトルへ右から掛ける）で、_11 _12 … _44 の順。
 			struct BoneRecord {

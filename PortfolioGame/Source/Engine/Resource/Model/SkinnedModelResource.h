@@ -24,6 +24,7 @@ namespace Engine {
 			Vector3 Position = Vector3::Zero;
 			Vector3 Normal = Vector3::UnitY;
 			Vector2 TexCoord = Vector2::Zero;
+			Vector4 Tangent = Vector4(1.0f, 0.0f, 0.0f, 1.0f);	// ModelVertex::Tangentと同じ
 			uint32_t BoneIndices[4] = { 0, 0, 0, 0 };
 			float BoneWeights[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		};

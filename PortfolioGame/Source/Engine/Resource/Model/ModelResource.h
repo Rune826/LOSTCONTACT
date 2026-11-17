@@ -23,6 +23,8 @@ namespace Engine {
 			Vector3 Position = Vector3::Zero;
 			Vector3 Normal = Vector3::UnitY;
 			Vector2 TexCoord = Vector2::Zero;
+			// xyz: 画像の横（U）が増える向き。w: 縦（V）が増える向きが法線×接線と同じなら1、逆なら-1。法線の画像を使うのに要る。
+			Vector4 Tangent = Vector4(1.0f, 0.0f, 0.0f, 1.0f);
 		};
 
 		// モデルファイルのメッシュ1つから作成したGPU描画データ。MaterialIndexで材質一覧と対応付ける。

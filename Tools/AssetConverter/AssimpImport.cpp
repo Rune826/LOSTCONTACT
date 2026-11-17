@@ -125,6 +125,40 @@ namespace AssetConverter {
 			std::string TexturePath;	// モデルファイルに書かれていたまま（作った環境でのパス）
 		};
 
+		// 接線を写す。wは、縦（V）が増える向き（Assimpの従接線）が法線×接線と同じ向きなら1、逆なら-1。
+		// シェーダーは、従接線を「法線×接線×w」で作り直す。接線が無い（UVが無い）メッシュは、既定の値のまま。
+		void CopyTangent(float destination[4], const aiMesh& mesh, unsigned int vertexIndex) noexcept
+		{
+			if (!mesh.HasTangentsAndBitangents() || !mesh.HasNormals()) {
+				return;
+			}
+			const aiVector3D& normal = mesh.mNormals[vertexIndex];
+			const aiVector3D& tangent = mesh.mTangents[vertexIndex];
+			const aiVector3D& bitangent = mesh.mBitangents[vertexIndex];
+			if (!(tangent.SquareLength() > 1.0e-12f)) {
+				return;
+			}
+			const aiVector3D crossed = normal ^ tangent;
+			destination[0] = tangent.x;
+			destination[1] = tangent.y;
+			destination[2] = tangent.z;
+			destination[3] = (crossed * bitangent) < 0.0f ? -1.0f : 1.0f;
+		}
+
+		// 金属・粗さ（OBJの .mtl の Pm / Pr など、PBRの値を持つ形式だけが入っている）。
+		void ReadSurface(const aiMaterial& material, MaterialEntry& entry)
+		{
+			float value = 0.0f;
+			if (material.Get(AI_MATKEY_METALLIC_FACTOR, value) == AI_SUCCESS) {
+				entry.Record.Flags |= MaterialHasMetallic;
+				entry.Record.Metallic = value;
+			}
+			if (material.Get(AI_MATKEY_ROUGHNESS_FACTOR, value) == AI_SUCCESS) {
+				entry.Record.Flags |= MaterialHasRoughness;
+				entry.Record.Roughness = value;
+			}
+		}
+
 		void ReadDiffuseTexture(const aiMaterial& material, MaterialEntry& entry)
 		{
 			aiString texturePath;
@@ -165,6 +199,7 @@ namespace AssetConverter {
 				aiProcess_JoinIdenticalVertices |
 				aiProcess_ImproveCacheLocality |
 				aiProcess_PreTransformVertices |
+				aiProcess_CalcTangentSpace |
 				aiProcess_ConvertToLeftHanded;
 			const aiScene* scene = importer.ReadFile(ToUtf8(sourcePath), importFlags);
 			if (!scene || !scene->mRootNode || scene->mNumMeshes == 0) {
@@ -203,6 +238,7 @@ namespace AssetConverter {
 				}
 
 				ReadDiffuseTexture(*sourceMaterial, entry);
+				ReadSurface(*sourceMaterial, entry);
 				materials.push_back(std::move(entry));
 			}
 			if (materials.empty()) {
@@ -228,6 +264,7 @@ namespace AssetConverter {
 					if (sourceMesh->HasNormals()) {
 						CopyVector(vertex.Normal, sourceMesh->mNormals[vertexIndex]);
 					}
+					CopyTangent(vertex.Tangent, *sourceMesh, vertexIndex);
 					if (sourceMesh->HasTextureCoords(0)) {
 						const aiVector3D& texCoord = sourceMesh->mTextureCoords[0][vertexIndex];
 						vertex.TexCoord[0] = texCoord.x;
@@ -339,6 +376,7 @@ namespace AssetConverter {
 				aiProcess_JoinIdenticalVertices |
 				aiProcess_ImproveCacheLocality |
 				aiProcess_LimitBoneWeights |
+				aiProcess_CalcTangentSpace |
 				aiProcess_ConvertToLeftHanded;
 			const aiScene* scene = importer.ReadFile(ToUtf8(sourcePath), importFlags);
 			if (!scene || !scene->mRootNode || scene->mNumMeshes == 0) {
@@ -370,6 +408,7 @@ namespace AssetConverter {
 					entry.Record.Diffuse[3] = 1.0f;
 				}
 				ReadDiffuseTexture(*sourceMaterial, entry);
+				ReadSurface(*sourceMaterial, entry);
 			}
 
 			Bounds bounds;
@@ -391,6 +430,7 @@ namespace AssetConverter {
 					if (sourceMesh->HasNormals()) {
 						CopyVector(vertex.Normal, sourceMesh->mNormals[vertexIndex]);
 					}
+					CopyTangent(vertex.Tangent, *sourceMesh, vertexIndex);
 					if (sourceMesh->HasTextureCoords(0)) {
 						const aiVector3D& texCoord = sourceMesh->mTextureCoords[0][vertexIndex];
 						vertex.TexCoord[0] = texCoord.x;

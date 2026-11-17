@@ -23,6 +23,8 @@ namespace Engine {
 				"ModelVertexと、変換後のファイルの頂点の並びを同じにする");
 			static_assert(offsetof(ModelVertex, TexCoord) == offsetof(AssetBinary::StaticVertexRecord, TexCoord),
 				"ModelVertexと、変換後のファイルの頂点の並びを同じにする");
+			static_assert(offsetof(ModelVertex, Tangent) == offsetof(AssetBinary::StaticVertexRecord, Tangent),
+				"ModelVertexと、変換後のファイルの頂点の並びを同じにする");
 
 			Color ToColor(const float values[4]) noexcept
 			{
@@ -104,6 +106,12 @@ namespace Engine {
 				}
 				if (record.Flags & AssetBinary::MaterialHasShininess) {
 					material.SetShininess(record.Shininess);
+				}
+				if (record.Flags & AssetBinary::MaterialHasMetallic) {
+					material.SetMetallic(record.Metallic);
+				}
+				if (record.Flags & AssetBinary::MaterialHasRoughness) {
+					material.SetRoughness(record.Roughness);
 				}
 
 				// 材質が色の画像を指していて、そのファイルが Textures/ にあれば読み込む。
@@ -282,13 +290,15 @@ namespace Engine {
 
 		const std::vector<D3D11_INPUT_ELEMENT_DESC>& ModelResource::GetInputLayout() noexcept
 		{
-			// オフセットはModelVertexのPosition(12)・Normal(12)・TexCoord(8)に合わせる。
+			// オフセットはModelVertexのPosition(12)・Normal(12)・TexCoord(8)・Tangent(16)に合わせる。
 			static const std::vector<D3D11_INPUT_ELEMENT_DESC> inputElements = {
 				{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
 				{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
 				{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24,
+				  D3D11_INPUT_PER_VERTEX_DATA, 0 },
+				{ "TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32,
 				  D3D11_INPUT_PER_VERTEX_DATA, 0 }
 			};
 			return inputElements;

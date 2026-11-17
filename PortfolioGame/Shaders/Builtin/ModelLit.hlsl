@@ -41,6 +41,8 @@ struct VSInput
     float3 Position : POSITION;
     float3 Normal : NORMAL;
     float2 TexCoord : TEXCOORD0;
+    // xyz: 画像の横（U）が増える向き、w: 縦（V）の向き（法線×接線と同じなら1、逆なら-1）。
+    float4 Tangent : TANGENT;
 };
 
 struct VSOutput
@@ -50,6 +52,8 @@ struct VSOutput
     float3 WorldNormal : TEXCOORD1;
     // 影の判定に使う、ワールドでの位置。
     float3 WorldPosition : TEXCOORD2;
+    // 法線の画像を使うための、ワールドでの接線（wはそのまま）。
+    float4 WorldTangent : TEXCOORD3;
 };
 
 VSOutput VSMain(VSInput input)
@@ -64,6 +68,7 @@ VSOutput VSMain(VSInput input)
     output.TexCoord = input.TexCoord;
     // 部屋の部材は軸に沿った箱なので、XYZで違うScaleでもnormalizeだけで向きが保たれる。
     output.WorldNormal = normalize(mul(float4(input.Normal, 0.0f), WorldMatrix).xyz);
+    output.WorldTangent = float4(normalize(mul(float4(input.Tangent.xyz, 0.0f), WorldMatrix).xyz), input.Tangent.w);
     return output;
 }
 

@@ -49,6 +49,7 @@ struct VSInput
     float3 Position : POSITION;
     float3 Normal : NORMAL;
     float2 TexCoord : TEXCOORD0;
+    float4 Tangent : TANGENT;
     uint4 BoneIndices : BLENDINDICES;
     float4 BoneWeights : BLENDWEIGHT;
 };
@@ -60,6 +61,8 @@ struct VSOutput
     float3 WorldNormal : TEXCOORD1;
     // 影の判定に使う、ワールドでの位置。
     float3 WorldPosition : TEXCOORD2;
+    // 法線の画像を使うための、ワールドでの接線（wはそのまま）。
+    float4 WorldTangent : TEXCOORD3;
 };
 
 VSOutput VSMain(VSInput input)
@@ -71,11 +74,13 @@ VSOutput VSMain(VSInput input)
     float4 localNormal = float4(input.Normal, 0.0f);
     float4 skinnedPosition = float4(0.0f, 0.0f, 0.0f, 0.0f);
     float3 skinnedNormal = float3(0.0f, 0.0f, 0.0f);
+    float3 skinnedTangent = float3(0.0f, 0.0f, 0.0f);
     for (int i = 0; i < 4; ++i)
     {
         matrix bone = BoneMatrices[input.BoneIndices[i]];
         skinnedPosition += mul(localPosition, bone) * input.BoneWeights[i];
         skinnedNormal += mul(localNormal, bone).xyz * input.BoneWeights[i];
+        skinnedTangent += mul(float4(input.Tangent.xyz, 0.0f), bone).xyz * input.BoneWeights[i];
     }
     skinnedPosition.w = 1.0f;
 
@@ -87,6 +92,7 @@ VSOutput VSMain(VSInput input)
     output.TexCoord = input.TexCoord;
     // 骨の行列は回転と一様な拡大だけなので、法線も同じ行列で回して正規化すれば向きが保たれる。
     output.WorldNormal = normalize(mul(float4(skinnedNormal, 0.0f), WorldMatrix).xyz);
+    output.WorldTangent = float4(normalize(mul(float4(skinnedTangent, 0.0f), WorldMatrix).xyz), input.Tangent.w);
     return output;
 }
 
