@@ -79,6 +79,7 @@ namespace Engine {
 			float m_fieldOfViewOverride = 0.0f;	// 一時的な画角（ラジアン）。0なら使わない。
 			float m_nearPlane = 0.1f;									// 近くの描画距離
 			float m_farPlane = 100.0f;									// 遠くの描画距離
+			float m_exposure = 1.0f;									// 露出：HDRの明るさを画面に収める前に掛ける倍率
 			bool m_useTransformRotation = false;						// trueにすると注視点ではなく、Transformの回転からカメラの向きを決める
 		};
 	} // namespace Component

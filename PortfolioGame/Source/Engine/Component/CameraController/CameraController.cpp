@@ -80,6 +80,8 @@ namespace Engine {
 			// GameObjectManagerがCameraを先にDrawすることで、後続モデルが同じ行列を利用する。
 			Renderer::SetViewMatrix(&m_viewMatrix);
 			Renderer::SetProjectionMatrix(&m_projectionMatrix);
+			// 露出は、このカメラで描いた3Dを画面に収める時（Renderer::ResolveScene）に掛かる。
+			Renderer::SetExposure(m_exposure);
 		}
 
 		void CameraController::Uninit()
@@ -142,6 +144,7 @@ namespace Engine {
 				// 正しくない組み合わせ（near >= far など）は、SetPerspectiveが断って今の値を残す。
 				SetPerspective(fieldOfView, nearPlane, farPlane);
 			}
+			visitor.Float("exposure", "露出（明るさの倍率）", m_exposure, { 0.05f, 8.0f, "%.2f" });
 		}
 
 		void CameraController::ResolveTransform()
