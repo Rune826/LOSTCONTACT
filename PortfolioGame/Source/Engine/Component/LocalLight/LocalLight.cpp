@@ -171,7 +171,12 @@ namespace Engine {
 			const float innerAngle = (std::min)(
 				outerAngle * (1.0f - std::clamp(m_spotSoftness, 0.0f, 1.0f)), outerAngle - MinimumSpotBlendAngle);
 			outData.PositionRange = Vector4(position.x, position.y, position.z, m_range);
-			outData.Color = Vector4(m_color.x * intensity, m_color.y * intensity, m_color.z * intensity, 0.0f);
+			// 色はsRGBで決めてあるのでリニアへ直し、明るさ（リニアの倍率）を掛ける。
+			outData.Color = Vector4(
+				Renderer::SrgbToLinear(m_color.x) * intensity,
+				Renderer::SrgbToLinear(m_color.y) * intensity,
+				Renderer::SrgbToLinear(m_color.z) * intensity,
+				0.0f);
 			outData.DirectionCosOuter = Vector4(direction.x, direction.y, direction.z, std::cos(outerAngle));
 			outData.Params = Vector4(std::cos(innerAngle), m_isSpot ? 1.0f : 0.0f, 0.0f, 0.0f);
 			// 影：描いてある時だけ、地図の番号と、描いた時と同じ行列を渡す。

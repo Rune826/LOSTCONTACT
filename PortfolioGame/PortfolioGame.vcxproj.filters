@@ -676,6 +676,9 @@
     <None Include="Shaders\Builtin\ModelSkinned.hlsl">
       <Filter>Assets</Filter>
     </None>
+    <None Include="Shaders\Builtin\ColorSpace.hlsli">
+      <Filter>Assets</Filter>
+    </None>
     <None Include="Shaders\Builtin\ModelLighting.hlsli">
       <Filter>Assets</Filter>
     </None>

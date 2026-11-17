@@ -1,4 +1,6 @@
-// Rendererがb4へ設定する平行光源。C++側のLIGHT構造体と同じ並びで宣言する。
+#include "ColorSpace.hlsli"
+
+// Rendererがb4へ設定する平行光源。光の強さ（Diffuse・Ambient）は、リニアの倍率。C++側のLIGHT構造体と同じ並びで宣言する。
 cbuffer LightBuffer : register(b4)
 {
     bool LightEnable;

@@ -90,14 +90,16 @@ VSOutput VSMain(VSInput input)
 
 float4 PSMain(VSOutput input) : SV_TARGET
 {
-    float4 surfaceColor = MaterialDiffuse;
+    // 材質の色はsRGBで決めてあるのでリニアへ直す。画像はsRGBの形式で読んであり、読む時にGPUがリニアへ直す。
+    float4 surfaceColor = SrgbToLinear(MaterialDiffuse);
     if (MaterialTextureEnable != 0)
     {
         surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
     }
 
     float3 litColor = ApplyLighting(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
+    // HDRの画像へ書くので、明るさは頭打ちにしない（画面に収めるのはトーンマップ）。
     return float4(
-        saturate(litColor + MaterialEmission.rgb),
+        litColor + SrgbToLinear(MaterialEmission.rgb),
         saturate(surfaceColor.a));
 }

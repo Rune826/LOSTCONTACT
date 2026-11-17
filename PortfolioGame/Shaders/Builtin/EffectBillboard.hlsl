@@ -1,3 +1,5 @@
+#include "ColorSpace.hlsli"
+
 // Engine内蔵の粒子描画。Centerはワールド座標、CornerとSizeはビュー空間で適用する。
 cbuffer ViewBuffer : register(b1)
 {
@@ -42,5 +44,6 @@ VSOutput VSMain(VSInput input)
 float4 PSMain(VSOutput input) : SV_TARGET
 {
     // Texture色と粒子ごとの色・Alphaを乗算して、選択中のBlend Stateへ渡す。
-    return DiffuseTexture.Sample(TextureSampler, input.TexCoord) * input.Color;
+    // 粒子の色はsRGBで決めてあるので、HDRの画像へ書く前にリニアへ直す。
+    return DiffuseTexture.Sample(TextureSampler, input.TexCoord) * SrgbToLinear(input.Color);
 }

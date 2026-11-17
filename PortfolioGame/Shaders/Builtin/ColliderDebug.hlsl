@@ -1,3 +1,5 @@
+#include "ColorSpace.hlsli"
+
 // DebugRendererがWorld座標の頂点を作るため、CameraのView・Projectionだけを受け取る。
 cbuffer ViewBuffer : register(b1)
 {
@@ -38,6 +40,6 @@ VSOutput VSMain(VSInput input)
 
 float4 PSMain(VSOutput input) : SV_TARGET
 {
-	// ライトやTextureを使わず、CPU側で指定した確認色をそのまま出力する。
-    return input.Color;
+	// ライトやTextureを使わず、CPU側で指定した確認色を出力する（HDRの画像へ書くので、sRGBの色をリニアへ直す）。
+    return SrgbToLinear(input.Color);
 }

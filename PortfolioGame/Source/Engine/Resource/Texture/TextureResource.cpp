@@ -79,21 +79,35 @@ namespace Engine {
 			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderResourceView;
 
 			// DDSは専用Loader、それ以外の一般画像はWindows Imaging Componentで読み込む。
+			// 画像は色の画像（画面で見た通りのsRGBの値）なので、sRGBの形式で作る。シェーダーが読む時に、GPUがリニアの値へ直す。
+			// 縮小画像（ミップマップ）は、今まで通り読み込み時に作る（contextを渡すと作られる）。
 			const std::wstring extension = ToLower(m_filePath.extension().wstring());
 			HRESULT result = E_FAIL;
 			if (extension == L".dds") {
-				result = DirectX::CreateDDSTextureFromFile(
+				result = DirectX::CreateDDSTextureFromFileEx(
 					device,
 					context,
 					m_filePath.c_str(),
+					0,
+					D3D11_USAGE_DEFAULT,
+					D3D11_BIND_SHADER_RESOURCE,
+					0,
+					0,
+					true,
 					texture.GetAddressOf(),
 					shaderResourceView.GetAddressOf());
 			}
 			else {
-				result = DirectX::CreateWICTextureFromFile(
+				result = DirectX::CreateWICTextureFromFileEx(
 					device,
 					context,
 					m_filePath.c_str(),
+					0,
+					D3D11_USAGE_DEFAULT,
+					D3D11_BIND_SHADER_RESOURCE,
+					0,
+					0,
+					DirectX::WIC_LOADER_FORCE_SRGB,
 					texture.GetAddressOf(),
 					shaderResourceView.GetAddressOf());
 			}
