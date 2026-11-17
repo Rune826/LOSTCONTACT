@@ -402,13 +402,45 @@
 		{ "name": "通気口（大）_003", "kind": "PropVentBig", "values": { "Transform": { "position": [1050.0, 0.0, 300.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },
 		{ "name": "通気口（大）_004", "kind": "PropVentBig", "values": { "Transform": { "position": [1050.0, 0.0, 640.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },
 		{ "name": "通気口（小）_001", "kind": "PropVentSmall", "values": { "Transform": { "position": [450.0, 0.0, 450.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] } } },
-		{ "name": "反射のプローブ_001", "kind": "ReflectionProbe", "values": { "Transform": { "position": [150.0, 90.0, 75.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 180.0] } } },
-		{ "name": "反射のプローブ_002", "kind": "ReflectionProbe", "values": { "Transform": { "position": [825.0, 90.0, 75.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [480.0, 130.0, 180.0] } } },
-		{ "name": "反射のプローブ_003", "kind": "ReflectionProbe", "values": { "Transform": { "position": [600.0, 90.0, 300.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [705.0, 130.0, 105.0] } } },
-		{ "name": "反射のプローブ_004", "kind": "ReflectionProbe", "values": { "Transform": { "position": [150.0, 90.0, 675.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 330.0] } } },
-		{ "name": "反射のプローブ_005", "kind": "ReflectionProbe", "values": { "Transform": { "position": [450.0, 90.0, 675.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [105.0, 130.0, 330.0] } } },
-		{ "name": "反射のプローブ_006", "kind": "ReflectionProbe", "values": { "Transform": { "position": [675.0, 90.0, 675.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [180.0, 130.0, 330.0] } } },
-		{ "name": "反射のプローブ_007", "kind": "ReflectionProbe", "values": { "Transform": { "position": [1050.0, 90.0, 450.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 105.0] } } },
-		{ "name": "反射のプローブ_008", "kind": "ReflectionProbe", "values": { "Transform": { "position": [1050.0, 90.0, 750.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 255.0] } } }
+		{
+			"name": "反射のプローブ_001",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [150.0, 90.0, 75.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 180.0] } }
+		},
+		{
+			"name": "反射のプローブ_002",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [825.0, 90.0, 75.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [480.0, 130.0, 180.0] } }
+		},
+		{
+			"name": "反射のプローブ_003",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [600.0, 90.0, 300.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [705.0, 130.0, 105.0] } }
+		},
+		{
+			"name": "反射のプローブ_004",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [150.0, 90.0, 675.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 330.0] } }
+		},
+		{
+			"name": "反射のプローブ_005",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [450.0, 90.0, 675.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [105.0, 130.0, 330.0] } }
+		},
+		{
+			"name": "反射のプローブ_006",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [675.0, 90.0, 675.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [180.0, 130.0, 330.0] } }
+		},
+		{
+			"name": "反射のプローブ_007",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [1050.0, 90.0, 450.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 105.0] } }
+		},
+		{
+			"name": "反射のプローブ_008",
+			"kind": "ReflectionProbe",
+			"values": { "Transform": { "position": [1050.0, 90.0, 750.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] }, "ReflectionProbe": { "extents": [255.0, 130.0, 255.0] } }
+		}
 	]
 }
