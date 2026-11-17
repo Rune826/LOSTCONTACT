@@ -1,0 +1,99 @@
+﻿#include "ReflectionProbe.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../Transform/Transform.h"
+#include "../../Editor/Gizmos.h"
+#include "../../Editor/PropertyVisitor.h"
+#include "../../GameObject/GameObject.h"
+
+namespace Engine {
+	namespace Component {
+		namespace {
+			// ギズモの色（撮る位置の印と、効く箱）。
+			constexpr ImU32 GizmoColor = IM_COL32(120, 220, 255, 200);
+		}
+
+		void ReflectionProbe::Init()
+		{
+			m_transform = m_owner ? m_owner->GetComponent<Transform>() : nullptr;
+			// 配列の番号を1つ借りる（空きが無ければ、このプローブは使われない）。
+			m_slot = ReflectionProbeRenderer::AcquireSlot();
+			m_isCaptured = false;
+		}
+
+		void ReflectionProbe::Uninit()
+		{
+			ReflectionProbeRenderer::ReleaseSlot(m_slot);
+			m_slot = -1;
+			m_isCaptured = false;
+			m_transform = nullptr;
+		}
+
+		Vector3 ReflectionProbe::GetPosition() const noexcept
+		{
+			return m_transform ? m_transform->GetPosition() : Vector3::Zero;
+		}
+
+		bool ReflectionProbe::NeedsCapture(std::uint64_t environmentKey) const noexcept
+		{
+			if (m_slot < 0 || !IsActive()) {
+				return false;
+			}
+			return !m_isCaptured || m_capturedKey != environmentKey || m_capturedPosition != GetPosition();
+		}
+
+		void ReflectionProbe::MarkCaptured(std::uint64_t environmentKey) noexcept
+		{
+			m_isCaptured = true;
+			m_capturedKey = environmentKey;
+			m_capturedPosition = GetPosition();
+		}
+
+		bool ReflectionProbe::BuildProbeData(ReflectionProbeRenderer::ProbeData& outData) const noexcept
+		{
+			if (m_slot < 0 || !m_isCaptured || !IsActive() || !(m_intensity > 0.0f)) {
+				return false;
+			}
+			const Vector3 position = GetPosition();
+			const Vector3 extents(
+				(std::max)(std::abs(m_extents.x), 1.0f), (std::max)(std::abs(m_extents.y), 1.0f), (std::max)(std::abs(m_extents.z), 1.0f));
+			outData.CenterIntensity = Vector4(position.x, position.y, position.z, m_intensity);
+			outData.ExtentsBlend = Vector4(extents.x, extents.y, extents.z, (std::max)(m_blendDistance, 1.0f));
+			outData.Params = Vector4(static_cast<float>(m_slot), 0.0f, 0.0f, 0.0f);
+			return true;
+		}
+
+		void ReflectionProbe::OnDrawGizmos()
+		{
+			const Vector3 center = GetPosition();
+			Editor::Gizmos::Marker(center, GizmoColor);
+			// 箱の 8 つの角（番号の下位 3 ビットが、x・y・z それぞれの − / ＋）を、12 本の辺でつなぐ。
+			Vector3 corners[8];
+			for (int index = 0; index < 8; ++index) {
+				corners[index] = center + Vector3(
+					(index & 1) ? m_extents.x : -m_extents.x,
+					(index & 2) ? m_extents.y : -m_extents.y,
+					(index & 4) ? m_extents.z : -m_extents.z);
+			}
+			for (int index = 0; index < 8; ++index) {
+				for (int bit = 1; bit < 8; bit <<= 1) {
+					if (!(index & bit)) {
+						Editor::Gizmos::Line(corners[index], corners[index | bit], GizmoColor);
+					}
+				}
+			}
+		}
+
+		void ReflectionProbe::Reflect(Editor::PropertyVisitor& visitor)
+		{
+			visitor.SetScope(Editor::PropertyScope::Kind);
+			visitor.Float("intensity", "明るさの倍率", m_intensity, { 0.0f, 4.0f, "%.2f" });
+			visitor.Float("blendDistance", "箱の縁で混ぜる幅", m_blendDistance, { 1.0f, 300.0f, "%.0f" });
+
+			visitor.SetScope(Editor::PropertyScope::Instance);
+			visitor.Vec3("extents", "効く箱の大きさ（半分）", m_extents);
+		}
+	} // namespace Component
+} // namespace Engine

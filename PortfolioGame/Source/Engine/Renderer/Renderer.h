@@ -481,6 +481,9 @@ namespace Engine {
         static void ApplyGraphicsSettings();
         // シャドウマップへ描いている途中か。影を落とさせたくない物（当たり判定の線など）は、Drawでこれを見て描かない。
         static bool IsShadowPass() noexcept { return m_IsShadowPass; }
+        // 反射のプローブ（ReflectionProbeRenderer）を撮っている途中か。映り込みに入れたくない物（当たり判定の線など）は、これを見て描かない。
+        static bool IsProbeCapture() noexcept { return m_IsProbeCapture; }
+        static void SetProbeCapture(bool capturing) noexcept { m_IsProbeCapture = capturing; }
         // 影の有無と濃さ（0〜1。1で、影の中は環境光だけになる）。
         static void SetShadowSettings(bool enabled, float strength) noexcept;
         static bool IsShadowEnabled() noexcept { return m_IsShadowEnabled; }
@@ -530,6 +533,7 @@ namespace Engine {
         // 影のシェーダー用の値（b6）を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
         static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
         static bool m_IsShadowPass;
+        static bool m_IsProbeCapture;
         static bool m_IsVSyncEnabled;
         static bool m_WaitsInPresent;
         // 同じ設定の繰り返しを省くための覚え（最後に設定したシェーダー・t0の画像・材質）。

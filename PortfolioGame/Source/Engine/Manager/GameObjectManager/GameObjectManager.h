@@ -22,6 +22,8 @@ namespace Engine {
 			void Update(float deltaTime);
 			void LateUpdate(float deltaTime);
 			void Draw();
+			// filterがtrueを返す物だけを、Draw と同じ順（不透明 → 半透明）で描く（反射のプローブを撮る時に、動かない物だけを描く）。
+			void Draw(const std::function<bool(GameObject&)>& filter);
 			// 影を落とす物だけを描く（不透明の描画だけ。半透明の物・粒子は影を落とさない）。
 			// Renderer::BeginShadowPass と EndShadowPass の間で呼ぶ。
 			void DrawShadowCasters();

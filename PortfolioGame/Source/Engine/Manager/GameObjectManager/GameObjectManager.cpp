@@ -26,12 +26,17 @@ namespace Engine {
 
 		void GameObjectManager::Draw()
 		{
+			Draw(nullptr);
+		}
+
+		void GameObjectManager::Draw(const std::function<bool(GameObject&)>& filter)
+		{
 			// Object単位ではなくScene全体をPass分けし、半透明物が不透明物より先に描かれないようにする。
 			// 既存のテクスチャ透過を保ちながら、まず深度を書き込む不透明物を描画する。
 			Renderer::SetBlendState(BS_ALPHABLEND);
 			Renderer::SetDepthMode(DepthMode::ReadWrite);
 			for (const auto& obj : m_gameObjects) {
-				if (obj) {
+				if (obj && (!filter || filter(*obj))) {
 					obj->Draw(Component::RenderPass::Opaque);
 				}
 			}
@@ -39,7 +44,7 @@ namespace Engine {
 			// 半透明物は不透明物のあとに描き、奥の深度を読みつつ深度自体は上書きしない。
 			Renderer::SetDepthMode(DepthMode::ReadOnly);
 			for (const auto& obj : m_gameObjects) {
-				if (obj) {
+				if (obj && (!filter || filter(*obj))) {
 					obj->Draw(Component::RenderPass::Transparent);
 				}
 			}

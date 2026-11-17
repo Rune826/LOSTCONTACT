@@ -20,6 +20,7 @@ extern "C" {
 }
 #include "renderer.h"
 #include "GraphicsSettings.h"
+#include "ReflectionProbeRenderer.h"
 #include "../Utility/FrameProfiler.h"
 #include "../Utility/Debug.h"
 #include "../Application/Application.h"
@@ -104,6 +105,7 @@ namespace Engine {
     Matrix4x4 Renderer::m_OverrideProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_HasCameraOverride = false;
     bool Renderer::m_IsShadowPass = false;
+    bool Renderer::m_IsProbeCapture = false;
     bool Renderer::m_IsVSyncEnabled = true;
     bool Renderer::m_WaitsInPresent = true;
     const void* Renderer::m_BoundShader = nullptr;
@@ -621,6 +623,8 @@ namespace Engine {
         UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
         // 明かりも、集めて渡されるまで「無し」。
         SetLocalLights(nullptr, 0);
+        // 反射のプローブ（IBL）。作れなくても、上下2色の環境光で描けるので、起動は続ける。
+        ReflectionProbeRenderer::Init();
         return true;
     }
 
@@ -634,6 +638,7 @@ namespace Engine {
     void Renderer::Dispose()
     {
 		// Resource ManagerとComponentがGPU参照を手放した後に、Renderer所有分を逆順で解放する。
+        ReflectionProbeRenderer::Dispose();
         for (auto& bs : m_BlendState) {
             bs.Reset();
         }

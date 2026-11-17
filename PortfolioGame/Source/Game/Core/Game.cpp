@@ -13,11 +13,13 @@
 #include "../../Engine/Component/Collider/Collider.h"
 #include "../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
+#include "../../Engine/Component/ReflectionProbe/ReflectionProbe.h"
 #include "../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Renderer/GraphicsSettings.h"
+#include "../../Engine/Renderer/ReflectionProbeRenderer.h"
 #include "../../Engine/Renderer/Renderer.h"
 #include "../../Engine/Resource/Model/ModelResource.h"
 #include "../../Engine/Utility/Debug.h"
@@ -131,6 +133,7 @@ namespace {
 	// 動くたびに全部の影を焼き直すことになる）。
 	struct RenderLists {
 		std::vector<Engine::Component::LocalLight*> Lights;
+		std::vector<Engine::Component::ReflectionProbe*> Probes;
 		std::vector<GameObject*> StaticObjects;
 		std::vector<GameObject*> MovingObjects;
 	};
@@ -143,6 +146,7 @@ namespace {
 	void GatherRenderLists()
 	{
 		s_renderLists.Lights.clear();
+		s_renderLists.Probes.clear();
 		s_renderLists.StaticObjects.clear();
 		s_renderLists.MovingObjects.clear();
 		for (GameObject* object : GameObjectManager::Instance().GetGameObjects()) {
@@ -151,6 +155,9 @@ namespace {
 			}
 			if (auto* light = object->GetComponent<Engine::Component::LocalLight>()) {
 				s_renderLists.Lights.push_back(light);
+			}
+			if (auto* probe = object->GetComponent<Engine::Component::ReflectionProbe>()) {
+				s_renderLists.Probes.push_back(probe);
 			}
 			const auto* collider = object->GetComponent<Engine::Component::Collider>();
 			if ((collider && collider->IsActive() && !collider->IsStatic()) ||
@@ -345,6 +352,74 @@ namespace {
 		}
 		Renderer::SetLocalLights(selected.empty() ? nullptr : selected.data(), static_cast<uint32_t>(selected.size()));
 	}
+
+	// 値の並びをまぜる（FNV-1a 64ビット）。
+	std::uint64_t MixHash(std::uint64_t hash, const void* data, std::size_t size) noexcept
+	{
+		const auto* bytes = static_cast<const unsigned char*>(data);
+		for (std::size_t index = 0; index < size; ++index) {
+			hash ^= bytes[index];
+			hash *= 1099511628211ull;
+		}
+		return hash;
+	}
+
+	// 反射のプローブ（IBL）。周りの景色（動かない物）を撮り、シェーダーへ渡す。
+	// 撮るのは、動かない物の配置・明かり（平行光源と照明の値）・画像の世代が変わった時と、プローブを動かした時だけ。
+	// 撮る重さを1フレームに集めないよう、撮り直しが要るプローブは1フレームに1つだけ撮る（ステージを読み込んだ直後は、数フレームで揃う）。
+	// 撮る時は、照明の影と平行光源の影がもう描いてあるので、ふつうの光の計算で描ける（UpdateLocalLightsの後に呼ぶ）。
+	void UpdateReflectionProbes()
+	{
+		using Engine::Component::ReflectionProbe;
+		ReflectionProbeRenderer::ApplyGraphicsSettings();
+		if (!ReflectionProbeRenderer::IsAvailable() || s_renderLists.Probes.empty()) {
+			ReflectionProbeRenderer::SetProbes(nullptr, 0);
+			return;
+		}
+		// 撮った景色が古くなったかを見分ける値。
+		std::uint64_t environmentKey = 1469598103934665603ull;
+		const std::uint32_t sceneVersion = Renderer::GetStaticSceneVersion();
+		const std::uint32_t generation = ReflectionProbeRenderer::GetGeneration();
+		environmentKey = MixHash(environmentKey, &sceneVersion, sizeof(sceneVersion));
+		environmentKey = MixHash(environmentKey, &generation, sizeof(generation));
+		const LIGHT light = Renderer::GetLight();
+		environmentKey = MixHash(environmentKey, &light, sizeof(light));
+		for (const Engine::Component::LocalLight* localLight : s_renderLists.Lights) {
+			LocalLightData data;
+			if (localLight->BuildLightData(data)) {
+				// 色・位置・向き・範囲だけ（影の地図の番号や行列は、撮った景色に関係しない）。
+				environmentKey = MixHash(environmentKey, &data.PositionRange, sizeof(Vector4) * 4);
+			}
+		}
+
+		for (ReflectionProbe* probe : s_renderLists.Probes) {
+			if (!probe->NeedsCapture(environmentKey)) {
+				continue;
+			}
+			const Vector3 position = probe->GetPosition();
+			for (uint32_t face = 0; face < 6; ++face) {
+				if (ReflectionProbeRenderer::BeginCaptureFace(face, position)) {
+					GameObjectManager::Instance().Draw([](GameObject& object) {
+						return IsInList(s_renderLists.StaticObjects, object);
+					});
+					ReflectionProbeRenderer::EndCaptureFace();
+				}
+			}
+			ReflectionProbeRenderer::FinishCapture(probe->GetSlot());
+			probe->MarkCaptured(environmentKey);
+			break;
+		}
+
+		static std::vector<ReflectionProbeRenderer::ProbeData> probes;
+		probes.clear();
+		for (const ReflectionProbe* probe : s_renderLists.Probes) {
+			ReflectionProbeRenderer::ProbeData data;
+			if (probe->BuildProbeData(data)) {
+				probes.push_back(data);
+			}
+		}
+		ReflectionProbeRenderer::SetProbes(probes.empty() ? nullptr : probes.data(), static_cast<uint32_t>(probes.size()));
+	}
 }
 
 namespace Game {
@@ -535,6 +610,8 @@ namespace Game {
 				UpdateDirectionalShadow();
 				// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
 				UpdateLocalLights();
+				// 反射のプローブ：古くなった物を撮り直してから、まとめてシェーダーへ渡す。
+				UpdateReflectionProbes();
 			}
 			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Shadow);
 			// レンダリング前処理

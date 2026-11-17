@@ -62,8 +62,8 @@ namespace Engine {
 
 		void DebugRenderer::Draw()
 		{
-			// 当たり判定の線は、影を落とさない。
-			if (Renderer::IsShadowPass()) {
+			// 当たり判定の線は、影を落とさない。反射のプローブにも映さない。
+			if (Renderer::IsShadowPass() || Renderer::IsProbeCapture()) {
 				return;
 			}
 			// 非アクティブなColliderや、初期化に失敗したComponentは描画しない。

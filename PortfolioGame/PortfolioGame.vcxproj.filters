@@ -156,6 +156,12 @@
     <ClCompile Include="Source\Engine\Renderer\GraphicsSettings.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Renderer\ReflectionProbeRenderer.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Component\ReflectionProbe\ReflectionProbe.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Editor\SceneEditor.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -483,6 +489,12 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Renderer\GraphicsSettings.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Renderer\ReflectionProbeRenderer.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Component\ReflectionProbe\ReflectionProbe.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Editor\SceneEditor.h">
