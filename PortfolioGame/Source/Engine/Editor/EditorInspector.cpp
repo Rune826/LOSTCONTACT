@@ -14,6 +14,7 @@
 #include "../Component/CameraController/CameraController.h"
 #include "../Component/DirectionalLight/DirectionalLight.h"
 #include "../GameObject/GameObject.h"
+#include "../../Library/ImGuizmo/ImGuizmo.h"
 
 namespace Engine {
 	namespace Editor {
@@ -361,6 +362,18 @@ namespace Engine {
 			};
 		}
 
+		bool SceneEditor::UpdatePlayDriftNotice(GameObject& selected)
+		{
+			// 選んだ物が変わった時と、編集していない時だけ比べ直す。値をドラッグしている間（部品が使われている）と、
+			// 手を離してから保存データへ写すまで（m_hasPendingEdit）は、保存データの値が古いので、触り始める前の答えのまま。
+			const bool isEditing = m_hasPendingEdit || ImGui::IsAnyItemActive() || ImGuizmo::IsUsing();
+			if (!isEditing || m_playDriftNoticeName != selected.GetName()) {
+				m_isPlayDriftNoticeShown = m_host->HasPlayDrift(selected);
+				m_playDriftNoticeName = selected.GetName();
+			}
+			return m_isPlayDriftNoticeShown;
+		}
+
 		void SceneEditor::DrawInspector(GameObject* selected)
 		{
 			if (!m_showInspector) {
@@ -418,7 +431,7 @@ namespace Engine {
 					"位置と向きは、止めている間だけその場で動かせます（保存されません）。");
 				ImGui::PopTextWrapPos();
 			}
-			else if (m_host->HasPlayDrift(*selected)) {
+			else if (UpdatePlayDriftNotice(*selected)) {
 				ImGui::PushTextWrapPos(0.0f);
 				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning),
 					"プレイ中に動いた物です。動いた値（位置など）の変更はこの場だけで、最初の配置には入りません。"

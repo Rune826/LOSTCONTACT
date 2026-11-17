@@ -209,6 +209,8 @@ namespace Engine {
 
 			// --- インスペクター（EditorInspector.cpp） ---
 			void DrawInspector(GameObject* selected);
+			// 「プレイ中に動いた物です」の注意書きを出すか。編集の途中は比べ直さず、前の答えを返す（→ m_isPlayDriftNoticeShown）。
+			bool UpdatePlayDriftNotice(GameObject& selected);
 
 			ISceneEditorHost* m_host = nullptr;	// 今のScene。所有権は持たない。
 			bool m_isOpen = false;			// エディタを出しているか
@@ -262,6 +264,11 @@ namespace Engine {
 			Json m_snapshot;					// 今のフレームの、変える前の値
 			bool m_hasPendingEdit = false;
 			EditRecord m_pendingEdit;
+			// インスペクターの「プレイ中に動いた物です」の注意書きを出すかと、その物の名前。
+			// 編集の途中（値をドラッグしている間・確定する前）は、保存データの値がまだ古く、比べると「動いた」と取り違えるので、
+			// 触り始める前の答えのまま出す（出し入れで表がずれ、ドラッグ中のスライダーがマウスの下から逃げないように）。
+			bool m_isPlayDriftNoticeShown = false;
+			std::string m_playDriftNoticeName;
 
 			// コンソール。
 			bool m_consoleShowInfo = true;
