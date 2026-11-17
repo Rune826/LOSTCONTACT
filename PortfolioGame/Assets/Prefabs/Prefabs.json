@@ -6,7 +6,7 @@
 				"fieldOfView": 60.0,
 				"nearPlane": 0.1,
 				"farPlane": 2000.0,
-				"exposure": 1.3,
+				"exposure": 1.5,
 				"followOffset": [0.0, 110.0, -80.0],
 				"lookAtOffset": [0.0, 70.0, 0.0],
 				"mouseSensitivity": 0.1,
@@ -85,7 +85,7 @@
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0] },
 			"HidingSpot": { "frontDistance": 40.0, "useDistance": 60.0 }
 		},
-		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.22, "diffuse": 0.15, "shadow": true, "shadowStrength": 1.0 } },
+		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.16, "diffuse": 0.15, "shadow": true, "shadowStrength": 1.0 } },
 		"Enemy": {
 			"EnemyVision": {
 				"viewDistance": 600.0,
@@ -156,7 +156,7 @@
 		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } },
 		"Lamp": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 0.45, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3, "shadow": true }
+			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 3.0, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3, "shadow": true }
 		},
 		"PropBarrel": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
 		"PropComputer": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
