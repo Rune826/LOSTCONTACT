@@ -214,7 +214,8 @@ namespace Engine {
 		{
 			visitor.SetScope(Editor::PropertyScope::Kind);
 			visitor.ColorValue("color", "色", m_color);
-			visitor.Float("intensity", "明るさ", m_intensity, { 0.0f, 5.0f, "%.2f" });
+			// 明るさは、光の計算をリニアにしてHDRの画像へ描くようになってから、頭打ちにならないので大きい値も使える。
+			visitor.Float("intensity", "明るさ（全部の照明）", m_intensity, { 0.0f, 20.0f, "%.2f" });
 			visitor.Float("range", "届く距離", m_range, { 50.0f, 1500.0f, "%.0f" });
 			visitor.Bool("spot", "スポットライト", m_isSpot);
 			visitor.Angle("spotAngle", "スポットの広がり", m_spotAngle, 5.0f, 80.0f);
@@ -222,7 +223,8 @@ namespace Engine {
 			visitor.Bool("shadow", "影を落とす", m_castsShadow);
 
 			visitor.SetScope(Editor::PropertyScope::Instance);
-			visitor.Float("brightness", "明るさの倍率（この1つ）", m_brightness, { 0.0f, 3.0f, "%.2f" });
+			// この照明だけの明るさ。種類ごとの明るさに掛ける倍率（1で同じ、0で消える）。マップに1つずつ保存する。
+			visitor.Float("brightness", "明るさの倍率（この照明だけ）", m_brightness, { 0.0f, 10.0f, "%.2f" });
 		}
 	} // namespace Component
 } // namespace Engine
