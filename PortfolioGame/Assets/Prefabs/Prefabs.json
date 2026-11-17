@@ -76,13 +76,13 @@
 		},
 		"Pillar": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
 		"Goal": {
-			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0] },
-			"ModelRenderer#1": { "opacity": 0.35, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0] }
+			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.3 },
+			"ModelRenderer#1": { "opacity": 0.35, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.2 }
 		},
 		"Crate": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
 		"Locker": {
-			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.2, 0.28, 0.22, 1.0] },
-			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0] },
+			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.2, 0.28, 0.22, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.45 },
+			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.35 },
 			"HidingSpot": { "frontDistance": 40.0, "useDistance": 60.0 }
 		},
 		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.16, "diffuse": 0.15, "shadow": true, "shadowStrength": 1.0 } },
