@@ -6,6 +6,7 @@
 
 #include "../Component.h"
 #include "../../Utility/CommonTypes.h"
+#include "../../Resource/Material/MaterialResource.h"
 
 namespace Engine {
 	namespace Resource {
@@ -87,6 +88,20 @@ namespace Engine {
 				return m_diffuseColorOverride;
 			}
 
+			// このModelRendererだけ、全メッシュの金属（0〜1）と粗さ（0〜1）を指定の値へ置き換える。
+			// 材質の情報を持たないモデル（立方体を伸ばした隠れ場所・目標地点など）に、表面の性質を与えるのに使う。
+			void SetSurfaceOverride(float metallic, float roughness) noexcept {
+				m_metallicOverride = metallic;
+				m_roughnessOverride = roughness;
+				m_hasSurfaceOverride = true;
+			}
+			void ClearSurfaceOverride() noexcept {
+				m_hasSurfaceOverride = false;
+			}
+			bool HasSurfaceOverride() const noexcept {
+				return m_hasSurfaceOverride;
+			}
+
 			// 任意のシェーダーへ渡す個体ごとの演出パラメータ。
 			// 標準ModelLitは値を使わず、専用シェーダーだけが解釈する。
 			void SetEffectParameters(const Vector4& parameters) noexcept {
@@ -145,6 +160,9 @@ namespace Engine {
 			float m_opacity = 1.0f;
 			Color m_diffuseColorOverride = Color(1.0f, 1.0f, 1.0f, 1.0f);
 			bool m_hasDiffuseColorOverride = false;
+			float m_metallicOverride = Resource::MaterialData::DefaultMetallic;
+			float m_roughnessOverride = Resource::MaterialData::DefaultRoughness;
+			bool m_hasSurfaceOverride = false;
 			Vector4 m_effectParameters = Vector4::Zero;
 			Vector2 m_effectHeightBounds = Vector2::Zero;
 			std::string m_lastError;

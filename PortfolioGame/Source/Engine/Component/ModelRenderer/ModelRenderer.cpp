@@ -186,6 +186,11 @@ namespace Engine {
 					material.Diffuse.y = m_diffuseColorOverride.y;
 					material.Diffuse.z = m_diffuseColorOverride.z;
 				}
+				// 個体の金属・粗さが指定されていれば、置き換える。
+				if (m_hasSurfaceOverride) {
+					material.Surface.x = std::clamp(m_metallicOverride, 0.0f, 1.0f);
+					material.Surface.y = std::clamp(m_roughnessOverride, 0.0f, 1.0f);
+				}
 				// 共有MaterialResourceは書き換えず、この描画だけ透明度を反映する。
 				material.Diffuse.w = std::clamp(
 					material.Diffuse.w * m_opacity,
@@ -214,6 +219,9 @@ namespace Engine {
 			m_opacity = 1.0f;
 			m_diffuseColorOverride = Color(1.0f, 1.0f, 1.0f, 1.0f);
 			m_hasDiffuseColorOverride = false;
+			m_metallicOverride = Resource::MaterialData::DefaultMetallic;
+			m_roughnessOverride = Resource::MaterialData::DefaultRoughness;
+			m_hasSurfaceOverride = false;
 			m_effectParameters = Vector4::Zero;
 			m_effectHeightBounds = Vector2::Zero;
 			m_lastError.clear();
@@ -341,6 +349,9 @@ namespace Engine {
 			}
 			visitor.Bool("hasDiffuseColorOverride", "色を置き換える", m_hasDiffuseColorOverride);
 			visitor.ColorValue("diffuseColorOverride", "置き換える色", m_diffuseColorOverride);
+			visitor.Bool("hasSurfaceOverride", "金属・粗さを置き換える", m_hasSurfaceOverride);
+			visitor.Float("metallic", "金属（0で非金属、1で金属）", m_metallicOverride, { 0.0f, 1.0f, "%.2f" });
+			visitor.Float("roughness", "粗さ（0で鏡、1でざらざら）", m_roughnessOverride, { 0.0f, 1.0f, "%.2f" });
 		}
 
 		bool ModelRenderer::SetShaderOverride(
