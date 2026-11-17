@@ -36,6 +36,10 @@ namespace Engine {
 		// --- 照明 ---
 		int MaxLocalLights = 32;					// 1フレームに計算する明かりの数の上限（1〜32）
 
+		// --- 色 ---
+		bool HdrCompactFormat = false;				// 3Dを描く途中の画像を、32ビットの形式（R11G11B10）にする（切なら64ビットのR16G16B16A16）。
+													// 読み書きの量が半分になる代わりに、暗い所のなだらかな変化が粗くなる
+
 		bool operator==(const GraphicsSettingsData&) const = default;
 	};
 

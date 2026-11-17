@@ -72,6 +72,7 @@ namespace Engine {
 			data.MinScreenPixels = 12.0f;
 			data.ThinObjectsCastShadow = false;
 			data.MaxLocalLights = 16;
+			data.HdrCompactFormat = true;
 			break;
 		case GraphicsQuality::Standard:
 			// 目に付く所は「高」と同じ。ほとんど視界に入らない所だけ省く。
@@ -217,6 +218,7 @@ namespace Engine {
 			readFloat("minScreenPixels", data.MinScreenPixels);
 			readBool("thinObjectsCastShadow", data.ThinObjectsCastShadow);
 			readInt("maxLocalLights", data.MaxLocalLights);
+			readBool("hdrCompactFormat", data.HdrCompactFormat);
 		}
 		Set(data);
 		return true;
@@ -236,6 +238,7 @@ namespace Engine {
 		values["minScreenPixels"] = m_data.MinScreenPixels;
 		values["thinObjectsCastShadow"] = m_data.ThinObjectsCastShadow;
 		values["maxLocalLights"] = m_data.MaxLocalLights;
+		values["hdrCompactFormat"] = m_data.HdrCompactFormat;
 		nlohmann::ordered_json root;
 		root["version"] = 1;
 		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
@@ -255,17 +258,18 @@ namespace Engine {
 
 	std::string GraphicsSettings::Describe() const
 	{
-		char buffer[512];
+		char buffer[640];
 		std::snprintf(buffer, sizeof(buffer),
 			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
-			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d",
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s",
 			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
 			static_cast<double>(m_data.ShadowFilterFadeDistance),
 			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
 			static_cast<double>(m_data.MovingShadowDistance),
 			m_data.MovingShadowOnlyOnScreen ? "画面に映る物だけ" : "全部",
 			static_cast<double>(m_data.MinScreenPixels),
-			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights);
+			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights,
+			m_data.HdrCompactFormat ? "R11G11B10" : "R16G16B16A16");
 		return buffer;
 	}
 } // namespace Engine

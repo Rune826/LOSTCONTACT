@@ -898,6 +898,10 @@ namespace Engine {
 
 			ImGui::SeparatorText("照明");
 			isChanged |= ImGui::SliderInt("計算する明かりの上限", &data.MaxLocalLights, 1, 32);
+
+			ImGui::SeparatorText("色");
+			isChanged |= ImGui::Checkbox("描く途中の画像を32ビットにする", &data.HdrCompactFormat);
+			ImGui::SetItemTooltip("3Dを描く途中の、明るさを頭打ちにしない画像の形式。入ならR11G11B10（読み書きが半分）、切ならR16G16B16A16。");
 			ImGui::PopItemWidth();
 
 			if (isChanged) {

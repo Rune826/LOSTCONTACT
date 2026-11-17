@@ -698,7 +698,8 @@ namespace Engine {
 
     DXGI_FORMAT Renderer::GetSceneColorFormat() noexcept
     {
-        return DXGI_FORMAT_R16G16B16A16_FLOAT;
+        // 描画設定で選ぶ。変わったら、次に描き始める時（BeginSceneColor）に作り直される。
+        return GraphicsSettings::Instance().Get().HdrCompactFormat ? DXGI_FORMAT_R11G11B10_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
     }
 
     bool Renderer::CreateToneMapResources()
