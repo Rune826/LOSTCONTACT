@@ -73,7 +73,8 @@ namespace Engine {
         BOOL Dummy[3] = {};    ///< パディング用（ダミー）
         Vector4 Direction;     ///< 光の方向
         Color Diffuse;         ///< 拡散光の色
-        Color Ambient;         ///< 環境光の色
+        Color Ambient;         ///< 環境光の色（上から来る分。リニアの値）
+        Color AmbientGround;   ///< 環境光の色（下から来る分。リニアの値）。面の向きと反射の向きで、上の色と混ぜる
     };
 
 	// 場所ごとの明かり（点光源・スポットライト）1つぶん。HLSLのLocalLightBuffer(b7)の要素と同じ並び。

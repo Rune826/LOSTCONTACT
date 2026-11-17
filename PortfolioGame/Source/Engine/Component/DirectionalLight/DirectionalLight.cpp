@@ -53,6 +53,8 @@ namespace Engine {
 			changed |= visitor.Angle("azimuth", "光源の方位", m_azimuth, 0.0f, 360.0f);
 			changed |= visitor.Angle("elevation", "光源の高さ", m_elevation, 5.0f, 90.0f);
 			changed |= visitor.Float("ambient", "環境光", m_ambient, { 0.0f, 1.0f, "%.2f" });
+			changed |= visitor.ColorValue("ambientSkyColor", "環境光の上からの色", m_ambientSkyColor);
+			changed |= visitor.ColorValue("ambientGroundColor", "環境光の下からの色", m_ambientGroundColor);
 			changed |= visitor.Float("diffuse", "拡散光", m_diffuse, { 0.0f, 2.0f, "%.2f" });
 			changed |= visitor.Bool("shadow", "影を落とす", m_hasShadow);
 			changed |= visitor.Float("shadowStrength", "影の濃さ", m_shadowStrength, { 0.0f, 1.0f, "%.2f" });
@@ -74,7 +76,16 @@ namespace Engine {
 				-std::sin(m_elevation),
 				-horizontal * std::cos(m_azimuth),
 				0.0f);
-			light.Ambient = Color(m_ambient, m_ambient, m_ambient, 1.0f);
+			// 色はsRGBで決めてあるのでリニアへ直し、明るさ（リニアの倍率）を掛ける。
+			const auto toAmbient = [this](const Color& color) {
+				return Color(
+					Renderer::SrgbToLinear(color.x) * m_ambient,
+					Renderer::SrgbToLinear(color.y) * m_ambient,
+					Renderer::SrgbToLinear(color.z) * m_ambient,
+					1.0f);
+			};
+			light.Ambient = toAmbient(m_ambientSkyColor);
+			light.AmbientGround = toAmbient(m_ambientGroundColor);
 			light.Diffuse = Color(m_diffuse, m_diffuse, m_diffuse, 1.0f);
 			Renderer::SetLight(light);
 			Renderer::SetShadowSettings(m_hasShadow, m_shadowStrength);

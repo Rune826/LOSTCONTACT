@@ -27,6 +27,10 @@ namespace Engine {
 			float m_azimuth = 0.0f;		// 光源のある方位（+Zを0、+Xへ回すと正。ラジアン）
 			float m_elevation = 0.0f;	// 光源の高さ（水平を0、真上を90度。ラジアン）
 			float m_ambient = 0.0f;		// 環境光の明るさ（光の当たらない面の明るさ）
+			// 環境光の色（sRGB）。上から来る分（空・天井の照り返し）と、下から来る分（床の照り返し）。明るさを掛けて使う。
+			// 上を向いた面は上の色、下を向いた面は下の色になる。周りを映す反射（金属）は、映る向きの色になる。
+			Color m_ambientSkyColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
+			Color m_ambientGroundColor = Color(1.0f, 1.0f, 1.0f, 1.0f);
 			float m_diffuse = 0.0f;		// 拡散光の明るさ（光に正対する面へ足される明るさ）
 			// 影（シャドウマップ）。Initの時点でRendererが持っていた設定を覚え、Uninitで戻す。
 			bool m_originalShadowEnabled = true;

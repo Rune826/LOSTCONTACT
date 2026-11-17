@@ -547,6 +547,7 @@ namespace Engine {
         light.Direction.Normalize();
         // 光の当たる面が白飛びせず、裏側も沈みすぎない値。ModelLitが使う。
         light.Ambient = Color(0.4f, 0.4f, 0.4f, 1.0f);
+        light.AmbientGround = light.Ambient;
         light.Diffuse = Color(0.7f, 0.7f, 0.7f, 1.0f);
         SetLight(light);
 

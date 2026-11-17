@@ -7,7 +7,8 @@ cbuffer LightBuffer : register(b4)
     bool3 LightDummy;
     float4 LightDirection;
     float4 LightDiffuse;
-    float4 LightAmbient;
+    float4 LightAmbient;       // 環境光（上から来る分）
+    float4 LightAmbientGround; // 環境光（下から来る分）
 }
 
 // Rendererがb6へ設定する、平行光源の影の値。C++側のShadowConstantsと同じ並びで宣言する。
@@ -247,6 +248,12 @@ float3 EnvironmentBrdfApprox(float3 f0, float roughness, float nv)
     return f0 * ab.x + ab.y;
 }
 
+// 向き direction（正規化済み）から来る環境光の色。真上で上の色、真下で下の色、その間はなだらかに混ぜる。
+float3 GetHemisphereAmbient(float3 direction)
+{
+    return lerp(LightAmbientGround.rgb, LightAmbient.rgb, direction.y * 0.5f + 0.5f);
+}
+
 // 場所ごとの明かりが、その面からカメラへ返す明るさの合計。影を落とす明かりは、壁や物の向こうを照らさない。
 float3 GetLocalLighting(SurfaceData surface)
 {
@@ -301,10 +308,15 @@ float3 ApplyLighting(SurfaceData surface)
     }
 
     // 環境光：拡散する分と、周りを映す分（反射の割合は近似式）。遮蔽の画像で、届きにくい所を暗くする。
+    // 拡散する分は、面の向きから来る色。周りを映す分は、映る向き（視線を面で返した向き）から来る色。
+    // 粗いほど映り込みがぼけて、面の向きの色に近づく。
     float nv = max(dot(surface.Normal, surface.ViewDirection), 1.0e-4f);
+    float3 reflected = reflect(-surface.ViewDirection, surface.Normal);
+    float3 diffuseAmbient = GetHemisphereAmbient(surface.Normal);
+    float3 specularAmbient = lerp(GetHemisphereAmbient(reflected), diffuseAmbient, surface.Roughness * surface.Roughness);
     float3 environmentSpecular = EnvironmentBrdfApprox(GetSpecularColor(surface), surface.Roughness, nv);
     float3 environmentDiffuse = surface.Albedo * (1.0f - surface.Metallic);
-    float3 color = LightAmbient.rgb * (environmentDiffuse + environmentSpecular) * surface.Occlusion;
+    float3 color = (diffuseAmbient * environmentDiffuse + specularAmbient * environmentSpecular) * surface.Occlusion;
 
     // 平行光源。光に背を向けた面は、もともと光が当たらないので、シャドウマップを読まない。
     float3 toLight = -normalize(LightDirection.xyz);
