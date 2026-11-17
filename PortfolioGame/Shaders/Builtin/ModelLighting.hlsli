@@ -316,17 +316,72 @@ float3 ApplyLighting(SurfaceData surface)
     return color + GetLocalLighting(surface);
 }
 
-// 頂点シェーダーから受け取った値と材質から、光の計算に使う面の性質を作る（法線の画像を使う前の形）。
-SurfaceData MakeSurface(float3 albedo, float metallic, float roughness, float3 worldNormal, float3 worldPosition)
+// --- 材質の画像（色の画像 t0 に添える物） ---
+// どの画像を貼ったかは、材質のTextureEnable（C++の MaterialData::Texture*Bit）のビットで分かる。
+#define MATERIAL_TEXTURE_DIFFUSE 1
+#define MATERIAL_TEXTURE_NORMAL 2
+#define MATERIAL_TEXTURE_ORM 4
+#define MATERIAL_TEXTURE_EMISSIVE 8
+Texture2D NormalTexture : register(t3);   // 接線の空間の法線（OpenGL式：緑が画像の上向き）
+Texture2D OrmTexture : register(t4);      // R 遮蔽・G 粗さ・B 金属
+Texture2D EmissiveTexture : register(t5); // 発光の色（sRGBの形式。読むとリニア）
+
+// 法線の画像の値（0〜1）を、ワールドの法線へ直す。strengthで凹凸の強さを変える（0で平ら）。
+// 画像はOpenGL式（緑が上向き）。この形式では、V（縦）は画像の下へ向かって増える（読み込みでUVを上下に返している）ので、緑を逆にする。
+float3 ApplyNormalMap(float3 normal, float4 tangent, float3 sampled, float strength)
+{
+    float3 tangentNormal = sampled * 2.0f - 1.0f;
+    tangentNormal.y = -tangentNormal.y;
+    tangentNormal.xy *= strength;
+    // 補間で法線と直角でなくなった接線を、直角に直す。
+    float3 t = tangent.xyz - normal * dot(normal, tangent.xyz);
+    if (dot(t, t) < 1.0e-8f)
+    {
+        return normal;
+    }
+    t = normalize(t);
+    float3 b = cross(normal, t) * tangent.w;
+    return normalize(t * tangentNormal.x + b * tangentNormal.y + normal * max(tangentNormal.z, 1.0e-3f));
+}
+
+// 頂点シェーダーから受け取った値と材質（色・金属・粗さ・画像）から、光の計算に使う面の性質を作る。
+// surfaceParams は材質のSurface（x 金属・y 粗さ・z 法線の画像の強さ・w 遮蔽の画像の強さ）。ORMの画像があれば、金属・粗さに掛ける。
+SurfaceData MakeSurface(float3 albedo, float4 surfaceParams, int textureFlags, float2 uv, SamplerState textureSampler,
+    float3 worldNormal, float4 worldTangent, float3 worldPosition)
 {
     SurfaceData surface;
     surface.Albedo = albedo;
-    surface.Metallic = saturate(metallic);
-    surface.Roughness = saturate(roughness);
+    surface.Metallic = surfaceParams.x;
+    surface.Roughness = surfaceParams.y;
     surface.Occlusion = 1.0f;
-    surface.Normal = normalize(worldNormal);
-    surface.GeometryNormal = surface.Normal;
+    surface.GeometryNormal = normalize(worldNormal);
+    surface.Normal = surface.GeometryNormal;
+    if (textureFlags & MATERIAL_TEXTURE_NORMAL)
+    {
+        surface.Normal = ApplyNormalMap(
+            surface.GeometryNormal, worldTangent, NormalTexture.Sample(textureSampler, uv).rgb, surfaceParams.z);
+    }
+    if (textureFlags & MATERIAL_TEXTURE_ORM)
+    {
+        float3 orm = OrmTexture.Sample(textureSampler, uv).rgb;
+        surface.Occlusion = lerp(1.0f, orm.r, saturate(surfaceParams.w));
+        surface.Roughness *= orm.g;
+        surface.Metallic *= orm.b;
+    }
+    surface.Metallic = saturate(surface.Metallic);
+    surface.Roughness = saturate(surface.Roughness);
     surface.ViewDirection = normalize(CameraPosition - worldPosition);
     surface.Position = worldPosition;
     return surface;
+}
+
+// 光の影響を受けない発光（リニア）。材質の発光の色（sRGB）に、発光の画像があれば掛ける。
+float3 GetEmission(float3 emissionColor, int textureFlags, float2 uv, SamplerState textureSampler)
+{
+    float3 emission = SrgbToLinear(emissionColor);
+    if (textureFlags & MATERIAL_TEXTURE_EMISSIVE)
+    {
+        emission *= EmissiveTexture.Sample(textureSampler, uv).rgb;
+    }
+    return emission;
 }

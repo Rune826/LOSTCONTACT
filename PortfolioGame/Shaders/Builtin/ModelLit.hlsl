@@ -77,18 +77,20 @@ float4 PSMain(VSOutput input) : SV_TARGET
 	// Textureが無いMeshでも描けるよう、Material色を基準に必要な場合だけ画像色を掛ける。
     // 材質の色はsRGBで決めてあるのでリニアへ直す。画像はsRGBの形式で読んであり、読む時にGPUがリニアへ直す。
     float4 surfaceColor = SrgbToLinear(MaterialDiffuse);
-    if (MaterialTextureEnable != 0)
+    if (MaterialTextureEnable & MATERIAL_TEXTURE_DIFFUSE)
     {
         surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
     }
 
     // 光を計算してから、光の影響を受けない自己発光を足す。
     // 金属・粗さ（材質のSurfaceのx・y）を合わせて、物理ベースの式で光を計算する。
+    // 法線・ORMの画像があれば、面の向きと金属・粗さ・遮蔽に使う。
     SurfaceData surface = MakeSurface(
-        surfaceColor.rgb, MaterialSurface.x, MaterialSurface.y, input.WorldNormal, input.WorldPosition);
+        surfaceColor.rgb, MaterialSurface, MaterialTextureEnable, input.TexCoord, TextureSampler,
+        input.WorldNormal, input.WorldTangent, input.WorldPosition);
     float3 litColor = ApplyLighting(surface);
     // HDRの画像へ書くので、明るさは頭打ちにしない（画面に収めるのはトーンマップ）。
     return float4(
-        litColor + SrgbToLinear(MaterialEmission.rgb),
+        litColor + GetEmission(MaterialEmission.rgb, MaterialTextureEnable, input.TexCoord, TextureSampler),
         saturate(surfaceColor.a));
 }

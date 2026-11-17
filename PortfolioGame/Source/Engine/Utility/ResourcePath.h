@@ -15,4 +15,11 @@ namespace Engine {
 	std::filesystem::path FindTextureFile(
 		const std::filesystem::path& modelDirectory,
 		std::string texturePath);
+
+	// 色の画像に添える画像（法線・ORM・発光）を、名前の規則で同じフォルダから探す。
+	// 色の画像の名前が「X_BaseColor.png」「X_BaseColor_色.png」「X_Diffuse.png」の時、「X_<kind>.png」（kind は Normal・ORM・Emissive）。
+	// 規則に合わない名前や、ファイルが無い時は空のパスを返す。
+	std::filesystem::path FindCompanionTexture(
+		const std::filesystem::path& colorTextureFile,
+		const wchar_t* kind);
 } // namespace Engine

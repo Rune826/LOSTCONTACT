@@ -165,6 +165,8 @@ namespace Engine {
 				// TextureRendererが無ければ、モデルが材質ごとに持つ画像を貼る（部品ごとに違う画像を使うキットのモデル）。
 				// どちらも無ければ、材質の色だけで描く。
 				bool textureEnabled = hasOverrideTexture;
+				// 法線・ORM・発光の画像のビット。TextureRendererの画像を貼った物は、材質の画像と組にならないので使わない。
+				std::int32_t companionBits = 0;
 				if (!hasOverrideTexture) {
 					const std::shared_ptr<Resource::TextureResource>& texture =
 						m_model->GetDiffuseTexture(mesh.MaterialIndex);
@@ -178,8 +180,12 @@ namespace Engine {
 						material.Diffuse.y = 1.0f;
 						material.Diffuse.z = 1.0f;
 					}
+					companionBits = Resource::BindCompanionTextures(&m_model->GetCompanionTextures(mesh.MaterialIndex), true);
 				}
-				material.TextureEnabled = textureEnabled ? 1 : 0;
+				else {
+					Resource::BindCompanionTextures(nullptr, true);
+				}
+				material.TextureEnabled = (textureEnabled ? Resource::MaterialData::TextureDiffuseBit : 0) | companionBits;
 				// 個体の拡散色が指定されていれば、RGBだけを置き換える。
 				if (m_hasDiffuseColorOverride) {
 					material.Diffuse.x = m_diffuseColorOverride.x;

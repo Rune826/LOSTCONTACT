@@ -17,6 +17,25 @@ namespace Engine {
 	namespace Resource {
 		class TextureResource;
 
+		// 材質の色の画像に添える画像（無ければnullptr）。物理ベースの光の計算に使う。
+		struct MaterialCompanionTextures {
+			std::shared_ptr<TextureResource> Normal;	// t3 法線（接線の空間。OpenGL式＝緑が上向き）
+			std::shared_ptr<TextureResource> Orm;		// t4 R 遮蔽・G 粗さ・B 金属
+			std::shared_ptr<TextureResource> Emissive;	// t5 発光の色
+		};
+
+		// 色の画像の名前から、隣の法線・ORM・発光の画像を探して読む（→ FindCompanionTexture）。
+		// ORMを読めた材質は、金属・粗さを1にする（画像の値をそのまま使う。材質の値は画像に掛ける倍率になる）。
+		// 発光の画像を読めた材質は、発光の色を白にする（画像の色をそのまま出す）。
+		void LoadCompanionTextures(
+			const std::filesystem::path& colorTextureFile,
+			MaterialResource& material,
+			MaterialCompanionTextures& textures);
+
+		// 法線・ORM・発光の画像を t3〜t5 へ貼り、無い物は外す。texturesがnullptrなら全部外す。
+		// useNormalMapがfalseなら、法線の画像は貼らない（描画設定）。貼った画像のビット（MaterialData::Texture*Bit）を返す。
+		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap);
+
 		// GPUへ送る静的モデル用の頂点データ。
 		// std::stringなどはGPUで扱えないため、数値データだけを持たせる。
 		struct ModelVertex {
@@ -80,6 +99,8 @@ namespace Engine {
 			// 材質の色の画像。モデルファイルの材質が画像を指していて、モデルと同じフォルダの Textures/（またはモデルと同じフォルダ）に
 			// 同じ名前のファイルがあった時だけ入る。無ければnullptr。部品ごとに違う画像を貼ったモデル（モジュール式のキットなど）で使う。
 			const std::shared_ptr<TextureResource>& GetDiffuseTexture(uint32_t materialIndex) const noexcept;
+			// 色の画像に添える画像（法線・ORM・発光）。範囲外は、全部nullptrの物。
+			const MaterialCompanionTextures& GetCompanionTextures(uint32_t materialIndex) const noexcept;
 
 		private:
 			// 頂点・インデックスから変更しないGPU Bufferを作り、メッシュとして追加する。失敗時はm_lastErrorを設定する。
@@ -98,6 +119,7 @@ namespace Engine {
 			std::vector<ModelMesh> m_meshes;	// モデルのメッシュ情報
 			std::vector<MaterialResource> m_materials;	// モデルのマテリアル情報
 			std::vector<std::shared_ptr<TextureResource>> m_diffuseTextures;	// 材質ごとの色の画像（無ければnullptr）。m_materialsと同じ並び
+			std::vector<MaterialCompanionTextures> m_companionTextures;		// 材質ごとの法線・ORM・発光の画像。m_materialsと同じ並び
 			ModelBounds m_bounds;				// 全メッシュを包むローカル境界
 			bool m_hasBounds = false;
 		};

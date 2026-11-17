@@ -26,6 +26,12 @@ namespace Engine {
 			// z=法線の画像の強さ、w=遮蔽（光の届きにくさ）の画像の強さ（z・wは画像を使う時だけ効く）。
 			Vector4 Surface = Vector4(DefaultMetallic, DefaultRoughness, 1.0f, 1.0f);
 
+			// TextureEnabledのビット。どの画像を貼ったか（シェーダーは、立っているビットの画像だけを読む）。
+			static constexpr std::int32_t TextureDiffuseBit = 1 << 0;	// t0 色
+			static constexpr std::int32_t TextureNormalBit = 1 << 1;	// t3 法線
+			static constexpr std::int32_t TextureOrmBit = 1 << 2;		// t4 遮蔽・粗さ・金属
+			static constexpr std::int32_t TextureEmissiveBit = 1 << 3;	// t5 発光
+
 			// 材質の情報が無い時の金属と粗さ。少しつやのある非金属（塗装した金属板やプラスチック）。
 			static constexpr float DefaultMetallic = 0.0f;
 			static constexpr float DefaultRoughness = 0.6f;

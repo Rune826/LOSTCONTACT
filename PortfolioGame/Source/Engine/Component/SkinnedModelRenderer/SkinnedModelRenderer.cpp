@@ -112,7 +112,10 @@ namespace Engine {
 				// 共有MaterialResourceは書き換えず、この描画だけ色と透明度を反映する。
 				Resource::MaterialData material =
 					m_model->GetMaterial(mesh.MaterialIndex).GetData();
-				material.TextureEnabled = textureEnabled ? 1 : 0;
+				// 法線・ORM・発光の画像も貼る。
+				const std::int32_t companionBits =
+					Resource::BindCompanionTextures(&m_model->GetCompanionTextures(mesh.MaterialIndex), true);
+				material.TextureEnabled = (textureEnabled ? Resource::MaterialData::TextureDiffuseBit : 0) | companionBits;
 				material.Diffuse.x *= m_colorTint.x;
 				material.Diffuse.y *= m_colorTint.y;
 				material.Diffuse.z *= m_colorTint.z;

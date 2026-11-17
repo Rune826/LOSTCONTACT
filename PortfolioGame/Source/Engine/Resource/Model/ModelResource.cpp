@@ -119,6 +119,7 @@ namespace Engine {
 				// 材質の拡散色はここでは変えない（TextureRendererの画像を貼る今までのモデルの見た目を変えないため。
 				// 材質の画像を貼る時に白にするのは、ModelRenderer::Draw）。
 				std::shared_ptr<TextureResource> texture;
+				MaterialCompanionTextures companions;
 				if (record.Flags & AssetBinary::MaterialHasDiffuseTexture) {
 					const std::filesystem::path textureFile = FindTextureFile(modelDirectory, texturePath);
 					if (!textureFile.empty()) {
@@ -126,16 +127,21 @@ namespace Engine {
 						if (!texture) {
 							LogWarning("モデルの材質の画像を読み込めません: " + Manager::TextureManager::Instance().GetLastError());
 						}
+						else {
+							LoadCompanionTextures(textureFile, material, companions);
+						}
 					}
 				}
 
 				m_materials.push_back(material);
 				m_diffuseTextures.push_back(std::move(texture));
+				m_companionTextures.push_back(std::move(companions));
 			}
 
 			if (m_materials.empty()) {
 				m_materials.emplace_back();
 				m_diffuseTextures.emplace_back();
+				m_companionTextures.emplace_back();
 			}
 
 			// メッシュ。頂点とインデックスは、ファイルから読んだ中身をそのままGPU Bufferへ渡す（写しを作らない）。
@@ -310,6 +316,7 @@ namespace Engine {
 			m_meshes.clear();
 			m_materials.clear();
 			m_diffuseTextures.clear();
+			m_companionTextures.clear();
 			m_bounds = {};
 			m_hasBounds = false;
 		}
@@ -321,6 +328,64 @@ namespace Engine {
 			}
 			static const std::shared_ptr<TextureResource> noTexture;
 			return noTexture;
+		}
+
+		const MaterialCompanionTextures& ModelResource::GetCompanionTextures(uint32_t materialIndex) const noexcept
+		{
+			if (materialIndex < m_companionTextures.size()) {
+				return m_companionTextures[materialIndex];
+			}
+			static const MaterialCompanionTextures noTextures;
+			return noTextures;
+		}
+
+		void LoadCompanionTextures(
+			const std::filesystem::path& colorTextureFile,
+			MaterialResource& material,
+			MaterialCompanionTextures& textures)
+		{
+			// 見つからない画像は、無いまま（法線・ORM・発光を持たない素材の方が多いので、知らせない）。
+			const auto load = [&colorTextureFile](const wchar_t* kind, TextureColorSpace colorSpace) {
+				const std::filesystem::path file = FindCompanionTexture(colorTextureFile, kind);
+				if (file.empty()) {
+					return std::shared_ptr<TextureResource>{};
+				}
+				auto texture = Manager::TextureManager::Instance().Load(file, colorSpace);
+				if (!texture) {
+					LogWarning("材質の画像を読み込めません: " + Manager::TextureManager::Instance().GetLastError());
+				}
+				return texture;
+			};
+			textures.Normal = load(L"Normal", TextureColorSpace::Linear);
+			textures.Orm = load(L"ORM", TextureColorSpace::Linear);
+			textures.Emissive = load(L"Emissive", TextureColorSpace::Srgb);
+			if (textures.Orm) {
+				material.SetMetallic(1.0f);
+				material.SetRoughness(1.0f);
+			}
+			if (textures.Emissive) {
+				material.SetEmission(Color(1.0f, 1.0f, 1.0f, 1.0f));
+			}
+		}
+
+		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap)
+		{
+			std::int32_t bits = 0;
+			const auto bind = [&bits](const std::shared_ptr<TextureResource>& texture, uint32_t slot, std::int32_t bit) {
+				if (texture && texture->Bind(slot)) {
+					bits |= bit;
+				}
+				else {
+					TextureResource::Unbind(slot);
+				}
+			};
+			static const MaterialCompanionTextures noTextures;
+			const MaterialCompanionTextures& set = textures ? *textures : noTextures;
+			static const std::shared_ptr<TextureResource> noTexture;
+			bind(useNormalMap ? set.Normal : noTexture, 3, MaterialData::TextureNormalBit);
+			bind(set.Orm, 4, MaterialData::TextureOrmBit);
+			bind(set.Emissive, 5, MaterialData::TextureEmissiveBit);
+			return bits;
 		}
 
 		const MaterialResource& ModelResource::GetMaterial(uint32_t materialIndex) const noexcept

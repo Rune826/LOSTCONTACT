@@ -75,6 +75,8 @@ namespace Engine {
 			const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept;
 			// 材質の色の画像。無い材質と範囲外はnullptr。
 			const std::shared_ptr<TextureResource>& GetDiffuseTexture(uint32_t materialIndex) const noexcept;
+			// 色の画像に添える画像（法線・ORM・発光）。範囲外は、全部nullptrの物。
+			const MaterialCompanionTextures& GetCompanionTextures(uint32_t materialIndex) const noexcept;
 
 			// SkinnedVertexのメモリ配置をGPUへ伝える入力レイアウトを返す。
 			static const std::vector<D3D11_INPUT_ELEMENT_DESC>& GetInputLayout() noexcept;
@@ -95,6 +97,7 @@ namespace Engine {
 			std::vector<ModelMesh> m_meshes;
 			std::vector<MaterialResource> m_materials;
 			std::vector<std::shared_ptr<TextureResource>> m_diffuseTextures;	// m_materialsと同じ並び
+			std::vector<MaterialCompanionTextures> m_companionTextures;		// m_materialsと同じ並び
 			std::vector<SkeletonBone> m_bones;
 			std::unordered_map<std::string, int> m_boneIndices;
 			ModelBounds m_bounds;

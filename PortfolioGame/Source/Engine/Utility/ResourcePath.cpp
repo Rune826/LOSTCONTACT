@@ -61,4 +61,23 @@ namespace Engine {
 		}
 		return {};
 	}
+
+	std::filesystem::path FindCompanionTexture(
+		const std::filesystem::path& colorTextureFile,
+		const wchar_t* kind)
+	{
+		const std::wstring stem = colorTextureFile.stem().wstring();
+		// 後ろから探す（名前の途中に同じ語があっても、規則の位置を使う）。「_BaseColor」の後ろの「_色」は捨てる。
+		std::size_t position = stem.rfind(L"_BaseColor");
+		if (position == std::wstring::npos) {
+			position = stem.rfind(L"_Diffuse");
+		}
+		if (position == std::wstring::npos || position == 0) {
+			return {};
+		}
+		const std::filesystem::path candidate =
+			colorTextureFile.parent_path() / (stem.substr(0, position) + L"_" + kind + colorTextureFile.extension().wstring());
+		std::error_code error;
+		return std::filesystem::exists(candidate, error) ? candidate : std::filesystem::path{};
+	}
 } // namespace Engine

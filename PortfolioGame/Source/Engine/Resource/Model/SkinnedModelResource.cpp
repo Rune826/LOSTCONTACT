@@ -132,6 +132,7 @@ namespace Engine {
 				}
 				m_materials.emplace_back();
 				m_diffuseTextures.emplace_back();
+				m_companionTextures.emplace_back();
 
 				if (record.Flags & AssetBinary::MaterialHasDiffuse) {
 					m_materials[materialIndex].SetDiffuse(
@@ -160,10 +161,13 @@ namespace Engine {
 				m_diffuseTextures[materialIndex] = std::move(texture);
 				m_materials[materialIndex].SetDiffuse(Color(1.0f, 1.0f, 1.0f, 1.0f));
 				m_materials[materialIndex].SetTextureEnabled(true);
+				// 法線・ORM・発光の画像（発光は、ファイルの値ではなく画像の色を使う）。
+				LoadCompanionTextures(textureFile, m_materials[materialIndex], m_companionTextures[materialIndex]);
 			}
 			if (m_materials.empty()) {
 				m_materials.emplace_back();
 				m_diffuseTextures.emplace_back();
+				m_companionTextures.emplace_back();
 			}
 
 			// メッシュ。頂点（骨の番号と重みつき）とインデックスは、ファイルから読んだ中身をそのままGPU Bufferへ渡す。
@@ -285,6 +289,7 @@ namespace Engine {
 			m_meshes.clear();
 			m_materials.clear();
 			m_diffuseTextures.clear();
+			m_companionTextures.clear();
 			m_bones.clear();
 			m_boneIndices.clear();
 			m_bounds = {};
@@ -303,6 +308,15 @@ namespace Engine {
 			}
 			static const MaterialResource defaultMaterial;
 			return defaultMaterial;
+		}
+
+		const MaterialCompanionTextures& SkinnedModelResource::GetCompanionTextures(uint32_t materialIndex) const noexcept
+		{
+			if (materialIndex < m_companionTextures.size()) {
+				return m_companionTextures[materialIndex];
+			}
+			static const MaterialCompanionTextures noTextures;
+			return noTextures;
 		}
 
 		const std::shared_ptr<TextureResource>& SkinnedModelResource::GetDiffuseTexture(
