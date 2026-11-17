@@ -146,9 +146,16 @@ namespace Engine {
 		uint32_t Height = 0;
 		DXGI_FORMAT Format = DXGI_FORMAT_UNKNOWN;
 		uint32_t SampleCount = 0;	// 1画素の標本の数（MSAAでなければ1）
+		// FXAAの時だけ使う、トーンマップした後の画像（R8G8B8A8・sRGBの値）。FXAAはここを読んで、縁をぼかしながら写す先へ書く。
+		// 写す先（BackBuffer）はシェーダーから読めないので、間に1枚要る。FXAAを初めて使う時に作る。
+		ComPtr<ID3D11Texture2D> PostTexture;
+		ComPtr<ID3D11RenderTargetView> PostRenderTargetView;
+		ComPtr<ID3D11ShaderResourceView> PostShaderResourceView;
 
 		// 大きさ・形式・標本の数がこの通りでなければ作り直す。作れなかった時はfalse（空のまま）。
 		bool Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format, uint32_t sampleCount);
+		// トーンマップした後の画像を、今の大きさで用意する（Ensureの後に呼ぶ）。作れなかった時はfalse。
+		bool EnsurePostImage();
 		void Release() noexcept;
 	};
 
@@ -520,6 +527,8 @@ namespace Engine {
         static void BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
             uint32_t width, uint32_t height);
         static bool CreateToneMapResources();
+		// FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）のシェーダーとサンプラー。作れなくても描ける（FXAAなしになる）。
+        static void CreateFxaaResources();
 		// このフレームのカメラの位置（今のビュー行列から求める）と露出を、b9へ送る。
         static void UploadCameraConstants();
 		// 3Dを描くHDRの画像の形式（描画設定で決まる）。
@@ -531,6 +540,8 @@ namespace Engine {
         static ComPtr<ID3D11VertexShader> m_ToneMapVertexShader;
         static ComPtr<ID3D11PixelShader> m_ToneMapPixelShader;
         static ComPtr<ID3D11PixelShader> m_ToneMapMultisamplePixelShader;
+        static ComPtr<ID3D11PixelShader> m_FxaaPixelShader;
+        static ComPtr<ID3D11SamplerState> m_PostSampler;	// なめらかに読む・端で折り返さない（s3。FXAAが使う）
         static ComPtr<ID3D11Buffer> m_CameraBuffer;
         static float m_Exposure;
 		// 今のフレームでResolveSceneが読む画像と、写す先。
@@ -538,6 +549,7 @@ namespace Engine {
         static ID3D11RenderTargetView* m_ResolveDestination;
         static ID3D11DepthStencilView* m_ResolveDepth;
         static bool m_IsResolveSourceMultisampled;
+        static HdrColorTarget* m_ResolveTarget;	// 読む画像の持ち主（FXAAの時、トーンマップした後の画像を借りる）
 
         static bool m_IsHighPerformanceGpuPreferred;
         static uint32_t m_BackBufferWidth;

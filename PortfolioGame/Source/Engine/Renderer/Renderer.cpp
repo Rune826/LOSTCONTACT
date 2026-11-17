@@ -128,12 +128,15 @@ namespace Engine {
     ComPtr<ID3D11VertexShader> Renderer::m_ToneMapVertexShader;
     ComPtr<ID3D11PixelShader> Renderer::m_ToneMapPixelShader;
     ComPtr<ID3D11PixelShader> Renderer::m_ToneMapMultisamplePixelShader;
+    ComPtr<ID3D11PixelShader> Renderer::m_FxaaPixelShader;
+    ComPtr<ID3D11SamplerState> Renderer::m_PostSampler;
     ComPtr<ID3D11Buffer> Renderer::m_CameraBuffer;
     float Renderer::m_Exposure = 1.0f;
     ID3D11ShaderResourceView* Renderer::m_ResolveSource = nullptr;
     ID3D11RenderTargetView* Renderer::m_ResolveDestination = nullptr;
     ID3D11DepthStencilView* Renderer::m_ResolveDepth = nullptr;
     bool Renderer::m_IsResolveSourceMultisampled = false;
+    HdrColorTarget* Renderer::m_ResolveTarget = nullptr;
 
     namespace {
         // HLSLのCameraBuffer(b9)と同じ並び。
@@ -283,8 +286,40 @@ namespace Engine {
         return true;
     }
 
+    bool HdrColorTarget::EnsurePostImage()
+    {
+        if (PostRenderTargetView) {
+            return true;
+        }
+        ID3D11Device* device = Renderer::GetDevice();
+        if (!device || !RenderTargetView) {
+            return false;
+        }
+        D3D11_TEXTURE2D_DESC textureDesc{};
+        textureDesc.Width = Width;
+        textureDesc.Height = Height;
+        textureDesc.MipLevels = 1;
+        textureDesc.ArraySize = 1;
+        textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        textureDesc.SampleDesc.Count = 1;
+        textureDesc.Usage = D3D11_USAGE_DEFAULT;
+        textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&textureDesc, nullptr, PostTexture.GetAddressOf())) ||
+            FAILED(device->CreateRenderTargetView(PostTexture.Get(), nullptr, PostRenderTargetView.GetAddressOf())) ||
+            FAILED(device->CreateShaderResourceView(PostTexture.Get(), nullptr, PostShaderResourceView.GetAddressOf()))) {
+            PostShaderResourceView.Reset();
+            PostRenderTargetView.Reset();
+            PostTexture.Reset();
+            return false;
+        }
+        return true;
+    }
+
     void HdrColorTarget::Release() noexcept
     {
+        PostShaderResourceView.Reset();
+        PostRenderTargetView.Reset();
+        PostTexture.Reset();
         DepthStencilView.Reset();
         ShaderResourceView.Reset();
         RenderTargetView.Reset();
@@ -601,6 +636,7 @@ namespace Engine {
         if (!CreateToneMapResources()) {
             succeeded = false;
         }
+        CreateFxaaResources();
         m_LocalShadowSlotUsed.fill(false);
         m_AppliedGraphicsVersion = GraphicsSettings::Instance().GetVersion();
         if (!succeeded) {
@@ -667,10 +703,13 @@ namespace Engine {
         m_ResolveDestination = nullptr;
         m_ResolveDepth = nullptr;
         m_IsResolveSourceMultisampled = false;
+        m_ResolveTarget = nullptr;
         m_SceneColor.Release();
         m_ToneMapVertexShader.Reset();
         m_ToneMapPixelShader.Reset();
         m_ToneMapMultisamplePixelShader.Reset();
+        m_FxaaPixelShader.Reset();
+        m_PostSampler.Reset();
         m_CameraBuffer.Reset();
         ReportDebugLayerMessages();
         g_debugInfoQueue.Reset();
@@ -742,6 +781,7 @@ namespace Engine {
         m_ResolveDestination = destination;
         m_ResolveDepth = depth;
         m_IsResolveSourceMultisampled = false;
+        m_ResolveTarget = nullptr;
         ID3D11RenderTargetView* target = destination;
         ID3D11DepthStencilView* targetDepth = depth;
         // 背景色はsRGBで決めてあるので、リニアへ直してから消す（写した後に同じ色へ戻る。露出とトーンマップの分だけ変わる）。
@@ -754,6 +794,7 @@ namespace Engine {
             targetDepth = hdr.DepthStencilView.Get();
             m_ResolveSource = hdr.ShaderResourceView.Get();
             m_IsResolveSourceMultisampled = sampleCount > 1;
+            m_ResolveTarget = &hdr;
         }
         else {
             // HDRの画像を作れない時は、写す先へ直接描く（明るさは頭打ちのまま。色は暗く出る）。
@@ -907,19 +948,139 @@ namespace Engine {
         return true;
     }
 
+    void Renderer::CreateFxaaResources()
+    {
+        // トーンマップした後の画像（sRGBの値）を読み、明るさの差で縁を見つけてぼかす（FXAA 3.11 と同じ考え方を、自前で書いた物）。
+        // 1. 上下左右と真ん中の明るさの幅が小さい画素（縁でない）は、そのまま出す。
+        // 2. 縁が横向きか縦向きかを、周りの8画素の明るさの変わり方で決め、縁のどちら側へずらすかを決める。
+        // 3. 縁に沿って両側へ、明るさが変わる所（縁の端）まで探す。近い方の端からの距離で、ずらして読む量を決める
+        //    （端の近くは大きく、縁の真ん中は小さく。階段の段が、なだらかな坂になる）。
+        // 4. 1画素だけの細い物（細い線・点）は、周りの平均との差から、ぼかす量を足す（ちらつきを抑える）。
+        static const char source[] =
+            "Texture2D<float4> Source : register(t0);\n"
+            "SamplerState LinearClamp : register(s3);\n"
+            "static const float EdgeThreshold = 0.125f;\n"		// 縁と見なす、明るさの幅の割合
+            "static const float EdgeThresholdMin = 0.0312f;\n"	// 暗い所で、縁と見なす明るさの幅の最小
+            "static const float SubpixelQuality = 0.75f;\n"		// 細い物をぼかす強さ
+            "static const int SearchSteps = 12;\n"
+            "static const float StepScale[12] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.5f, 2.0f, 2.0f, 2.0f, 2.0f, 4.0f, 8.0f };\n"
+            "float Luma(float3 c) { return dot(c, float3(0.299f, 0.587f, 0.114f)); }\n"
+            "float LumaAt(float2 uv) { return Luma(Source.SampleLevel(LinearClamp, uv, 0.0f).rgb); }\n"
+            "float4 PS(float4 position : SV_Position) : SV_Target {\n"
+            "    uint width, height;\n"
+            "    Source.GetDimensions(width, height);\n"
+            "    float2 texel = 1.0f / float2(width, height);\n"
+            "    float2 uv = position.xy * texel;\n"
+            "    float3 colorM = Source.SampleLevel(LinearClamp, uv, 0.0f).rgb;\n"
+            "    float lumaM = Luma(colorM);\n"
+            "    float lumaN = LumaAt(uv + float2(0.0f, -texel.y));\n"
+            "    float lumaS = LumaAt(uv + float2(0.0f, texel.y));\n"
+            "    float lumaE = LumaAt(uv + float2(texel.x, 0.0f));\n"
+            "    float lumaW = LumaAt(uv + float2(-texel.x, 0.0f));\n"
+            "    float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaE, lumaW)));\n"
+            "    float lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaE, lumaW)));\n"
+            "    float range = lumaMax - lumaMin;\n"
+            "    if (range < max(EdgeThresholdMin, lumaMax * EdgeThreshold)) {\n"
+            "        return float4(colorM, 1.0f);\n"
+            "    }\n"
+            "    float lumaNW = LumaAt(uv + float2(-texel.x, -texel.y));\n"
+            "    float lumaNE = LumaAt(uv + float2(texel.x, -texel.y));\n"
+            "    float lumaSW = LumaAt(uv + float2(-texel.x, texel.y));\n"
+            "    float lumaSE = LumaAt(uv + float2(texel.x, texel.y));\n"
+            // 横向きの縁は、上下で明るさが変わる（縦の2階差分が大きい）。
+            "    float edgeHorizontal = abs(lumaNW + lumaNE - 2.0f * lumaN) + 2.0f * abs(lumaW + lumaE - 2.0f * lumaM) +\n"
+            "        abs(lumaSW + lumaSE - 2.0f * lumaS);\n"
+            "    float edgeVertical = abs(lumaNW + lumaSW - 2.0f * lumaW) + 2.0f * abs(lumaN + lumaS - 2.0f * lumaM) +\n"
+            "        abs(lumaNE + lumaSE - 2.0f * lumaE);\n"
+            "    bool isHorizontal = edgeHorizontal >= edgeVertical;\n"
+            // 縁の向こう側（明るさが大きく変わる側）へ、半画素ずれた所が縁の線。
+            "    float luma1 = isHorizontal ? lumaN : lumaW;\n"
+            "    float luma2 = isHorizontal ? lumaS : lumaE;\n"
+            "    float gradient1 = luma1 - lumaM;\n"
+            "    float gradient2 = luma2 - lumaM;\n"
+            "    bool isSide1 = abs(gradient1) >= abs(gradient2);\n"
+            "    float gradientScaled = 0.25f * max(abs(gradient1), abs(gradient2));\n"
+            "    float stepLength = isHorizontal ? texel.y : texel.x;\n"
+            "    float lumaLocalAverage = 0.5f * ((isSide1 ? luma1 : luma2) + lumaM);\n"
+            "    if (isSide1) { stepLength = -stepLength; }\n"
+            "    float2 edgeUv = uv;\n"
+            "    if (isHorizontal) { edgeUv.y += stepLength * 0.5f; } else { edgeUv.x += stepLength * 0.5f; }\n"
+            // 縁に沿って両側へ、端を探す。
+            "    float2 offset = isHorizontal ? float2(texel.x, 0.0f) : float2(0.0f, texel.y);\n"
+            "    float2 uv1 = edgeUv - offset;\n"
+            "    float2 uv2 = edgeUv + offset;\n"
+            "    float lumaEnd1 = LumaAt(uv1) - lumaLocalAverage;\n"
+            "    float lumaEnd2 = LumaAt(uv2) - lumaLocalAverage;\n"
+            "    bool reached1 = abs(lumaEnd1) >= gradientScaled;\n"
+            "    bool reached2 = abs(lumaEnd2) >= gradientScaled;\n"
+            "    [loop] for (int i = 1; i < SearchSteps && !(reached1 && reached2); ++i) {\n"
+            "        if (!reached1) { uv1 -= offset * StepScale[i]; lumaEnd1 = LumaAt(uv1) - lumaLocalAverage; reached1 = abs(lumaEnd1) >= gradientScaled; }\n"
+            "        if (!reached2) { uv2 += offset * StepScale[i]; lumaEnd2 = LumaAt(uv2) - lumaLocalAverage; reached2 = abs(lumaEnd2) >= gradientScaled; }\n"
+            "    }\n"
+            "    float distance1 = isHorizontal ? (uv.x - uv1.x) : (uv.y - uv1.y);\n"
+            "    float distance2 = isHorizontal ? (uv2.x - uv.x) : (uv2.y - uv.y);\n"
+            "    bool isNearer1 = distance1 < distance2;\n"
+            "    float edgeLength = distance1 + distance2;\n"
+            "    float pixelOffset = 0.5f - min(distance1, distance2) / edgeLength;\n"
+            // 近い方の端で、明るさの変わり方が真ん中と逆向きの時だけずらす（縁の外側へにじませない）。
+            "    bool isCenterSmaller = lumaM < lumaLocalAverage;\n"
+            "    bool isCorrectVariation = ((isNearer1 ? lumaEnd1 : lumaEnd2) < 0.0f) != isCenterSmaller;\n"
+            "    float finalOffset = isCorrectVariation ? pixelOffset : 0.0f;\n"
+            // 細い物：周りの平均との差が大きいほど、ぼかす量を足す。
+            "    float lumaAverage = (2.0f * (lumaN + lumaS + lumaE + lumaW) + lumaNW + lumaNE + lumaSW + lumaSE) / 12.0f;\n"
+            "    float subpixel = smoothstep(0.0f, 1.0f, saturate(abs(lumaAverage - lumaM) / range));\n"
+            "    finalOffset = max(finalOffset, subpixel * subpixel * SubpixelQuality);\n"
+            "    float2 finalUv = uv;\n"
+            "    if (isHorizontal) { finalUv.y += finalOffset * stepLength; } else { finalUv.x += finalOffset * stepLength; }\n"
+            "    return float4(Source.SampleLevel(LinearClamp, finalUv, 0.0f).rgb, 1.0f);\n"
+            "}\n";
+        ComPtr<ID3DBlob> pixelBlob;
+        ComPtr<ID3DBlob> errorBlob;
+        if (FAILED(D3DCompile(source, sizeof(source) - 1, "Fxaa", nullptr, nullptr, "PS", "ps_5_0", 0, 0,
+                pixelBlob.GetAddressOf(), errorBlob.GetAddressOf())) ||
+            FAILED(m_Device->CreatePixelShader(pixelBlob->GetBufferPointer(), pixelBlob->GetBufferSize(), nullptr,
+                m_FxaaPixelShader.GetAddressOf()))) {
+            std::string message = "FXAAのシェーダーを作れませんでした。FXAAなしで描きます。";
+            if (errorBlob && errorBlob->GetBufferPointer()) {
+                message.append(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize());
+            }
+            LogError(message);
+            m_FxaaPixelShader.Reset();
+            return;
+        }
+        D3D11_SAMPLER_DESC samplerDesc{};
+        samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(m_Device->CreateSamplerState(&samplerDesc, m_PostSampler.GetAddressOf()))) {
+            LogError("FXAAのサンプラーを作れませんでした。FXAAなしで描きます。");
+            m_FxaaPixelShader.Reset();
+        }
+    }
+
     void Renderer::ResolveScene()
     {
         ID3D11RenderTargetView* destination = m_ResolveDestination;
         ID3D11DepthStencilView* depth = m_ResolveDepth;
         ID3D11ShaderResourceView* source = m_ResolveSource;
+        HdrColorTarget* resolveTarget = m_ResolveTarget;
         m_ResolveSource = nullptr;
+        m_ResolveTarget = nullptr;
         if (!source || !destination) {
             return;
         }
+        // FXAAの時は、トーンマップした後の画像へいったん書き、それを読んで縁をぼかしながら写す先へ書く。
+        // MSAAの画像（標本が複数）には使わない（描画設定はどちらか一方）。途中の画像を作れない時は、FXAAなしで写す。
+        const bool useFxaa = GraphicsSettings::Instance().Get().AntiAliasing == AntiAliasingMode::Fxaa &&
+            !m_IsResolveSourceMultisampled && m_FxaaPixelShader && m_PostSampler && resolveTarget &&
+            resolveTarget->EnsurePostImage();
+        ID3D11RenderTargetView* toneMapTarget = useFxaa ? resolveTarget->PostRenderTargetView.Get() : destination;
         // 露出は、カメラのDrawで決まった後なので、ここで送り直す。
         UploadCameraConstants();
         // 写す先へ切り替え、頂点の無い三角形を1枚描く（大きさは同じなので、ビューポートはそのまま）。
-        m_DeviceContext->OMSetRenderTargets(1, &destination, depth);
+        m_DeviceContext->OMSetRenderTargets(1, &toneMapTarget, useFxaa ? nullptr : depth);
         m_DeviceContext->OMSetBlendState(m_BlendState[BS_NONE].Get(), nullptr, 0xffffffff);
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateDisable.Get(), 0);
         m_DeviceContext->RSSetState(m_RasterizerState.Get());
@@ -930,8 +1091,18 @@ namespace Engine {
             m_IsResolveSourceMultisampled ? m_ToneMapMultisamplePixelShader.Get() : m_ToneMapPixelShader.Get(), nullptr, 0);
         m_DeviceContext->PSSetShaderResources(0, 1, &source);
         m_DeviceContext->Draw(3, 0);
-        // 次のフレームで描画先にできるよう、読んだ画像を外す。シェーダーとt0を変えたので、覚えも捨てる。
         ID3D11ShaderResourceView* none = nullptr;
+        if (useFxaa) {
+            // トーンマップした後の画像を描画先から外してから読む（同じ画像を、描画先と読む物に同時に付けられない）。
+            m_DeviceContext->PSSetShaderResources(0, 1, &none);
+            m_DeviceContext->OMSetRenderTargets(1, &destination, depth);
+            ID3D11ShaderResourceView* postImage = resolveTarget->PostShaderResourceView.Get();
+            m_DeviceContext->PSSetShader(m_FxaaPixelShader.Get(), nullptr, 0);
+            m_DeviceContext->PSSetSamplers(3, 1, m_PostSampler.GetAddressOf());
+            m_DeviceContext->PSSetShaderResources(0, 1, &postImage);
+            m_DeviceContext->Draw(3, 0);
+        }
+        // 次のフレームで描画先にできるよう、読んだ画像を外す。シェーダーとt0を変えたので、覚えも捨てる。
         m_DeviceContext->PSSetShaderResources(0, 1, &none);
         InvalidateStateCache();
         SetBlendState(BS_ALPHABLEND);
