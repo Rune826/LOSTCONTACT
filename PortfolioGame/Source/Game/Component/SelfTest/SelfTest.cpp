@@ -20,6 +20,7 @@
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../StageFlow/StageFlow.h"
+#include "../../Core/FrameTime.h"
 #include "../StageResultOverlay/StageResultOverlay.h"
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
@@ -590,6 +591,14 @@ namespace Game {
 				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 				m_isProneOk = true;
+			} });
+			// 同じ所で北の外壁に付かせてから、1フレームで進める一番長い距離だけ壁の中へ置く。処理が引っ掛かったフレームの
+			// 1歩を、わざと作る（実際に引っ掛けるのは、検証では作れない）。
+			m_cases.push_back({ "処理が引っ掛かった時の一番長い1歩でも、走って壁を抜けない", CaseKind::WallStep, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
 			m_cases.push_back({ "匍匐で壁へ這い寄ると頭が壁の手前で止まり、壁際で伏せると見た目の体が壁から離れ、壁際で向きを変えると体が壁から離れながら回り切る",
 				CaseKind::ProneWall, [this]() {
@@ -2743,6 +2752,34 @@ namespace Game {
 				}
 				++m_phase;
 				m_phaseTime = 0.0f;
+				break;
+			}
+			case CaseKind::WallStep: {
+				// 壁に着いて止まるまで待つ秒数と、壁の中へ置いた後に押し戻しを待つ秒数。押し戻された後に、元の位置からずれてよい距離。
+				constexpr float SettleSeconds = 1.5f;
+				constexpr float ResolveSeconds = 0.3f;
+				constexpr float MaxOffset = 2.0f;
+				m_phaseTime += deltaTime;
+				if (m_phase == 0) {
+					if (m_phaseTime >= SettleSeconds) {
+						// 入力をやめ、壁に付いた位置から、走る速さ × 1フレームの時間の上限だけ北（壁の中）へ置く。
+						m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+						m_startPosition = m_targets.Player->GetPosition();
+						m_recordedDistance = SpecRunSpeed * Game::MaxFrameDeltaTime;
+						m_targets.Player->SetPosition(m_startPosition + Engine::Vector3(0.0f, 0.0f, m_recordedDistance));
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				if (m_phaseTime < ResolveSeconds) {
+					break;
+				}
+				// 抜けた時は、壁の向こう側（北）へ押し出されて、元の位置から大きく離れる。
+				const float offset = HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition);
+				FinishCase(offset <= MaxOffset,
+					Format("壁に付いた所から壁の中へ %.1f（毎秒 %.0f × 上限 %.2f 秒）置いた", m_recordedDistance, SpecRunSpeed, Game::MaxFrameDeltaTime) +
+					Format("、押し戻された後の、元の位置からのずれ %.1f", offset));
 				break;
 			}
 			case CaseKind::ProneWall: {
