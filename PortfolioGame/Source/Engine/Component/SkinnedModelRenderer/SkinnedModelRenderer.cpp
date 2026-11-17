@@ -116,7 +116,7 @@ namespace Engine {
 				// 法線・ORM・発光の画像も貼る。
 				const std::int32_t companionBits =
 					Resource::BindCompanionTextures(
-						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled);
+						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled, material);
 				material.TextureEnabled = (textureEnabled ? Resource::MaterialData::TextureDiffuseBit : 0) | companionBits;
 				material.Diffuse.x *= m_colorTint.x;
 				material.Diffuse.y *= m_colorTint.y;

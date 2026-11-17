@@ -162,7 +162,7 @@ namespace Engine {
 				m_materials[materialIndex].SetDiffuse(Color(1.0f, 1.0f, 1.0f, 1.0f));
 				m_materials[materialIndex].SetTextureEnabled(true);
 				// 法線・ORM・発光の画像（発光は、ファイルの値ではなく画像の色を使う）。
-				LoadCompanionTextures(textureFile, m_materials[materialIndex], m_companionTextures[materialIndex]);
+				LoadCompanionTextures(textureFile, m_companionTextures[materialIndex]);
 			}
 			if (m_materials.empty()) {
 				m_materials.emplace_back();

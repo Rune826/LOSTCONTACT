@@ -128,7 +128,7 @@ namespace Engine {
 							LogWarning("モデルの材質の画像を読み込めません: " + Manager::TextureManager::Instance().GetLastError());
 						}
 						else {
-							LoadCompanionTextures(textureFile, material, companions);
+							LoadCompanionTextures(textureFile, companions);
 						}
 					}
 				}
@@ -341,7 +341,6 @@ namespace Engine {
 
 		void LoadCompanionTextures(
 			const std::filesystem::path& colorTextureFile,
-			MaterialResource& material,
 			MaterialCompanionTextures& textures)
 		{
 			// 見つからない画像は、無いまま（法線・ORM・発光を持たない素材の方が多いので、知らせない）。
@@ -359,16 +358,9 @@ namespace Engine {
 			textures.Normal = load(L"Normal", TextureColorSpace::Linear);
 			textures.Orm = load(L"ORM", TextureColorSpace::Linear);
 			textures.Emissive = load(L"Emissive", TextureColorSpace::Srgb);
-			if (textures.Orm) {
-				material.SetMetallic(1.0f);
-				material.SetRoughness(1.0f);
-			}
-			if (textures.Emissive) {
-				material.SetEmission(Color(1.0f, 1.0f, 1.0f, 1.0f));
-			}
 		}
 
-		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap)
+		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap, MaterialData& material)
 		{
 			std::int32_t bits = 0;
 			const auto bind = [&bits](const std::shared_ptr<TextureResource>& texture, uint32_t slot, std::int32_t bit) {
@@ -385,6 +377,13 @@ namespace Engine {
 			bind(useNormalMap ? set.Normal : noTexture, 3, MaterialData::TextureNormalBit);
 			bind(set.Orm, 4, MaterialData::TextureOrmBit);
 			bind(set.Emissive, 5, MaterialData::TextureEmissiveBit);
+			if (bits & MaterialData::TextureOrmBit) {
+				material.Surface.x = 1.0f;
+				material.Surface.y = 1.0f;
+			}
+			if (bits & MaterialData::TextureEmissiveBit) {
+				material.Emission = Color(1.0f, 1.0f, 1.0f, 1.0f);
+			}
 			return bits;
 		}
 

@@ -25,16 +25,16 @@ namespace Engine {
 		};
 
 		// 色の画像の名前から、隣の法線・ORM・発光の画像を探して読む（→ FindCompanionTexture）。
-		// ORMを読めた材質は、金属・粗さを1にする（画像の値をそのまま使う。材質の値は画像に掛ける倍率になる）。
-		// 発光の画像を読めた材質は、発光の色を白にする（画像の色をそのまま出す）。
 		void LoadCompanionTextures(
 			const std::filesystem::path& colorTextureFile,
-			MaterialResource& material,
 			MaterialCompanionTextures& textures);
 
 		// 法線・ORM・発光の画像を t3〜t5 へ貼り、無い物は外す。texturesがnullptrなら全部外す。
 		// useNormalMapがfalseなら、法線の画像は貼らない（描画設定）。貼った画像のビット（MaterialData::Texture*Bit）を返す。
-		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap);
+		// materialは、この描画へ送る材質の写し。画像の値をそのまま使うよう、ORMを貼った時は金属・粗さを1に、
+		// 発光の画像を貼った時は発光の色を白にする（材質の値は、画像に掛ける倍率）。貼った時にだけ変えるので、
+		// 画像を貼らない描き方（TextureRendererの画像で上書きした物）では、材質の元の値のまま描かれる。
+		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap, MaterialData& material);
 
 		// GPUへ送る静的モデル用の頂点データ。
 		// std::stringなどはGPUで扱えないため、数値データだけを持たせる。

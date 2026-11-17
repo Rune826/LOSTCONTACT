@@ -3897,7 +3897,7 @@ namespace Game {
 				break;
 			}
 			case CaseKind::MaterialTextures: {
-				// SFキットの床：色の画像を持つ材質のうち、法線とORMの画像を持ち、金属・粗さが1（画像の値をそのまま使う）になっている数。
+				// SFキットの床：色の画像を持つ材質のうち、法線とORMの画像を持っている数。
 				int floorMaterials = 0;
 				int floorWithMaps = 0;
 				if (auto floor = Engine::Manager::ModelManager::Instance().Load("Assets/Stage/SciFiKit/Platform_Metal.fbx")) {
@@ -3907,8 +3907,7 @@ namespace Game {
 						}
 						++floorMaterials;
 						const auto& companions = floor->GetCompanionTextures(index);
-						const auto& surface = floor->GetMaterial(index).GetData().Surface;
-						if (companions.Normal && companions.Orm && surface.x == 1.0f && surface.y == 1.0f) {
+						if (companions.Normal && companions.Orm) {
 							++floorWithMaps;
 						}
 					}

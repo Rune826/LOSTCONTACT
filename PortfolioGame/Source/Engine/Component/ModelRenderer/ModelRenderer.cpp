@@ -182,10 +182,10 @@ namespace Engine {
 						material.Diffuse.z = 1.0f;
 					}
 					companionBits = Resource::BindCompanionTextures(
-						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled);
+						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled, material);
 				}
 				else {
-					Resource::BindCompanionTextures(nullptr, true);
+					Resource::BindCompanionTextures(nullptr, true, material);
 				}
 				material.TextureEnabled = (textureEnabled ? Resource::MaterialData::TextureDiffuseBit : 0) | companionBits;
 				// 個体の拡散色が指定されていれば、RGBだけを置き換える。
