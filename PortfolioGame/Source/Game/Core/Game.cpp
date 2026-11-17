@@ -247,6 +247,38 @@ namespace {
 		Renderer::FinishShadowPass();
 	}
 
+	// 今のフレームで、明かりを上限まで選んで減らしたか（反射のプローブを撮る時に、プローブに近い明かりへ選び直すかを決める）。
+	bool s_isLocalLightsReduced = false;
+
+	// 明かりの値を集めて、Rendererへ渡す。一度に計算する数（描画設定の上限）より多い時は、originに近い順に選ぶ。
+	// 選んで減らした時はtrueを返す（originが変わると、渡す明かりも変わる）。
+	bool SendLocalLights(const Vector3& origin)
+	{
+		using Engine::Component::LocalLight;
+		const std::size_t maximumLights = static_cast<std::size_t>((std::min)(
+			static_cast<int>(Renderer::MaxLocalLights), GraphicsSettings::Instance().Get().MaxLocalLights));
+		static std::vector<std::pair<float, LocalLightData>> entries;
+		entries.clear();
+		for (const LocalLight* light : s_renderLists.Lights) {
+			LocalLightData data;
+			if (light->BuildLightData(data)) {
+				entries.emplace_back(Vector3::DistanceSquared(origin, light->GetPosition()), data);
+			}
+		}
+		const bool isReduced = entries.size() > maximumLights;
+		if (isReduced) {
+			std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
+			entries.resize(maximumLights);
+		}
+		static std::vector<LocalLightData> selected;
+		selected.clear();
+		for (const auto& entry : entries) {
+			selected.push_back(entry.second);
+		}
+		Renderer::SetLocalLights(selected.empty() ? nullptr : selected.data(), static_cast<uint32_t>(selected.size()));
+		return isReduced;
+	}
+
 	// 全ての場所ごとの明かり（LocalLight）について、必要な影を描いてから、まとめてRendererへ渡す。
 	//
 	// 影：スポットライトごとに、明かりから見た距離を1枚の地図へ描く。壁や物の向こうへ光を届かせないため。
@@ -331,26 +363,7 @@ namespace {
 		}
 
 		// 明かりの値を集めて渡す（影を描いた後なので、影の地図の番号と行列も入る）。
-		const std::size_t maximumLights = static_cast<std::size_t>((std::min)(
-			static_cast<int>(Renderer::MaxLocalLights), graphics.MaxLocalLights));
-		static std::vector<std::pair<float, LocalLightData>> entries;
-		entries.clear();
-		for (const LocalLight* light : s_renderLists.Lights) {
-			LocalLightData data;
-			if (light->BuildLightData(data)) {
-				entries.emplace_back(Vector3::DistanceSquared(eye, light->GetPosition()), data);
-			}
-		}
-		if (entries.size() > maximumLights) {
-			std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
-			entries.resize(maximumLights);
-		}
-		static std::vector<LocalLightData> selected;
-		selected.clear();
-		for (const auto& entry : entries) {
-			selected.push_back(entry.second);
-		}
-		Renderer::SetLocalLights(selected.empty() ? nullptr : selected.data(), static_cast<uint32_t>(selected.size()));
+		s_isLocalLightsReduced = SendLocalLights(eye);
 	}
 
 	// 値の並びをまぜる（FNV-1a 64ビット）。
@@ -372,6 +385,8 @@ namespace {
 	//   （撮り直すまでは、前の画像を使う。動かしている間、毎フレーム全部を撮り直さないため）。
 	// 撮る時は、照明の影と平行光源の影がもう描いてあるので、ふつうの光の計算で描ける（UpdateLocalLightsの後に呼ぶ）。
 	// ただし、影は「焼いた地図」（動かない物だけ）を読ませる。人物は撮らないので、人物の影だけが写るのを避ける。
+	// 明かりは、プローブに近い順に選び直して渡す（明かりが上限より多い時、カメラに近い明かりだけで撮ると、
+	// 遠い部屋のプローブに、その部屋の照明が写らない）。
 	void UpdateReflectionProbes()
 	{
 		using Engine::Component::ReflectionProbe;
@@ -414,6 +429,7 @@ namespace {
 
 		bool hasRefreshed = false;		// 古くなっただけのプローブを、このフレームにもう撮り直したか
 		bool hasCaptured = false;
+		bool hasReselectedLights = false;
 		for (ReflectionProbe* probe : s_renderLists.Probes) {
 			if (!probe->NeedsCapture(environmentKey)) {
 				continue;
@@ -425,6 +441,12 @@ namespace {
 			const Vector3 position = probe->GetPosition();
 			if (!hasCaptured) {
 				hasCaptured = true;
+				Renderer::SetStaticShadowMapsOnly(true);
+			}
+			// 明かりが上限より多い時は、このプローブに近い順に選び直す（SetLocalLightsがt2を付け直すので、焼いた地図へ替え直す）。
+			if (hasReselectedLights || s_isLocalLightsReduced) {
+				hasReselectedLights = true;
+				SendLocalLights(position);
 				Renderer::SetStaticShadowMapsOnly(true);
 			}
 			for (uint32_t face = 0; face < 6; ++face) {
@@ -440,7 +462,10 @@ namespace {
 			hasRefreshed = hasRefreshed || hasImage;
 		}
 		if (hasCaptured) {
-			// 本番の描画のために、使う地図（人物の影つき）へ戻す。
+			// 本番の描画のために、カメラに近い明かりと、使う地図（人物の影つき）へ戻す。
+			if (hasReselectedLights) {
+				SendLocalLights(Renderer::GetCurrentViewMatrix().Invert().Translation());
+			}
 			Renderer::SetStaticShadowMapsOnly(false);
 		}
 
