@@ -278,6 +278,10 @@ namespace Engine {
         // 使う地図の層を描画先にして、ビューポートを地図の大きさにしてから呼ぶ。
         static void DrawLocalShadowFromStatic(int slot);
         static ComPtr<ID3D11ShaderResourceView> m_LocalShadowResourceView;
+        // 焼いた地図の全体を読む側のView（反射のプローブを撮る間だけ、t2へ付ける）。
+        static ComPtr<ID3D11ShaderResourceView> m_LocalShadowStaticResourceView;
+        // 平行光源の影の地図を、シェーダーへ付けているか（UploadShadowConstantsで決まる）。
+        static bool m_IsShadowMapBound;
         static std::array<bool, 32> m_LocalShadowSlotUsed;
         static uint32_t m_StaticSceneVersion;
 
@@ -446,6 +450,10 @@ namespace Engine {
         static void EndLocalShadowPass();
         // 番号slotの使う地図を、焼いた地図（動かない物だけ）へ戻す。動く物が照らす範囲から居なくなった時に使う。
         static void RestoreLocalShadow(int slot);
+        // シェーダーに読ませる影の地図を、「焼いた地図」（動かない物だけ）にする。falseで「使う地図」（動く物を描き足した物）へ戻す。
+        // 反射のプローブを撮る間だけtrueにする。撮るのは動かない物だけなので、使う地図を読むと、写っていない人物の影だけが
+        // 床や壁に残った景色が撮られ、撮り直すまで映り込みに残る。平行光源（t1）と明かりごと（t2）の両方を切り替える。
+        static void SetStaticShadowMapsOnly(bool staticOnly);
         // 動かない物の配置が変わった回数。変わったら、明かりが焼いておいた影を描き直す。
         static uint32_t GetStaticSceneVersion() noexcept { return m_StaticSceneVersion; }
         static void InvalidateLocalShadows() noexcept { ++m_StaticSceneVersion; }

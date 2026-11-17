@@ -89,6 +89,8 @@ namespace Engine {
     int Renderer::m_LocalShadowPassSlot = -1;
     bool Renderer::m_IsLocalShadowPassStatic = false;
     ComPtr<ID3D11ShaderResourceView> Renderer::m_LocalShadowResourceView;
+    ComPtr<ID3D11ShaderResourceView> Renderer::m_LocalShadowStaticResourceView;
+    bool Renderer::m_IsShadowMapBound = false;
     std::array<bool, 32> Renderer::m_LocalShadowSlotUsed{};
     uint32_t Renderer::m_StaticSceneVersion = 1;
 
@@ -667,6 +669,7 @@ namespace Engine {
         }
         m_GpuTimingActive = -1;
         m_LocalShadowResourceView.Reset();
+        m_LocalShadowStaticResourceView.Reset();
         for (ComPtr<ID3D11DepthStencilView>& view : m_LocalShadowDepthViews) {
             view.Reset();
         }
@@ -1381,6 +1384,19 @@ namespace Engine {
         SetAllObjectLights();
     }
 
+    void Renderer::SetStaticShadowMapsOnly(bool staticOnly)
+    {
+        // 影の値（b6・b7の行列や番号）は、焼いた地図と使う地図で同じなので、読む画像だけを替える。
+        // 影を付けていない時（平行光源の影が無効）は、t1は外したままにする。
+        ID3D11ShaderResourceView* directional = nullptr;
+        if (m_IsShadowMapBound) {
+            directional = staticOnly ? m_ShadowStaticResourceView.Get() : m_ShadowResourceView.Get();
+        }
+        m_DeviceContext->PSSetShaderResources(1, 1, &directional);
+        ID3D11ShaderResourceView* local = staticOnly ? m_LocalShadowStaticResourceView.Get() : m_LocalShadowResourceView.Get();
+        m_DeviceContext->PSSetShaderResources(2, 1, &local);
+    }
+
     // -----------------------------------------------------------------------------
     // 物ごとの明かりの一覧
     // -----------------------------------------------------------------------------
@@ -1618,6 +1634,7 @@ namespace Engine {
     bool Renderer::CreateLocalShadowMaps(uint32_t size)
     {
         m_LocalShadowResourceView.Reset();
+        m_LocalShadowStaticResourceView.Reset();
         for (uint32_t slot = 0; slot < MaxLocalShadows; ++slot) {
             m_LocalShadowDepthViews[slot].Reset();
             m_LocalShadowStaticDepthViews[slot].Reset();
@@ -1671,7 +1688,9 @@ namespace Engine {
             arrayDesc.Texture2DArray.MipLevels = 1;
             arrayDesc.Texture2DArray.ArraySize = MaxLocalShadows;
             isCreated = SUCCEEDED(m_Device->CreateShaderResourceView(
-                m_LocalShadowTexture.Get(), &arrayDesc, m_LocalShadowResourceView.GetAddressOf()));
+                m_LocalShadowTexture.Get(), &arrayDesc, m_LocalShadowResourceView.GetAddressOf())) &&
+                SUCCEEDED(m_Device->CreateShaderResourceView(
+                    m_LocalShadowStaticTexture.Get(), &arrayDesc, m_LocalShadowStaticResourceView.GetAddressOf()));
         }
         if (!isCreated) {
             LogError("明かりごとの影の地図を作れませんでした。照明の影は付きません。");
@@ -1783,6 +1802,7 @@ namespace Engine {
         m_DeviceContext->PSSetConstantBuffers(6, 1, m_ShadowBuffer.GetAddressOf());
         // 影なしの時は、シャドウマップを外しておく（シェーダーも読まない）。
         ID3D11ShaderResourceView* shadowMap = enabled ? m_ShadowResourceView.Get() : nullptr;
+        m_IsShadowMapBound = enabled;
         m_DeviceContext->PSSetShaderResources(1, 1, &shadowMap);
         m_DeviceContext->PSSetSamplers(1, 1, m_ShadowSampler.GetAddressOf());
     }
