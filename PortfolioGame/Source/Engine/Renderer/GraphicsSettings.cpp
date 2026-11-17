@@ -42,6 +42,24 @@ namespace Engine {
 			default: return "custom";
 			}
 		}
+
+		const char* AntiAliasingKey(AntiAliasingMode mode) noexcept
+		{
+			switch (mode) {
+			case AntiAliasingMode::Fxaa: return "fxaa";
+			case AntiAliasingMode::Msaa: return "msaa";
+			default: return "off";
+			}
+		}
+
+		// MSAAの標本の数は、2・4・8のうち、指定を超えない一番大きい物へ収める（2より小さければ2）。
+		std::uint32_t SnapMsaaSamples(std::uint32_t value) noexcept
+		{
+			if (value >= 8) {
+				return 8;
+			}
+			return value >= 4 ? 4 : 2;
+		}
 	}
 
 	GraphicsSettings::GraphicsSettings()
@@ -75,6 +93,9 @@ namespace Engine {
 			data.HdrCompactFormat = true;
 			data.NormalMapsEnabled = false;
 			data.ReflectionProbeSize = 64;
+			// 縁は、描く途中の画像を増やさないFXAAでならす（標本の数は使わないが、「標準」と同じ4にしておく）。
+			data.AntiAliasing = AntiAliasingMode::Fxaa;
+			data.MsaaSamples = 4;
 			break;
 		case GraphicsQuality::Standard:
 			// 目に付く所は「高」と同じ。ほとんど視界に入らない所だけ省く。
@@ -83,6 +104,8 @@ namespace Engine {
 			data.MovingShadowOnlyOnScreen = true;
 			data.MinScreenPixels = 4.0f;
 			// 薄い物（ケーブルなど）の影は、近くで見ると消えたのが分かるので、「標準」では残す（「低」だけ省く）。
+			// MSAAの標本は4（「高」は8）。縁のなめらかさだけは「高」と少し違う（利用者が決めた値。2026-11-17）。
+			data.MsaaSamples = 4;
 			break;
 		default:
 			break;
@@ -97,6 +120,15 @@ namespace Engine {
 		case GraphicsQuality::Standard: return "標準";
 		case GraphicsQuality::High: return "高";
 		default: return "個別";
+		}
+	}
+
+	const char* GraphicsSettings::GetAntiAliasingLabel(AntiAliasingMode mode) noexcept
+	{
+		switch (mode) {
+		case AntiAliasingMode::Fxaa: return "FXAA";
+		case AntiAliasingMode::Msaa: return "MSAA";
+		default: return "なし";
 		}
 	}
 
@@ -116,6 +148,11 @@ namespace Engine {
 		data.MinScreenPixels = std::clamp(data.MinScreenPixels, 0.0f, 64.0f);
 		data.MaxLocalLights = std::clamp(data.MaxLocalLights, 1, 32);
 		data.ReflectionProbeSize = SnapSize(data.ReflectionProbeSize, 64, 256);
+		if (data.AntiAliasing != AntiAliasingMode::Off && data.AntiAliasing != AntiAliasingMode::Fxaa &&
+			data.AntiAliasing != AntiAliasingMode::Msaa) {
+			data.AntiAliasing = AntiAliasingMode::Off;
+		}
+		data.MsaaSamples = SnapMsaaSamples(data.MsaaSamples);
 		return data;
 	}
 
@@ -225,6 +262,17 @@ namespace Engine {
 			readBool("normalMapsEnabled", data.NormalMapsEnabled);
 			readBool("reflectionProbesEnabled", data.ReflectionProbesEnabled);
 			readUnsigned("reflectionProbeSize", data.ReflectionProbeSize);
+			// 方式は文字列で書く。知らない文字列・文字列でない値は読み飛ばす（段階の値のまま）。
+			const auto antiAliasing = values->find("antiAliasing");
+			if (antiAliasing != values->end() && antiAliasing->is_string()) {
+				const std::string text = antiAliasing->get<std::string>();
+				for (const AntiAliasingMode mode : { AntiAliasingMode::Off, AntiAliasingMode::Fxaa, AntiAliasingMode::Msaa }) {
+					if (text == AntiAliasingKey(mode)) {
+						data.AntiAliasing = mode;
+					}
+				}
+			}
+			readUnsigned("msaaSamples", data.MsaaSamples);
 		}
 		Set(data);
 		return true;
@@ -248,6 +296,8 @@ namespace Engine {
 		values["normalMapsEnabled"] = m_data.NormalMapsEnabled;
 		values["reflectionProbesEnabled"] = m_data.ReflectionProbesEnabled;
 		values["reflectionProbeSize"] = m_data.ReflectionProbeSize;
+		values["antiAliasing"] = AntiAliasingKey(m_data.AntiAliasing);
+		values["msaaSamples"] = m_data.MsaaSamples;
 		nlohmann::ordered_json root;
 		root["version"] = 1;
 		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
@@ -267,10 +317,18 @@ namespace Engine {
 
 	std::string GraphicsSettings::Describe() const
 	{
-		char buffer[768];
+		// アンチエイリアスは「MSAA 4x」のように、標本の数も書く（FXAA・なしは、方式の名前だけ）。
+		char antiAliasing[32];
+		if (m_data.AntiAliasing == AntiAliasingMode::Msaa) {
+			std::snprintf(antiAliasing, sizeof(antiAliasing), "MSAA %ux", m_data.MsaaSamples);
+		}
+		else {
+			std::snprintf(antiAliasing, sizeof(antiAliasing), "%s", GetAntiAliasingLabel(m_data.AntiAliasing));
+		}
+		char buffer[1024];
 		std::snprintf(buffer, sizeof(buffer),
 			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
-			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 反射のプローブ %s（一辺 %u）",
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s",
 			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
 			static_cast<double>(m_data.ShadowFilterFadeDistance),
 			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
@@ -280,7 +338,7 @@ namespace Engine {
 			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights,
 			m_data.HdrCompactFormat ? "R11G11B10" : "R16G16B16A16",
 			m_data.NormalMapsEnabled ? "あり" : "なし",
-			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize);
+			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize, antiAliasing);
 		return buffer;
 	}
 } // namespace Engine

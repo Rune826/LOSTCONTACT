@@ -14,6 +14,13 @@ namespace Engine {
 		Custom,
 	};
 
+	// 画面の縁のギザギザを減らす方式。
+	enum class AntiAliasingMode : int {
+		Off,	// 何もしない
+		Fxaa,	// 描き終えた画像の縁を見つけて、ぼかす（軽い。細かな模様も少しぼける）
+		Msaa,	// 1画素を複数の点で描き、縁の画素だけ色を混ぜる（きれい。描く途中の画像のメモリが標本の数だけ増える）
+	};
+
 	// 描画の質に関わる値。質を上げ下げする所をコードの定数へ散らさず、ここへ集める。
 	// 新しい描画の機能を足す時は、ここへ項目を足し、MakePresetで段階ごとの値を決め、読む側（Renderer・シェーダー）へ渡す。
 	struct GraphicsSettingsData {
@@ -47,6 +54,10 @@ namespace Engine {
 		bool HdrCompactFormat = false;				// 3Dを描く途中の画像を、32ビットの形式（R11G11B10）にする（切なら64ビットのR16G16B16A16）。
 													// 読み書きの量が半分になる代わりに、暗い所のなだらかな変化が粗くなる
 
+		// --- アンチエイリアス ---
+		AntiAliasingMode AntiAliasing = AntiAliasingMode::Msaa;	// 縁のギザギザを減らす方式
+		std::uint32_t MsaaSamples = 8;				// MSAAの標本の数（2・4・8）。PCが使えない数なら、使える数まで下げて描く
+
 		bool operator==(const GraphicsSettingsData&) const = default;
 	};
 
@@ -69,6 +80,8 @@ namespace Engine {
 		// 段階ごとの値。
 		static GraphicsSettingsData MakePreset(GraphicsQuality quality) noexcept;
 		static const char* GetQualityLabel(GraphicsQuality quality) noexcept;
+		// アンチエイリアスの方式の表示名（「なし」「FXAA」「MSAA」）。
+		static const char* GetAntiAliasingLabel(AntiAliasingMode mode) noexcept;
 
 		// 設定ファイル（実行フォルダの Settings/Graphics.json）。素材（Assets）とは分ける（遊ぶ人ごとの設定なので）。
 		// 読めない・無い時は「標準」のままfalse。知らない項目は読み飛ばし、無い項目は段階の値を使う。
