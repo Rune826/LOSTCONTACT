@@ -170,6 +170,7 @@
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 },
 			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 6.0, "range": 420.0, "spot": true, "spotAngle": 38.0, "spotSoftness": 1.0, "shadow": true }
 		},
+		"ReflectionProbe": { "ReflectionProbe": { "intensity": 1.5, "blendDistance": 30.0 } },
 		"PropBarrel": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
 		"PropComputer": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
 		"PropChest": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
