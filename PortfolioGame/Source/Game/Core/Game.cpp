@@ -365,7 +365,7 @@ namespace {
 	}
 
 	// 反射のプローブ（IBL）。周りの景色（動かない物）を撮り、シェーダーへ渡す。
-	// 撮るのは、動かない物の配置・明かり（平行光源と照明の値）・画像の世代が変わった時と、プローブを動かした時だけ。
+	// 撮るのは、動かない物の配置と見た目・明かり（平行光源と照明の値）・画像の世代が変わった時と、プローブを動かした時だけ。
 	// 撮る重さを1フレームに集めないよう、撮り直しが要るプローブは1フレームに1つだけ撮る（ステージを読み込んだ直後は、数フレームで揃う）。
 	// 撮る時は、照明の影と平行光源の影がもう描いてあるので、ふつうの光の計算で描ける（UpdateLocalLightsの後に呼ぶ）。
 	void UpdateReflectionProbes()
@@ -384,6 +384,22 @@ namespace {
 		environmentKey = MixHash(environmentKey, &generation, sizeof(generation));
 		const LIGHT light = Renderer::GetLight();
 		environmentKey = MixHash(environmentKey, &light, sizeof(light));
+		// 動かない物の見た目（色・金属・粗さの置き換え、透明度）。配置のしるし（GetStaticSceneVersion）には入っていないので、
+		// エディタで床の金属を変えた時などに撮り直すよう、ここで入れる。1つの物が、見た目のモデルを何個も持つ事がある（壁）。
+		for (GameObject* object : s_renderLists.StaticObjects) {
+			for (const auto& component : object->GetComponents()) {
+				const auto* model = dynamic_cast<const Engine::Component::ModelRenderer*>(component.get());
+				if (!model) {
+					continue;
+				}
+				const Color& color = model->GetDiffuseColorOverride();
+				const float values[] = {
+					model->GetOpacity(),
+					model->HasDiffuseColorOverride() ? 1.0f : 0.0f, color.x, color.y, color.z,
+					model->HasSurfaceOverride() ? 1.0f : 0.0f, model->GetMetallicOverride(), model->GetRoughnessOverride() };
+				environmentKey = MixHash(environmentKey, values, sizeof(values));
+			}
+		}
 		for (const Engine::Component::LocalLight* localLight : s_renderLists.Lights) {
 			LocalLightData data;
 			if (localLight->BuildLightData(data)) {

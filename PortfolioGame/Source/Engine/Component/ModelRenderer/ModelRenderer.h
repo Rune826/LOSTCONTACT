@@ -101,6 +101,8 @@ namespace Engine {
 			bool HasSurfaceOverride() const noexcept {
 				return m_hasSurfaceOverride;
 			}
+			float GetMetallicOverride() const noexcept { return m_metallicOverride; }
+			float GetRoughnessOverride() const noexcept { return m_roughnessOverride; }
 
 			// 任意のシェーダーへ渡す個体ごとの演出パラメータ。
 			// 標準ModelLitは値を使わず、専用シェーダーだけが解釈する。
