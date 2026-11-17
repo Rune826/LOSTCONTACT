@@ -20,6 +20,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `CameraController` | 85 / 212 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
 | `LocalLight` | 77 / 187 | 場所ごとの明かり（点光源・スポットライト）。位置は `Transform`、値は `Reflect` | − |
+| `ReflectionProbe` | 52 / 99 | 反射のプローブ（IBL）。位置から周りを撮り、箱の中の物の環境光と映り込みに使う | − |
 | `DirectionalLight` | 38 / 83 | `Renderer` の平行光源を、インスペクターと保存データから調整する（→ [13](13_シーンエディタと保存データ.md#directionallightsourceenginecomponentdirectionallight--33--78-行)） | − |
 
 `Transform` / `ModelRenderer` / `CameraController` / `DirectionalLight` と Collider 3 種は、`GetTypeName` と `Reflect` を持ち、
@@ -310,6 +311,24 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **ギズモ**: 明かりの位置の印、床までの線、床に照らす範囲の円（スポットは真下を向いている時に床へ落ちる円、点光源は届く距離の円）。
 - **依存**: `Transform` / `Renderer`（`LocalLightData`）/ `Editor::Gizmos`
 - **被参照**: `Game.cpp`（`UpdateLocalLights`）、`StagePrefabs.cpp`（`CreateLamp`）
+
+## ReflectionProbe（`Component/ReflectionProbe/` — 52 / 99 行）
+
+- **役割**: 反射のプローブ（IBL）。同じ `GameObject` の `Transform` の位置から周りの景色（動かない物）を撮り、その位置を中心にした箱の中の物の、
+  環境光と映り込みに使う。自分では描かず、`Game::Draw` の `UpdateReflectionProbes` が撮って、`ReflectionProbeRenderer::SetProbes` へ渡す（→ [08](08_描画とシェーダー.md)「反射のプローブ」）。
+- **公開 API**: `Init`（`ReflectionProbeRenderer` から配列の番号を借りる）/ `Uninit`（返す）/ `GetPosition()` / `NeedsCapture(environmentKey)`（撮っていない・
+  景色の値が変わった・動かした）/ `MarkCaptured(environmentKey)` / `GetSlot()` / `BuildProbeData(out)`（撮っていない・番号なし・無効なら false）/
+  `OnDrawGizmos()`（位置の印と、効く箱の 12 本の辺）/ `GetTypeName()`（`"ReflectionProbe"`）/ `Reflect`
+- **値**（`Reflect`）
+
+  | 層 | キー | 表示名 | 初期値 |
+  | --- | --- | --- | --- |
+  | 種類ごと | `intensity` | 明るさの倍率（0〜4） | 1.0（`Prefabs.json` は 1.5） |
+  | 種類ごと | `blendDistance` | 箱の縁で混ぜる幅（1〜300） | 40（`Prefabs.json` は 30） |
+  | 1 つごと | `extents` | 効く箱の大きさ（半分） | (150, 100, 150) |
+- 番号は 16 個まで（`ReflectionProbeRenderer::MaxProbes`）。借りられなかったプローブは使われない。
+- **依存**: `Transform` / `ReflectionProbeRenderer` / `Editor::Gizmos`
+- **被参照**: `Game.cpp`（`UpdateReflectionProbes`）、`StagePrefabs.cpp`（`CreateReflectionProbe`）
 
 ## DebugRenderer（`Component/DebugRenderer/` — 60 / 433 行）
 

@@ -159,6 +159,8 @@ flowchart LR
 - **公開 API**
   - `static GameObjectManager& Instance()`
   - `void Update(float deltaTime)` / `void LateUpdate(float deltaTime)` / `void Draw()`
+  - `void Draw(filter)`: 絞り込みが true を返す物だけを、`Draw()` と同じ順（不透明 → 半透明）で描く（反射のプローブを撮る時に、動かない物だけを描く）。
+    `DrawShadowCasters(filter)` は不透明だけ
   - `void AddGameObject(GameObject*)` / `void RemoveGameObject(GameObject*)` / `void ClearGameObjects()`
     （3 つともヘッダ内 inline 実装）
 - **保持するもの**: `std::vector<GameObject*> m_gameObjects`（`GameObjectManager.h:49`、**非所有**）。
