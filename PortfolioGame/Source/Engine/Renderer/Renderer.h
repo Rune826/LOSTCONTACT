@@ -408,6 +408,9 @@ namespace Engine {
         // 知らせは毎フレーム受け取ってログへ出す（同じ内容は1回だけ）。重くなるので、調べる時だけ付ける。
         // Initより前に呼ぶ。デバッグ層が入っていないPCでは、付けずに起動する。
         static void SetDebugLayerEnabled(bool enabled) noexcept { m_IsDebugLayerRequested = enabled; }
+        // 描くGPUに、高性能な方（ノートPCの外付けのNVIDIA・AMD）を選ぶか（既定はtrue）。falseなら、消費電力の低い方（ノートPCでは内蔵GPU）。
+        // Initより前に呼ぶ（起動引数 --igpu。前の内蔵GPUと比べる時に使う）。
+        static void SetHighPerformanceGpuPreferred(bool preferred) noexcept { m_IsHighPerformanceGpuPreferred = preferred; }
         // デバッグ層から届いた知らせの数（種類ごとに1回と数える）。
         static uint32_t GetDebugLayerMessageCount() noexcept { return m_DebugLayerMessageCount; }
 
@@ -515,6 +518,7 @@ namespace Engine {
         static ID3D11RenderTargetView* m_ResolveDestination;
         static ID3D11DepthStencilView* m_ResolveDepth;
 
+        static bool m_IsHighPerformanceGpuPreferred;
         static uint32_t m_BackBufferWidth;
         static uint32_t m_BackBufferHeight;
         static Matrix4x4 m_CurrentViewMatrix;

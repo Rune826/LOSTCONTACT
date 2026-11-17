@@ -397,6 +397,10 @@ namespace Game {
 		if (HasCommandLineOption(L"--gpudebug")) {
 			Renderer::SetDebugLayerEnabled(true);
 		}
+		// 描くGPUは、高性能な方（外付けのNVIDIA）。--igpu の時だけ、消費電力の低い方（内蔵GPU）にする（前と比べる時に使う）。
+		if (HasCommandLineOption(L"--igpu")) {
+			Renderer::SetHighPerformanceGpuPreferred(false);
+		}
 		if (HasCommandLineOption(L"--perf") && HasCommandLineOption(L"--uncapped")) {
 			Renderer::SetVSyncEnabled(false);
 		}

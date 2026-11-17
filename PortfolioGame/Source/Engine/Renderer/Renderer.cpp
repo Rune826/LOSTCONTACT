@@ -7,7 +7,17 @@
 #include <vector>
 #include <d3dcompiler.h>
 #include <dwmapi.h>
+#include <dxgi1_6.h>
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "dxgi.lib")
+
+// ノートPCの「内蔵GPUと外付けGPUを切り替える仕組み」（NVIDIA Optimus・AMD の切り替え）へ、外付けの方で動かしてほしいと伝える印。
+// 実行ファイルがこの名前の値を書き出していると、ドライバーが高性能なGPUを選ぶ。下のDXGIでの選び方と合わせて使う
+// （DXGIで選べない古いWindowsや、ドライバーの設定で選ばれる場合のため）。
+extern "C" {
+    __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
 #include "renderer.h"
 #include "GraphicsSettings.h"
 #include "../Utility/FrameProfiler.h"
@@ -107,6 +117,7 @@ namespace Engine {
     Matrix4x4 Renderer::m_SavedProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_IsShadowEnabled = true;
     float Renderer::m_ShadowStrength = 1.0f;
+    bool Renderer::m_IsHighPerformanceGpuPreferred = true;
     uint32_t Renderer::m_BackBufferWidth = 0;
     uint32_t Renderer::m_BackBufferHeight = 0;
     HdrColorTarget Renderer::m_SceneColor;
@@ -144,6 +155,30 @@ namespace Engine {
             int32_t Padding[3];
             LocalLightData Lights[Renderer::MaxLocalLights];
         };
+        // GPUを、DXGIに「性能の高い順」（または「消費電力の低い順」）で並べさせて、先頭のハードウェアのGPUを返す。
+        // 並べられない（古いWindows）・見つからない時はnullptr（Windowsの既定のGPUで作る）。
+        ComPtr<IDXGIAdapter1> FindAdapter(DXGI_GPU_PREFERENCE preference)
+        {
+            ComPtr<IDXGIFactory1> factory;
+            ComPtr<IDXGIFactory6> factory6;
+            if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(factory.GetAddressOf()))) ||
+                FAILED(factory.As(&factory6))) {
+                return nullptr;
+            }
+            for (UINT index = 0;; ++index) {
+                ComPtr<IDXGIAdapter1> adapter;
+                if (FAILED(factory6->EnumAdapterByGpuPreference(index, preference,
+                    __uuidof(IDXGIAdapter1), reinterpret_cast<void**>(adapter.GetAddressOf())))) {
+                    return nullptr;
+                }
+                DXGI_ADAPTER_DESC1 description{};
+                // ソフトウェアで描く物（Microsoft Basic Render Driver）は使わない。
+                if (SUCCEEDED(adapter->GetDesc1(&description)) && !(description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+                    return adapter;
+                }
+            }
+        }
+
         // デバッグ層の知らせの受け口（--gpudebug の時だけある）と、もう出した知らせの番号。
         ComPtr<ID3D11InfoQueue> g_debugInfoQueue;
         std::vector<int> g_reportedDebugMessages;
@@ -335,8 +370,14 @@ namespace Engine {
         if (m_IsDebugLayerRequested) {
             deviceFlags |= D3D11_CREATE_DEVICE_DEBUG;
         }
+        // 描くGPU。高性能な方（外付けのNVIDIA・AMD）を選ぶ。--igpu の時は、消費電力の低い方（ノートPCでは内蔵GPU）を選ぶ
+        // （上の印があると、Windowsの既定のGPUも外付けになるので、内蔵GPUもはっきり指定する）。
+        // GPUを指定する時は、種類を UNKNOWN にする決まり。
+        ComPtr<IDXGIAdapter1> adapter = FindAdapter(
+            m_IsHighPerformanceGpuPreferred ? DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE : DXGI_GPU_PREFERENCE_MINIMUM_POWER);
+        const D3D_DRIVER_TYPE driverType = adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE;
         hr = D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, deviceFlags,
+            adapter.Get(), driverType, nullptr, deviceFlags,
             nullptr, 0, D3D11_SDK_VERSION, &swapChainDesc,
             m_SwapChain.GetAddressOf(),
             m_Device.GetAddressOf(),
@@ -347,7 +388,7 @@ namespace Engine {
             LogWarning("Direct3Dのデバッグ層を使えませんでした（Windowsのオプション機能「グラフィックス ツール」が要ります）。付けずに起動します。");
             m_IsDebugLayerRequested = false;
             hr = D3D11CreateDeviceAndSwapChain(
-                nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                adapter.Get(), driverType, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr, 0, D3D11_SDK_VERSION, &swapChainDesc,
                 m_SwapChain.ReleaseAndGetAddressOf(),
                 m_Device.ReleaseAndGetAddressOf(),
@@ -373,10 +414,23 @@ namespace Engine {
             }
         }
 
+        if (FAILED(hr) && adapter) {
+            // 選んだGPUで作れなかった時は、Windowsの既定のGPUで作り直す。
+            LogWarning("高性能なGPUでDirect3Dを作れませんでした。Windowsの既定のGPUで起動します。");
+            adapter.Reset();
+            hr = D3D11CreateDeviceAndSwapChain(
+                nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                nullptr, 0, D3D11_SDK_VERSION, &swapChainDesc,
+                m_SwapChain.ReleaseAndGetAddressOf(),
+                m_Device.ReleaseAndGetAddressOf(),
+                &m_FeatureLevel,
+                m_DeviceContext.ReleaseAndGetAddressOf());
+        }
         if (FAILED(hr) || !m_SwapChain || !m_Device) {
             LogError("Direct3D 11 のデバイスとスワップチェーンを作れませんでした。");
             return false;
         }
+        LogInfo("描くGPU: " + GetAdapterName());
 
 		// BackBufferの描画先と、同じ大きさの深度Bufferを作り、描画先とビューポートに設定する。
         if (!CreateBackBufferViews(swapChainDesc.BufferDesc.Width, swapChainDesc.BufferDesc.Height)) {
