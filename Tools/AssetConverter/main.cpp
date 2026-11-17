@@ -72,7 +72,8 @@ namespace {
 	enum class OutputState {
 		Missing,	// 無い
 		Current,	// 今の形式で、今の元ファイルから作った物
-		Stale		// 古い（形式の版が違う・元ファイルが変わった・壊れている）
+		Stale,		// 古い（形式の版が古い・元ファイルが変わった・壊れている）
+		Newer		// この変換ツールより新しい形式の版で作られている（この変換ツールが古い）
 	};
 
 	// 変換後のファイルの先頭（ヘッダー）だけを読んで、作り直しが要るかを調べる。
@@ -88,6 +89,10 @@ namespace {
 			return OutputState::Stale;
 		}
 		const std::uintmax_t fileSize = std::filesystem::file_size(outputPath, error);
+		// 新しい変換ツールが作った物を、古い変換ツールが古い版で書き戻さないようにする（ゲームが読めなくなる）。
+		if (!error && header.Magic == magic && header.Version > FormatVersion) {
+			return OutputState::Newer;
+		}
 		if (error ||
 			header.Magic != magic ||
 			header.Version != FormatVersion ||
@@ -99,8 +104,14 @@ namespace {
 		return OutputState::Current;
 	}
 
+	enum class SourceState {
+		UpToDate,		// 変換は要らない
+		NeedsConvert,	// 変換し直す
+		NewerFormat		// 変換後のファイルが、この変換ツールより新しい版で作られている（上書きしない）
+	};
+
 	// 1つでも今の物があって、古い物が1つも無ければ、変換は要らない。
-	bool IsUpToDate(const std::filesystem::path& sourcePath, const SourceStamp& stamp)
+	SourceState CheckSource(const std::filesystem::path& sourcePath, const SourceStamp& stamp)
 	{
 		struct Kind {
 			const char* Extension;
@@ -119,13 +130,15 @@ namespace {
 			case OutputState::Current:
 				foundCurrent = true;
 				break;
+			case OutputState::Newer:
+				return SourceState::NewerFormat;
 			case OutputState::Stale:
-				return false;
+				return SourceState::NeedsConvert;
 			case OutputState::Missing:
 				break;
 			}
 		}
-		return foundCurrent;
+		return foundCurrent ? SourceState::UpToDate : SourceState::NeedsConvert;
 	}
 }
 
@@ -179,7 +192,16 @@ int wmain(int argumentCount, wchar_t** arguments)
 			++failedCount;
 			continue;
 		}
-		if (!force && IsUpToDate(sourcePath, stamp)) {
+		// 新しい版で作られた物は、--force でも上書きしない（この変換ツールの方が古い。ビルドが変換ツールを作り直していない）。
+		const SourceState state = CheckSource(sourcePath, stamp);
+		if (state == SourceState::NewerFormat) {
+			Print("AssetConverter: 失敗: " + ToUtf8(sourcePath) + " : 変換後のファイルが、この変換ツール（形式の版 " +
+				std::to_string(FormatVersion) + "）より新しい版で作られています。この変換ツールは古いので上書きしません。"
+				"ソリューション全体をビルドし直してください（変換ツールを作り直す）。");
+			++failedCount;
+			continue;
+		}
+		if (!force && state == SourceState::UpToDate) {
 			++skippedCount;
 			continue;
 		}
