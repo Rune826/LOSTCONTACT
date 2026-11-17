@@ -351,7 +351,9 @@ namespace Engine {
 				}
 				auto texture = Manager::TextureManager::Instance().Load(file, colorSpace);
 				if (!texture) {
-					LogWarning("材質の画像を読み込めません: " + Manager::TextureManager::Instance().GetLastError());
+					const std::u8string name = file.filename().u8string();
+					LogWarning("材質の画像を読み込めません（" + std::string(name.begin(), name.end()) + "）: " +
+						Manager::TextureManager::Instance().GetLastError());
 				}
 				return texture;
 			};
