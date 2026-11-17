@@ -40,6 +40,12 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(CheckBuildName)' != ''">
+    <!-- Check builds (-p:CheckBuildName=<name> together with -p:OutDir=...) keep their own intermediate files.
+         Sharing them with the normal build made Visual Studio think the normal build was up to date, so it skipped
+         relinking into x64\<Configuration> and an old AssetConverter rewrote the converted files in an old format. -->
+    <IntDir>$(Platform)\$(Configuration)-$(CheckBuildName)\</IntDir>
+  </PropertyGroup>
   <PropertyGroup>
     <!-- The tool goes to a Tools folder under the game's output folder (x64\<Configuration>\Tools\),
          so the Assimp DLL never sits next to the game. This also holds when OutDir is given on the command line. -->
