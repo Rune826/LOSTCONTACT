@@ -304,7 +304,7 @@ namespace Engine {
 		// 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。描画先が空ならfalse。
 		// 3DはRenderTargetのHDRの画像へ描かれる。描き終えたらResolveSceneを呼ぶ。
         static bool BeginRenderTarget(RenderTarget& target);
-		// 3Dを描き終えた後に呼ぶ。HDRの画像の明るさを、露出を掛けてから画面に収め（ACESの近似式）、sRGBへ直して、
+		// 3Dを描き終えた後に呼ぶ。HDRの画像の明るさを、露出を掛けてから画面に収め（Hableの曲線）、sRGBへ直して、
 		// 表示する描画先（BackBufferか、BeginRenderTargetで選んだRenderTarget）へ写す。以降の描画（ImGui）はその描画先へ書く。
 		// Begin・BeginRenderTargetの後に1回だけ効く（2回目以降は何もしない）。
         static void ResolveScene();

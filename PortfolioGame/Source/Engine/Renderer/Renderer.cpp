@@ -704,7 +704,9 @@ namespace Engine {
 
     bool Renderer::CreateToneMapResources()
     {
-        // 画面全体を覆う三角形を1枚描き、画素ごとにHDRの色を読んで、露出 → ACESの近似式（Narkowicz 2015）→ sRGB の順に直す。
+        // 画面全体を覆う三角形を1枚描き、画素ごとにHDRの色を読んで、露出 → Hableの曲線（Uncharted 2）→ sRGB の順に直す。
+        // 曲線は、ACESの近似式（Narkowicz 2015）より暗い所の締めが弱い物を選んだ。黒いスーツの主人公や、影の中の警備兵が
+        // つぶれて黒い影絵にならないように（ACESでは、影の中の暗い色の物がほぼ黒になった。2026-11-17 に撮り比べて決めた）。
         static const char source[] =
             "cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }\n"
             "Texture2D<float4> SceneColor : register(t0);\n"
@@ -712,8 +714,13 @@ namespace Engine {
             "    float2 uv = float2((id << 1) & 2, id & 2);\n"
             "    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);\n"
             "}\n"
-            "float3 ToneMapAces(float3 x) {\n"
-            "    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));\n"
+            "float3 HableCurve(float3 x) {\n"
+            "    const float A = 0.15f, B = 0.50f, C = 0.10f, D = 0.20f, E = 0.02f, F = 0.30f;\n"
+            "    return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;\n"
+            "}\n"
+            "float3 ToneMap(float3 x) {\n"
+            "    const float WhitePoint = 11.2f;\n"
+            "    return saturate(HableCurve(x) / HableCurve(WhitePoint.xxx));\n"
             "}\n"
             "float3 LinearToSrgb(float3 c) {\n"
             "    float3 low = c * 12.92f;\n"
@@ -722,7 +729,7 @@ namespace Engine {
             "}\n"
             "float4 PS(float4 position : SV_Position) : SV_Target {\n"
             "    float3 color = max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure;\n"
-            "    return float4(LinearToSrgb(ToneMapAces(color)), 1.0f);\n"
+            "    return float4(LinearToSrgb(ToneMap(color)), 1.0f);\n"
             "}\n";
         ComPtr<ID3DBlob> vertexBlob;
         ComPtr<ID3DBlob> pixelBlob;
