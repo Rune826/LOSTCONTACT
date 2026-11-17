@@ -2,7 +2,7 @@
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
-`TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、2026-11-17）
+`TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 
 Manager は 11 本（Engine 8 本 + Game 3 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -509,11 +509,14 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | 骨で動かすモデル | `.pgskn` | `PGSK` | メッシュに骨があれば |
   | モーション | `.pganm` | `PGAN` | 骨の動きのあるアニメーションがあれば（最初の 1 本） |
 
-- **共通のヘッダー**（`FileHeader`、32 バイト）: 識別子 / 版（`FormatVersion`。今は 2。1 → 2 はモーションに腰の回り方を足した時）/ ファイル全体の大きさ / 変換した時の元ファイルの大きさと更新日時。
+- **共通のヘッダー**（`FileHeader`、32 バイト）: 識別子 / 版（`FormatVersion`。今は 3。1 → 2 はモーションに腰の回り方を足した時、2 → 3 は頂点に接線、材質に金属・粗さを足した時）/ ファイル全体の大きさ / 変換した時の元ファイルの大きさと更新日時。
   OBJ は、同じ名前の `.mtl` の大きさと日時も合わせて数える（材質だけ書き替えた時も古いと分かる）。
 - **中身の並び**（数値はリトルエンディアン、文字列は「長さ `uint32_t` + 中身」）:
-  - `.pgmdl`: 材質の数 →［`MaterialRecord` 72 バイト・色の画像の文字列］→ メッシュの数 →［`MeshRecord` 16 バイト・頂点 32 バイト × 数・インデックス `uint32_t` × 数］→ `BoundsRecord`
-  - `.pgskn`: 骨の数 →［`BoneRecord` 108 バイト・骨の名前］→ 材質 → メッシュ（頂点は 64 バイト）→ `BoundsRecord`
+  - `.pgmdl`: 材質の数 →［`MaterialRecord` 80 バイト・色の画像の文字列］→ メッシュの数 →［`MeshRecord` 16 バイト・頂点 48 バイト × 数・インデックス `uint32_t` × 数］→ `BoundsRecord`
+  - `.pgskn`: 骨の数 →［`BoneRecord` 108 バイト・骨の名前］→ 材質 → メッシュ（頂点は 80 バイト）→ `BoundsRecord`
+  - 頂点の接線（`Tangent`、`float4`）: 変換ツールが `aiProcess_CalcTangentSpace` で作る。xyz は画像の横（U）が増える向き、
+    w は縦（V）が増える向き（Assimp の従接線）が `法線 × 接線` と同じなら 1、逆なら −1（`CopyTangent`）。UV の無いメッシュは (1, 0, 0, 1)
+  - 材質の金属・粗さ（`MaterialHasMetallic` / `MaterialHasRoughness`）: Assimp の `AI_MATKEY_METALLIC_FACTOR` / `ROUGHNESS_FACTOR`（OBJ の `.mtl` の `Pm` / `Pr`）がある時だけ
   - `.pganm`: `ClipRecord` 20 バイト（長さ・取り除いた進む量・取り除いた回る角度）・進むぶんを取り除いた骨の名前 → 回り方（キーの数・時刻・回った角度。回らない動きは 0 個）→ トラックの数 →［骨の名前・位置 / 回転 / 拡大率それぞれ「キーの数・時刻・値」］
 - **頂点は GPU へ渡す並びのまま入っている。** `StaticVertexRecord` / `SkinnedVertexRecord` は `ModelVertex` / `SkinnedVertex` と同じ大きさ・同じ並び
   （`ModelResource.cpp` / `SkinnedModelResource.cpp` の `static_assert` で確かめる）。ゲームは読んだ中身を写さずに `CreateBuffer` へ渡す。
@@ -566,6 +569,12 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   （探し方はスキンモデルと同じ `Engine::FindTextureFile`（`Utility/ResourcePath`）。ファイルに書かれたパスは作った環境の物なので、ファイル名だけを使う）。
   見つからない材質は `nullptr` で、知らせない（画像を同梱していないモデルもある）。材質の拡散色は変えない。
   部品ごとに違う画像を貼ったモデル（SF のモジュールキットは 1 つの部品に 2〜3 枚）のために足した。
+- **色の画像に添える画像**（`GetCompanionTextures(materialIndex)` → `MaterialCompanionTextures { Normal, Orm, Emissive }`）:
+  色の画像を読めた材質は、`LoadCompanionTextures` が、色の画像の名前から隣の画像を探して読む（`Engine::FindCompanionTexture`。
+  `X_BaseColor.png` / `X_BaseColor_色.png` / `X_Diffuse.png` → `X_Normal.png`・`X_ORM.png`・`X_Emissive.png`）。法線と ORM は値の画像（`TextureColorSpace::Linear`）、
+  発光は色の画像（sRGB）として読む。**ORM を読めた材質は金属・粗さを 1 に、発光の画像を読めた材質は発光の色を白にする**（画像の値をそのまま使い、材質の値は倍率になる）。
+  名前の規則にしたのは、FBX の材質がこれらの画像を指していない（指していても一部だけ）ためと、後から画像を足した時に変換し直さずに済むため。
+  `BindCompanionTextures(textures, useNormalMap)` が `t3`〜`t5` へ貼り（無い物は外す）、貼った画像のビット（`MaterialData::Texture*Bit`）を返す。`GetMaterialCount()` も足した。
 - **データ構造**
 
   ```cpp
@@ -641,9 +650,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   Assimp での解析（骨を並べる・重みを頂点ごとへ並べ替える）は、変換ツール（`AssimpImport.cpp` の `ConvertSkinnedModel`）が済ませてある。
   姿勢・再生時刻・透明度など個体ごとの状態は持たない（`Animator` と `SkinnedModelRenderer` が持つ）。
 - **公開 API**: `Load(path)` / `Unload()` / `IsLoaded()` / `GetMeshes()`（`ModelMesh` を `ModelResource` と共用）/ `GetBounds()`（バインド姿勢）/
-  `GetBones()` / `FindBone(name)`（無ければ -1）/ `GetMaterial(index)` / `GetDiffuseTexture(index)`（無ければ `nullptr`）/
+  `GetBones()` / `FindBone(name)`（無ければ -1）/ `GetMaterial(index)` / `GetMaterialCount()` / `GetDiffuseTexture(index)`（無ければ `nullptr`）/
+  `GetCompanionTextures(index)`（法線・ORM・発光。静的モデルと同じ読み方）/
   `static GetInputLayout()` / `static constexpr MaxBoneCount = 128`
-- **頂点**（`SkinnedVertex`、64 バイト）: `Position`（12）/ `Normal`（12）/ `TexCoord`（8）/ `BoneIndices[4]`（`uint32_t`、16）/ `BoneWeights[4]`（16）。
+- **頂点**（`SkinnedVertex`、80 バイト）: `Position`（12）/ `Normal`（12）/ `TexCoord`（8）/ `Tangent`（16）/ `BoneIndices[4]`（`uint32_t`、16）/ `BoneWeights[4]`（16）。
   重みの合計は 1。どの骨にも付かない頂点は根（番号 0）へ重み 1 で付ける。
 - **骨**（`SkeletonBone`）: `Name` / `Parent`（**親は必ず自分より前**。根は -1）/ バインド姿勢の `BindTranslation`・`BindRotation`・`BindScale`
   （親から見た値）/ `Offset`（メッシュの頂点を、バインド姿勢のその骨から見た座標へ移す行列。頂点を動かさない骨は単位行列）。
@@ -779,7 +789,9 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | それ以外（PNG / JPG / BMP / TIFF） | `DirectX::CreateWICTextureFromFileEx`（`WIC_LOADER_FORCE_SRGB`） |
 
   どちらも `ID3D11DeviceContext*` を渡しているため**自動ミップマップ生成が有効**。
-  **画像は全部「色の画像」として sRGB の形式で作る**（シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）。
+  **読み方は `TextureColorSpace` で選ぶ**: `Srgb`（既定。色の画像・発光。sRGB の形式で作り、シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）/
+  `Linear`（法線・ORM。WIC は `WIC_LOADER_IGNORE_SRGB`、DDS は `forceSRGB = false` で、値をそのまま読む）。
+  `TextureManager::Load(path, colorSpace)` は、`Linear` の時は管理キーの終わりに `|linear` を付けて、同じファイルを色として読んだ物と分ける。
   **DirectXTex は使っていない。** WIC を使うため `main.cpp:19` の `CoInitializeEx` が前提になる。
 - **Load の検証**: device / context が null → `"Rendererの初期化前にテクスチャを読み込もうとしました。"`、
   パス不在 → `"テクスチャファイルが見つかりません: " + path`、

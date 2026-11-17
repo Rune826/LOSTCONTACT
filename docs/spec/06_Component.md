@@ -129,9 +129,11 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    テクスチャが無ければ `TextureRenderer::Unbind(0)` で前の物体のテクスチャを消す。
    **`TextureRenderer` が無い（または無効な）時は、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）をメッシュごとに貼る。**
    その時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。どちらも無ければ材質の色だけで描く。
+   材質の画像を貼った時は、添える画像（法線・ORM・発光）も `Resource::BindCompanionTextures` で `t3`〜`t5` へ貼り、貼った画像を `TextureEnabled` のビットで伝える
+   （`TextureRenderer` の画像を貼った物は、添える画像を外す）。`SkinnedModelRenderer` も同じ。
    `TextureRenderer` の画像が優先なので、今までのモデル（1 枚の画像を全体に貼る Kenney のキットなど）の見た目は変わらない。
 4. メッシュごとのループ（`ModelRenderer.cpp:101-121`）
-   - `IASetVertexBuffers`（stride = `sizeof(ModelVertex)` = 32）
+   - `IASetVertexBuffers`（stride = `sizeof(ModelVertex)` = 48）
    - `IASetIndexBuffer(DXGI_FORMAT_R32_UINT)`
    - **`MaterialData` をコピーして個体値を差し込む**
 
