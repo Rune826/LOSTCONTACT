@@ -298,7 +298,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   | 1 つごと | `brightness` | 明るさの倍率（この 1 つ。0 で消える） | 1.0 |
 
   色は sRGB の値（画面で見た通り）で持ち、`BuildLightData` が `Renderer::SrgbToLinear` でリニアへ直してから明るさ（リニアの倍率）を掛けて送る。
-  明るさの初期値はコードの値で、`Prefabs.json` の `Lamp` は 0.45（光の計算をリニアにした時に合わせ直した）。
+  明るさの初期値はコードの値で、`Prefabs.json` の `Lamp` は 3.0（光の計算をリニアにした時に合わせ直した）。
   色や明るさを種類ごとの値にしてあるので、1 つ変えると全ての照明が変わる（全体の雰囲気をまとめて変えられる）。
   1 つだけ暗くする・消す時は「明るさの倍率」を使う。位置は `Transform`（1 つごと）。
 - **ギズモ**: 明かりの位置の印、床までの線、床に照らす範囲の円（スポットは真下を向いている時に床へ落ちる円、点光源は届く距離の円）。
@@ -368,7 +368,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   | `m_fieldOfView` | `XMConvertToRadians(60.0f)` |
   | `m_nearPlane` | `0.1f` |
   | `m_farPlane` | `100.0f` |
-  | `m_exposure` | `1.0f`（`Prefabs.json` の `PlayerCamera` は 1.3） |
+  | `m_exposure` | `1.0f`（`Prefabs.json` の `PlayerCamera` は 1.5） |
   | `m_up` | `Vector3::UnitY` |
   | `m_useTransformRotation` | `false`（注視点方式） |
 
