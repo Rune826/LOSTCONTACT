@@ -371,6 +371,7 @@ namespace {
 	// ・前の画像が残っていて、古くなっただけのプローブ（エディタで照明や物を動かした時）は、1フレームに1つずつ撮り直す
 	//   （撮り直すまでは、前の画像を使う。動かしている間、毎フレーム全部を撮り直さないため）。
 	// 撮る時は、照明の影と平行光源の影がもう描いてあるので、ふつうの光の計算で描ける（UpdateLocalLightsの後に呼ぶ）。
+	// ただし、影は「焼いた地図」（動かない物だけ）を読ませる。人物は撮らないので、人物の影だけが写るのを避ける。
 	void UpdateReflectionProbes()
 	{
 		using Engine::Component::ReflectionProbe;
@@ -412,6 +413,7 @@ namespace {
 		}
 
 		bool hasRefreshed = false;		// 古くなっただけのプローブを、このフレームにもう撮り直したか
+		bool hasCaptured = false;
 		for (ReflectionProbe* probe : s_renderLists.Probes) {
 			if (!probe->NeedsCapture(environmentKey)) {
 				continue;
@@ -421,6 +423,10 @@ namespace {
 				continue;
 			}
 			const Vector3 position = probe->GetPosition();
+			if (!hasCaptured) {
+				hasCaptured = true;
+				Renderer::SetStaticShadowMapsOnly(true);
+			}
 			for (uint32_t face = 0; face < 6; ++face) {
 				if (ReflectionProbeRenderer::BeginCaptureFace(face, position)) {
 					GameObjectManager::Instance().Draw([](GameObject& object) {
@@ -432,6 +438,10 @@ namespace {
 			ReflectionProbeRenderer::FinishCapture(probe->GetSlot());
 			probe->MarkCaptured(environmentKey);
 			hasRefreshed = hasRefreshed || hasImage;
+		}
+		if (hasCaptured) {
+			// 本番の描画のために、使う地図（人物の影つき）へ戻す。
+			Renderer::SetStaticShadowMapsOnly(false);
 		}
 
 		static std::vector<ReflectionProbeRenderer::ProbeData> probes;
