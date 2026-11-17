@@ -89,8 +89,8 @@ float4 PSMain(VSOutput input) : SV_TARGET
         surfaceColor.rgb, MaterialSurface, MaterialTextureEnable, input.TexCoord, TextureSampler,
         input.WorldNormal, input.WorldTangent, input.WorldPosition);
     float3 litColor = ApplyLighting(surface);
-    // HDRの画像へ書くので、明るさは頭打ちにしない（画面に収めるのはトーンマップ）。
+    // HDRの画像へ書くので、明るさは1で頭打ちにしない（画面に収めるのはトーンマップ）。極端な値だけを止める（ClampHdr）。
     return float4(
-        litColor + GetEmission(MaterialEmission.rgb, MaterialTextureEnable, input.TexCoord, TextureSampler),
+        ClampHdr(litColor + GetEmission(MaterialEmission.rgb, MaterialTextureEnable, input.TexCoord, TextureSampler)),
         saturate(surfaceColor.a));
 }
