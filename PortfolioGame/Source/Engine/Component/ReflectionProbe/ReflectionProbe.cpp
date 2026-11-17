@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "../Transform/Transform.h"
 #include "../../Editor/Gizmos.h"
 #include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
+#include "../../Utility/Debug.h"
 
 namespace Engine {
 	namespace Component {
@@ -21,6 +23,11 @@ namespace Engine {
 			// 配列の番号を1つ借りる（空きが無ければ、このプローブは使われない）。
 			m_slot = ReflectionProbeRenderer::AcquireSlot();
 			m_isCaptured = false;
+			if (m_slot < 0) {
+				// 名前は、まだ付いていない（作った後、名前と値を入れる前に呼ばれる）。
+				LogWarning("反射のプローブは " + std::to_string(ReflectionProbeRenderer::MaxProbes) +
+					" 個までです。超えた分は使われません（マップの後ろの方に書いてある物から）。");
+			}
 		}
 
 		void ReflectionProbe::Uninit()
