@@ -20,7 +20,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `CameraController` | 85 / 212 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
 | `LocalLight` | 77 / 187 | 場所ごとの明かり（点光源・スポットライト）。位置は `Transform`、値は `Reflect` | − |
-| `ReflectionProbe` | 52 / 99 | 反射のプローブ（IBL）。位置から周りを撮り、箱の中の物の環境光と映り込みに使う | − |
+| `ReflectionProbe` | 57 / 112 | 反射のプローブ（IBL）。位置から周りを撮り、箱の中の物の環境光と映り込みに使う | − |
 | `DirectionalLight` | 38 / 83 | `Renderer` の平行光源を、インスペクターと保存データから調整する（→ [13](13_シーンエディタと保存データ.md#directionallightsourceenginecomponentdirectionallight--33--78-行)） | − |
 
 `Transform` / `ModelRenderer` / `CameraController` / `DirectionalLight` と Collider 3 種は、`GetTypeName` と `Reflect` を持ち、
@@ -131,6 +131,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    **`TextureRenderer` が無い（または無効な）時は、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）をメッシュごとに貼る。**
    その時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。どちらも無ければ材質の色だけで描く。
    材質の画像を貼った時は、添える画像（法線・ORM・発光）も `Resource::BindCompanionTextures` で `t3`〜`t5` へ貼り、貼った画像を `TextureEnabled` のビットで伝える
+   （ORM・発光を貼った時は、送る材質の写しの金属・粗さ・発光の色も、ここで「画像の値をそのまま使う」値にする）
    （`TextureRenderer` の画像を貼った物は、添える画像を外す）。`SkinnedModelRenderer` も同じ。
    `TextureRenderer` の画像が優先なので、今までのモデル（1 枚の画像を全体に貼る Kenney のキットなど）の見た目は変わらない。
 4. メッシュごとのループ（`ModelRenderer.cpp:101-121`）
@@ -312,12 +313,13 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **依存**: `Transform` / `Renderer`（`LocalLightData`）/ `Editor::Gizmos`
 - **被参照**: `Game.cpp`（`UpdateLocalLights`）、`StagePrefabs.cpp`（`CreateLamp`）
 
-## ReflectionProbe（`Component/ReflectionProbe/` — 52 / 99 行）
+## ReflectionProbe（`Component/ReflectionProbe/` — 57 / 112 行）
 
 - **役割**: 反射のプローブ（IBL）。同じ `GameObject` の `Transform` の位置から周りの景色（動かない物）を撮り、その位置を中心にした箱の中の物の、
   環境光と映り込みに使う。自分では描かず、`Game::Draw` の `UpdateReflectionProbes` が撮って、`ReflectionProbeRenderer::SetProbes` へ渡す（→ [08](08_描画とシェーダー.md)「反射のプローブ」）。
-- **公開 API**: `Init`（`ReflectionProbeRenderer` から配列の番号を借りる）/ `Uninit`（返す）/ `GetPosition()` / `NeedsCapture(environmentKey)`（撮っていない・
-  景色の値が変わった・動かした）/ `MarkCaptured(environmentKey)` / `GetSlot()` / `BuildProbeData(out)`（撮っていない・番号なし・無効なら false）/
+- **公開 API**: `Init`（`ReflectionProbeRenderer` から配列の番号を借りる。借りられなければ警告）/ `Uninit`（返す）/ `GetPosition()` / `NeedsCapture(environmentKey)`（使える画像が無い・
+  景色の値が変わった・動かした）/ `HasImage()`（一度撮っていて、その後に画像の配列が作り直されていない。撮った時の `ReflectionProbeRenderer::GetGeneration()` を覚えて比べる）/
+  `MarkCaptured(environmentKey)` / `GetSlot()` / `BuildProbeData(out)`（使える画像が無い・番号なし・無効なら false）/
   `OnDrawGizmos()`（位置の印と、効く箱の 12 本の辺）/ `GetTypeName()`（`"ReflectionProbe"`）/ `Reflect`
 - **値**（`Reflect`）
 
@@ -326,7 +328,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   | 種類ごと | `intensity` | 明るさの倍率（0〜4） | 1.0（`Prefabs.json` は 1.5） |
   | 種類ごと | `blendDistance` | 箱の縁で混ぜる幅（1〜300） | 40（`Prefabs.json` は 30） |
   | 1 つごと | `extents` | 効く箱の大きさ（半分） | (150, 100, 150) |
-- 番号は 16 個まで（`ReflectionProbeRenderer::MaxProbes`）。借りられなかったプローブは使われない。
+- 番号は 16 個まで（`ReflectionProbeRenderer::MaxProbes`）。借りられなかったプローブは使われない（`Init` が警告を出す。名前は、まだ付いていないので出せない）。
 - **依存**: `Transform` / `ReflectionProbeRenderer` / `Editor::Gizmos`
 - **被参照**: `Game.cpp`（`UpdateReflectionProbes`）、`StagePrefabs.cpp`（`CreateReflectionProbe`）
 

@@ -579,9 +579,11 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **色の画像に添える画像**（`GetCompanionTextures(materialIndex)` → `MaterialCompanionTextures { Normal, Orm, Emissive }`）:
   色の画像を読めた材質は、`LoadCompanionTextures` が、色の画像の名前から隣の画像を探して読む（`Engine::FindCompanionTexture`。
   `X_BaseColor.png` / `X_BaseColor_色.png` / `X_Diffuse.png` → `X_Normal.png`・`X_ORM.png`・`X_Emissive.png`）。法線と ORM は値の画像（`TextureColorSpace::Linear`）、
-  発光は色の画像（sRGB）として読む。**ORM を読めた材質は金属・粗さを 1 に、発光の画像を読めた材質は発光の色を白にする**（画像の値をそのまま使い、材質の値は倍率になる）。
+  発光は色の画像（sRGB）として読む。読めなかった時の警告には、ファイルの名前を入れる。
   名前の規則にしたのは、FBX の材質がこれらの画像を指していない（指していても一部だけ）ためと、後から画像を足した時に変換し直さずに済むため。
-  `BindCompanionTextures(textures, useNormalMap)` が `t3`〜`t5` へ貼り（無い物は外す）、貼った画像のビット（`MaterialData::Texture*Bit`）を返す。`GetMaterialCount()` も足した。
+  `BindCompanionTextures(textures, useNormalMap, material)` が `t3`〜`t5` へ貼り（無い物は外す）、貼った画像のビット（`MaterialData::Texture*Bit`）を返す。
+  `material` は、その描画へ送る材質の写し。**ORM を貼った時は金属・粗さを 1 に、発光の画像を貼った時は発光の色を白にする**（画像の値をそのまま使い、材質の値は倍率になる）。
+  読み込む時に材質そのものを書き換えていた頃は、添える画像を貼らない描き方（`TextureRenderer` の画像で上書きした物）でも、全面が金属・白い発光で描かれた（今は当てはまる物が無い）。`GetMaterialCount()` も足した。
 - **データ構造**
 
   ```cpp
