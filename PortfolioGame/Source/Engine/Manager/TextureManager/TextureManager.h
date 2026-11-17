@@ -6,12 +6,10 @@
 #include <string>
 #include <unordered_map>
 
+#include "../../Resource/Texture/TextureResource.h"
 #include "../../Utility/NonCopyable.h"
 
 namespace Engine {
-	namespace Resource {
-		class TextureResource;
-	}
 
 	namespace Manager {
 		// 画像の正規化済みファイルパスを管理キーにして、同じテクスチャの重複読み込みを防ぐ。
@@ -24,8 +22,10 @@ namespace Engine {
 				return instance;
 			}
 
+			// 色の画像はsRGB（既定）、法線・ORMはLinearで読む。同じファイルでも、読み方が違えば別に持つ。
 			std::shared_ptr<Resource::TextureResource> Load(
-				const std::filesystem::path& filePath);
+				const std::filesystem::path& filePath,
+				Resource::TextureColorSpace colorSpace = Resource::TextureColorSpace::Srgb);
 			std::shared_ptr<Resource::TextureResource> Get(
 				const std::filesystem::path& filePath) const;
 

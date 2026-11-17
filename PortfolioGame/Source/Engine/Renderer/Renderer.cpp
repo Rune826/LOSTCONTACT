@@ -98,8 +98,8 @@ namespace Engine {
     bool Renderer::m_WaitsInPresent = true;
     const void* Renderer::m_BoundShader = nullptr;
     bool Renderer::m_IsBoundShaderDepthOnly = false;
-    const void* Renderer::m_BoundTexture = nullptr;
-    bool Renderer::m_HasBoundTexture = false;
+    const void* Renderer::m_BoundTexture[Renderer::CachedTextureSlots] = {};
+    bool Renderer::m_HasBoundTexture[Renderer::CachedTextureSlots] = {};
     bool Renderer::m_HasLastMaterial = false;
     Vector4 Renderer::m_FrustumPlanes[6];
     bool Renderer::m_IsFrustumDirty = true;
@@ -1139,7 +1139,9 @@ namespace Engine {
     void Renderer::InvalidateStateCache() noexcept
     {
         m_BoundShader = nullptr;
-        m_HasBoundTexture = false;
+        for (bool& hasTexture : m_HasBoundTexture) {
+            hasTexture = false;
+        }
     }
 
     void Renderer::UpdateFrustumPlanes()

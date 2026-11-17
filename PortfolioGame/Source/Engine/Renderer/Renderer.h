@@ -342,7 +342,7 @@ namespace Engine {
 
         // --- 同じ設定の繰り返しを省く ---
         // 描画1回ごとに、シェーダーと画像を必ず設定し直していたのをやめ、直前と同じなら飛ばす。
-        // シェーダーは ShaderResource::Bind、画像（t0）は TextureResource::Bind / Unbind が、ここへ尋ねてから設定する。
+        // シェーダーは ShaderResource::Bind、材質の画像（t0・t3〜t5）は TextureResource::Bind / Unbind が、ここへ尋ねてから設定する。
         // それ以外の所でシェーダーや画像を直接変えた後は、InvalidateStateCacheで覚えを捨てる。
         static void InvalidateStateCache() noexcept;
         static bool IsShaderBound(const void* shader, bool depthOnly) noexcept {
@@ -352,10 +352,16 @@ namespace Engine {
             m_BoundShader = shader;
             m_IsBoundShaderDepthOnly = depthOnly;
         }
-        static bool IsTextureBound(const void* view) noexcept { return m_HasBoundTexture && m_BoundTexture == view; }
-        static void SetBoundTexture(const void* view) noexcept {
-            m_BoundTexture = view;
-            m_HasBoundTexture = true;
+        // 覚えるのはt0〜t5（t1・t2は影の地図で、TextureResourceを通さないので使われない）。それより上のスロットは毎回設定する。
+        static constexpr uint32_t CachedTextureSlots = 6;
+        static bool IsTextureBound(uint32_t slot, const void* view) noexcept {
+            return slot < CachedTextureSlots && m_HasBoundTexture[slot] && m_BoundTexture[slot] == view;
+        }
+        static void SetBoundTexture(uint32_t slot, const void* view) noexcept {
+            if (slot < CachedTextureSlots) {
+                m_BoundTexture[slot] = view;
+                m_HasBoundTexture[slot] = true;
+            }
         }
 
         // --- 見えない物を描かない ---
@@ -524,8 +530,8 @@ namespace Engine {
         // 同じ設定の繰り返しを省くための覚え（最後に設定したシェーダー・t0の画像・材質）。
         static const void* m_BoundShader;
         static bool m_IsBoundShaderDepthOnly;
-        static const void* m_BoundTexture;
-        static bool m_HasBoundTexture;
+        static const void* m_BoundTexture[CachedTextureSlots];
+        static bool m_HasBoundTexture[CachedTextureSlots];
         static bool m_HasLastMaterial;
         // 今のカメラから見える範囲を囲む6枚の面（法線は内向き、xyzが法線・wが距離）。行列が変わったら作り直す。
         static Vector4 m_FrustumPlanes[6];

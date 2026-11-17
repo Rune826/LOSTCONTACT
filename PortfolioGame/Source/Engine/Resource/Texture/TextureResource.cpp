@@ -57,7 +57,7 @@ namespace Engine {
 
 		}
 
-		bool TextureResource::Load(const std::filesystem::path& filePath)
+		bool TextureResource::Load(const std::filesystem::path& filePath, TextureColorSpace colorSpace)
 		{
 			// 再読み込み時に前回のGPU Viewやサイズを残さないよう、最初に状態を空にする。
 			Unload();
@@ -79,7 +79,9 @@ namespace Engine {
 			Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderResourceView;
 
 			// DDSは専用Loader、それ以外の一般画像はWindows Imaging Componentで読み込む。
-			// 画像は色の画像（画面で見た通りのsRGBの値）なので、sRGBの形式で作る。シェーダーが読む時に、GPUがリニアの値へ直す。
+			// 色の画像（画面で見た通りのsRGBの値）は、sRGBの形式で作る。シェーダーが読む時に、GPUがリニアの値へ直す。
+			// 値の画像（法線・ORM）は、ファイルに印があってもsRGBにしない（読んだ値をそのまま使う）。
+			const bool isSrgb = colorSpace == TextureColorSpace::Srgb;
 			// 縮小画像（ミップマップ）は、今まで通り読み込み時に作る（contextを渡すと作られる）。
 			const std::wstring extension = ToLower(m_filePath.extension().wstring());
 			HRESULT result = E_FAIL;
@@ -93,7 +95,7 @@ namespace Engine {
 					D3D11_BIND_SHADER_RESOURCE,
 					0,
 					0,
-					true,
+					isSrgb,
 					texture.GetAddressOf(),
 					shaderResourceView.GetAddressOf());
 			}
@@ -107,7 +109,7 @@ namespace Engine {
 					D3D11_BIND_SHADER_RESOURCE,
 					0,
 					0,
-					DirectX::WIC_LOADER_FORCE_SRGB,
+					isSrgb ? DirectX::WIC_LOADER_FORCE_SRGB : DirectX::WIC_LOADER_IGNORE_SRGB,
 					texture.GetAddressOf(),
 					shaderResourceView.GetAddressOf());
 			}
@@ -155,13 +157,11 @@ namespace Engine {
 
 			// Texture本体ではなく、Shaderから参照できるViewを指定したtスロットへ設定する。
 			ID3D11ShaderResourceView* shaderResourceView = m_shaderResourceView.Get();
-			// t0は、直前と同じ画像なら設定し直さない（同じ画像の物が続くことが多い）。
-			if (slot == 0) {
-				if (Renderer::IsTextureBound(shaderResourceView)) {
-					return true;
-				}
-				Renderer::SetBoundTexture(shaderResourceView);
+			// 材質の画像のスロット（t0・t3〜t5）は、直前と同じ画像なら設定し直さない（同じ画像の物が続くことが多い）。
+			if (Renderer::IsTextureBound(slot, shaderResourceView)) {
+				return true;
 			}
+			Renderer::SetBoundTexture(slot, shaderResourceView);
 			context->PSSetShaderResources(slot, 1, &shaderResourceView);
 			return true;
 		}
@@ -175,12 +175,10 @@ namespace Engine {
 
 			// nullptrで上書きし、次の描画が前のTextureを意図せず参照するのを防ぐ。
 			ID3D11ShaderResourceView* emptyResource = nullptr;
-			if (slot == 0) {
-				if (Renderer::IsTextureBound(nullptr)) {
-					return;
-				}
-				Renderer::SetBoundTexture(nullptr);
+			if (Renderer::IsTextureBound(slot, nullptr)) {
+				return;
 			}
+			Renderer::SetBoundTexture(slot, nullptr);
 			context->PSSetShaderResources(slot, 1, &emptyResource);
 		}
 	} // namespace Resource

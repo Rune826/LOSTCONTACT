@@ -9,6 +9,13 @@
 
 namespace Engine {
 	namespace Resource {
+		// 画像の値の意味。色の画像は画面で見た通りのsRGBの値なので、sRGBの形式で作り、GPUが読む時にリニアへ直させる。
+		// 法線・ORM（遮蔽・粗さ・金属）のような、色ではない値の画像は、直さずにそのまま読む。
+		enum class TextureColorSpace {
+			Srgb,	// 色の画像（色・発光）
+			Linear,	// 値の画像（法線・ORM）
+		};
+
 		// 画像ファイルから作成したDirect3D 11のテクスチャと参照Viewを保持する。
 		// GameObject固有の状態は持たず、TextureManagerを通して複数箇所で共有する。
 		class TextureResource {
@@ -20,7 +27,7 @@ namespace Engine {
 			TextureResource& operator=(const TextureResource&) = delete;
 
 			// PNG・JPG・BMP・TIFF・DDSなどの2D画像をGPUへ読み込む。
-			bool Load(const std::filesystem::path& filePath);
+			bool Load(const std::filesystem::path& filePath, TextureColorSpace colorSpace = TextureColorSpace::Srgb);
 			void Unload() noexcept;
 
 			// 指定したピクセルシェーダーのtスロットへテクスチャ参照Viewを設定する。
