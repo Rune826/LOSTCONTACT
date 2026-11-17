@@ -39,6 +39,10 @@ namespace Engine {
 		// --- 材質 ---
 		bool NormalMapsEnabled = true;				// 法線の画像で、面の細かな凹凸を光に出すか（切ると、頂点の法線だけで光を計算する）
 
+		// --- 反射のプローブ（IBL） ---
+		bool ReflectionProbesEnabled = true;		// 周りを写した画像を、環境光と映り込みに使うか（切ると、上下2色の環境光だけ）
+		std::uint32_t ReflectionProbeSize = 128;	// プローブ1面の一辺（64・128・256）
+
 		// --- 色 ---
 		bool HdrCompactFormat = false;				// 3Dを描く途中の画像を、32ビットの形式（R11G11B10）にする（切なら64ビットのR16G16B16A16）。
 													// 読み書きの量が半分になる代わりに、暗い所のなだらかな変化が粗くなる

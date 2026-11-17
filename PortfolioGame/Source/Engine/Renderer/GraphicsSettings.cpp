@@ -74,6 +74,7 @@ namespace Engine {
 			data.MaxLocalLights = 16;
 			data.HdrCompactFormat = true;
 			data.NormalMapsEnabled = false;
+			data.ReflectionProbeSize = 64;
 			break;
 		case GraphicsQuality::Standard:
 			// 目に付く所は「高」と同じ。ほとんど視界に入らない所だけ省く。
@@ -114,6 +115,7 @@ namespace Engine {
 		data.MovingShadowDistance = (std::max)(data.MovingShadowDistance, 0.0f);
 		data.MinScreenPixels = std::clamp(data.MinScreenPixels, 0.0f, 64.0f);
 		data.MaxLocalLights = std::clamp(data.MaxLocalLights, 1, 32);
+		data.ReflectionProbeSize = SnapSize(data.ReflectionProbeSize, 64, 256);
 		return data;
 	}
 
@@ -221,6 +223,8 @@ namespace Engine {
 			readInt("maxLocalLights", data.MaxLocalLights);
 			readBool("hdrCompactFormat", data.HdrCompactFormat);
 			readBool("normalMapsEnabled", data.NormalMapsEnabled);
+			readBool("reflectionProbesEnabled", data.ReflectionProbesEnabled);
+			readUnsigned("reflectionProbeSize", data.ReflectionProbeSize);
 		}
 		Set(data);
 		return true;
@@ -242,6 +246,8 @@ namespace Engine {
 		values["maxLocalLights"] = m_data.MaxLocalLights;
 		values["hdrCompactFormat"] = m_data.HdrCompactFormat;
 		values["normalMapsEnabled"] = m_data.NormalMapsEnabled;
+		values["reflectionProbesEnabled"] = m_data.ReflectionProbesEnabled;
+		values["reflectionProbeSize"] = m_data.ReflectionProbeSize;
 		nlohmann::ordered_json root;
 		root["version"] = 1;
 		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
@@ -261,10 +267,10 @@ namespace Engine {
 
 	std::string GraphicsSettings::Describe() const
 	{
-		char buffer[640];
+		char buffer[768];
 		std::snprintf(buffer, sizeof(buffer),
 			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
-			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s",
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 反射のプローブ %s（一辺 %u）",
 			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
 			static_cast<double>(m_data.ShadowFilterFadeDistance),
 			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
@@ -273,7 +279,8 @@ namespace Engine {
 			static_cast<double>(m_data.MinScreenPixels),
 			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights,
 			m_data.HdrCompactFormat ? "R11G11B10" : "R16G16B16A16",
-			m_data.NormalMapsEnabled ? "あり" : "なし");
+			m_data.NormalMapsEnabled ? "あり" : "なし",
+			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize);
 		return buffer;
 	}
 } // namespace Engine

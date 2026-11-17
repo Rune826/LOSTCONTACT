@@ -903,6 +903,15 @@ namespace Engine {
 			isChanged |= ImGui::Checkbox("法線の画像で凹凸を出す", &data.NormalMapsEnabled);
 			ImGui::SetItemTooltip("切ると、法線の画像を使わず、頂点の法線だけで光を計算する（面の細かな凹凸が消える）。");
 
+			ImGui::SeparatorText("反射のプローブ（IBL）");
+			{
+				isChanged |= ImGui::Checkbox("周りを写した画像を使う", &data.ReflectionProbesEnabled);
+				ImGui::SetItemTooltip("切ると、環境光と映り込みは上下2色だけになる。");
+				static const std::uint32_t sizes[] = { 64, 128, 256 };
+				static const char* const sizeNames[] = { "64", "128", "256" };
+				isChanged |= ChoiceCombo("1面の一辺（画素）##probe", data.ReflectionProbeSize, sizes, sizeNames);
+			}
+
 			ImGui::SeparatorText("色");
 			isChanged |= ImGui::Checkbox("描く途中の画像を32ビットにする", &data.HdrCompactFormat);
 			ImGui::SetItemTooltip("3Dを描く途中の、明るさを頭打ちにしない画像の形式。入ならR11G11B10（読み書きが半分）、切ならR16G16B16A16。");
