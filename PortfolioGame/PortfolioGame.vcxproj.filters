@@ -362,6 +362,9 @@
     <ClInclude Include="Source\Game\Core\Game.h">
       <Filter>Game</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\Core\FrameTime.h">
+      <Filter>Game</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\GameObject\GameObject.h">
       <Filter>Engine</Filter>
     </ClInclude>

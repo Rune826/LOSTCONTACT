@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "Game.h"
+#include "FrameTime.h"
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Component/Collider/Collider.h"
 #include "../../Engine/Component/LocalLight/LocalLight.h"
@@ -483,10 +484,6 @@ namespace {
 
 namespace Game {
 	namespace {
-		// 1フレームで進めるゲーム時間の上限。タイトルバー操作やブレークポイントで止まった後も、
-		// プレイヤーが1歩で壁(厚み15)をすり抜けない長さに抑える。60×0.1=6は抜ける境目の約13より十分短い。
-		constexpr float MaxDeltaTime = 0.1f;
-
 		// 起動を始めた時刻（起動の内訳を出すために覚える）。
 		std::chrono::steady_clock::time_point s_startupBegin{};
 
@@ -801,7 +798,8 @@ namespace Game {
 			measuredSeconds = s_pacer.AlignDeltaTime(measuredSeconds, period);
 		}
 		s_frameWorkSeconds = 0.0;
-		float deltaTime = (std::min)(static_cast<float>(measuredSeconds), MaxDeltaTime);
+		// 長く掛かったフレームは、上限までしか進めない（1歩で壁を抜けないため。→ FrameTime.h）。
+		float deltaTime = (std::min)(static_cast<float>(measuredSeconds), MaxFrameDeltaTime);
 		// 起動直後の1フレーム目は、前回の時刻が無いのでほぼ0になる。0で割る処理へ渡さないよう、1フレーム分とする。
 		if (!(deltaTime > 0.0f)) {
 			deltaTime = 1.0f / 60.0f;

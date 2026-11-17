@@ -403,6 +403,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Component\PlayerCamera\PlayerCamera.h" />
     <ClInclude Include="Source\Game\Component\PlayerController\PlayerController.h" />
     <ClInclude Include="Source\Game\Core\Game.h" />
+    <ClInclude Include="Source\Game\Core\FrameTime.h" />
     <ClInclude Include="Source\Engine\Application\Application.h" />
     <ClInclude Include="Source\Engine\Application\IApplicationClient.h" />
     <ClInclude Include="Source\Library\Imgui\imconfig.h" />
