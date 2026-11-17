@@ -248,6 +248,46 @@ float3 EnvironmentBrdfApprox(float3 f0, float roughness, float nv)
     return f0 * ab.x + ab.y;
 }
 
+// --- 反射のプローブ（IBL）。ReflectionProbeRenderer が撮って渡す ---
+// 1つのプローブ。C++の ReflectionProbeRenderer::ProbeData と同じ並び。
+#define MAX_REFLECTION_PROBES 16
+struct ReflectionProbe
+{
+    float4 CenterIntensity; // xyz: 撮った位置（箱の中心）、w: 明るさの倍率
+    float4 ExtentsBlend;    // xyz: 箱の半分の大きさ、w: 箱の縁で混ぜる幅
+    float4 Params;          // x: 配列の中の番号
+};
+cbuffer ProbeBuffer : register(b10)
+{
+    int ProbeCount;
+    float ProbeMaxMip; // 一番ぼけた段（粗さ1）の番号
+    float2 ProbePadding;
+    ReflectionProbe Probes[MAX_REFLECTION_PROBES];
+}
+// 撮った景色。段 m に、粗さ m ÷ ProbeMaxMip でぼかした物が入っている。
+TextureCubeArray ProbeMaps : register(t6);
+SamplerState ProbeSampler : register(s2);
+
+// その位置が、プローブの箱のどれだけ内側か（0：箱の外か縁、1：縁から混ぜる幅より内側）。
+float GetProbeWeight(ReflectionProbe probe, float3 position)
+{
+    float3 inside = probe.ExtentsBlend.xyz - abs(position - probe.CenterIntensity.xyz);
+    return saturate(min(inside.x, min(inside.y, inside.z)) / probe.ExtentsBlend.w);
+}
+
+// 映り込みの向きを、箱に合わせて直す。撮った位置から見た向きではなく、「この位置から direction へ進んで、箱の壁に当たった所」を
+// 撮った位置から見た向きにする（部屋の壁に映った物が、正しい位置に見える。Box Projection）。
+float3 ProjectToProbeBox(ReflectionProbe probe, float3 position, float3 direction)
+{
+    float3 boxMin = probe.CenterIntensity.xyz - probe.ExtentsBlend.xyz;
+    float3 boxMax = probe.CenterIntensity.xyz + probe.ExtentsBlend.xyz;
+    float3 toMax = (boxMax - position) / direction;
+    float3 toMin = (boxMin - position) / direction;
+    float3 farthest = max(toMax, toMin);
+    float distance = min(farthest.x, min(farthest.y, farthest.z));
+    return position + direction * distance - probe.CenterIntensity.xyz;
+}
+
 // 向き direction（正規化済み）から来る環境光の色。真上で上の色、真下で下の色、その間はなだらかに混ぜる。
 float3 GetHemisphereAmbient(float3 direction)
 {
@@ -314,6 +354,36 @@ float3 ApplyLighting(SurfaceData surface)
     float3 reflected = reflect(-surface.ViewDirection, surface.Normal);
     float3 diffuseAmbient = GetHemisphereAmbient(surface.Normal);
     float3 specularAmbient = lerp(GetHemisphereAmbient(reflected), diffuseAmbient, surface.Roughness * surface.Roughness);
+    // 反射のプローブ：この位置を含む箱のプローブから、拡散（一番ぼけた段を面の向きで）と映り込み（粗さの段を映る向きで）を読む。
+    // 箱の縁では重みが下がり、隣のプローブと混ざる。重みの合計が1に届かない分は、上下2色の環境光のまま。
+    float3 probeDiffuse = float3(0.0f, 0.0f, 0.0f);
+    float3 probeSpecular = float3(0.0f, 0.0f, 0.0f);
+    float probeWeight = 0.0f;
+    for (int index = 0; index < ProbeCount; ++index)
+    {
+        ReflectionProbe probe = Probes[index];
+        float weight = GetProbeWeight(probe, surface.Position);
+        if (weight <= 0.0f)
+        {
+            continue;
+        }
+        float slice = probe.Params.x;
+        float intensity = probe.CenterIntensity.w;
+        float3 direction = ProjectToProbeBox(probe, surface.Position, reflected);
+        probeSpecular += weight * intensity *
+            ProbeMaps.SampleLevel(ProbeSampler, float4(direction, slice), surface.Roughness * ProbeMaxMip).rgb;
+        probeDiffuse += weight * intensity *
+            ProbeMaps.SampleLevel(ProbeSampler, float4(surface.Normal, slice), ProbeMaxMip).rgb;
+        probeWeight += weight;
+    }
+    if (probeWeight > 1.0f)
+    {
+        probeDiffuse /= probeWeight;
+        probeSpecular /= probeWeight;
+        probeWeight = 1.0f;
+    }
+    diffuseAmbient = probeDiffuse + diffuseAmbient * (1.0f - probeWeight);
+    specularAmbient = probeSpecular + specularAmbient * (1.0f - probeWeight);
     float3 environmentSpecular = EnvironmentBrdfApprox(GetSpecularColor(surface), surface.Roughness, nv);
     float3 environmentDiffuse = surface.Albedo * (1.0f - surface.Metallic);
     float3 color = (diffuseAmbient * environmentDiffuse + specularAmbient * environmentSpecular) * surface.Occlusion;
