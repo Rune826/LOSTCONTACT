@@ -1,6 +1,6 @@
 # 06. Component（Engine 側）
 
-対象コミット: `ca191d9`
+対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `ea929dd`、2026-11-17）
 
 `Source/Engine/Component` のうち、Collider 系は → [07 衝突判定](07_衝突判定.md)。
 Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
@@ -297,6 +297,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   | 種類ごと | `shadow` | 影を落とす（スポットライトだけ。点光源は落とさない） | はい |
   | 1 つごと | `brightness` | 明るさの倍率（この 1 つ。0 で消える） | 1.0 |
 
+  色は sRGB の値（画面で見た通り）で持ち、`BuildLightData` が `Renderer::SrgbToLinear` でリニアへ直してから明るさ（リニアの倍率）を掛けて送る。
+  明るさの初期値はコードの値で、`Prefabs.json` の `Lamp` は 0.45（光の計算をリニアにした時に合わせ直した）。
   色や明るさを種類ごとの値にしてあるので、1 つ変えると全ての照明が変わる（全体の雰囲気をまとめて変えられる）。
   1 つだけ暗くする・消す時は「明るさの倍率」を使う。位置は `Transform`（1 つごと）。
 - **ギズモ**: 明かりの位置の印、床までの線、床に照らす範囲の円（スポットは真下を向いている時に床へ落ちる円、点光源は届く距離の円）。
@@ -357,6 +359,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - `bool SetPerspective(float fov, float nearPlane, float farPlane)` /
     `GetFieldOfView()` / `GetNearPlane()` / `GetFarPlane()`
   - `const Matrix4x4& GetViewMatrix()` / `GetProjectionMatrix()`
+- **露出**: 調整値 `exposure`（「露出（明るさの倍率）」。種類ごと。0.05〜8）。`Draw()` が `Renderer::SetExposure` へ渡し、
+  HDR の画像を画面に収める時（`Renderer::ResolveScene`）に掛かる（→ [08 色の空間と HDR](08_描画とシェーダー.md)）。
 - **既定値**（`CameraController.h:72-75`）
 
   | パラメータ | 既定値 |
@@ -364,6 +368,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   | `m_fieldOfView` | `XMConvertToRadians(60.0f)` |
   | `m_nearPlane` | `0.1f` |
   | `m_farPlane` | `100.0f` |
+  | `m_exposure` | `1.0f`（`Prefabs.json` の `PlayerCamera` は 1.3） |
   | `m_up` | `Vector3::UnitY` |
   | `m_useTransformRotation` | `false`（注視点方式） |
 

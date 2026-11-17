@@ -1,7 +1,8 @@
 # 05. Manager と Resource
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、
-「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`）
+「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
+`TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、2026-11-17）
 
 Manager は 11 本（Engine 8 本 + Game 3 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -772,10 +773,11 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
   | 拡張子 | 使う関数 |
   | --- | --- |
-  | `.dds` | `DirectX::CreateDDSTextureFromFile` |
-  | それ以外（PNG / JPG / BMP / TIFF） | `DirectX::CreateWICTextureFromFile` |
+  | `.dds` | `DirectX::CreateDDSTextureFromFileEx`（`forceSRGB = true`） |
+  | それ以外（PNG / JPG / BMP / TIFF） | `DirectX::CreateWICTextureFromFileEx`（`WIC_LOADER_FORCE_SRGB`） |
 
   どちらも `ID3D11DeviceContext*` を渡しているため**自動ミップマップ生成が有効**。
+  **画像は全部「色の画像」として sRGB の形式で作る**（シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）。
   **DirectXTex は使っていない。** WIC を使うため `main.cpp:19` の `CoInitializeEx` が前提になる。
 - **Load の検証**: device / context が null → `"Rendererの初期化前にテクスチャを読み込もうとしました。"`、
   パス不在 → `"テクスチャファイルが見つかりません: " + path`、
