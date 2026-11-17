@@ -85,7 +85,7 @@
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.35 },
 			"HidingSpot": { "frontDistance": 40.0, "useDistance": 60.0 }
 		},
-		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.16, "diffuse": 0.15, "shadow": true, "shadowStrength": 1.0 } },
+		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.3, "diffuse": 0.15, "ambientSkyColor": [0.8, 0.88, 1.0, 1.0], "ambientGroundColor": [0.25, 0.24, 0.23, 1.0], "shadow": true, "shadowStrength": 1.0 } },
 		"Enemy": {
 			"EnemyVision": {
 				"viewDistance": 600.0,
