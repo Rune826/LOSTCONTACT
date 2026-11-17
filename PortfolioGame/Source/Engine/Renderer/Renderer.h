@@ -492,6 +492,8 @@ namespace Engine {
         static void BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
             uint32_t width, uint32_t height);
         static bool CreateToneMapResources();
+		// このフレームのカメラの位置（今のビュー行列から求める）と露出を、b9へ送る。
+        static void UploadCameraConstants();
 		// 3Dを描くHDRの画像の形式（描画設定で決まる）。
         static DXGI_FORMAT GetSceneColorFormat() noexcept;
 

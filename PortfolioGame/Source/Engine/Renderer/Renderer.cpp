@@ -529,6 +529,8 @@ namespace Engine {
         // --- HDRの色をBackBufferへ写す（トーンマップ） ---
         bufferDesc.ByteWidth = sizeof(CameraConstants);
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_CameraBuffer.GetAddressOf()), "定数バッファ（Camera）");
+        // モデルのピクセルシェーダー（反射の向き）とトーンマップが読む。ビュー行列を変えるたびに送り直す。
+        m_DeviceContext->PSSetConstantBuffers(9, 1, m_CameraBuffer.GetAddressOf());
         if (!CreateToneMapResources()) {
             succeeded = false;
         }
@@ -763,13 +765,8 @@ namespace Engine {
         if (!source || !destination) {
             return;
         }
-        if (m_CameraBuffer) {
-            CameraConstants constants{};
-            constants.CameraPosition = m_CurrentViewMatrix.Invert().Translation();
-            constants.Exposure = m_Exposure;
-            m_DeviceContext->UpdateSubresource(m_CameraBuffer.Get(), 0, nullptr, &constants, 0, 0);
-            m_DeviceContext->PSSetConstantBuffers(9, 1, m_CameraBuffer.GetAddressOf());
-        }
+        // 露出は、カメラのDrawで決まった後なので、ここで送り直す。
+        UploadCameraConstants();
         // 写す先へ切り替え、頂点の無い三角形を1枚描く（大きさは同じなので、ビューポートはそのまま）。
         m_DeviceContext->OMSetRenderTargets(1, &destination, depth);
         m_DeviceContext->OMSetBlendState(m_BlendState[BS_NONE].Get(), nullptr, 0xffffffff);
@@ -1036,6 +1033,19 @@ namespace Engine {
         m_IsFrustumDirty = true;
         Matrix4x4 mat = m_CurrentViewMatrix.Transpose();
         m_DeviceContext->UpdateSubresource(m_ViewBuffer.Get(), 0, nullptr, &mat, 0, 0);
+        // 反射の計算に使うカメラの位置も、同じ行列から求めて送る（影の地図へ描く間は光の位置になるが、その間は反射を計算しない）。
+        UploadCameraConstants();
+    }
+
+    void Renderer::UploadCameraConstants()
+    {
+        if (!m_CameraBuffer) {
+            return;
+        }
+        CameraConstants constants{};
+        constants.CameraPosition = m_CurrentViewMatrix.Invert().Translation();
+        constants.Exposure = m_Exposure;
+        m_DeviceContext->UpdateSubresource(m_CameraBuffer.Get(), 0, nullptr, &constants, 0, 0);
     }
 
     /**
