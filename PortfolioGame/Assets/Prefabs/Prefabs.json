@@ -67,25 +67,37 @@
 			"PlayerFootsteps": { "walkNoiseRadius": 100.0, "runNoiseRadius": 250.0, "walkStepInterval": 0.5, "runStepInterval": 0.3, "walkStepVolume": 0.7, "runStepVolume": 1.0 },
 			"PlayerTranquilizer": { "maxAmmo": 3, "range": 1000.0, "cooldownSeconds": 1.0, "sleepSeconds": 30.0, "shotNoiseRadius": 150.0, "impactNoiseRadius": 300.0 }
 		},
-		"Floor": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 1.0 } },
+		"Floor": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.8, "roughness": 1.0 } },
 		"Wall": {
-			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"ModelRenderer#2": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"ModelRenderer#3": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] }
+			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 },
+			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 },
+			"ModelRenderer#2": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 },
+			"ModelRenderer#3": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 }
 		},
-		"Pillar": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"Pillar": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
 		"Goal": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.3 },
 			"ModelRenderer#1": { "opacity": 0.35, "hasDiffuseColorOverride": true, "diffuseColorOverride": [1.0, 0.9, 0.35, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.2 }
 		},
-		"Crate": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
+		"Crate": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
 		"Locker": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.2, 0.28, 0.22, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.45 },
 			"ModelRenderer#1": { "opacity": 1.0, "hasDiffuseColorOverride": true, "diffuseColorOverride": [0.45, 0.55, 0.47, 1.0], "hasSurfaceOverride": true, "metallic": 0.0, "roughness": 0.35 },
 			"HidingSpot": { "frontDistance": 40.0, "useDistance": 60.0 }
 		},
-		"Light": { "DirectionalLight": { "enabled": true, "azimuth": 212.0054, "elevation": 46.6683, "ambient": 0.3, "diffuse": 0.15, "ambientSkyColor": [0.8, 0.88, 1.0, 1.0], "ambientGroundColor": [0.25, 0.24, 0.23, 1.0], "shadow": true, "shadowStrength": 1.0 } },
+		"Light": {
+			"DirectionalLight": {
+				"enabled": true,
+				"azimuth": 212.0054,
+				"elevation": 46.6683,
+				"ambient": 0.3,
+				"ambientSkyColor": [0.8, 0.88, 1.0, 1.0],
+				"ambientGroundColor": [0.25, 0.24, 0.23, 1.0],
+				"diffuse": 0.15,
+				"shadow": true,
+				"shadowStrength": 1.0
+			}
+		},
 		"Enemy": {
 			"EnemyVision": {
 				"viewDistance": 600.0,
@@ -155,20 +167,20 @@
 		},
 		"StageFlow": { "StageFlow": { "captureDistance": 40.0 }, "StageResultOverlay": { "fadeDuration": 0.5 } },
 		"Lamp": {
-			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] },
-			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 6.0, "range": 420.0, "spot": true, "spotAngle": 37.8152, "spotSoftness": 0.3, "shadow": true }
+			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 },
+			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 6.0, "range": 420.0, "spot": true, "spotAngle": 38.0, "spotSoftness": 1.0, "shadow": true }
 		},
-		"PropBarrel": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropComputer": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropChest": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropCrateLarge": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropPipeHolder": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropItemHolder": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropFan": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropCable": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropCableLong": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropVent": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropVentBig": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } },
-		"PropVentSmall": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0] } }
+		"PropBarrel": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropComputer": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropChest": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropCrateLarge": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropPipeHolder": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropItemHolder": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropFan": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropCable": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropCableLong": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropVent": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropVentBig": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } },
+		"PropVentSmall": { "ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 } }
 	}
 }
