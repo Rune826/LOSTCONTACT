@@ -364,9 +364,12 @@ namespace Engine {
 
 		bool SceneEditor::UpdatePlayDriftNotice(GameObject& selected)
 		{
-			// 選んだ物が変わった時と、編集していない時だけ比べ直す。値をドラッグしている間（部品が使われている）と、
+			// 選んだ物が変わった時と、編集していない時だけ比べ直す。値をドラッグしている間（マウスを押したまま部品を使っている）と、
 			// 手を離してから保存データへ写すまで（m_hasPendingEdit）は、保存データの値が古いので、触り始める前の答えのまま。
-			const bool isEditing = m_hasPendingEdit || ImGui::IsAnyItemActive() || ImGuizmo::IsUsing();
+			// 「部品が使われている」だけでは止めない：文字の欄（名前・検索）は、クリックした後、別の所を押すまで使われたままなので、
+			// その間にF2（コマ送り）やF5（最初の配置へ）で物が動いても、注意書きが切り替わらなくなる。
+			const bool isDragging = ImGui::IsAnyItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+			const bool isEditing = m_hasPendingEdit || isDragging || ImGuizmo::IsUsing();
 			if (!isEditing || m_playDriftNoticeName != selected.GetName()) {
 				m_isPlayDriftNoticeShown = m_host->HasPlayDrift(selected);
 				m_playDriftNoticeName = selected.GetName();

@@ -164,6 +164,9 @@ namespace Engine {
 			m_previewName.clear();
 			m_isPreviewPlaying = false;
 			m_temporaryNoticeName.clear();
+			// 「プレイ中に動いた物」の注意書きの答えも、作り直したSceneでは比べ直す（同じ名前の物が、最初の配置へ戻っている）。
+			m_playDriftNoticeName.clear();
+			m_isPlayDriftNoticeShown = false;
 			m_host = host;
 		}
 
