@@ -27,6 +27,8 @@ cbuffer MaterialBuffer : register(b3)
     // 専用演出シェーダーと同じ定数バッファ配置。標準描画では使わない。
     float2 EffectHeightBounds;
     float4 EffectParameters;
+    // x=金属、y=粗さ、z=法線の画像の強さ、w=遮蔽の画像の強さ。
+    float4 MaterialSurface;
 }
 
 // TextureRendererが設定するベースカラー画像。
@@ -75,8 +77,11 @@ float4 PSMain(VSOutput input) : SV_TARGET
         surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
     }
 
-    // 平行光源で面の向きに応じた明暗を付けてから、光の影響を受けない自己発光を足す。
-    float3 litColor = ApplyLighting(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
+    // 光を計算してから、光の影響を受けない自己発光を足す。
+    // 金属・粗さ（材質のSurfaceのx・y）を合わせて、物理ベースの式で光を計算する。
+    SurfaceData surface = MakeSurface(
+        surfaceColor.rgb, MaterialSurface.x, MaterialSurface.y, input.WorldNormal, input.WorldPosition);
+    float3 litColor = ApplyLighting(surface);
     // HDRの画像へ書くので、明るさは頭打ちにしない（画面に収めるのはトーンマップ）。
     return float4(
         litColor + SrgbToLinear(MaterialEmission.rgb),

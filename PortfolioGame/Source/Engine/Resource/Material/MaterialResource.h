@@ -22,6 +22,13 @@ namespace Engine {
 			// x=消滅進行度、y=個体ごとの模様オフセット、
 			// z=掃引軸(ローカルX+Z)の下端、w=掃引軸の長さの逆数。
 			Vector4 EffectParameters = Vector4::Zero;
+			// 物理ベースの表面の性質。x=金属（0で非金属、1で金属）、y=粗さ（0で鏡、1でざらざら）、
+			// z=法線の画像の強さ、w=遮蔽（光の届きにくさ）の画像の強さ（z・wは画像を使う時だけ効く）。
+			Vector4 Surface = Vector4(DefaultMetallic, DefaultRoughness, 1.0f, 1.0f);
+
+			// 材質の情報が無い時の金属と粗さ。少しつやのある非金属（塗装した金属板やプラスチック）。
+			static constexpr float DefaultMetallic = 0.0f;
+			static constexpr float DefaultRoughness = 0.6f;
 		};
 		static_assert(sizeof(MaterialData) % 16 == 0, "MaterialDataは16バイト単位である必要があります");
 
@@ -38,6 +45,8 @@ namespace Engine {
 			void SetAmbient(const Color& color) noexcept { m_material.Ambient = color; }
 			void SetDiffuse(const Color& color) noexcept { m_material.Diffuse = color; }
 			void SetSpecular(const Color& color) noexcept { m_material.Specular = color; }
+			void SetMetallic(float metallic) noexcept { m_material.Surface.x = metallic; }
+			void SetRoughness(float roughness) noexcept { m_material.Surface.y = roughness; }
 			void SetEmission(const Color& color) noexcept { m_material.Emission = color; }
 			void SetShininess(float shininess) noexcept { m_material.Shininess = shininess; }
 			void SetTextureEnabled(bool enabled) noexcept {

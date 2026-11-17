@@ -154,8 +154,101 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
     return visibility / (float) (side * side);
 }
 
-// 場所ごとの明かりが、その位置の面へ足す明るさ（色つき）の合計。影を落とす明かりは、壁や物の向こうを照らさない。
-float3 GetLocalLighting(float3 worldPosition, float3 normal)
+// --- 物理ベースの光の計算（Cook-Torrance。金属・粗さの表し方） ---
+
+// Rendererがb9へ設定する、このフレームのカメラ。C++側のCameraConstantsと同じ並び（トーンマップも同じ物を読む）。
+cbuffer CameraBuffer : register(b9)
+{
+    float3 CameraPosition; // カメラの位置（ワールド）。反射の向きを求めるのに使う
+    float CameraExposure;  // 露出（トーンマップだけが使う）
+}
+
+#define PBR_PI 3.14159265f
+// 粗さの下限。0に近いと光の点が1画素より小さくなり、ちらつく。
+#define PBR_MIN_ROUGHNESS 0.045f
+// 非金属の、正面から見た時の反射の強さ（ほとんどの非金属は約4%）。
+#define PBR_DIELECTRIC_F0 0.04f
+
+// 光の計算に使う、画素1つぶんの面の性質。
+struct SurfaceData
+{
+    float3 Albedo;        // 面の色（リニア）。非金属では拡散の色、金属では反射の色
+    float Metallic;       // 0で非金属、1で金属
+    float Roughness;      // 0で鏡、1でざらざら（見た目の粗さ。計算では2乗して使う）
+    float Occlusion;      // 光の届きにくさ（1で届く。環境光だけに掛ける）
+    float3 Normal;        // 光の計算に使う法線（正規化済み）
+    float3 GeometryNormal; // 頂点から補間した面の法線（影の地図と比べる位置をずらすのに使う）
+    float3 ViewDirection; // 面からカメラへの向き（正規化済み）
+    float3 Position;      // ワールドでの位置
+};
+
+// 法線の向きの分布（GGX / Trowbridge-Reitz）。粗いほど、反射の点が広く弱くなる。
+float DistributionGgx(float nh, float alpha)
+{
+    float alpha2 = alpha * alpha;
+    float d = nh * nh * (alpha2 - 1.0f) + 1.0f;
+    return alpha2 / (PBR_PI * d * d);
+}
+
+// 面の細かな凹凸が、光と視線をさえぎる割合（高さ相関のSmith。4・N·L・N·Vで割る分を含む）。
+float VisibilitySmithGgx(float nv, float nl, float alpha)
+{
+    float alpha2 = alpha * alpha;
+    float viewTerm = nl * sqrt(nv * nv * (1.0f - alpha2) + alpha2);
+    float lightTerm = nv * sqrt(nl * nl * (1.0f - alpha2) + alpha2);
+    return 0.5f / max(viewTerm + lightTerm, 1.0e-5f);
+}
+
+// 見る角度で反射が強くなる割合（Schlickの近似）。
+float3 FresnelSchlick(float3 f0, float cosine)
+{
+    float t = 1.0f - saturate(cosine);
+    float t2 = t * t;
+    return f0 + (1.0f - f0) * (t2 * t2 * t);
+}
+
+// 正面から見た時の反射の色。非金属は4%の白、金属は面の色そのもの。
+float3 GetSpecularColor(SurfaceData surface)
+{
+    return lerp(PBR_DIELECTRIC_F0.xxx, surface.Albedo, surface.Metallic);
+}
+
+// 1つの光（向きtoLight、強さradiance）が、面からカメラへ返す明るさ。
+// 拡散は今までの光の強さの約束（面の色 × N·L × 強さ。1/πを掛けない）にそろえるため、式全体にπを掛ける。
+float3 EvaluateLight(SurfaceData surface, float3 toLight, float3 radiance)
+{
+    float nl = saturate(dot(surface.Normal, toLight));
+    if (nl <= 0.0f)
+    {
+        return float3(0.0f, 0.0f, 0.0f);
+    }
+    float3 halfVector = normalize(toLight + surface.ViewDirection);
+    float nv = max(dot(surface.Normal, surface.ViewDirection), 1.0e-4f);
+    float nh = saturate(dot(surface.Normal, halfVector));
+    float vh = saturate(dot(surface.ViewDirection, halfVector));
+    float roughness = max(surface.Roughness, PBR_MIN_ROUGHNESS);
+    float alpha = roughness * roughness;
+
+    float3 fresnel = FresnelSchlick(GetSpecularColor(surface), vh);
+    float3 specular = DistributionGgx(nh, alpha) * VisibilitySmithGgx(nv, nl, alpha) * fresnel;
+    // 反射した分は拡散に回らない。金属は拡散しない。
+    float3 diffuse = (1.0f - fresnel) * (1.0f - surface.Metallic) * surface.Albedo / PBR_PI;
+    return (diffuse + specular) * radiance * (nl * PBR_PI);
+}
+
+// 周りから一様に来る光（環境光）の反射の割合の近似（Karis 2014, Mobile）。前もって計算した表の代わりの式。
+float3 EnvironmentBrdfApprox(float3 f0, float roughness, float nv)
+{
+    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+    const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+    float4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28f * nv)) * r.x + r.y;
+    float2 ab = float2(-1.04f, 1.04f) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
+// 場所ごとの明かりが、その面からカメラへ返す明るさの合計。影を落とす明かりは、壁や物の向こうを照らさない。
+float3 GetLocalLighting(SurfaceData surface)
 {
     float3 total = float3(0.0f, 0.0f, 0.0f);
     // 今描いている物へ光が届く明かりだけを調べる（Rendererが物ごとに選んで渡す）。選んでいない時は、全部を調べる。
@@ -164,7 +257,7 @@ float3 GetLocalLighting(float3 worldPosition, float3 normal)
     {
         int index = ObjectLightCount < 0 ? entry : ObjectLightIndices[entry >> 2][entry & 3];
         LocalLight light = LocalLights[index];
-        float3 toLight = light.PositionRange.xyz - worldPosition;
+        float3 toLight = light.PositionRange.xyz - surface.Position;
         float distance = length(toLight);
         float range = light.PositionRange.w;
         if (distance >= range || distance <= 0.0001f)
@@ -172,8 +265,7 @@ float3 GetLocalLighting(float3 worldPosition, float3 normal)
             continue;
         }
         toLight /= distance;
-        float facing = saturate(dot(normal, toLight));
-        if (facing <= 0.0f)
+        if (dot(surface.Normal, toLight) <= 0.0f)
         {
             continue;
         }
@@ -187,33 +279,54 @@ float3 GetLocalLighting(float3 worldPosition, float3 normal)
             float cosAngle = dot(-toLight, light.DirectionCosOuter.xyz);
             cone = smoothstep(light.DirectionCosOuter.w, light.Params.x, cosAngle);
         }
-        float strength = facing * falloff * cone;
+        float strength = falloff * cone;
         if (strength <= 0.0f)
         {
             continue;
         }
-        total += light.Color.rgb * (strength * GetLocalShadowVisibility(light, worldPosition, normal));
+        strength *= GetLocalShadowVisibility(light, surface.Position, surface.GeometryNormal);
+        total += EvaluateLight(surface, toLight, light.Color.rgb * strength);
     }
     return total;
 }
 
-// 面の向きで明暗を付け、影の中では平行光源の光を弱め（環境光は残る）、場所ごとの明かりを足す。
-// 無効時は素材色をそのまま返し、Unlitと同じ見た目に戻す。
+// 面からカメラへ返る明るさ：環境光（拡散と反射）＋平行光源（影の中では届かない）＋場所ごとの明かり。
+// 無効時は面の色をそのまま返し、Unlitと同じ見た目に戻す。
 // 自己発光や演出の縁は光の影響を受けないよう、呼び出し側でこの後に足す。
-float3 ApplyLighting(float3 color, float3 worldNormal, float3 worldPosition)
+float3 ApplyLighting(SurfaceData surface)
 {
     if (!LightEnable)
     {
-        return color;
+        return surface.Albedo;
     }
 
-    float3 normal = normalize(worldNormal);
+    // 環境光：拡散する分と、周りを映す分（反射の割合は近似式）。遮蔽の画像で、届きにくい所を暗くする。
+    float nv = max(dot(surface.Normal, surface.ViewDirection), 1.0e-4f);
+    float3 environmentSpecular = EnvironmentBrdfApprox(GetSpecularColor(surface), surface.Roughness, nv);
+    float3 environmentDiffuse = surface.Albedo * (1.0f - surface.Metallic);
+    float3 color = LightAmbient.rgb * (environmentDiffuse + environmentSpecular) * surface.Occlusion;
+
+    // 平行光源。光に背を向けた面は、もともと光が当たらないので、シャドウマップを読まない。
     float3 toLight = -normalize(LightDirection.xyz);
-    float diffuse = saturate(dot(normal, toLight));
-    // 光に背を向けた面は、もともと光が当たらないので、シャドウマップを読まない。
-    if (diffuse > 0.0f)
+    if (dot(surface.Normal, toLight) > 0.0f)
     {
-        diffuse *= GetShadowVisibility(worldPosition, normal);
+        float shadow = GetShadowVisibility(surface.Position, surface.GeometryNormal);
+        color += EvaluateLight(surface, toLight, LightDiffuse.rgb * shadow);
     }
-    return color * (LightAmbient.rgb + LightDiffuse.rgb * diffuse + GetLocalLighting(worldPosition, normal));
+    return color + GetLocalLighting(surface);
+}
+
+// 頂点シェーダーから受け取った値と材質から、光の計算に使う面の性質を作る（法線の画像を使う前の形）。
+SurfaceData MakeSurface(float3 albedo, float metallic, float roughness, float3 worldNormal, float3 worldPosition)
+{
+    SurfaceData surface;
+    surface.Albedo = albedo;
+    surface.Metallic = saturate(metallic);
+    surface.Roughness = saturate(roughness);
+    surface.Occlusion = 1.0f;
+    surface.Normal = normalize(worldNormal);
+    surface.GeometryNormal = surface.Normal;
+    surface.ViewDirection = normalize(CameraPosition - worldPosition);
+    surface.Position = worldPosition;
+    return surface;
 }

@@ -28,6 +28,8 @@ cbuffer MaterialBuffer : register(b3)
     // ModelLitと同じ定数バッファ配置。ここでは使わない。
     float2 EffectHeightBounds;
     float4 EffectParameters;
+    // x=金属、y=粗さ、z=法線の画像の強さ、w=遮蔽の画像の強さ。
+    float4 MaterialSurface;
 }
 
 // Renderer::SetBoneMatricesが送る、骨ごとのスキン行列（頂点をバインド姿勢の骨の座標へ移してから、今の姿勢の骨で戻す）。
@@ -97,7 +99,10 @@ float4 PSMain(VSOutput input) : SV_TARGET
         surfaceColor *= DiffuseTexture.Sample(TextureSampler, input.TexCoord);
     }
 
-    float3 litColor = ApplyLighting(surfaceColor.rgb, input.WorldNormal, input.WorldPosition);
+    // 金属・粗さ（材質のSurfaceのx・y）を合わせて、物理ベースの式で光を計算する。
+    SurfaceData surface = MakeSurface(
+        surfaceColor.rgb, MaterialSurface.x, MaterialSurface.y, input.WorldNormal, input.WorldPosition);
+    float3 litColor = ApplyLighting(surface);
     // HDRの画像へ書くので、明るさは頭打ちにしない（画面に収めるのはトーンマップ）。
     return float4(
         litColor + SrgbToLinear(MaterialEmission.rgb),
