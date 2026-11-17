@@ -466,14 +466,16 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | 68 | `int32_t` | `TextureEnabled` | テクスチャ有無（1 / 0） |
   | 72 | `float[2]` | `EffectHeightBounds` | `[0]` = メッシュローカル下端 Y、`[1]` = 高さ |
   | 80 | `Vector4` | `EffectParameters` | `x` = 進行度、`y` = 個体 seed、`z` = 掃引軸下端、`w` = 掃引軸長の逆数 |
+  | 96 | `Vector4` | `Surface` | 物理ベースの表面の性質。`x` = 金属（既定 0）、`y` = 粗さ（既定 0.6）、`z` = 法線の画像の強さ、`w` = 遮蔽の画像の強さ（z・w は画像を使う時だけ効く。既定 1） |
 
-  `sizeof(MaterialData) == 96`。`static_assert(sizeof(MaterialData) % 16 == 0)` で 16 バイト境界を保証
+  `sizeof(MaterialData) == 112`。`static_assert(sizeof(MaterialData) % 16 == 0)` で 16 バイト境界を保証
   （`MaterialResource.h:26`）。
   **`EffectHeightBounds` と `EffectParameters` は、元は 16 バイト境界用のパディングだった枠を
   前作の演出用に転用したもの**（`MaterialResource.h:18-20`）。現在それを読むシェーダーはない。
 - **公開 API**: `MaterialResource() noexcept` / `explicit MaterialResource(const MaterialData&) noexcept` /
   `SetData` / `GetData` / `SetAmbient` / `SetDiffuse` / `SetSpecular` / `SetEmission` /
-  `SetShininess` / `SetTextureEnabled(bool)` / `void Apply() const`
+  `SetShininess` / `SetMetallic` / `SetRoughness` / `SetTextureEnabled(bool)` / `void Apply() const`。
+  `Ambient` / `Specular` / `Shininess` は、今どのシェーダーも読まない（光の計算は `Surface` の金属・粗さを使う）
 - **既定値**（`MaterialResource.cpp:7-16`。モデル側に材質情報がなくても暗くなり過ぎない値）:
   `Ambient(0.25, 0.25, 0.25, 1)` / `Diffuse(0.85, 0.85, 0.85, 1)` / `Specular(0.1, 0.1, 0.1, 1)` /
   `Emission(0, 0, 0, 1)` / `Shininess = 16.0f` / `TextureEnabled = 0`

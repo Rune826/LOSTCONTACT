@@ -93,6 +93,9 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
     設定中は全メッシュの `MaterialData::Diffuse` の RGB だけを指定色に置き換える（`ModelRenderer.cpp:111`）。
     α は元のマテリアルと透明度に従う。共有 `ModelResource` は書き換えないので、同じモデルを個体ごとに色分けできる。
     `Uninit()` で解除される
+  - 金属・粗さの置き換え: `SetSurfaceOverride(metallic, roughness)` / `ClearSurfaceOverride()` / `HasSurfaceOverride()`。
+    設定中は全メッシュの `MaterialData::Surface` の x（金属）・y（粗さ）を 0〜1 に収めて置き換える。調整値は `hasSurfaceOverride`（金属・粗さを置き換える）/
+    `metallic` / `roughness`（種類ごと）。材質の情報を持たない立方体（隠れ場所・目標地点）に使う。`Uninit()` で解除される
   - 演出: `SetEffectParameters(const Vector4&)` / `GetEffectParameters()` /
     `SetEffectHeightBounds(const Vector2&)` / `GetEffectHeightBounds()` / `ClearEffectParameters()`
   - シェーダー差し替え: `bool SetShaderOverride(std::shared_ptr<ShaderResource>)` /
