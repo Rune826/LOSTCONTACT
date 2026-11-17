@@ -8,7 +8,7 @@ Mixamo の本体 FBX は 4K の画像を全部埋め込んでいて 100MB 前後
 の 2 つを行う。元の FBX は読むだけで、書き換えない。
 
 使い方（リポジトリ直下で）:
-    python Tools/import_mixamo_character.py <元の.fbx> <出力フォルダ> [--size 1024] [--maps diffuse,emissive]
+    python Tools/import_mixamo_character.py <元の.fbx> <出力フォルダ> [--size 1024] [--maps diffuse,emissive] [--orm]
 
 例:
     python Tools/import_mixamo_character.py PortfolioGame/AssetSources/Characters/GasMask/GasMask.fbx PortfolioGame/Assets/Characters/GasMask
@@ -16,6 +16,9 @@ Mixamo の本体 FBX は 4K の画像を全部埋め込んでいて 100MB 前後
 出力:
     <出力フォルダ>/<元と同じ名前>.fbx          画像を抜いた FBX
     <出力フォルダ>/Textures/<画像の元の名前>   縮小した画像（--maps で選んだ種類だけ）
+    <出力フォルダ>/Textures/<名前>_ORM.png     --orm の時、光沢（Glossiness）の画像から作る、遮蔽・粗さ・金属の画像
+                                              （R=1（遮蔽なし）、G=1−光沢（粗さ）、B=0（金属なし））。光沢の画像そのものは保存しない
+法線（Normal）と ORM は、ゲームが色の画像（<名前>_Diffuse.png）の名前から探す。
 
 モーションの FBX（Without Skin で落とした物）は画像を持たないので、変換は要らない。
 """
@@ -143,6 +146,8 @@ def main():
     parser.add_argument("--size", type=int, default=1024, help="画像の長い辺の上限（既定 1024）")
     parser.add_argument("--maps", default="diffuse",
                         help="保存する画像の種類。ファイル名に含まれる語をカンマ区切りで（既定 diffuse）。all で全部")
+    parser.add_argument("--orm", action="store_true",
+                        help="光沢（Glossiness）の画像から、遮蔽・粗さ・金属の画像（<名前>_ORM.png）を作る")
     args = parser.parse_args()
 
     with open(args.source, "rb") as file:
@@ -170,7 +175,8 @@ def main():
     saved = 0
     for file_name, content in videos:
         lowered = file_name.lower()
-        if "all" not in wanted and not any(word in lowered for word in wanted):
+        make_orm = args.orm and "glossiness" in lowered
+        if not make_orm and "all" not in wanted and not any(word in lowered for word in wanted):
             continue
         os.makedirs(texture_dir, exist_ok=True)
         image = Image.open(io.BytesIO(content))
@@ -182,10 +188,20 @@ def main():
                 (max(1, round(image.size[0] * scale)), max(1, round(image.size[1] * scale))),
                 Image.LANCZOS)
         target = os.path.join(texture_dir, file_name)
+        if make_orm:
+            # 光沢が高いほど、つるつる（粗さが小さい）。人物の服や装備は金属として扱わない（Specular の画像は使わない）。
+            gloss = image.convert("L")
+            rough = gloss.point(lambda value: 255 - value)
+            white = Image.new("L", gloss.size, 255)
+            black = Image.new("L", gloss.size, 0)
+            image = Image.merge("RGB", (white, rough, black))
+            stem = os.path.splitext(file_name)[0]
+            stem = stem[:lowered.rfind("glossiness")] if "glossiness" in stem.lower() else stem
+            target = os.path.join(texture_dir, stem + "ORM.png")
         image.save(target, optimize=True)
         saved += 1
         print("画像 %s  %dx%d -> %dx%d  %.1f MB -> %.1f MB" % (
-            file_name, original[0], original[1], image.size[0], image.size[1],
+            os.path.basename(target), original[0], original[1], image.size[0], image.size[1],
             len(content) / 1048576.0, os.path.getsize(target) / 1048576.0))
 
     out = bytearray(data[:HEADER_SIZE])

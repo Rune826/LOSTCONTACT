@@ -5,7 +5,9 @@ PortfolioGame/Assets/Stage/SciFiKit/ へ写し、その部品が指している�
 FBX はサブフォルダ（Walls・Platforms など）に分かれているが、取り込み先では1つのフォルダへまとめる
 （材質の画像を「モデルと同じフォルダの Textures/」から探すため）。
 
-法線・粗さ（Normal・ORM）・発光（Emissive）の画像は、エンジンがまだ使わないので写さない。使うようになったら COPY_SUFFIXES に足す。
+色の画像（X_BaseColor.png・X_BaseColor_Red.png など）ごとに、同じ X の法線（X_Normal.png）・遮蔽と粗さと金属（X_ORM.png）・
+発光（X_Emissive.png）の画像があれば、それも写す（ゲームは、色の画像の名前から、この名前の規則で隣の画像を探す）。
+FBX はこれらを指していない（指していても一部だけ）ので、名前の規則で拾う。キットの綴りが違う物は COMPANION_ALIASES で直して写す。
 
 使い方:
     python Tools/import_stage_kit.py
@@ -40,8 +42,23 @@ PIECES = [
     "Prop_Vent_Big", "Prop_Vent_Small",
 ]
 
-# FBX が指している画像のうち、写す物（名前の終わり方）。色の画像だけ。
+# FBX が指している画像のうち、写さない物（名前の終わり方）。法線・ORM・発光は、下の COMPANIONS で色の画像から拾う。
 SKIP_SUFFIXES = ("_Normal.png", "_ORM.png", "_Emissive.png", "_DetailMask.png")
+
+# 色の画像 X_BaseColor[_色].png に添える画像の種類。ゲーム側（ResourcePath の FindCompanionTexture）と同じ規則。
+COMPANIONS = ("Normal", "ORM", "Emissive")
+
+# キットの綴りが、名前の規則と違う画像（元の名前 → 取り込み先の名前）。
+# T_PaddingWall_Emissive.png（T_PaddedWall の発光）は全面が黒（発光しない）ので、取り込まない。
+COMPANION_ALIASES = {}
+
+
+def companion_names(texture):
+    """色の画像の名前から、添える画像の名前（取り込み先の名前）を返す。色の画像でなければ空。"""
+    match = re.match(r"(.+)_BaseColor(_[A-Za-z]+)?\.png$", texture)
+    if not match:
+        return []
+    return ["%s_%s.png" % (match.group(1), kind) for kind in COMPANIONS]
 
 
 def find_piece(name):
@@ -70,6 +87,7 @@ def main():
         for match in re.findall(rb"T_[A-Za-z0-9_]+\.png", data):
             textures.add(match.decode("ascii"))
     copied = []
+    companions = set()
     for texture in sorted(textures):
         if texture.endswith(SKIP_SUFFIXES):
             continue
@@ -77,8 +95,16 @@ def main():
         if os.path.isfile(source):
             shutil.copyfile(source, os.path.join(TARGET, "Textures", texture))
             copied.append(texture)
+            companions.update(companion_names(texture))
         else:
             print("画像が元のキットにありません: " + texture)
+    # 法線・ORM・発光。元のキットに無い物（発光しない部品など）は写さない。
+    aliases = {target: source for source, target in COMPANION_ALIASES.items()}
+    for texture in sorted(companions):
+        source = os.path.join(SOURCE, "Textures", aliases.get(texture, texture))
+        if os.path.isfile(source):
+            shutil.copyfile(source, os.path.join(TARGET, "Textures", texture))
+            copied.append(texture)
     # ライセンス（CC0）の文面も一緒に置く。
     shutil.copyfile(os.path.join(SOURCE, "License_Standard.txt"), os.path.join(TARGET, "License.txt"))
     print("部品 %d 個、画像 %d 枚を取り込みました: %s" % (len(PIECES) - len(missing), len(copied), ", ".join(copied)))

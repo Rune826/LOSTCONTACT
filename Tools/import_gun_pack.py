@@ -7,6 +7,8 @@ PortfolioGame/Assets/Weapons/ へ、役割の名前（TranquilizerPistol・Guard
   銃口の位置は、銃の一番前（+X の端）にある頂点の中心から求める。
 - パックのモデルは画像を持たず、材質の色（MTL の Kd）だけで塗られている。Kd は光の計算用の値（リニア）で書かれていて、
   エンジンは材質の色をそのまま画面へ出すので、画面用の明るさ（sRGB）へ直して書く。直さないと、ほぼ真っ黒になる。
+  （2026-11-17 から、エンジンは材質の色を sRGB として読み、光の計算の前にリニアへ直す。書いた値はそのまま使える。）
+- 金属・粗さ（MTL の Pm / Pr）は、パックに無いので、材質の名前から決めて書く（SURFACES）。
 - モデルの向き：銃口が +X、上が +Y、原点はグリップの中心（どの銃も同じ）。大きさと手での向きは、エンジン側で合わせる
   （Source/Game/Prefab/CharacterPrefabs.cpp と、Prefabs.json の weaponOffset など）。
 
@@ -99,6 +101,21 @@ def find_muzzle(mesh):
             (min(point[2] for point in points) + max(point[2] for point in points)) * 0.5]
 
 
+# 材質の名前に含まれる語 → （金属、粗さ）。先に一致した物を使う。どれにも当たらない材質は、塗装や樹脂（非金属）とする。
+SURFACES = [
+    ("LightMetal", (1.0, 0.3)),
+    ("Metal", (1.0, 0.35)),
+]
+DEFAULT_SURFACE = (0.0, 0.5)
+
+
+def surface_of(material):
+    for word, surface in SURFACES:
+        if word in material:
+            return surface
+    return DEFAULT_SURFACE
+
+
 def write_weapon(role, gun_name, part_names):
     gun = read_obj(gun_name)
     colors = dict(read_materials(gun_name))
@@ -163,6 +180,8 @@ def write_weapon(role, gun_name, part_names):
             "Ks 0.000000 0.000000 0.000000",
             "Ke 0.000000 0.000000 0.000000",
             "Ns 24.0",
+            "Pm %.2f" % surface_of(material)[0],
+            "Pr %.2f" % surface_of(material)[1],
             "d 1.0",
         ]
     with open(os.path.join(TARGET, role + ".mtl"), "w", encoding="utf-8", newline="\n") as file:
