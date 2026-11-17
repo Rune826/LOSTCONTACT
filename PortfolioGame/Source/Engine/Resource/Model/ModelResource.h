@@ -96,6 +96,7 @@ namespace Engine {
 
 			// 範囲外の場合は、必ず存在する既定マテリアルを返す。
 			const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept;
+			uint32_t GetMaterialCount() const noexcept { return static_cast<uint32_t>(m_materials.size()); }
 			// 材質の色の画像。モデルファイルの材質が画像を指していて、モデルと同じフォルダの Textures/（またはモデルと同じフォルダ）に
 			// 同じ名前のファイルがあった時だけ入る。無ければnullptr。部品ごとに違う画像を貼ったモデル（モジュール式のキットなど）で使う。
 			const std::shared_ptr<TextureResource>& GetDiffuseTexture(uint32_t materialIndex) const noexcept;

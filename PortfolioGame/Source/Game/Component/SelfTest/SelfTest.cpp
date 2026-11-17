@@ -33,6 +33,10 @@
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
+#include "../../../Engine/Manager/AnimationManager/AnimationManager.h"
+#include "../../../Engine/Manager/ModelManager/ModelManager.h"
+#include "../../../Engine/Resource/Model/ModelResource.h"
+#include "../../../Engine/Resource/Model/SkinnedModelResource.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -506,6 +510,8 @@ namespace Game {
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
 			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
 			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
+			// 法線・ORM・発光の画像は、色の画像の名前から探して読む。素材の名前や置き場所が変わると、黙って使われなくなるので確かめる。
+			m_cases.push_back({ "描画：材質の法線・ORM・発光の画像と、金属・粗さを読めている", CaseKind::MaterialTextures, nullptr });
 			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
 			m_cases.push_back({ "視認係数・立ち・距離150で0から100まで0.9秒", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
@@ -3888,6 +3894,49 @@ namespace Game {
 					Format("見出しに足りない字 %.0f・案内に足りない字 %.0f", static_cast<double>(missingTitle), static_cast<double>(missingInstruction)) +
 					Format("。見出しのFontが持つ「使わない漢字」 %.0f / 3（0 なら絞れている）、案内のFontに無い漢字 %.0f / 3",
 						static_cast<double>(unusedInTitle), static_cast<double>(missingKanjiInInstruction)));
+				break;
+			}
+			case CaseKind::MaterialTextures: {
+				// SFキットの床：色の画像を持つ材質のうち、法線とORMの画像を持ち、金属・粗さが1（画像の値をそのまま使う）になっている数。
+				int floorMaterials = 0;
+				int floorWithMaps = 0;
+				if (auto floor = Engine::Manager::ModelManager::Instance().Load("Assets/Stage/SciFiKit/Platform_Metal.fbx")) {
+					for (uint32_t index = 0; index < floor->GetMaterialCount(); ++index) {
+						if (!floor->GetDiffuseTexture(index)) {
+							continue;
+						}
+						++floorMaterials;
+						const auto& companions = floor->GetCompanionTextures(index);
+						const auto& surface = floor->GetMaterial(index).GetData().Surface;
+						if (companions.Normal && companions.Orm && surface.x == 1.0f && surface.y == 1.0f) {
+							++floorWithMaps;
+						}
+					}
+				}
+				// 主人公：法線・ORM・発光の画像を全部持つ材質の数（Mixamoの2つの材質とも持つ）。
+				int heroMaterials = 0;
+				int heroWithMaps = 0;
+				if (auto hero = Engine::Manager::AnimationManager::Instance().LoadModel("Assets/Characters/AlienSoldier/AlienSoldier.fbx")) {
+					for (uint32_t index = 0; index < hero->GetMaterialCount(); ++index) {
+						const auto& companions = hero->GetCompanionTextures(index);
+						++heroMaterials;
+						heroWithMaps += (companions.Normal && companions.Orm && companions.Emissive) ? 1 : 0;
+					}
+				}
+				// 麻酔銃：.mtl の Pm（金属）を読めて、金属の材質がある。
+				int pistolMetals = 0;
+				if (auto pistol = Engine::Manager::ModelManager::Instance().Load("Assets/Weapons/TranquilizerPistol.obj")) {
+					for (uint32_t index = 0; index < pistol->GetMaterialCount(); ++index) {
+						pistolMetals += pistol->GetMaterial(index).GetData().Surface.x >= 0.99f ? 1 : 0;
+					}
+				}
+				FinishCase(floorMaterials > 0 && floorWithMaps == floorMaterials && heroMaterials >= 2 && heroWithMaps == heroMaterials &&
+					pistolMetals > 0,
+					Format("SFキットの床：画像を持つ材質 %.0f のうち、法線・ORMを持つ %.0f", static_cast<double>(floorMaterials),
+						static_cast<double>(floorWithMaps)) +
+					Format("。主人公：材質 %.0f のうち、法線・ORM・発光を持つ %.0f", static_cast<double>(heroMaterials),
+						static_cast<double>(heroWithMaps)) +
+					Format("。麻酔銃の金属の材質 %.0f", static_cast<double>(pistolMetals)));
 				break;
 			}
 			case CaseKind::MuteCheck: {
