@@ -425,3 +425,8 @@ PortfolioGame/Settings/
 PortfolioGame/Assets/**/*.pgmdl
 PortfolioGame/Assets/**/*.pgskn
 PortfolioGame/Assets/**/*.pganm
+# 変換ツールが PNG・JPG から作る、縮小画像付きの圧縮画像（元の画像の名前 + .dds）。ビルドのたびに作り直せる。
+PortfolioGame/Assets/**/*.png.dds
+PortfolioGame/Assets/**/*.jpg.dds
+PortfolioGame/Assets/**/*.jpeg.dds
+PortfolioGame/Assets/**/*.dds.tmp

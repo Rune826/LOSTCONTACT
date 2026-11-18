@@ -1,11 +1,11 @@
-﻿// AssetConverter：モデルファイル（FBX・OBJ）を、ゲームが読む自前形式へ変換するツール。
+﻿// AssetConverter：モデルファイル（FBX・OBJ）と画像（PNG・JPG）を、ゲームが読む形へ変換するツール。
 //
-// 今まで：ゲームが起動のたびにAssimpでFBX・OBJを解析していた。
-// 変更後：このツールが先に変換しておき、ゲームは変換後のファイル（.pgmdl・.pgskn・.pganm）を読むだけにする。
+// 今まで：ゲームが起動のたびにAssimpでFBX・OBJを解析し、PNGを展開して縮小画像（ミップマップ）を作っていた。
+// 変更後：このツールが先に変換しておき、ゲームは変換後のファイル（.pgmdl・.pgskn・.pganm・.dds）を読むだけにする。
 //
 // 使い方:
 //     AssetConverter <Assetsのフォルダ> [--force]
-// ・フォルダの下の .fbx / .obj を全部たどり、変換後のファイルが無い物・古い物だけを変換する。
+// ・フォルダの下の .fbx / .obj / .png / .jpg を全部たどり、変換後のファイルが無い物・古い物だけを変換する。
 // ・--force を付けると、全部を変換し直す。
 // ・1つでも失敗したら、終了コード1で終わる（ビルドを止めて気づけるようにする）。
 // ゲームのプロジェクトのビルド後の処理から、Assetsを実行フォルダへ写す前に呼ばれる。
@@ -23,6 +23,7 @@
 #include <Windows.h>
 
 #include "AssimpImport.h"
+#include "TextureConvert.h"
 
 namespace {
 	using namespace Engine::Resource::AssetBinary;
@@ -164,6 +165,7 @@ int wmain(int argumentCount, wchar_t** arguments)
 
 	// たどる順を毎回同じにする（出力を見比べやすくするため）。
 	std::vector<std::filesystem::path> sources;
+	std::vector<std::filesystem::path> textures;
 	for (auto iterator = std::filesystem::recursive_directory_iterator(assetFolder, error);
 		!error && iterator != std::filesystem::recursive_directory_iterator();
 		iterator.increment(error)) {
@@ -174,12 +176,16 @@ int wmain(int argumentCount, wchar_t** arguments)
 		if (extension == L".fbx" || extension == L".obj") {
 			sources.push_back(iterator->path());
 		}
+		else if (extension == L".png" || extension == L".jpg" || extension == L".jpeg") {
+			textures.push_back(iterator->path());
+		}
 	}
 	if (error) {
 		Print("AssetConverter: フォルダをたどれませんでした: " + ToUtf8(assetFolder));
 		return 1;
 	}
 	std::sort(sources.begin(), sources.end());
+	std::sort(textures.begin(), textures.end());
 
 	const auto startTime = std::chrono::steady_clock::now();
 	int convertedCount = 0;
@@ -223,11 +229,55 @@ int wmain(int argumentCount, wchar_t** arguments)
 		++convertedCount;
 	}
 
+	// 画像。圧縮の道具（DirectXTex）は、画像を読むのにWIC（COM）を使う。
+	const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	AssetConverter::TextureCompressor compressor;
+	int textureConvertedCount = 0;
+	int textureSkippedCount = 0;
+	for (const std::filesystem::path& sourcePath : textures) {
+		SourceStamp stamp;
+		if (!GetSourceStamp(sourcePath, stamp)) {
+			Print("AssetConverter: 失敗: " + ToUtf8(sourcePath) + " : 元の画像の大きさ・日時を読めません。");
+			++failedCount;
+			continue;
+		}
+		const AssetConverter::TextureState state = AssetConverter::CheckTexture(sourcePath, stamp);
+		if (state == AssetConverter::TextureState::NewerFormat) {
+			Print("AssetConverter: 失敗: " + ToUtf8(sourcePath) + " : 圧縮した画像が、この変換ツール（画像の版 " +
+				std::to_string(CompressedTextureVersion) + "）より新しい版で作られています。この変換ツールは古いので上書きしません。"
+				"ソリューション全体をビルドし直してください（変換ツールを作り直す）。");
+			++failedCount;
+			continue;
+		}
+		if (!force && state == AssetConverter::TextureState::UpToDate) {
+			++textureSkippedCount;
+			continue;
+		}
+		const AssetConverter::TextureOutcome outcome = compressor.Convert(sourcePath, stamp);
+		if (outcome.IsSkipped) {
+			Print("AssetConverter: 注意: " + ToUtf8(sourcePath) + " : " + outcome.Error);
+			continue;
+		}
+		if (!outcome.Succeeded) {
+			Print("AssetConverter: 失敗: " + ToUtf8(sourcePath) + " : " + outcome.Error);
+			++failedCount;
+			continue;
+		}
+		Print("AssetConverter: 圧縮: " + ToUtf8(std::filesystem::relative(sourcePath, assetFolder, error)) + " -> " +
+			outcome.Description + (compressor.IsUsingGpu() ? "" : "（GPUを使えないのでCPUで圧縮）"));
+		++textureConvertedCount;
+	}
+	if (SUCCEEDED(comResult)) {
+		CoUninitialize();
+	}
+
 	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
 		std::chrono::steady_clock::now() - startTime).count();
-	Print("AssetConverter: 変換 " + std::to_string(convertedCount) +
+	Print("AssetConverter: モデル 変換 " + std::to_string(convertedCount) +
 		" 件・変換済み " + std::to_string(skippedCount) +
-		" 件・失敗 " + std::to_string(failedCount) +
+		" 件 / 画像 圧縮 " + std::to_string(textureConvertedCount) +
+		" 件・圧縮済み " + std::to_string(textureSkippedCount) +
+		" 件 / 失敗 " + std::to_string(failedCount) +
 		" 件（" + std::to_string(elapsed) + " ms）");
 	return failedCount == 0 ? 0 : 1;
 }

@@ -96,6 +96,43 @@ namespace Engine {
 			}
 
 			// ---------------------------------------------------------------------------------
+			// 圧縮した画像（.dds）
+			//
+			// 変換ツールが、Assets の下の PNG・JPG を、縮小画像（ミップマップ）付きの圧縮形式（BC7・BC5）の DDS にする。
+			// 名前は「元の画像の名前 + .dds」（例：T_Trim_01_Normal.png → T_Trim_01_Normal.png.dds）。ゲームは、元の画像を
+			// 読むように言われた時、隣にこの DDS があって、元の画像から作った物なら、DDS の方を読む。
+			// 中身は普通の DDS（DX10 の拡張ヘッダー付き）。どの元の画像から作ったかの印を、DDS のヘッダーの使わない欄
+			// （DDS_HEADER の dwReserved1。ファイルの先頭から 32 バイト目、44 バイト）へ入れてある。
+			// 色の画像も、sRGB の印の無い形式（BC7_UNORM）で保存する。sRGB として読むかは、今までどおり読む側が決める。
+			constexpr const char* CompressedTextureExtension = ".dds";
+			constexpr std::uint32_t CompressedTextureMagic = MakeMagic('P', 'G', 'T', 'X');
+			// 1：最初の版。
+			constexpr std::uint32_t CompressedTextureVersion = 1;
+			constexpr std::size_t CompressedTextureStampOffset = 32;
+			struct CompressedTextureStamp {
+				std::uint32_t Magic = 0;			// CompressedTextureMagic
+				std::uint32_t Version = 0;			// CompressedTextureVersion
+				std::uint64_t SourceSize = 0;		// 変換した時の、元の画像の大きさ
+				std::int64_t SourceWriteTime = 0;	// 変換した時の、元の画像の更新日時
+			};
+			static_assert(sizeof(CompressedTextureStamp) <= 44, "DDS_HEADERのdwReserved1（44バイト）に収める");
+
+			// DDSの先頭から印を読む。DDSでない・印が無い時はfalse。
+			inline bool ReadCompressedTextureStamp(const std::filesystem::path& ddsPath, CompressedTextureStamp& stamp)
+			{
+				std::ifstream file(ddsPath, std::ios::binary);
+				char magic[4] = {};
+				if (!file || !file.read(magic, sizeof(magic)) || std::memcmp(magic, "DDS ", 4) != 0) {
+					return false;
+				}
+				file.seekg(static_cast<std::streamoff>(CompressedTextureStampOffset));
+				if (!file.read(reinterpret_cast<char*>(&stamp), sizeof(stamp))) {
+					return false;
+				}
+				return stamp.Magic == CompressedTextureMagic;
+			}
+
+			// ---------------------------------------------------------------------------------
 			// 中身の並び
 			//
 			// 静的モデル（.pgmdl）

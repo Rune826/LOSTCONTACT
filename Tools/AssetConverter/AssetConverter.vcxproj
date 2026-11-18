@@ -54,7 +54,7 @@
     <!-- Debug also links the Release build of Assimp (assimp-vc143-mt), so the converted files are
          byte-identical no matter which configuration converted them, and Debug conversion stays fast.
          Only C types cross the DLL boundary (the std::string overloads of Assimp::Importer are inline). -->
-    <IncludePath>$(SolutionDir)ThirdParty\assimp\5.2.5\include;$(SolutionDir)PortfolioGame\Source;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir)ThirdParty\assimp\5.2.5\include;$(SolutionDir)ThirdParty\DirectXTex\DirectXTex;$(SolutionDir)PortfolioGame\Source;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)ThirdParty\assimp\5.2.5\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -70,7 +70,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>assimp-vc143-mt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>assimp-vc143-mt.lib;d3d11.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>copy /Y "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" "$(OutDir)assimp-vc143-mt.dll"</Command>
@@ -91,7 +91,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>assimp-vc143-mt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>assimp-vc143-mt.lib;d3d11.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>copy /Y "$(SolutionDir)ThirdParty\assimp\5.2.5\bin\assimp-vc143-mt.dll" "$(OutDir)assimp-vc143-mt.dll"</Command>
@@ -100,9 +100,22 @@
   <ItemGroup>
     <ClCompile Include="AssimpImport.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="TextureConvert.cpp" />
+  </ItemGroup>
+  <!-- DirectXTex (compresses PNG into DDS with mipmaps). Optimized even in Debug, because BC compression is far too slow
+       without optimization. The Direct3D 12 part is not used, so it is left out. -->
+  <ItemGroup>
+    <ClCompile Include="..\..\ThirdParty\DirectXTex\DirectXTex\*.cpp" Exclude="..\..\ThirdParty\DirectXTex\DirectXTex\DirectXTexD3D12.cpp">
+      <Optimization Condition="'$(Configuration)'=='Debug'">MaxSpeed</Optimization>
+      <BasicRuntimeChecks Condition="'$(Configuration)'=='Debug'">Default</BasicRuntimeChecks>
+      <SDLCheck>false</SDLCheck>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>$(SolutionDir)ThirdParty\DirectXTex\DirectXTex\Shaders\Compiled;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AssimpImport.h" />
+    <ClInclude Include="TextureConvert.h" />
     <ClInclude Include="..\..\PortfolioGame\Source\Engine\Resource\Model\AssetBinaryFormat.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
