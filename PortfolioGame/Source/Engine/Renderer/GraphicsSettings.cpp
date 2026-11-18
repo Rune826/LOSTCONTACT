@@ -93,6 +93,7 @@ namespace Engine {
 			data.HdrCompactFormat = true;
 			data.NormalMapsEnabled = false;
 			data.ReflectionProbeSize = 64;
+			data.Anisotropy = 4;
 			// 縁は、描く途中の画像を増やさないFXAAでならす（標本の数は使わないが、「標準」と同じ4にしておく）。
 			data.AntiAliasing = AntiAliasingMode::Fxaa;
 			data.MsaaSamples = 4;
@@ -106,6 +107,8 @@ namespace Engine {
 			// 薄い物（ケーブルなど）の影は、近くで見ると消えたのが分かるので、「標準」では残す（「低」だけ省く）。
 			// MSAAの標本は4（「高」は8）。縁のなめらかさだけは「高」と少し違う（利用者が決めた値。2026-11-17）。
 			data.MsaaSamples = 4;
+			// 異方性フィルタは8（「高」は16）。斜めに見た床の、かなり奥でだけ違う（利用者の指示で設定にした。2026-11-18）。
+			data.Anisotropy = 8;
 			break;
 		default:
 			break;
@@ -153,6 +156,8 @@ namespace Engine {
 			data.AntiAliasing = AntiAliasingMode::Off;
 		}
 		data.MsaaSamples = SnapMsaaSamples(data.MsaaSamples);
+		// 1〜16の2のべきのうち、指定を超えない一番大きい物（0は1）。
+		data.Anisotropy = data.Anisotropy >= 16 ? 16 : data.Anisotropy >= 8 ? 8 : data.Anisotropy >= 4 ? 4 : data.Anisotropy >= 2 ? 2 : 1;
 		return data;
 	}
 
@@ -260,6 +265,7 @@ namespace Engine {
 			readInt("maxLocalLights", data.MaxLocalLights);
 			readBool("hdrCompactFormat", data.HdrCompactFormat);
 			readBool("normalMapsEnabled", data.NormalMapsEnabled);
+			readUnsigned("anisotropy", data.Anisotropy);
 			readBool("reflectionProbesEnabled", data.ReflectionProbesEnabled);
 			readUnsigned("reflectionProbeSize", data.ReflectionProbeSize);
 			// 方式は文字列で書く。知らない文字列・文字列でない値は読み飛ばす（段階の値のまま）。
@@ -294,6 +300,7 @@ namespace Engine {
 		values["maxLocalLights"] = m_data.MaxLocalLights;
 		values["hdrCompactFormat"] = m_data.HdrCompactFormat;
 		values["normalMapsEnabled"] = m_data.NormalMapsEnabled;
+		values["anisotropy"] = m_data.Anisotropy;
 		values["reflectionProbesEnabled"] = m_data.ReflectionProbesEnabled;
 		values["reflectionProbeSize"] = m_data.ReflectionProbeSize;
 		values["antiAliasing"] = AntiAliasingKey(m_data.AntiAliasing);
@@ -328,7 +335,7 @@ namespace Engine {
 		char buffer[1024];
 		std::snprintf(buffer, sizeof(buffer),
 			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
-			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s",
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 異方性 %ux / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s",
 			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
 			static_cast<double>(m_data.ShadowFilterFadeDistance),
 			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
@@ -337,7 +344,7 @@ namespace Engine {
 			static_cast<double>(m_data.MinScreenPixels),
 			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights,
 			m_data.HdrCompactFormat ? "R11G11B10" : "R16G16B16A16",
-			m_data.NormalMapsEnabled ? "あり" : "なし",
+			m_data.NormalMapsEnabled ? "あり" : "なし", m_data.Anisotropy,
 			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize, antiAliasing);
 		return buffer;
 	}
