@@ -8,10 +8,27 @@
 #include <WICTextureLoader.h>
 
 #include "../../Renderer/Renderer.h"
+#include "../../Utility/Debug.h"
+#include "../Model/AssetBinaryFormat.h"
 
 namespace Engine {
 	namespace Resource {
 		namespace {
+			// 変換ツールが作った圧縮画像の名前（元の画像の名前 + .dds）。
+			std::filesystem::path GetCompressedPath(const std::filesystem::path& filePath)
+			{
+				std::filesystem::path compressedPath = filePath;
+				compressedPath += AssetBinary::CompressedTextureExtension;
+				return compressedPath;
+			}
+
+			// 元の画像か、その圧縮画像があるか（配る時に、元の画像を入れなくても読めるように、圧縮画像だけでもよい）。
+			bool ExistsWithCompressed(const std::filesystem::path& filePath)
+			{
+				std::error_code error;
+				return std::filesystem::exists(filePath, error) || std::filesystem::exists(GetCompressedPath(filePath), error);
+			}
+
 			// 実行フォルダとプロジェクトフォルダの両方から画像を探す。
 			std::filesystem::path ResolveTexturePath(const std::filesystem::path& filePath)
 			{
@@ -20,19 +37,40 @@ namespace Engine {
 				}
 
 				std::error_code error;
-				if (std::filesystem::exists(filePath, error)) {
+				if (ExistsWithCompressed(filePath)) {
 					return std::filesystem::weakly_canonical(filePath, error);
 				}
 
 				if (filePath.is_relative()) {
 					const std::filesystem::path projectRelativePath =
 						std::filesystem::current_path() / "PortfolioGame" / filePath;
-					if (std::filesystem::exists(projectRelativePath, error)) {
+					if (ExistsWithCompressed(projectRelativePath)) {
 						return std::filesystem::weakly_canonical(projectRelativePath, error);
 					}
 				}
 
 				return {};
+			}
+
+			// 隣の圧縮画像を、元の画像の代わりに読んでよいか。今の版で、今の元の画像から作った物だけ
+			// （元の画像が無ければ、版だけを見る）。元の画像が変換の後で変わっていたら、元の画像を読む（警告を出す）。
+			bool CanUseCompressed(const std::filesystem::path& filePath, const std::filesystem::path& compressedPath)
+			{
+				AssetBinary::CompressedTextureStamp written;
+				if (!AssetBinary::ReadCompressedTextureStamp(compressedPath, written) ||
+					written.Version != AssetBinary::CompressedTextureVersion) {
+					return false;
+				}
+				AssetBinary::SourceStamp source;
+				if (!AssetBinary::GetSourceStamp(filePath, source)) {
+					return true;
+				}
+				if (source.Size != written.SourceSize || source.WriteTime != written.SourceWriteTime) {
+					LogWarning("元の画像が、圧縮した後で変わっています。元の画像を読みます（ソリューションをビルドして、圧縮し直してください）: " +
+						filePath.string());
+					return false;
+				}
+				return true;
 			}
 
 			std::string CreateHResultMessage(const char* operation, HRESULT result)
@@ -82,14 +120,18 @@ namespace Engine {
 			// 色の画像（画面で見た通りのsRGBの値）は、sRGBの形式で作る。シェーダーが読む時に、GPUがリニアの値へ直す。
 			// 値の画像（法線・ORM）は、ファイルに印があってもsRGBにしない（読んだ値をそのまま使う）。
 			const bool isSrgb = colorSpace == TextureColorSpace::Srgb;
-			// 縮小画像（ミップマップ）は、今まで通り読み込み時に作る（contextを渡すと作られる）。
+			// PNGなどは、変換ツールが隣に作った圧縮画像（縮小画像付き。→ AssetBinaryFormat.h）があれば、そちらを読む。
+			// 展開も縮小画像作りも要らず、GPUのメモリと読む量も約1/4になる。色の画像は、sRGBの形式にして作る（forceSRGB）。
+			// 圧縮画像が無い・古い・読めない時は、今まで通り元の画像を読み、縮小画像を読み込み時に作る（contextを渡すと作られる）。
 			const std::wstring extension = ToLower(m_filePath.extension().wstring());
 			HRESULT result = E_FAIL;
-			if (extension == L".dds") {
+			const std::filesystem::path compressedPath = GetCompressedPath(m_filePath);
+			const bool useCompressed = extension != L".dds" && CanUseCompressed(m_filePath, compressedPath);
+			if (extension == L".dds" || useCompressed) {
 				result = DirectX::CreateDDSTextureFromFileEx(
 					device,
 					context,
-					m_filePath.c_str(),
+					useCompressed ? compressedPath.c_str() : m_filePath.c_str(),
 					0,
 					D3D11_USAGE_DEFAULT,
 					D3D11_BIND_SHADER_RESOURCE,
@@ -98,8 +140,14 @@ namespace Engine {
 					isSrgb,
 					texture.GetAddressOf(),
 					shaderResourceView.GetAddressOf());
+				if (FAILED(result) && useCompressed) {
+					LogWarning(CreateHResultMessage("圧縮した画像の読み込み", result) + "。元の画像を読みます: " +
+						compressedPath.string());
+					texture.Reset();
+					shaderResourceView.Reset();
+				}
 			}
-			else {
+			if (extension != L".dds" && (!useCompressed || FAILED(result))) {
 				result = DirectX::CreateWICTextureFromFileEx(
 					device,
 					context,
