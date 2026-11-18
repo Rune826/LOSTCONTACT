@@ -430,6 +430,26 @@ float3 ApplyNormalMap(float3 normal, float4 tangent, float2 sampled, float stren
     return normalize(t * tangentNormal.x + b * tangentNormal.y + normal * max(tangentNormal.z, 1.0e-3f));
 }
 
+// 形の丸みで光る所のちらつきを抑える（Geometric Specular Anti-Aliasing。Kaplanyan 2016、Tokuyoshi・Kaplanyan 2019）。
+// 遠くの丸い柱や面取りの角では、光の筋が1画素より細くなり、画素の真ん中の1点だけで光を計算するので、カメラが少し動くたびに
+// 筋に当たったり外れたりして、点いたり消えたりする（MSAA・FXAAでは直らない。どちらも光の計算は1画素に1回のまま）。
+// 画面の隣の画素との法線の違い（ddx・ddy）から、1画素の中で面の向きがどれだけばらつくかを見積もり、その分だけ粗さを上げて、
+// 光の筋を1画素に収まる太さへ広げる。平らな面や、近くで大きく見えている丸い物は、隣との違いが小さいので、ほぼ変わらない。
+//   分散 = SPECULAR_AA_VARIANCE ×（|ddx 法線|² + |ddy 法線|²）、α = 粗さ²（GGXと同じ）、α'² = α² + min(2 × 分散, SPECULAR_AA_THRESHOLD)
+// VARIANCE を上げると効きが強くなる（丸い物が、より早くつや消しっぽくなる）。THRESHOLD は、上げる量の上限（どんなに曲がっていても、
+// ここまでしか粗くしない）。値は Filament の初期値と同じ。法線の画像の細かな凹凸は、変換ツールが ORM の縮小画像の粗さへ入れている（Toksvig）。
+#define SPECULAR_AA_VARIANCE 0.15f
+#define SPECULAR_AA_THRESHOLD 0.2f
+float FilterRoughnessByNormal(float roughness, float3 normal)
+{
+    float3 dx = ddx(normal);
+    float3 dy = ddy(normal);
+    float variance = SPECULAR_AA_VARIANCE * (dot(dx, dx) + dot(dy, dy));
+    float alpha = roughness * roughness;
+    float alphaSquared = saturate(alpha * alpha + min(2.0f * variance, SPECULAR_AA_THRESHOLD));
+    return sqrt(sqrt(alphaSquared));
+}
+
 // 頂点シェーダーから受け取った値と材質（色・金属・粗さ・画像）から、光の計算に使う面の性質を作る。
 // surfaceParams は材質のSurface（x 金属・y 粗さ・z 法線の画像の強さ・w 遮蔽の画像の強さ）。ORMの画像があれば、金属・粗さに掛ける。
 SurfaceData MakeSurface(float3 albedo, float4 surfaceParams, int textureFlags, float2 uv, SamplerState textureSampler,
@@ -455,7 +475,9 @@ SurfaceData MakeSurface(float3 albedo, float4 surfaceParams, int textureFlags, f
         surface.Metallic *= orm.b;
     }
     surface.Metallic = saturate(surface.Metallic);
-    surface.Roughness = saturate(surface.Roughness);
+    // 法線の画像を当てた後の向きで見る（形の丸みと、画素の大きさで見える凹凸の両方に効く）。
+    // 材質ごとの分岐（textureFlags）は定数バッファの値で、描く物ごとに全部の画素で同じなので、ddx・ddyは正しく求まる。
+    surface.Roughness = FilterRoughnessByNormal(saturate(surface.Roughness), surface.Normal);
     surface.ViewDirection = normalize(CameraPosition - worldPosition);
     surface.Position = worldPosition;
     return surface;
