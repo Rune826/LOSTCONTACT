@@ -107,13 +107,18 @@ namespace Engine {
 			constexpr const char* CompressedTextureExtension = ".dds";
 			constexpr std::uint32_t CompressedTextureMagic = MakeMagic('P', 'G', 'T', 'X');
 			// 1：最初の版。
-			constexpr std::uint32_t CompressedTextureVersion = 1;
+			// 2：ORMの縮小画像の粗さを、同じ名前の法線の画像のばらつきに合わせて上げる（遠くの光のちらつきを抑える）。
+			//    その法線の画像の大きさ・更新日時も印へ入れた（法線の画像を変えた時も、ORMを作り直す）。
+			constexpr std::uint32_t CompressedTextureVersion = 2;
 			constexpr std::size_t CompressedTextureStampOffset = 32;
 			struct CompressedTextureStamp {
 				std::uint32_t Magic = 0;			// CompressedTextureMagic
 				std::uint32_t Version = 0;			// CompressedTextureVersion
 				std::uint64_t SourceSize = 0;		// 変換した時の、元の画像の大きさ
 				std::int64_t SourceWriteTime = 0;	// 変換した時の、元の画像の更新日時
+				// 一緒に使った画像（ORMの時の、同じ名前の法線の画像。無ければ0）の大きさと更新日時。変換ツールだけが比べる。
+				std::uint64_t CompanionSize = 0;
+				std::int64_t CompanionWriteTime = 0;
 			};
 			static_assert(sizeof(CompressedTextureStamp) <= 44, "DDS_HEADERのdwReserved1（44バイト）に収める");
 
