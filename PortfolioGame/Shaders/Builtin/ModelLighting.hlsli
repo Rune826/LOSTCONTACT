@@ -175,7 +175,9 @@ struct SurfaceData
 {
     float3 Albedo;        // 面の色（リニア）。非金属では拡散の色、金属では反射の色
     float Metallic;       // 0で非金属、1で金属
-    float Roughness;      // 0で鏡、1でざらざら（見た目の粗さ。計算では2乗して使う）
+    float Roughness;      // 0で鏡、1でざらざら（見た目の粗さ。計算では2乗して使う）。周りの光（環境光と映り込み）に使う
+    float LightRoughness; // 照明の光（平行光源・場所ごとの明かり）に使う粗さ。Roughnessを、ちらつき対策で上げた物
+                          // （→ FilterRoughnessByNormal）。映り込みには使わない（ぼけた段を読んで、映り込みがにじむため）
     float Occlusion;      // 光の届きにくさ（1で届く。環境光だけに掛ける）
     float3 Normal;        // 光の計算に使う法線（正規化済み）
     float3 GeometryNormal; // 頂点から補間した面の法線（影の地図と比べる位置をずらすのに使う）
@@ -227,7 +229,8 @@ float3 EvaluateLight(SurfaceData surface, float3 toLight, float3 radiance)
     float nv = max(dot(surface.Normal, surface.ViewDirection), 1.0e-4f);
     float nh = saturate(dot(surface.Normal, halfVector));
     float vh = saturate(dot(surface.ViewDirection, halfVector));
-    float roughness = max(surface.Roughness, PBR_MIN_ROUGHNESS);
+    // 照明の光は、ちらつき対策で上げた粗さで計算する（細い光の筋が、画素ごとに点いたり消えたりしないように）。
+    float roughness = max(surface.LightRoughness, PBR_MIN_ROUGHNESS);
     float alpha = roughness * roughness;
 
     float3 fresnel = FresnelSchlick(GetSpecularColor(surface), vh);
@@ -475,9 +478,13 @@ SurfaceData MakeSurface(float3 albedo, float4 surfaceParams, int textureFlags, f
         surface.Metallic *= orm.b;
     }
     surface.Metallic = saturate(surface.Metallic);
-    // 法線の画像を当てた後の向きで見る（形の丸みと、画素の大きさで見える凹凸の両方に効く）。
+    surface.Roughness = saturate(surface.Roughness);
+    // ちらつき対策で上げた粗さは、照明の光にだけ使う（LightRoughness）。映り込みと環境光は、元の粗さのまま読む。
+    // 上げた粗さを映り込みにも使うと、反射のプローブのぼけた段を読み、部屋の景色の映り込み全体がにじんでぼやけた。
+    // ちらついていたのは、照明が当たった溝や段差の細い光の筋なので、照明の光だけで足りる。
+    // 法線の画像を当てた後の向きで見る（形の丸みと、溝のような法線の画像の凹凸の両方に効く）。
     // 材質ごとの分岐（textureFlags）は定数バッファの値で、描く物ごとに全部の画素で同じなので、ddx・ddyは正しく求まる。
-    surface.Roughness = FilterRoughnessByNormal(saturate(surface.Roughness), surface.Normal);
+    surface.LightRoughness = FilterRoughnessByNormal(surface.Roughness, surface.Normal);
     surface.ViewDirection = normalize(CameraPosition - worldPosition);
     surface.Position = worldPosition;
     return surface;
