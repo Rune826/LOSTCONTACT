@@ -2,7 +2,7 @@
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
-`TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
+`TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 
 Manager は 11 本（Engine 8 本 + Game 3 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -490,9 +490,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 374 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 3 ファイル 950 行）
+## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 423 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,404 行）
 
 モデル・骨で動かすモデル・モーションは、**ゲームが Assimp を呼ばずに読める形へ、先に変換しておく**。
+画像（PNG・JPG）も、**縮小画像付きの圧縮画像（DDS）へ先に変換しておく**（→ 下の「圧縮した画像」）。
 以前は起動のたびに Assimp で FBX・OBJ を解析していた（Release で約 0.36 秒、Debug で約 2.0 秒。→ [最適化資料](../最適化資料_記録.md)）。
 
 | 役割 | 場所 | Assimp |
@@ -500,6 +501,21 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 | 変換ツール（書く側） | `Tools/AssetConverter/`（別プロジェクトのコンソール exe。`x64/<構成>/Tools/` へ出る） | **使う**（ここだけ） |
 | ファイルの並びの決まり | `AssetBinaryFormat.h`（ツールとゲームの両方が include。標準ライブラリだけに頼る） | 使わない |
 | ゲームが開く時の共通の手順 | `AssetBinaryLoader.h/.cpp`（`OpenConvertedAsset`） | 使わない |
+| 画像の圧縮（書く側） | `Tools/AssetConverter/TextureConvert.h/.cpp`（**DirectXTex** を使う。→ [01](01_プロジェクト概要.md)「DirectXTex」） | 使わない |
+
+### 圧縮した画像（`.dds`。`TextureConvert` と `TextureResource`）
+
+| 項目 | 内容 |
+| --- | --- |
+| 名前 | 元の画像の名前 + `.dds`（例：`T_Trim_01_Normal.png` → `T_Trim_01_Normal.png.dds`）。元の画像の隣に出来る。git には入れない（`.gitignore`） |
+| 形式 | 縮小画像を 1×1 まで全部持つ。名前の終わりが `_Normal` の物は **BC5**（赤と緑だけ。青はシェーダーが作り直す。→ [08](08_描画とシェーダー.md)「法線の画像」）、それ以外は **BC7**。色の画像も sRGB の印の無い `BC7_UNORM` で保存し、sRGB として読むかは、今までどおり読む側（`TextureColorSpace`）が決める |
+| 縮小の仕方 | 箱フィルター（幅と高さが 2 のべきでない時は、なめらかに補う縮め方）。色の画像（`_Normal`・`_ORM` 以外）は、sRGB を解いて明るさの比で平均してから戻す。法線・ORM は値のまま平均する |
+| 圧縮の仕方 | BC7 は GPU（DirectCompute。`D3D11CreateDevice` で作ったデバイス）。GPU を使えない時は CPU の速い方法（`TEX_COMPRESS_BC7_QUICK`）。BC5 は CPU |
+| 印 | DDS のヘッダー（`DDS_HEADER`）の使わない欄 `dwReserved1`（ファイルの先頭から 32 バイト目）へ、`CompressedTextureStamp`（`'PGTX'`・版 `CompressedTextureVersion`・元の画像の大きさ・更新日時）を入れる。決まりは `AssetBinaryFormat.h`（ツールとゲームで共通）。印を入れ終えるまでは `.dds.tmp` の名前で書く |
+| 作り直す時 | 印が無い・版が違う・元の画像の大きさか更新日時が違う時（`CheckTexture`）。`--force` で全部。今の版より新しい版の物は上書きせず、失敗にする（モデルと同じ） |
+| 圧縮しない画像 | 幅か高さが 4 の倍数でない物（BC の決まり）。失敗にはせず「注意」を出し、ゲームは PNG のまま読む |
+| かかる時間 | 今の `Assets` の 40 枚（2048² が 18 枚など）を GPU（NVIDIA）で約 35 秒。作り直しが要らない時は約 40 ms |
+| 大きさ | ファイルは PNG 約 44 MB に対して DDS 約 115 MB（PNG は画素を詰めて保存しているが、DDS は GPU がそのまま読める形のため）。GPU のメモリは、展開した画像（1 画素 4 バイト）の 1/4（BC7・BC5 は 1 画素 1 バイト） |
 | 中身を Resource へ入れる | `ModelResource::Load` / `SkinnedModelResource::Load` / `AnimationClipResource::Load` | 使わない |
 
 - **ファイルの名前**: 元のファイルの名前に拡張子を足す。呼び出し側が渡すパスは今までどおり元のファイル（`…/AlienSoldier.fbx`）で、
@@ -777,7 +793,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## TextureResource（`Source/Engine/Resource/Texture/` — 49 / 173 行）
+## TextureResource（`Source/Engine/Resource/Texture/` — 49 / 233 行）
 
 `Bind(0)` / `Unbind(0)` は、`t0` が直前と同じなら設定し直さない（`Renderer::IsTextureBound`。→ [08](08_描画とシェーダー.md)「1 回の描画を軽くする仕組み」）。
 
@@ -790,18 +806,21 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - `bool Bind(uint32_t slot = 0) const noexcept` / **`static void Unbind(uint32_t slot = 0) noexcept`**
   - `bool IsLoaded() const noexcept`（= SRV が非 null）
   - `GetFilePath()` / `GetLastError()` / `GetWidth()` / `GetHeight()` / `GetShaderResourceView()`
-- **ローダは拡張子で 2 分岐**（`TextureResource.cpp:82-98`）
+- **ローダは拡張子と、圧縮画像の有無で分岐**（`TextureResource::Load`）
 
-  | 拡張子 | 使う関数 |
+  | 読む物 | 使う関数 |
   | --- | --- |
-  | `.dds` | `DirectX::CreateDDSTextureFromFileEx`（`forceSRGB = true`） |
-  | それ以外（PNG / JPG / BMP / TIFF） | `DirectX::CreateWICTextureFromFileEx`（`WIC_LOADER_FORCE_SRGB`） |
+  | `.dds` を直に指定 | `DirectX::CreateDDSTextureFromFileEx`（`forceSRGB` は色の空間で決める） |
+  | PNG / JPG など、**隣に変換ツールが作った圧縮画像（元の名前 + `.dds`）があり、今の版で今の元の画像から作った物** | 圧縮画像を `CreateDDSTextureFromFileEx` で読む（縮小画像は入っている）。色の画像は `forceSRGB = true` で `BC7_UNORM_SRGB` になる |
+  | PNG / JPG など（圧縮画像が無い・古い・読めない） | `DirectX::CreateWICTextureFromFileEx`（`WIC_LOADER_FORCE_SRGB`）。`ID3D11DeviceContext*` を渡しているので、縮小画像を読み込み時に作る |
 
-  どちらも `ID3D11DeviceContext*` を渡しているため**自動ミップマップ生成が有効**。
+  圧縮画像の決まり（名前・どの元の画像から作ったかの印）は → 「自前形式のファイルと変換ツール」の「圧縮した画像」。
+  元の画像が変換の後で変わっていたら（大きさか更新日時が印と違う）、警告を出して元の画像を読む。圧縮画像を読めなかった時も、警告を出して元の画像を読む。
+  元の画像が無く、圧縮画像だけがある時も読める（`ResolveTexturePath` は、どちらかがあれば見つかった事にする。配る時に PNG を入れなくてもよい）。
   **読み方は `TextureColorSpace` で選ぶ**: `Srgb`（既定。色の画像・発光。sRGB の形式で作り、シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）/
   `Linear`（法線・ORM。WIC は `WIC_LOADER_IGNORE_SRGB`、DDS は `forceSRGB = false` で、値をそのまま読む）。
   `TextureManager::Load(path, colorSpace)` は、`Linear` の時は管理キーの終わりに `|linear` を付けて、同じファイルを色として読んだ物と分ける。
-  **DirectXTex は使っていない。** WIC を使うため `main.cpp:19` の `CoInitializeEx` が前提になる。
+  **ゲームは DirectXTex を使っていない**（圧縮画像を作るのは変換ツール）。WIC を使うため `main.cpp:19` の `CoInitializeEx` が前提になる。
 - **Load の検証**: device / context が null → `"Rendererの初期化前にテクスチャを読み込もうとしました。"`、
   パス不在 → `"テクスチャファイルが見つかりません: " + path`、
   `texture.As(&texture2D)` 失敗 → `"読み込んだ画像は2Dテクスチャではありません。"`。
