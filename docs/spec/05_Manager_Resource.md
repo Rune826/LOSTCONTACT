@@ -490,7 +490,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 423 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,404 行）
+## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 428 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,531 行）
 
 モデル・骨で動かすモデル・モーションは、**ゲームが Assimp を呼ばずに読める形へ、先に変換しておく**。
 画像（PNG・JPG）も、**縮小画像付きの圧縮画像（DDS）へ先に変換しておく**（→ 下の「圧縮した画像」）。
@@ -510,9 +510,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 | 名前 | 元の画像の名前 + `.dds`（例：`T_Trim_01_Normal.png` → `T_Trim_01_Normal.png.dds`）。元の画像の隣に出来る。git には入れない（`.gitignore`） |
 | 形式 | 縮小画像を 1×1 まで全部持つ。名前の終わりが `_Normal` の物は **BC5**（赤と緑だけ。青はシェーダーが作り直す。→ [08](08_描画とシェーダー.md)「法線の画像」）、それ以外は **BC7**。色の画像も sRGB の印の無い `BC7_UNORM` で保存し、sRGB として読むかは、今までどおり読む側（`TextureColorSpace`）が決める |
 | 縮小の仕方 | 箱フィルター（幅と高さが 2 のべきでない時は、なめらかに補う縮め方）。色の画像（`_Normal`・`_ORM` 以外）は、sRGB を解いて明るさの比で平均してから戻す。法線・ORM は値のまま平均する |
+| ORM の粗さ（遠くの光のちらつき対策） | 組になる法線の画像（名前の `_ORM` を `_Normal` にした物。同じ大きさで 2 のべきの時だけ）があれば、**縮小画像の段ごとに、粗さ（G）を法線のばらつきに合わせて上げる**（Toksvig の方法。`AdjustRoughnessByNormal`）。法線を 1 つずつ長さ 1 へ直してから箱フィルターで縮め、各段の平均した法線の長さ L から `分散 = (1 − L) ÷ L`、`α = 粗さ²`（シェーダーの GGX と同じ）として `α'² = α² + 分散`、`粗さ' = √α'`。一番大きい段は変えない。法線の画像を縮めると細かな凹凸が平らに平均され、遠くで鏡のように鋭い光が残って画素ごとに点いたり消えたりするのを、ぼやけた光り方に置き換える。BC5 の法線は長さを持たないので、シェーダーでは出せず、変換の時に入れる |
 | 圧縮の仕方 | BC7 は GPU（DirectCompute。`D3D11CreateDevice` で作ったデバイス）。GPU を使えない時は CPU の速い方法（`TEX_COMPRESS_BC7_QUICK`）。BC5 は CPU |
-| 印 | DDS のヘッダー（`DDS_HEADER`）の使わない欄 `dwReserved1`（ファイルの先頭から 32 バイト目）へ、`CompressedTextureStamp`（`'PGTX'`・版 `CompressedTextureVersion`・元の画像の大きさ・更新日時）を入れる。決まりは `AssetBinaryFormat.h`（ツールとゲームで共通）。印を入れ終えるまでは `.dds.tmp` の名前で書く |
-| 作り直す時 | 印が無い・版が違う・元の画像の大きさか更新日時が違う時（`CheckTexture`）。`--force` で全部。今の版より新しい版の物は上書きせず、失敗にする（モデルと同じ） |
+| 印 | DDS のヘッダー（`DDS_HEADER`）の使わない欄 `dwReserved1`（ファイルの先頭から 32 バイト目）へ、`CompressedTextureStamp`（`'PGTX'`・版 `CompressedTextureVersion`（今は 2）・元の画像の大きさ・更新日時・組になる法線の画像の大きさ・更新日時）を入れる。ゲームは、版と元の画像の分だけを比べる。決まりは `AssetBinaryFormat.h`（ツールとゲームで共通）。印を入れ終えるまでは `.dds.tmp` の名前で書く |
+| 作り直す時 | 印が無い・版が違う・元の画像か、組になる法線の画像の大きさか更新日時が違う時（`CheckTexture`）。`--force` で全部。今の版より新しい版の物は上書きせず、失敗にする（モデルと同じ） |
 | 圧縮しない画像 | 幅か高さが 4 の倍数でない物（BC の決まり）。失敗にはせず「注意」を出し、ゲームは PNG のまま読む |
 | かかる時間 | 今の `Assets` の 40 枚（2048² が 18 枚など）を GPU（NVIDIA）で約 35 秒。作り直しが要らない時は約 40 ms |
 | 大きさ | ファイルは PNG 約 44 MB に対して DDS 約 115 MB（PNG は画素を詰めて保存しているが、DDS は GPU がそのまま読める形のため）。GPU のメモリは、展開した画像（1 画素 4 バイト）の 1/4（BC7・BC5 は 1 画素 1 バイト） |
