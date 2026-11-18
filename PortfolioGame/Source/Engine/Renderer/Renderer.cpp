@@ -71,6 +71,8 @@ namespace Engine {
     std::vector<D3D11_RECT> Renderer::m_ShadowMovingRects;
     uint32_t Renderer::m_AppliedGraphicsVersion = 0;
     ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
+    ComPtr<ID3D11SamplerState> Renderer::m_TextureSampler;
+    uint32_t Renderer::m_TextureSamplerAnisotropy = 0;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
     bool Renderer::m_IsDebugLayerRequested = false;
     uint32_t Renderer::m_DebugLayerMessageCount = 0;
@@ -541,21 +543,8 @@ namespace Engine {
 
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
 
-        // --- サンプラーステート設定 ---
-        D3D11_SAMPLER_DESC samplerDesc{};
-        samplerDesc.Filter = D3D11_FILTER_ANISOTROPIC;
-        samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-        samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-        samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-        //    samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-        //    samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-        //    samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-        samplerDesc.MaxAnisotropy = 4;
-        samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-
-        ComPtr<ID3D11SamplerState> samplerState;
-        check(m_Device->CreateSamplerState(&samplerDesc, samplerState.GetAddressOf()), "SamplerState");
-        m_DeviceContext->PSSetSamplers(0, 1, samplerState.GetAddressOf());
+        // --- サンプラーステート設定（s0。モデルの画像と粒子の画像が読む） ---
+        check(CreateTextureSampler(GraphicsSettings::Instance().Get().Anisotropy), "SamplerState");
 
 		// HLSLのregister(b0～b4)と同じSlotへ、行列・Material・LightのBufferを登録する。
         D3D11_BUFFER_DESC bufferDesc{};
@@ -734,6 +723,8 @@ namespace Engine {
         m_LocalShadowStaticTexture.Reset();
         m_LocalShadowPassSlot = -1;
         m_ShadowSampler.Reset();
+        m_TextureSampler.Reset();
+        m_TextureSamplerAnisotropy = 0;
         m_ShadowResourceView.Reset();
         m_ShadowDepthView.Reset();
         m_ShadowTexture.Reset();
@@ -2032,6 +2023,32 @@ namespace Engine {
             m_DeviceContext->PSSetShaderResources(2, 1, &none);
             CreateLocalShadowMaps(data.LocalShadowMapSize);
         }
+        if (data.Anisotropy != m_TextureSamplerAnisotropy) {
+            CreateTextureSampler(data.Anisotropy);
+        }
+    }
+
+    HRESULT Renderer::CreateTextureSampler(uint32_t anisotropy)
+    {
+        // 端は折り返し（画像を繰り返して貼る）。縮小画像は全部の段を使う。
+        // 異方性の倍率が1の時は、異方性を使わず、縮小画像の段の間をなめらかにつなぐだけにする（トライリニア）。
+        D3D11_SAMPLER_DESC samplerDesc{};
+        samplerDesc.Filter = anisotropy > 1 ? D3D11_FILTER_ANISOTROPIC : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+        samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+        samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        samplerDesc.MaxAnisotropy = (std::clamp)(anisotropy, 1u, 16u);
+        samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+        ComPtr<ID3D11SamplerState> sampler;
+        const HRESULT result = m_Device->CreateSamplerState(&samplerDesc, sampler.GetAddressOf());
+        if (FAILED(result)) {
+            LogError("画像のサンプラーを作れませんでした（異方性 " + std::to_string(anisotropy) + "x）。前のサンプラーのまま描きます。");
+            return result;
+        }
+        m_TextureSampler = std::move(sampler);
+        m_TextureSamplerAnisotropy = anisotropy;
+        m_DeviceContext->PSSetSamplers(0, 1, m_TextureSampler.GetAddressOf());
+        return S_OK;
     }
 
     // -----------------------------------------------------------------------------
