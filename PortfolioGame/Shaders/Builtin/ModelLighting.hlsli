@@ -410,9 +410,13 @@ Texture2D EmissiveTexture : register(t5); // 発光の色（sRGBの形式。読�
 
 // 法線の画像の値（0〜1）を、ワールドの法線へ直す。strengthで凹凸の強さを変える（0で平ら）。
 // 画像はOpenGL式（緑が上向き）。この形式では、V（縦）は画像の下へ向かって増える（読み込みでUVを上下に返している）ので、緑を逆にする。
-float3 ApplyNormalMap(float3 normal, float4 tangent, float3 sampled, float strength)
+// 使うのは赤と緑だけ。青（面から外向きの成分）は、長さが1になるよう作り直す。圧縮した法線の画像（BC5）は赤と緑しか持たないため
+// （PNGのまま読んだ時も、同じ作り直しで同じ向きになる）。
+float3 ApplyNormalMap(float3 normal, float4 tangent, float2 sampled, float strength)
 {
-    float3 tangentNormal = sampled * 2.0f - 1.0f;
+    float3 tangentNormal;
+    tangentNormal.xy = sampled * 2.0f - 1.0f;
+    tangentNormal.z = sqrt(saturate(1.0f - dot(tangentNormal.xy, tangentNormal.xy)));
     tangentNormal.y = -tangentNormal.y;
     tangentNormal.xy *= strength;
     // 補間で法線と直角でなくなった接線を、直角に直す。
@@ -441,7 +445,7 @@ SurfaceData MakeSurface(float3 albedo, float4 surfaceParams, int textureFlags, f
     if (textureFlags & MATERIAL_TEXTURE_NORMAL)
     {
         surface.Normal = ApplyNormalMap(
-            surface.GeometryNormal, worldTangent, NormalTexture.Sample(textureSampler, uv).rgb, surfaceParams.z);
+            surface.GeometryNormal, worldTangent, NormalTexture.Sample(textureSampler, uv).rg, surfaceParams.z);
     }
     if (textureFlags & MATERIAL_TEXTURE_ORM)
     {
