@@ -903,6 +903,13 @@ namespace Engine {
 			ImGui::SeparatorText("材質");
 			isChanged |= ImGui::Checkbox("法線の画像で凹凸を出す", &data.NormalMapsEnabled);
 			ImGui::SetItemTooltip("切ると、法線の画像を使わず、頂点の法線だけで光を計算する（面の細かな凹凸が消える）。");
+			{
+				static const std::uint32_t levels[] = { 1, 2, 4, 8, 16 };
+				static const char* const levelNames[] = { "1x（使わない）", "2x", "4x", "8x", "16x" };
+				isChanged |= ChoiceCombo("異方性フィルタ", data.Anisotropy, levels, levelNames);
+				ImGui::SetItemTooltip("斜めに見た床や壁の奥を、どこまでくっきり読むか。上げるほど奥まで模様が残る。\n"
+					"重くなるのは、斜めに見ている所だけ。");
+			}
 
 			ImGui::SeparatorText("反射のプローブ（IBL）");
 			{
