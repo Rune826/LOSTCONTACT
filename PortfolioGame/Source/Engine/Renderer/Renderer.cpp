@@ -134,6 +134,11 @@ namespace Engine {
     ComPtr<ID3D11SamplerState> Renderer::m_PostSampler;
     ComPtr<ID3D11Buffer> Renderer::m_CameraBuffer;
     float Renderer::m_Exposure = 1.0f;
+    ScreenEffect Renderer::m_ScreenEffect;
+    ComPtr<ID3D11Buffer> Renderer::m_ScreenEffectBuffer;
+    ComPtr<ID3D11SamplerState> Renderer::m_ScreenEffectSampler;
+    ComPtr<ID3D11ShaderResourceView> Renderer::m_ScreenEffectTexture;
+    ComPtr<ID3D11ShaderResourceView> Renderer::m_ScreenEffectEmptyTexture;
     ID3D11ShaderResourceView* Renderer::m_ResolveSource = nullptr;
     ID3D11RenderTargetView* Renderer::m_ResolveDestination = nullptr;
     ID3D11DepthStencilView* Renderer::m_ResolveDepth = nullptr;
@@ -146,6 +151,29 @@ namespace Engine {
             Vector3 CameraPosition;		// このフレームのカメラの位置（ワールド）
             float Exposure;				// HDRの明るさに掛ける倍率（トーンマップの前）
         };
+        // HLSLのScreenEffectBuffer(b11)と同じ並び。
+        struct ScreenEffectConstants {
+            float Damage;
+            float Flash;
+            float Desaturation;
+            float Pulse;
+            float Fade;
+            float EdgeWidth;
+            float OverlayWeight;
+            float DirectionStrength;
+            float DirectionX;
+            float DirectionY;
+            float Enabled;		// 1なら効果を掛ける。0なら何もしない（シェーダーは最初の分岐で抜ける）
+            float OverlaySpread;
+            float Tint;
+            float EdgeStrength;
+            float Padding[2];
+        };
+        static_assert(sizeof(ScreenEffectConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
+        float Clamp01(float value) noexcept
+        {
+            return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
+        }
         // HLSLのShadowBuffer(b6)と同じ並び。
         struct ShadowConstants {
             Matrix4x4 LightViewProjection;	// ワールドの位置を、光から見た画面の位置へ直す行列
@@ -622,6 +650,9 @@ namespace Engine {
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_CameraBuffer.GetAddressOf()), "定数バッファ（Camera）");
         // モデルのピクセルシェーダー（反射の向き）とトーンマップが読む。ビュー行列を変えるたびに送り直す。
         m_DeviceContext->PSSetConstantBuffers(9, 1, m_CameraBuffer.GetAddressOf());
+        // トーンマップのシェーダーが読む、画面全体へ掛ける効果の値。使っていない間も付けておく（中身は0）。
+        bufferDesc.ByteWidth = sizeof(ScreenEffectConstants);
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ScreenEffectBuffer.GetAddressOf()), "定数バッファ（ScreenEffect）");
         if (!CreateToneMapResources()) {
             succeeded = false;
         }
@@ -700,6 +731,11 @@ namespace Engine {
         m_FxaaPixelShader.Reset();
         m_PostSampler.Reset();
         m_CameraBuffer.Reset();
+        m_ScreenEffect = ScreenEffect{};
+        m_ScreenEffectBuffer.Reset();
+        m_ScreenEffectSampler.Reset();
+        m_ScreenEffectTexture.Reset();
+        m_ScreenEffectEmptyTexture.Reset();
         ReportDebugLayerMessages();
         g_debugInfoQueue.Reset();
         m_LocalLightCount = 0;
@@ -865,11 +901,19 @@ namespace Engine {
         // 明るい照明の前の縁は、平均した値もトーンマップで白へ飛び、ギザギザが残る。sRGBへ直すのは、平均した後。
         static const char source[] =
             "cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }\n"
+            "cbuffer ScreenEffectBuffer : register(b11) {\n"
+            "    float EffectDamage; float EffectFlash; float EffectDesaturation; float EffectPulse;\n"
+            "    float EffectFade; float EffectEdgeWidth; float EffectOverlayWeight; float EffectDirectionStrength;\n"
+            "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n"
+            "    float EffectTint; float EffectEdgeStrength; float2 EffectPadding;\n"
+            "}\n"
             "#if MULTISAMPLE\n"
             "Texture2DMS<float4> SceneColor : register(t0);\n"
             "#else\n"
             "Texture2D<float4> SceneColor : register(t0);\n"
             "#endif\n"
+            "Texture2D<float4> EffectOverlay : register(t7);\n"
+            "SamplerState EffectSampler : register(s4);\n"
             "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
             "    float2 uv = float2((id << 1) & 2, id & 2);\n"
             "    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);\n"
@@ -887,6 +931,38 @@ namespace Engine {
             "    float3 high = 1.055f * pow(max(c, 0.0f), 1.0f / 2.4f) - 0.055f;\n"
             "    return c <= 0.0031308f ? low : high;\n"
             "}\n"
+            // 画面全体へ掛ける効果。colorは、明るさを画面に収めた後のリニアの色（0〜1）。uvは画面の左上が(0,0)。
+            // 1. 縁の赤み：中央からの距離で決める。Damageが大きいほど、赤みの始まる所が中央へ寄る。撃たれた向きの側は、さらに内側まで。
+            // 2. 色あせと赤み：全体の色を、明るさだけへ寄せ、Tintの分だけ全体を赤へ寄せる。
+            // 3. 血：重ねる画像の透明度を「現れる順」として使う。濃い所（縁の大きな染み）から現れ、Damageが増えると薄い所（内側の飛沫）まで出る（どこまで出すかはOverlaySpread）。
+            //    現れた所は、画像の透明度のまま重ねる（薄い所は、下の絵が透ける）。
+            // 4. 赤い光：撃たれた瞬間、縁を中心に足す。
+            // 5. 暗い赤：倒れた時、全体を明るさだけ残した暗い赤へ沈める。
+            "float3 ApplyScreenEffect(float3 color, float2 uv) {\n"
+            "    if (EffectEnabled <= 0.0f) { return color; }\n"
+            "    float2 centered = uv * 2.0f - 1.0f;\n"
+            "    float radius = length(centered * float2(0.92f, 1.0f));\n"
+            "    float2 outward = centered / max(length(centered), 1.0e-4f);\n"
+            "    float toward = saturate(dot(outward, EffectDirection)) * EffectDirectionStrength;\n"
+            "    float damage = saturate(EffectDamage + toward * 0.35f * saturate(EffectDamage * 4.0f + EffectFlash));\n"
+            "    float inner = lerp(1.35f, 0.3f, damage);\n"
+            "    float vignette = smoothstep(inner, inner + max(EffectEdgeWidth, 0.05f), radius) * saturate(damage * 4.0f);\n"
+            "    vignette = saturate(vignette * (1.0f + EffectPulse * 0.35f));\n"
+            "    float luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));\n"
+            "    color = lerp(color, luma.xxx, saturate(EffectDesaturation * EffectDamage));\n"
+            "    color = lerp(color, float3(luma * 1.1f + 0.03f, luma * 0.22f, luma * 0.2f), saturate(EffectTint * EffectDamage));\n"
+            "    float3 reddened = float3(luma * 0.6f + 0.14f, luma * 0.05f, luma * 0.04f);\n"
+            "    color = lerp(color, reddened, saturate(vignette * EffectEdgeStrength));\n"
+            "    float4 blood = EffectOverlay.SampleLevel(EffectSampler, uv, 0.0f);\n"
+            "    float threshold = 1.0f - saturate(EffectDamage * EffectOverlaySpread + toward * 0.2f);\n"
+            "    float reveal = smoothstep(threshold, threshold + 0.22f, blood.a) * saturate(EffectDamage * 6.0f) * EffectOverlayWeight;\n"
+            "    color = lerp(color, blood.rgb * (0.7f + 0.3f * luma), saturate(reveal) * saturate(blood.a * 1.15f));\n"
+            "    float flashShape = 0.25f + 0.75f * smoothstep(0.2f, 1.2f, radius) + toward * 0.6f;\n"
+            "    color += float3(0.55f, 0.03f, 0.02f) * (EffectFlash * flashShape);\n"
+            "    luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));\n"
+            "    color = lerp(color, float3(luma * 0.30f + 0.015f, 0.0f, 0.0f), EffectFade);\n"
+            "    return saturate(color);\n"
+            "}\n"
             "float4 PS(float4 position : SV_Position) : SV_Target {\n"
             "#if MULTISAMPLE\n"
             "    uint width, height, samples;\n"
@@ -897,8 +973,11 @@ namespace Engine {
             "    }\n"
             "    mapped /= (float)samples;\n"
             "#else\n"
+            "    uint width, height;\n"
+            "    SceneColor.GetDimensions(width, height);\n"
             "    float3 mapped = ToneMap(max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure);\n"
             "#endif\n"
+            "    mapped = ApplyScreenEffect(mapped, position.xy / float2(width, height));\n"
             "    return float4(LinearToSrgb(mapped), 1.0f);\n"
             "}\n";
         ComPtr<ID3DBlob> vertexBlob;
@@ -936,7 +1015,67 @@ namespace Engine {
             reportError("MSAAのトーンマップのシェーダーを作れませんでした。MSAAなしで描きます。");
             m_ToneMapMultisamplePixelShader.Reset();
         }
+        // 画面全体へ掛ける効果が読む物：なめらかに読んで端で折り返さないサンプラーと、重ねる画像が無い時の1×1の透明な画像。
+        // 作れなくても描ける（シェーダーは何も付いていない画像を0として読むので、重ねる画像が出ないだけ）。
+        D3D11_SAMPLER_DESC samplerDesc{};
+        samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(m_Device->CreateSamplerState(&samplerDesc, m_ScreenEffectSampler.GetAddressOf()))) {
+            LogError("画面効果のサンプラーを作れませんでした。");
+        }
+        D3D11_TEXTURE2D_DESC emptyDesc{};
+        emptyDesc.Width = 1;
+        emptyDesc.Height = 1;
+        emptyDesc.MipLevels = 1;
+        emptyDesc.ArraySize = 1;
+        emptyDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        emptyDesc.SampleDesc.Count = 1;
+        emptyDesc.Usage = D3D11_USAGE_IMMUTABLE;
+        emptyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const std::uint32_t transparent = 0;
+        D3D11_SUBRESOURCE_DATA emptyData{};
+        emptyData.pSysMem = &transparent;
+        emptyData.SysMemPitch = sizeof(transparent);
+        ComPtr<ID3D11Texture2D> emptyTexture;
+        if (FAILED(m_Device->CreateTexture2D(&emptyDesc, &emptyData, emptyTexture.GetAddressOf())) ||
+            FAILED(m_Device->CreateShaderResourceView(emptyTexture.Get(), nullptr, m_ScreenEffectEmptyTexture.GetAddressOf()))) {
+            LogError("画面効果の、代わりの透明な画像を作れませんでした。");
+        }
         return true;
+    }
+
+    void Renderer::SetScreenEffect(const ScreenEffect& effect) noexcept
+    {
+        m_ScreenEffect.Damage = Clamp01(effect.Damage);
+        m_ScreenEffect.Flash = Clamp01(effect.Flash);
+        m_ScreenEffect.Desaturation = Clamp01(effect.Desaturation);
+        m_ScreenEffect.Pulse = Clamp01(effect.Pulse);
+        m_ScreenEffect.Fade = Clamp01(effect.Fade);
+        m_ScreenEffect.EdgeWidth = std::isfinite(effect.EdgeWidth) ? std::clamp(effect.EdgeWidth, 0.05f, 2.0f) : 0.6f;
+        m_ScreenEffect.OverlayWeight = Clamp01(effect.OverlayWeight);
+        m_ScreenEffect.OverlaySpread = Clamp01(effect.OverlaySpread);
+        m_ScreenEffect.Tint = Clamp01(effect.Tint);
+        m_ScreenEffect.EdgeStrength = Clamp01(effect.EdgeStrength);
+        m_ScreenEffect.DirectionStrength = Clamp01(effect.DirectionStrength);
+        // 向きは長さ1にそろえる。向きが無い（長さ0・数でない）時は、向きの効果を切る。
+        const float length = std::sqrt(effect.DirectionX * effect.DirectionX + effect.DirectionY * effect.DirectionY);
+        if (std::isfinite(length) && length > 1.0e-4f) {
+            m_ScreenEffect.DirectionX = effect.DirectionX / length;
+            m_ScreenEffect.DirectionY = effect.DirectionY / length;
+        }
+        else {
+            m_ScreenEffect.DirectionX = 0.0f;
+            m_ScreenEffect.DirectionY = 0.0f;
+            m_ScreenEffect.DirectionStrength = 0.0f;
+        }
+    }
+
+    void Renderer::SetScreenEffectTexture(ID3D11ShaderResourceView* texture) noexcept
+    {
+        m_ScreenEffectTexture = texture;
     }
 
     void Renderer::CreateFxaaResources()
@@ -1081,8 +1220,35 @@ namespace Engine {
         m_DeviceContext->PSSetShader(
             m_IsResolveSourceMultisampled ? m_ToneMapMultisamplePixelShader.Get() : m_ToneMapPixelShader.Get(), nullptr, 0);
         m_DeviceContext->PSSetShaderResources(0, 1, &source);
+        // 画面全体へ掛ける効果の値と、重ねる画像（無ければ透明な画像）を付ける。効果が無い間は、シェーダーが最初の分岐で抜ける。
+        if (m_ScreenEffectBuffer) {
+            ScreenEffectConstants effect{};
+            effect.Damage = m_ScreenEffect.Damage;
+            effect.Flash = m_ScreenEffect.Flash;
+            effect.Desaturation = m_ScreenEffect.Desaturation;
+            effect.Pulse = m_ScreenEffect.Pulse;
+            effect.Fade = m_ScreenEffect.Fade;
+            effect.EdgeWidth = m_ScreenEffect.EdgeWidth;
+            effect.OverlayWeight = m_ScreenEffect.OverlayWeight;
+            effect.DirectionStrength = m_ScreenEffect.DirectionStrength;
+            effect.DirectionX = m_ScreenEffect.DirectionX;
+            effect.DirectionY = m_ScreenEffect.DirectionY;
+            effect.Enabled = m_ScreenEffect.IsActive() ? 1.0f : 0.0f;
+            effect.OverlaySpread = m_ScreenEffect.OverlaySpread;
+            effect.Tint = m_ScreenEffect.Tint;
+            effect.EdgeStrength = m_ScreenEffect.EdgeStrength;
+            m_DeviceContext->UpdateSubresource(m_ScreenEffectBuffer.Get(), 0, nullptr, &effect, 0, 0);
+            m_DeviceContext->PSSetConstantBuffers(11, 1, m_ScreenEffectBuffer.GetAddressOf());
+        }
+        ID3D11ShaderResourceView* overlay =
+            m_ScreenEffectTexture ? m_ScreenEffectTexture.Get() : m_ScreenEffectEmptyTexture.Get();
+        m_DeviceContext->PSSetShaderResources(7, 1, &overlay);
+        if (m_ScreenEffectSampler) {
+            m_DeviceContext->PSSetSamplers(4, 1, m_ScreenEffectSampler.GetAddressOf());
+        }
         m_DeviceContext->Draw(3, 0);
         ID3D11ShaderResourceView* none = nullptr;
+        m_DeviceContext->PSSetShaderResources(7, 1, &none);
         if (useFxaa) {
             // トーンマップした後の画像を描画先から外してから読む（同じ画像を、描画先と読む物に同時に付けられない）。
             m_DeviceContext->PSSetShaderResources(0, 1, &none);
