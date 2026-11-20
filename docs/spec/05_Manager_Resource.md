@@ -1,6 +1,6 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 
@@ -338,8 +338,9 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **重複回避は 1 段のみ**（`ModelManager` との差分）。
   ロード前パスのキーで find してヒットなら即 return。成功後は解決済みパスのキーで `emplace` するが、
   **再チェックはしない**（`TextureManager.cpp:45-58`）。
-- **呼び出し元**: `TextureRenderer::SetTexture`（`TextureRenderer.cpp:46`）
+- **呼び出し元**: `TextureRenderer::SetTexture`（`TextureRenderer.cpp:46`）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:68`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
 - **読み込まれる実パス**
+  - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `Renderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
   - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む。`TextureRenderer` は使わない）。
     以前の `Assets/BuildingKit/FBX/Textures/colormap.png` は読まなくなった
   - 未使用: `Ground.png` / `BuildingKit/Textures/variation-a.png` /
@@ -403,6 +404,18 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
 - **COM**: `main.cpp` の `CoInitializeEx(COINIT_MULTITHREADED)` の後で `Init` される。
 - **解放順**: `Game::Uninit` で `SceneManager::Uninit` の後に `Uninit`（Scene のコンポーネントが音を持たなくなってから）。
+- **鳴らす所と音のファイル**（`d26970a`、2026-11-20 の時点。どれも Game 側の Component が `Init` で `Load` し、`Uninit` で `shared_ptr` を手放す。足音のほかは、ファイルが無ければ読まずに、鳴らさないまま動く）
+
+  | 鳴らす所 | ファイル（`Assets/Sounds/`） | いつ | 大きさ |
+  | --- | --- | --- | --- |
+  | `PlayerFootsteps::Update` | `Footstep.wav` | 歩き 0.5 秒・走り 0.3 秒ごと | 歩き 0.5・走り 1.0 |
+  | `PlayerTranquilizer::Fire`（`3b96827`） | `SleepGun.wav` | 麻酔銃を撃った時 | `shotVolume` 0.7 |
+  | `EnemyGun::Fire`（`8e99ec4`） | `ShotSubMachineGun.wav` | 警備兵が 1 発撃つたび | `shotVolume` 0.8 |
+  | `EnemyGun::StartReload` / `EnemyGun::LateUpdate` | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替え始めた時 / 替える秒数の 0.65 の所 | 同じ `shotVolume` |
+  | `PlayerDamageScreen::LateUpdate`（`599000e`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
+
+  大きさはコードの初期値（調整値。→ [10](10_ゲームメカニクス.md)）。同じ音を続けて鳴らすと、鳴らすたびに別のボイスを作る（連射の銃声は重なって鳴る）。
+  元の mp3 から WAV を作る道具は `Tools/import_sounds.py`（→ [01](01_プロジェクト概要.md)）。
 
 ## NoiseManager（`Source/Game/Manager/NoiseManager/` — 48 / 50 行）
 
@@ -412,7 +425,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `bool FindNearestAudible(listener, outPosition)`（届く物音のうち、いちばん近い発生位置）/ `GetCurrentNoises()`
 - **2 フレームだけ聞こえる**: `GameScene::Update` の冒頭の `BeginFrame()` で、今のフレームの物音を「1 つ前」へ移し、それより古いものを捨てる。
   `FindNearestAudible` は今と 1 つ前の両方を調べる。足音（`Update` で出す）は同じフレームの鬼の `Update` で聞こえ、
-  `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
+  `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、警備兵の銃声（`EnemyGun::Fire`。半径 700。`8e99ec4`）、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
 - `GameScene::OnBuild` / `OnDestroyed` で `Clear()` し、前の Scene の物音を持ち越さない。
 
 ## NavigationManager（`Source/Game/Manager/NavigationManager/` — 56 / 90 行）
