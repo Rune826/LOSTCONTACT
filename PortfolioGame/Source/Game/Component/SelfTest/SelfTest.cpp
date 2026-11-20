@@ -15,6 +15,7 @@
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerCover/PlayerCover.h"
 #include "../PlayerFootsteps/PlayerFootsteps.h"
+#include "../PlayerHealth/PlayerHealth.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
@@ -106,6 +107,18 @@ namespace Game {
 			constexpr float FillTolerance = 0.04f;
 			constexpr float NoFillSeconds = 3.0f;
 			constexpr float SpeedMeasureSeconds = 1.0f;
+			// 体力の項目。始める時の体力、戻った量を測る秒数、速さが変わり終わるのを待つ秒数、戻る速さの許す誤差（割合と、足す量）。
+			constexpr float HealthTestStart = 40.0f;
+			constexpr float HealthMeasureSeconds = 1.0f;
+			constexpr float HealthSettleSeconds = 0.3f;
+			constexpr float HealthRateTolerance = 0.05f;
+			constexpr float HealthGainSlack = 0.15f;
+			// 撃たれる項目で減らす量と、撃った相手の位置。戻り始めるまでの秒数（PlayerHealthのコードの初期値）と、その許す誤差。
+			constexpr float HealthTestDamage = 30.0f;
+			const Engine::Vector3 HealthTestSource(300.0f, 0.0f, 400.0f);
+			constexpr float SpecHealthRegenDelay = 4.0f;
+			constexpr float HealthDelayTolerance = 0.05f;
+			constexpr float HealthDelayTimeout = 8.0f;
 			// 企画書「見た目（初版の値）」の背丈90と、「走る・しゃがむ（初版の値）」のしゃがんだ背丈55。
 			constexpr float SpecFigureHeight = 90.0f;
 			constexpr float SpecCrouchFigureHeight = 55.0f;
@@ -434,7 +447,7 @@ namespace Game {
 
 		void SelfTest::Init()
 		{
-			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding ||
+			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding || !m_targets.Health ||
 				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure || !m_targets.Cover ||
 				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover || !m_targets.CornerBox || !m_targets.BarrelA || !m_targets.BarrelB) {
@@ -576,6 +589,19 @@ namespace Game {
 				m_targets.PlayerControl->SetProne(true);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecProneSpeed, SpecProneSpeed * 0.05f });
+			// 体力。値は、PlayerHealthのコードの初期値（自己検証は調整値を読まない）から計算する。
+			m_cases.push_back({ "体力：止まっている間は、決めた速さで戻る", CaseKind::HealthRegenStill, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.Health->SetHealth(HealthTestStart);
+			} });
+			m_cases.push_back({ "体力：歩くと戻りが遅くなり、走るとほとんど戻らない（壁へ走り込んで進めない間も同じ）", CaseKind::HealthRegenMoving, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.Health->SetHealth(HealthTestStart);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "体力：撃たれると減り、決めた秒数は戻らず、その後に戻り始める。無敵の間は減らない", CaseKind::HealthRegenDelay, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+			} });
 			m_cases.push_back({ "Ctrl短押しでしゃがみ・立ち、長押し0.3秒で伏せ、伏せる途中は動けず、匍匐は構えられず無音、短押しでしゃがみへ起き、Shiftで立ち上がって走る",
 				CaseKind::ProneControl, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
@@ -1106,6 +1132,14 @@ namespace Game {
 			m_targets.Tranquilizer->ClearScriptedAim();
 			m_targets.Tranquilizer->SetAmmo(m_targets.Tranquilizer->GetMaxAmmo());
 			m_targets.Tranquilizer->ResetCooldown();
+			// 体力は最大へ戻し、ダメージを受けない状態から始める（警備兵の動きを見る項目で、主人公が倒れて決着しないように。
+			// 体力・銃の項目は、配置の中で無敵を解く）。
+			m_targets.Health->ResetHealth();
+			m_targets.Health->SetInvulnerable(true);
+			m_healthMark = 0.0f;
+			for (float& gain : m_healthGains) {
+				gain = 0.0f;
+			}
 			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
@@ -1219,6 +1253,112 @@ namespace Game {
 						Format("毎秒 %.1f（期待 %.1f ± %.1f）", speed, current.Expected, current.Tolerance));
 				}
 				break;
+			case CaseKind::HealthRegenStill: {
+				PlayerHealth* health = m_targets.Health;
+				if (m_phase == 0) {
+					// 配置の次のフレームから測る（配置で主人公を置き直したフレームは、動いた速さを0として扱う）。
+					m_healthMark = health->GetHealth();
+					m_phase = 1;
+					m_phaseTime = 0.0f;
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phaseTime >= HealthMeasureSeconds) {
+					const float gain = health->GetHealth() - m_healthMark;
+					const float expected = health->ComputeRegenRate(0.0f) * m_phaseTime;
+					FinishCase(std::abs(gain - expected) <= expected * HealthRateTolerance + HealthGainSlack && expected > 0.0f,
+						Format("%.2f 秒で %.2f 戻った（期待 %.2f）", m_phaseTime, gain, expected));
+				}
+				break;
+			}
+			case CaseKind::HealthRegenMoving: {
+				PlayerHealth* health = m_targets.Health;
+				PlayerController* control = m_targets.PlayerControl;
+				m_phaseTime += deltaTime;
+				// 偶数の段階は、速さが変わり終わるのを待つ（歩き出し・走り出し・置き直しの直後）。奇数の段階で、戻った量を測る。
+				if (m_phase % 2 == 0) {
+					if (m_phaseTime >= HealthSettleSeconds) {
+						m_healthMark = health->GetHealth();
+						++m_phase;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				if (m_phaseTime < HealthMeasureSeconds) {
+					break;
+				}
+				m_healthGains[m_phase / 2] = (health->GetHealth() - m_healthMark) / m_phaseTime;
+				if (m_phase == 1) {
+					// 歩いた。次は同じ向きへ走る。
+					control->SetScriptedInput(1.0f, 0.0f, true, true);
+				}
+				else if (m_phase == 3) {
+					// 走った。次は北の外壁へ走り込ませる（位置は止まったまま、入力は走り）。
+					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
+				}
+				else {
+					const float still = health->ComputeRegenRate(0.0f);
+					const float walk = health->ComputeRegenRate(control->GetMoveSpeed());
+					const float run = health->ComputeRegenRate(control->GetRunSpeed());
+					const auto isNear = [](float actual, float expected) {
+						return std::abs(actual - expected) <= expected * HealthRateTolerance + HealthGainSlack;
+					};
+					const bool passed = still > walk && walk > run && run < still * 0.2f &&
+						isNear(m_healthGains[0], walk) && isNear(m_healthGains[1], run) && isNear(m_healthGains[2], run);
+					FinishCase(passed, Format("1秒で戻る量：歩き %.2f・走り %.2f・壁へ走り込む %.2f", m_healthGains[0], m_healthGains[1], m_healthGains[2]) +
+						Format("（期待：歩き %.2f・走り %.2f、止まると %.2f）", walk, run, still));
+					break;
+				}
+				++m_phase;
+				m_phaseTime = 0.0f;
+				break;
+			}
+			case CaseKind::HealthRegenDelay: {
+				PlayerHealth* health = m_targets.Health;
+				if (m_phase == 0) {
+					// 無敵の間は減らない。解くと減り、撃った位置と回数が残る。
+					const std::uint32_t countBefore = health->GetLastDamage().Count;
+					const bool ignored = !health->ApplyDamage(HealthTestDamage, HealthTestSource) && health->GetHealth() == health->GetMaxHealth();
+					health->SetInvulnerable(false);
+					const bool applied = health->ApplyDamage(HealthTestDamage, HealthTestSource);
+					m_healthMark = health->GetHealth();
+					const PlayerHealth::Damage& damage = health->GetLastDamage();
+					if (!ignored || !applied || std::abs(health->GetMaxHealth() - m_healthMark - HealthTestDamage) > 0.001f ||
+						damage.Count != countBefore + 1 || std::abs(damage.Amount - HealthTestDamage) > 0.001f ||
+						HorizontalDistance(damage.Source, HealthTestSource) > 0.001f || !health->IsRegenDelayed()) {
+						FinishCase(false, Format("撃たれた直後の体力 %.2f（期待 %.2f）", m_healthMark, health->GetMaxHealth() - HealthTestDamage) +
+							(ignored ? "" : "、無敵の間に減った") + (applied ? "" : "、無敵を解いても減らない"));
+						break;
+					}
+					m_recordedDistance = health->ComputeRegenRate(0.0f);
+					m_phase = 1;
+					m_phaseTime = 0.0f;
+					break;
+				}
+				m_phaseTime += deltaTime;
+				// 戻り始めるまでの秒数は、撃たれたフレームの次から数えて、ちょうど過ぎたフレームに分かる。
+				if (m_phase == 1) {
+					if (health->GetHealth() > m_healthMark + 0.0001f || !health->IsRegenDelayed()) {
+						m_enemyMarkTime = m_phaseTime;
+						m_phase = 2;
+						m_phaseTime = 0.0f;
+						m_healthMark = health->GetHealth();
+					}
+					else if (m_phaseTime > HealthDelayTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても戻り始めない", m_phaseTime));
+					}
+					break;
+				}
+				if (m_phaseTime >= HealthMeasureSeconds) {
+					const float gain = health->GetHealth() - m_healthMark;
+					const float expected = m_recordedDistance * m_phaseTime;
+					const bool delayOk = std::abs(m_enemyMarkTime - SpecHealthRegenDelay) <= HealthDelayTolerance;
+					FinishCase(delayOk && std::abs(gain - expected) <= expected * HealthRateTolerance + HealthGainSlack,
+						Format("戻り始めるまで %.2f 秒（期待 %.2f 秒）、その後 %.2f 秒で", m_enemyMarkTime, SpecHealthRegenDelay, m_phaseTime) +
+						Format(" %.2f 戻った（期待 %.2f）", gain, expected));
+				}
+				break;
+			}
 			case CaseKind::ChaseEscape: {
 				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
 				if (m_phase == 0) {

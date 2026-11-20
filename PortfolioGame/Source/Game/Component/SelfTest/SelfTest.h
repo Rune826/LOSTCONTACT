@@ -24,6 +24,7 @@ namespace Game {
 		class PlayerController;
 		class PlayerCover;
 		class PlayerFootsteps;
+		class PlayerHealth;
 		class PlayerHiding;
 		class PlayerTranquilizer;
 		class StageFlow;
@@ -46,6 +47,7 @@ namespace Game {
 				PlayerController* PlayerControl = nullptr;
 				PlayerFootsteps* Footsteps = nullptr;
 				PlayerHiding* Hiding = nullptr;
+				PlayerHealth* Health = nullptr;
 				PlayerTranquilizer* Tranquilizer = nullptr;
 				CharacterFigure* PlayerFigure = nullptr;
 				PlayerCover* Cover = nullptr;
@@ -74,6 +76,9 @@ namespace Game {
 				Fill,			// 視認係数が0から100になるまでの秒数を測る（鬼は止めたまま。状態は変わらない）。
 				NoFill,			// 一定時間、視認係数が上がらないことを確かめる。
 				Speed,			// 主人公の移動の速さを測る。
+				HealthRegenStill,	// 止まっている間、体力が決めた速さで戻ることを確かめる。
+				HealthRegenMoving,	// 歩くと戻りが遅くなり、走るとほとんど戻らず、壁へ走り込んで進めない間も走っている扱いになることを確かめる。
+				HealthRegenDelay,	// 撃たれると体力が減って撃たれた向きが残り、決めた秒数は戻らず、その後に戻り始め、無敵の間は減らないことを確かめる。
 				FigureHeight,	// 見た目の人型の背丈（立ち・しゃがみ）と、歩き・走りでモーションの進む速さが実際の速さと合う（足が滑らない）ことを確かめる。
 				CoverEnter,		// 壁へ押し続けるとカバーに入り、肩を壁に付けて壁に沿った向きを向くことを確かめる。
 				CoverEnterNearEdge,	// 壁の端の近くで押しても、体が全部壁の陰に入る所まで寄ってカバーに入ることを確かめる。
@@ -190,6 +195,9 @@ namespace Game {
 			int m_phase = 0;
 			float m_phaseTime = 0.0f;
 			float m_recordedDistance = 0.0f;
+			// 体力の項目。段階を始めた時の体力と、段階ごとに戻った量（[0]止まる・歩く、[1]走る、[2]壁へ走り込む）。
+			float m_healthMark = 0.0f;
+			float m_healthGains[3] = {};
 			float m_recordedSide = 0.0f;		// 構えた時の、視点の肩の側（右が正）
 			Engine::Vector3 m_startPosition = Engine::Vector3::Zero;
 			std::uint64_t m_startStepCount = 0;
