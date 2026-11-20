@@ -91,6 +91,7 @@ namespace Game {
 					"Assets/Characters/AlienSoldier/Cover Stand Look Right.fbx",
 					"Assets/Characters/AlienSoldier/Cover Crouch Look Left.fbx",
 					"Assets/Characters/AlienSoldier/Cover Crouch Look Right.fbx",
+					"Assets/Characters/AlienSoldier/PlayerDying.fbx",
 				};
 				alien.SecondsPerClip = PreviewSecondsPerClip;
 
@@ -103,7 +104,10 @@ namespace Game {
 					"Assets/Characters/GasMask/Walk With Rifle.fbx",
 					"Assets/Characters/GasMask/Rifle Run Slow.fbx",
 					"Assets/Characters/GasMask/Rifle Run Fast.fbx",
-					"Assets/Characters/GasMask/Sitting Dazed.fbx",
+					"Assets/Characters/GasMask/Rifle Aiming Idle.fbx",
+					"Assets/Characters/GasMask/Firing Rifle.fbx",
+					"Assets/Characters/GasMask/Slim Shooter Pack/reloading.fbx",
+					"Assets/Characters/GasMask/EnemySleep.fbx",
 				};
 				guard.SecondsPerClip = PreviewSecondsPerClip;
 
