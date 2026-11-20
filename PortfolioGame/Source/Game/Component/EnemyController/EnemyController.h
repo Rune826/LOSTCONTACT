@@ -37,7 +37,7 @@ namespace Game {
 				Caution,	// 警戒。気づきかけ。立ち止まって確かめている（警戒態勢）。
 				Search,		// 捜索。見えた位置・音の地点・眠った仲間のそばへ歩いて行き、周りを見回している。
 				Discovered,	// 発見。視認係数が100になり、立ち止まって反応している。終わると戦闘態勢になる。
-				Combat,		// 戦闘態勢。走って追っている。見失っても最後に知った位置までは走る。触れても捕まえない（負けは体力が尽きた時だけ）。
+				Combat,		// 戦闘態勢。射程の外なら走って近づき、主人公が見えている間は止まって銃を構える（撃つのはEnemyGun）。見失っても最後に知った位置までは走る。触れても捕まえない（負けは体力が尽きた時だけ）。
 				Pursuit,	// 追跡。見失って視認係数が下がり、最後に知った位置の周りを探している（戦闘扱いのまま）。
 				Sleep,		// 麻酔銃で眠っている。動かず、見ず、聞かない。
 			};
@@ -122,6 +122,14 @@ namespace Game {
 			// 主人公が見えている戦闘態勢中に、これ以上は近づかない水平距離。
 			void SetChaseStopDistance(float distance) noexcept;
 			float GetChaseStopDistance() const noexcept { return m_chaseStopDistance; }
+			// 射撃を始める距離（射程）。主人公が見えている戦闘態勢中に、この水平距離の内側なら、近づかずに止まって銃を構える。
+			// 0なら構えず、今までどおり、体が触れる手前（SetChaseStopDistance）まで詰める（撃たない警備兵。自己検証で、追い方だけを見る時にも使う）。
+			void SetHoldDistance(float distance) noexcept;
+			float GetHoldDistance() const noexcept { return m_holdDistance; }
+			// 戦闘態勢で、主人公が見えていて、射程の内側で止まって銃を構えているか（直前のUpdate）。見た目が、構えのモーションを重ねるのに使う。
+			bool IsAiming() const noexcept { return m_isAiming; }
+			// 構えていて、さらに主人公の方を向き終えているか（撃ってよいか）。EnemyGunが読む。
+			bool IsReadyToFire() const noexcept { return m_isReadyToFire; }
 			// 捜索で見て回る範囲と、各地点で見回す秒数。
 			void SetSearchParameters(float radius, float lookSeconds) noexcept;
 			// 物音を聞いてから、立ち止まって音の方を向いている秒数。
@@ -307,6 +315,11 @@ namespace Game {
 			InPlaceTurn m_inPlaceTurn;
 			float m_waitSeconds = 1.0f;
 			float m_chaseStopDistance = 35.0f;
+			float m_holdDistance = 380.0f;
+			// 射程の内側で止まっているか（止まった後は、少し離れられただけでは歩き出さない）と、このフレームに構えているか・撃ってよいか。
+			bool m_isHolding = false;
+			bool m_isAiming = false;
+			bool m_isReadyToFire = false;
 			float m_searchRadius = 150.0f;
 			float m_searchLookSeconds = 2.6f;
 			float m_hearingReactSeconds = 0.5f;

@@ -37,6 +37,8 @@ namespace Game {
 			// 巡回・見て回る地点は1歩で届けば着いたとみなす。最後に知った位置は少し手前で着いたとみなす。
 			constexpr float WaypointArriveDistance = 0.0f;
 			constexpr float LostPositionArriveDistance = 20.0f;
+			// 射程の内側で止まった後、主人公がこの倍率の距離より離れるまでは、歩き出さない。
+			constexpr float HoldReleaseRatio = 1.15f;
 			// 経路の残りの長さがこの秒数のあいだ一定量も縮まなければ、阻まれたとみなす。
 			constexpr float StuckSeconds = 1.5f;
 			constexpr float StuckMinProgress = 5.0f;
@@ -178,6 +180,9 @@ namespace Game {
 			m_turnStepThisFrame = 0.0f;
 			m_turnRemainingThisFrame = 0.0f;
 			m_hasMovedThisFrame = false;
+			// 構えているか・撃ってよいかも、毎フレーム決め直す（戦闘態勢で、見えていて、射程の内側で止まっている間だけ）。
+			m_isAiming = false;
+			m_isReadyToFire = false;
 
 			// 主人公や壁との押し戻しで高さがずれても、巡回路の高さへ戻す（床とは判定しないため）。
 			Engine::Vector3 position = m_transform->GetPosition();
@@ -291,6 +296,9 @@ namespace Game {
 		{
 			m_isHalted = halted;
 			if (halted) {
+				m_isAiming = false;
+				m_isReadyToFire = false;
+				m_isHolding = false;
 				ResetHead();
 				m_turnVelocity = 0.0f;
 				m_moveSpeed = 0.0f;
@@ -369,6 +377,13 @@ namespace Game {
 			}
 		}
 
+		void EnemyController::SetHoldDistance(float distance) noexcept
+		{
+			if (IsFiniteNonNegative(distance)) {
+				m_holdDistance = distance;
+			}
+		}
+
 		void EnemyController::SetSearchParameters(float radius, float lookSeconds) noexcept
 		{
 			if (IsFinitePositive(radius) && IsFiniteNonNegative(lookSeconds)) {
@@ -428,6 +443,9 @@ namespace Game {
 			}
 			// 発見の反応中に眠れば、戦闘態勢にならない（周りへも伝わらない）。
 			m_state = State::Sleep;
+			m_isAiming = false;
+			m_isReadyToFire = false;
+			m_isHolding = false;
 			m_sleepTimer = seconds;
 			m_wakeLookPosition = shooterPosition;
 			m_searchPoints.clear();
@@ -843,14 +861,24 @@ namespace Game {
 			if (m_vision->CanSeeTarget()) {
 				// 主人公が逃げ続けている間は距離が縮まらないこともあるので、阻まれ判定はしない。
 				ResetProgress();
-				if (HorizontalDistance(position, target) <= m_chaseStopDistance) {
+				// 射程の内側なら、近づかずに止まって構える（企画書「警備兵の捜索と戦闘態勢」：見えている間は止まって撃つ）。
+				// 射程が無い（0）時は、今までどおり、体が触れる手前まで詰めて向き直るだけ。
+				const bool shoots = m_holdDistance > m_chaseStopDistance;
+				// 止まった後は、少し離れられただけでは歩き出さない（射程の境目で、止まる・歩き出すを繰り返さない）。
+				const float stopDistance = shoots ? m_holdDistance * (m_isHolding ? HoldReleaseRatio : 1.0f) : m_chaseStopDistance;
+				if (HorizontalDistance(position, target) <= stopDistance) {
+					m_isHolding = shoots;
 					m_moveTarget = target;
-					TurnTowards(target - position, deltaTime);
+					const bool isFacing = TurnTowards(target - position, deltaTime);
+					m_isAiming = shoots;
+					m_isReadyToFire = shoots && isFacing;
 					return;
 				}
+				m_isHolding = false;
 				MoveTowards(target, m_chaseSpeed, m_chaseStopDistance, false, false, deltaTime);
 				return;
 			}
+			m_isHolding = false;
 
 			// 見失ったら最後に知った位置まで走り、着いたらその場で見回す。壁に阻まれた場合も同じ。
 			m_lostTimer += deltaTime;
@@ -1663,6 +1691,7 @@ namespace Game {
 			ReflectFloat(visitor, "turnSmoothSeconds", "向きを変える時に上限まで加速する秒数", m_turnSmoothSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
+			ReflectFloat(visitor, "holdDistance", "射撃を始める距離（射程。0なら撃たない）", m_holdDistance, { 0.0f, 1000.0f, "%.0f" }, [this](float value) { SetHoldDistance(value); });
 			// 歩き方（ステアリング）。
 			ReflectFloat(visitor, "pathLookAhead", "経路の先を見る距離（角を丸く回る）", m_pathLookAhead, { 0.0f, 150.0f, "%.1f" }, [this](float value) { SetPathLookAhead(value); });
 			ReflectFloat(visitor, "moveAcceleration", "歩く・走る速さを変える加速度（0で一瞬）", m_moveAcceleration, { 0.0f, 2000.0f, "%.0f" }, [this](float value) { SetMoveAcceleration(value); });
