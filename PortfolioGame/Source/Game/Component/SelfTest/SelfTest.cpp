@@ -14,6 +14,7 @@
 #include "../PlayerCamera/PlayerCamera.h"
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerCover/PlayerCover.h"
+#include "../PlayerDamageScreen/PlayerDamageScreen.h"
 #include "../PlayerFootsteps/PlayerFootsteps.h"
 #include "../PlayerHealth/PlayerHealth.h"
 #include "../PlayerHiding/PlayerHiding.h"
@@ -119,6 +120,10 @@ namespace Game {
 			constexpr float SpecHealthRegenDelay = 4.0f;
 			constexpr float HealthDelayTolerance = 0.05f;
 			constexpr float HealthDelayTimeout = 8.0f;
+			// 倒れる項目。結果を出し始めるどれだけ手前で体と画面を見るか、その時の頭の高さの上限（倒れていれば床の近く）、画面の暗い赤の下限。
+			constexpr float DownCheckMargin = 0.1f;
+			constexpr float DownMaxHeadHeight = 45.0f;
+			constexpr float DownMinScreenFade = 0.5f;
 			// 企画書「見た目（初版の値）」の背丈90と、「走る・しゃがむ（初版の値）」のしゃがんだ背丈55。
 			constexpr float SpecFigureHeight = 90.0f;
 			constexpr float SpecCrouchFigureHeight = 55.0f;
@@ -472,6 +477,7 @@ namespace Game {
 		void SelfTest::Init()
 		{
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding || !m_targets.Health ||
+				!m_targets.DamageScreen ||
 				!m_targets.Tranquilizer || !m_targets.Camera || !m_targets.PlayerFigure || !m_targets.Cover ||
 				m_targets.Enemies.size() < 2 ||
 				!m_targets.Stage || !m_targets.LowCover || !m_targets.CornerBox || !m_targets.BarrelA || !m_targets.BarrelB) {
@@ -977,6 +983,11 @@ namespace Game {
 			m_cases.push_back({ "目標地点に触れるとクリアになる", CaseKind::Clear, [this]() {
 				PlacePlayer(ClearStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			// 体力が尽きた時の決着。確かめた後は決着を取り消し、残りの項目を続ける。
+			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「やられた」とリトライの案内が出る", CaseKind::Down, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
+				m_targets.Health->SetInvulnerable(false);
 			} });
 			// 鬼の状態（企画書「警備兵の状態と視認係数」）。鬼Bを動かし、主人公は止めたまま見つけさせる。
 			// 遠く（距離590）でゆっくり上がる所で警戒にし、視認係数が10になったら見えなくする。
@@ -1717,6 +1728,61 @@ namespace Game {
 						(fadeComplete ? "、結果とリトライの案内が出た" : "、結果の表示が出ていない"));
 					// 目標地点に立ったまま決着を取り消すと、次のフレームにまたクリアになるので、先に離れた所へ移す。
 					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
+					m_targets.Stage->ResetResult();
+				}
+				break;
+			}
+			case CaseKind::Down: {
+				PlayerHealth* health = m_targets.Health;
+				Engine::GameObject* owner = m_targets.Stage->GetOwner();
+				const StageResultOverlay* overlay = owner ? owner->GetComponent<StageResultOverlay>() : nullptr;
+				if (!overlay) {
+					FinishCase(false, "結果の表示（StageResultOverlay）が無い");
+					break;
+				}
+				if (m_phase == 0) {
+					// 体力より大きいダメージを1回与える。決着は、次のフレームのStageFlowが付ける。
+					health->ApplyDamage(health->GetMaxHealth() * 2.0f, HealthTestSource);
+					m_phase = 1;
+					m_phaseTime = 0.0f;
+					m_note.clear();
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phase == 1) {
+					// 決着した次のフレーム：倒れた・操作が止まった・伏せた姿勢・結果はまだ出ていない。
+					const bool isDown = m_targets.Stage->GetResult() == StageFlow::Result::Down && health->IsDown();
+					const bool stopped = !m_targets.PlayerControl->IsControlEnabled() && m_targets.PlayerControl->IsProne();
+					if (!isDown || !stopped || overlay->IsFadeComplete()) {
+						FinishCase(false, std::string(isDown ? "" : "倒れた決着になっていない。") + (stopped ? "" : "操作が止まっていないか、伏せていない。") +
+							(overlay->IsFadeComplete() ? "待たずに結果が出た。" : ""));
+						m_targets.Stage->ResetResult();
+						break;
+					}
+					m_phase = 2;
+					break;
+				}
+				if (m_phase == 2) {
+					// 結果を出し始める直前：まだ結果は出ていない。体は床まで下がり、画面は暗い赤へ沈み始めている。
+					if (m_phaseTime >= overlay->GetDownDelaySeconds() - DownCheckMargin) {
+						m_recordedDistance = m_targets.PlayerFigure->GetHeadTopHeight();
+						m_healthMark = m_targets.DamageScreen->GetFade();
+						if (overlay->IsFadeComplete()) {
+							m_note = "決めた秒数より前に結果が出た。";
+						}
+						m_phase = 3;
+					}
+					break;
+				}
+				if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait) {
+					const bool fadeComplete = overlay->IsFadeComplete();
+					const bool lying = m_recordedDistance <= DownMaxHeadHeight;
+					const bool screenFaded = m_healthMark >= DownMinScreenFade;
+					FinishCase(m_note.empty() && fadeComplete && lying && screenFaded,
+						Format("倒れて %.2f 秒後の頭の高さ %.1f（%.0f 以下で合格）", overlay->GetDownDelaySeconds() - DownCheckMargin,
+							m_recordedDistance, DownMaxHeadHeight) +
+						Format("、画面の暗い赤 %.2f（%.2f 以上で合格）", m_healthMark, DownMinScreenFade) + m_note +
+						(fadeComplete ? "、待ってから結果とリトライの案内が出た" : "、結果の表示が出ていない"));
 					m_targets.Stage->ResetResult();
 				}
 				break;

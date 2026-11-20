@@ -23,6 +23,7 @@ namespace Game {
 		class PlayerCamera;
 		class PlayerController;
 		class PlayerCover;
+		class PlayerDamageScreen;
 		class PlayerFootsteps;
 		class PlayerHealth;
 		class PlayerHiding;
@@ -48,6 +49,7 @@ namespace Game {
 				PlayerFootsteps* Footsteps = nullptr;
 				PlayerHiding* Hiding = nullptr;
 				PlayerHealth* Health = nullptr;
+				PlayerDamageScreen* DamageScreen = nullptr;
 				PlayerTranquilizer* Tranquilizer = nullptr;
 				CharacterFigure* PlayerFigure = nullptr;
 				PlayerCover* Cover = nullptr;
@@ -116,6 +118,8 @@ namespace Game {
 				HideNotCaught,	// 見られずに隠れていれば、追ってきた鬼がそばまで来ても捕まらないことを確かめる。
 				GoalCorner,		// 目標地点の角の斜め外側では、体が触れるまでクリアにならないことを確かめる。
 				Clear,			// 目標地点に触れた瞬間にクリアになり、止まって結果が出ることを確かめる。
+				Down,			// 体力が尽きると倒れて決着し、操作が止まって伏せた姿勢になり、倒れるモーションで体が床まで下がり、
+								// 画面が暗い赤へ沈み、決めた秒数だけ待ってから結果とリトライの案内が出ることを確かめる。
 				TranqNoAim,		// 構えていないと麻酔銃を撃てないことを確かめる。
 				TranqHit,		// 構えて撃つと正面の鬼に当たって眠り、弾が減り、発射音が出て、眠る間は見ないことを確かめる。
 				TranqWake,		// 眠った鬼が決めた秒数で起き、撃たれた位置の方を向いて警戒になることを確かめる。

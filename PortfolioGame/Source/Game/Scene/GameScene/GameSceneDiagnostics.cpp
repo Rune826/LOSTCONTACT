@@ -18,6 +18,7 @@
 #include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerCover/PlayerCover.h"
+#include "../../Component/PlayerDamageScreen/PlayerDamageScreen.h"
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
@@ -158,6 +159,7 @@ namespace Game {
 				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
 				targets.Hiding = m_player->GetComponent<Game::Component::PlayerHiding>();
 				targets.Health = m_player->GetComponent<Game::Component::PlayerHealth>();
+				targets.DamageScreen = m_player->GetComponent<Game::Component::PlayerDamageScreen>();
 				targets.PlayerFigure = m_player->GetComponent<Game::Component::CharacterFigure>();
 				targets.Cover = m_player->GetComponent<Game::Component::PlayerCover>();
 				targets.Tranquilizer = m_player->GetComponent<Game::Component::PlayerTranquilizer>();
