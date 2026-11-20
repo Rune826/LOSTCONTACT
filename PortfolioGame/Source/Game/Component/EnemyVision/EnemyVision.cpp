@@ -313,6 +313,43 @@ namespace Game {
 			return false;
 		}
 
+		bool EnemyVision::FindAimPoint(Engine::Vector3& outPoint, bool& outHeadOnly)
+		{
+			outHeadOnly = false;
+			if (!m_transform) {
+				ResolveTransform();
+			}
+			if (!m_transform || !m_target || m_isBlinded) {
+				return false;
+			}
+			if (m_targetHiding && m_targetHiding->IsHidden()) {
+				return false;
+			}
+			const Engine::Vector3 targetPosition = m_target->GetPosition();
+			float distance = 0.0f;
+			if (!IsInViewFan(targetPosition, distance)) {
+				return false;
+			}
+			const Engine::Vector3 eye = m_transform->GetPosition() + Engine::Vector3(0.0f, m_eyeHeight, 0.0f);
+			const bool isProne = m_targetPosture && m_targetPosture->IsProne();
+			const bool isCrouching = IsTargetCrouching();
+			const float headHeight = isProne ? m_targetProneHeadHeight : (isCrouching ? m_targetCrouchHeadHeight : m_targetHeadHeight);
+			const float chestHeight = isProne ? m_targetProneChestHeight : (isCrouching ? m_targetCrouchChestHeight : m_targetChestHeight);
+			// 大きい的（胴）を先に狙う。
+			const Engine::Vector3 chest = targetPosition + Engine::Vector3(0.0f, chestHeight, 0.0f);
+			if (IsLineClear(eye, chest)) {
+				outPoint = chest;
+				return true;
+			}
+			const Engine::Vector3 head = targetPosition + Engine::Vector3(0.0f, headHeight, 0.0f);
+			if (IsLineClear(eye, head)) {
+				outPoint = head;
+				outHeadOnly = true;
+				return true;
+			}
+			return false;
+		}
+
 		bool EnemyVision::IsInViewFan(const Engine::Vector3& point, float& outDistance) const noexcept
 		{
 			if (!m_transform) {

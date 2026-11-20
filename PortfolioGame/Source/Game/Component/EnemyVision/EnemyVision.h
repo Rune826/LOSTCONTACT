@@ -95,6 +95,9 @@ namespace Game {
 			// 今の鬼と主人公の位置・向き・姿勢で、主人公が見えるか（扇形と視線。視認係数や見えていた記録は変えない）。
 			// 隠れる瞬間を見られたかを、その場で確かめる時に使う。眠っている間・隠れた後は見えない。
 			bool CanSeeTargetNow();
+			// 今の位置関係で、主人公のどこを狙えるか（警備兵の銃が、撃つ瞬間に呼ぶ）。扇形の範囲と視線は、見えているかの判定と同じ。
+			// 胴へ視線が通れば胴、胴が物陰で頭だけ見えていれば頭（outHeadOnlyがtrue）。どこも見えなければfalse。
+			bool FindAimPoint(Engine::Vector3& outPoint, bool& outHeadOnly);
 			// 最後に見えた主人公の足元の位置。一度も見ていなければfalse。
 			bool HasLastSeenPosition() const noexcept { return m_hasLastSeenPosition; }
 			const Engine::Vector3& GetLastSeenPosition() const noexcept {
