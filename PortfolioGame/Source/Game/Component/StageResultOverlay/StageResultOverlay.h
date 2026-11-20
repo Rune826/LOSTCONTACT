@@ -8,7 +8,7 @@ namespace Game {
 	namespace Component {
 		class StageFlow;
 
-		// ステージの決着後、画面を暗くして中央に結果（捕まった時は「つかまった」、クリアした時は「クリア」）を出す製品表示。
+		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「やられた」、クリアした時は「クリア」）を出す製品表示。
 		// 暗転し終わると「Rキーでリトライ」を添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 同じGameObjectへStageFlowを先に追加しておく。
 		class StageResultOverlay final : public Engine::Component::Component {
@@ -20,7 +20,7 @@ namespace Game {
 			void LateUpdate(float deltaTime) override;
 			void Uninit() override;
 
-			// 大見出しに出す文字を全部つないだ物（「つかまった」「クリア」）。大見出しのFontは字を絞っているので、
+			// 大見出しに出す文字を全部つないだ物（「やられた」「クリア」）。大見出しのFontは字を絞っているので、
 			// Game::InitがDebugUI::Initへ渡して、この字を持たせる。見出しを足したら、ここへ入るようにする。
 			static const char* GetTitleText() noexcept;
 			// 案内に出す文字（「Rキーでリトライ」）。

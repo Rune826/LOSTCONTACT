@@ -31,8 +31,5 @@ namespace Game {
 
 		// 追跡で止まる距離。主人公と鬼の体（半径15ずつ）が触れる手前。
 		constexpr float EnemyChaseStopDistance = PlayerRadius * 2.0f + 5.0f;
-		// 企画書「捕獲とリトライ（初版の値）」。追跡で止まる距離より大きくし、追いつけば必ず捕まるようにする。
-		constexpr float CaptureDistance = 40.0f;
-		static_assert(CaptureDistance >= EnemyChaseStopDistance, "捕獲距離は追跡で止まる距離以上にしてください。");
 	} // namespace Prefab
 } // namespace Game

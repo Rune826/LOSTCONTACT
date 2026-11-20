@@ -16,19 +16,18 @@ namespace Game {
 			constexpr float DefaultFadeDuration = 0.5f;
 			constexpr float MaximumBackgroundOpacity = 0.6f;
 			constexpr float RetryInstructionSpacing = 24.0f;
-			constexpr const char* CaughtMessage = "つかまった";
 			constexpr const char* DownMessage = "やられた";
 			constexpr const char* ClearedMessage = "クリア";
 			constexpr const char* RetryInstruction = "Rキーでリトライ";
-			// 捕まった時の見出しは、明るい床の上でも危険と分かる赤みのある白にする。
-			constexpr ImVec4 CaughtTitleColor(1.0f, 0.55f, 0.5f, 1.0f);
+			// 倒れた時の見出しは、明るい床の上でも危険と分かる赤みのある白にする。
+			constexpr ImVec4 DownTitleColor(1.0f, 0.55f, 0.5f, 1.0f);
 			// クリアの見出しは、成功と分かる明るい黄色にする。
 			constexpr ImVec4 ClearedTitleColor(1.0f, 0.9f, 0.35f, 1.0f);
 		}
 
 		const char* StageResultOverlay::GetTitleText() noexcept
 		{
-			static const std::string text = std::string(CaughtMessage) + DownMessage + ClearedMessage;
+			static const std::string text = std::string(DownMessage) + ClearedMessage;
 			return text.c_str();
 		}
 
@@ -94,7 +93,7 @@ namespace Game {
 				}
 			}
 
-			// StageFlowは同じGameObjectで先にLateUpdateするので、捕まったフレームから表示を始められる。
+			// StageFlowは同じGameObjectで先にLateUpdateするので、決着したフレームから表示を始められる。
 			m_isVisible = true;
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || m_opacity >= 1.0f) {
 				return;
@@ -128,9 +127,8 @@ namespace Game {
 
 			// 結果ごとの見出し。
 			const bool isCleared = m_stageFlow->GetResult() == StageFlow::Result::Cleared;
-			const char* title = isCleared ? ClearedMessage :
-				m_stageFlow->GetResult() == StageFlow::Result::Down ? DownMessage : CaughtMessage;
-			ImVec4 titleColor = isCleared ? ClearedTitleColor : CaughtTitleColor;
+			const char* title = isCleared ? ClearedMessage : DownMessage;
+			ImVec4 titleColor = isCleared ? ClearedTitleColor : DownTitleColor;
 			titleColor.w = m_opacity;
 
 			// 現在のViewport全体へ追従させ、解像度変更後も画面中央を保つ。

@@ -101,7 +101,7 @@ namespace Game {
 				Exit();
 				return true;
 			}
-			// 捕まった後など、操作を止められている間は入れない。
+			// 決着した後など、操作を止められている間は入れない。
 			if (!m_controller->IsControlEnabled()) {
 				return false;
 			}

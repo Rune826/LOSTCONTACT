@@ -39,7 +39,7 @@ namespace Game {
 				return;
 			}
 
-			// 捕まるのと同じフレームならクリアを優先するため、先に目標地点を調べる。
+			// 倒れるのと同じフレームならクリアを優先するため、先に目標地点を調べる。
 			if (IsTouchingGoal()) {
 				Finish(Result::Cleared);
 				return;
@@ -47,13 +47,6 @@ namespace Game {
 			// 体力が尽きたら、倒れて決着する（企画書「体力とリトライ」）。
 			if (m_playerHealth && m_playerHealth->IsDepleted()) {
 				Finish(Result::Down);
-				return;
-			}
-			for (const EnemyController* enemy : m_enemies) {
-				if (enemy && IsCaughtBy(*enemy)) {
-					Finish(Result::Caught);
-					return;
-				}
 			}
 		}
 
@@ -132,39 +125,9 @@ namespace Game {
 			}
 		}
 
-		void StageFlow::SetCaptureDistance(float distance) noexcept
-		{
-			if (std::isfinite(distance) && distance >= 0.0f) {
-				m_captureDistance = distance;
-			}
-		}
-
-		bool StageFlow::IsCaughtBy(const EnemyController& enemy) const noexcept
-		{
-			// 捕まえるのは戦闘態勢の鬼だけ。巡回・警戒・捜索・発見の反応中・追跡の鬼は、触れていても捕まえない。
-			if (enemy.GetState() != EnemyController::State::Combat) {
-				return false;
-			}
-			// 見られずに隠れている主人公は、鬼がそばまで来ても捕まえない。隠れる瞬間を見られていれば捕まる。
-			if (m_playerHiding && m_playerHiding->IsHidden() && !m_playerHiding->IsExposed()) {
-				return false;
-			}
-			Engine::GameObject* owner = enemy.GetOwner();
-			const Engine::Component::Transform* enemyTransform = owner
-				? owner->GetComponent<Engine::Component::Transform>()
-				: nullptr;
-			if (!enemyTransform) {
-				return false;
-			}
-
-			const Engine::Vector3 offset = enemyTransform->GetPosition() - m_player->GetPosition();
-			const float distance = Engine::Vector3(offset.x, 0.0f, offset.z).Length();
-			return std::isfinite(distance) && distance <= m_captureDistance;
-		}
-
 		void StageFlow::Finish(Result result) noexcept
 		{
-			// 結果を先に確定し、同じフレームに別の鬼が捕まえても二度処理しない。
+			// 結果を先に確定する。
 			m_result = result;
 			if (m_playerController) {
 				m_playerController->SetControlEnabled(false);
@@ -193,14 +156,7 @@ namespace Game {
 				// 伏せた姿勢にする。カメラが床の近くまで下がり、倒れるモーションが無い時も、伏せた待機の姿勢で倒れて見える。
 				m_playerController->SetProne(true);
 			}
-			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" :
-				result == Result::Down ? "体力が尽きて倒れました。" : "鬼に捕まりました。");
-		}
-
-		void StageFlow::Reflect(Engine::Editor::PropertyVisitor& visitor)
-		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
-			Engine::Editor::ReflectFloat(visitor, "captureDistance", "捕まる距離", m_captureDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCaptureDistance(value); });
+			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" : "体力が尽きて倒れました。");
 		}
 	} // namespace Component
 } // namespace Game

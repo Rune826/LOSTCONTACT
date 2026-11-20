@@ -43,7 +43,7 @@ namespace Game {
 			// Eを押した時と同じく、隠れていれば出て、近くに隠れ場所があれば入る。出入りしたらtrue。
 			// キーボードの代わりに自己検証から呼ぶこともできる。
 			bool RequestToggle();
-			// trueの間は出入りできない。捕まった後にStageFlowが使う。
+			// trueの間は出入りできない。決着した後にStageFlowが使う。
 			void SetLocked(bool locked) noexcept { m_isLocked = locked; }
 
 			bool IsHidden() const noexcept { return m_hiddenSpot != nullptr; }

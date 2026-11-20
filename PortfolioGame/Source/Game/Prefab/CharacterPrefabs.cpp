@@ -358,7 +358,7 @@ namespace Game {
 			vision->SetTargetPosture(playerPosture);
 			vision->SetTargetHiding(playerHiding);
 			auto* controller = enemy->AddComponent<Game::Component::EnemyController>(std::move(waypoints));
-			// 戦闘態勢の間は、主人公の体と鬼の体が触れる手前で止まる。その距離で捕獲が成立する。
+			// 戦闘態勢の間は、主人公の体と鬼の体が触れる手前で止まる（触れても捕まらない）。
 			controller->SetChaseStopDistance(EnemyChaseStopDistance);
 			controller->SetWakeVisibility(EnemyWakeVisibility);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);

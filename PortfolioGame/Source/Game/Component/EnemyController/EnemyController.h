@@ -37,7 +37,7 @@ namespace Game {
 				Caution,	// 警戒。気づきかけ。立ち止まって確かめている（警戒態勢）。
 				Search,		// 捜索。見えた位置・音の地点・眠った仲間のそばへ歩いて行き、周りを見回している。
 				Discovered,	// 発見。視認係数が100になり、立ち止まって反応している。終わると戦闘態勢になる。
-				Combat,		// 戦闘態勢。走って追っている。見失っても最後に知った位置までは走る。この状態の鬼だけが捕まえる。
+				Combat,		// 戦闘態勢。走って追っている。見失っても最後に知った位置までは走る。触れても捕まえない（負けは体力が尽きた時だけ）。
 				Pursuit,	// 追跡。見失って視認係数が下がり、最後に知った位置の周りを探している（戦闘扱いのまま）。
 				Sleep,		// 麻酔銃で眠っている。動かず、見ず、聞かない。
 			};
@@ -76,7 +76,7 @@ namespace Game {
 			};
 			const SearchReport& GetLastSearchReport() const noexcept { return m_lastSearchReport; }
 
-			// trueの間は移動も向き直りも状態の変化もしない。捕獲後に全ての鬼を止めるために使う。止めた時は頭を正面へ戻す。
+			// trueの間は移動も向き直りも状態の変化もしない。決着した後に全ての鬼を止めるために使う。止めた時は頭を正面へ戻す。
 			void SetHalted(bool halted) noexcept;
 			bool IsHalted() const noexcept { return m_isHalted; }
 

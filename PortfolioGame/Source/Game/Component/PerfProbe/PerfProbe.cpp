@@ -59,7 +59,7 @@ namespace Game {
 				SetActive(false);
 				return;
 			}
-			// 計測の途中で見つかって捕まると、操作が止まって「歩く」段階の負荷が変わってしまう。
+			// 計測の途中で見つかって撃たれ、倒れると、操作が止まって「歩く」段階の負荷が変わってしまう。
 			// 鬼は巡回させたまま（足音を聞けば調べにも来る）、主人公だけを見えない扱いにする。
 			for (EnemyVision* vision : m_enemyVisions) {
 				if (vision) {
@@ -280,8 +280,8 @@ namespace Game {
 			}
 			m_lines.push_back("");
 			m_lines.push_back(m_playerControl->IsControlEnabled()
-				? "計測の終わりまで操作できた（捕まっていない）"
-				: "計測の途中で操作が止まった（捕まった・クリアした）");
+				? "計測の終わりまで操作できた（倒れていない）"
+				: "計測の途中で操作が止まった（倒れた・クリアした）");
 			std::ofstream file(ResultFileName, std::ios::binary | std::ios::trunc);
 			if (file) {
 				for (const std::string& line : m_lines) {

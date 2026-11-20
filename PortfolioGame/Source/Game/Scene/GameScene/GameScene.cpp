@@ -137,14 +137,6 @@ namespace Game {
 			});
 			stage.Flow = flow->GetComponent<Game::Component::StageFlow>();
 
-			// 捕まる距離が追跡で止まる距離より小さいと、追いつかれても捕まらない。調整値はJSONで変えられるので、組み立てた後に確かめる。
-			for (GameObject* enemy : stage.Enemies) {
-				const float stopDistance = enemy->GetComponent<Game::Component::EnemyController>()->GetChaseStopDistance();
-				if (stage.Flow->GetCaptureDistance() < stopDistance) {
-					Engine::LogError("捕まる距離が、" + enemy->GetName() + "の追跡で止まる距離より小さくなっています。追いつかれても捕まりません。");
-				}
-			}
-
 			// 経路探索のメッシュを、エディタのギズモで描く物。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。
 			{
 				auto gizmo = std::make_unique<GameObject>();

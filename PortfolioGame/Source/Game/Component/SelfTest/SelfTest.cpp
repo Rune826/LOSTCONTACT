@@ -209,7 +209,8 @@ namespace Game {
 			constexpr float ChaseStartTimeout = 3.0f;
 			constexpr float EscapeRunSeconds = 2.0f;
 			constexpr float EscapeMinimumGain = 60.0f;
-			constexpr float CaptureTimeout = 8.0f;
+			// 鬼が「体が触れる手前まで近づいた」とみなす距離（戦闘態勢で止まる距離に、この余裕を足す）。
+			constexpr float CloseApproachMargin = 5.0f;
 			// 物音の半径は、内側・外側へこの距離だけずらした点で確かめる。
 			constexpr float NoiseRangeMargin = 5.0f;
 			constexpr float NoiseCheckDelay = 0.2f;
@@ -895,7 +896,7 @@ namespace Game {
 				PlacePlayer(LockerFront, false);
 			} });
 			// 鬼Bは背を向けて立たせ、見られずに隠れた後で、隠れた位置を最後に見たとして追わせる。
-			m_cases.push_back({ "見られずに隠れれば、鬼がそばまで来ても捕まらない", CaseKind::HideNotCaught, [this]() {
+			m_cases.push_back({ "見られずに隠れれば、鬼がそばまで来ても見つからない", CaseKind::HideNotCaught, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, false);
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
@@ -979,7 +980,7 @@ namespace Game {
 				PlacePlayer(GoalCornerApartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			// 目標地点。クリアを確かめた後は決着を取り消し、残りの項目（追跡・捕獲）を続ける。
+			// 目標地点。クリアを確かめた後は決着を取り消し、残りの項目を続ける。
 			m_cases.push_back({ "目標地点に触れるとクリアになる", CaseKind::Clear, [this]() {
 				PlacePlayer(ClearStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
@@ -1099,10 +1100,9 @@ namespace Game {
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
 			} });
 			// 低い箱の南に鬼B、北に立った主人公を置き、主人公の位置を伝えて戦闘態勢にする（箱越しに見えている）。
-			// 捕まると自己検証が止まるので、この項目の間だけ捕まる距離を0にし、捕まる距離まで近づけたかを測る。
-			m_cases.push_back({ "低い箱越しに主人公が見える戦闘態勢で、箱を回り込んで捕まる距離まで近づく", CaseKind::EnemyPathAroundBox, [this]() {
+			// 体が触れる手前（戦闘態勢で止まる距離の近く）まで近づけたかを測る。
+			m_cases.push_back({ "低い箱越しに主人公が見える戦闘態勢で、箱を回り込んで体が触れる手前まで近づく", CaseKind::EnemyPathAroundBox, [this]() {
 				m_navSawTarget = false;
-				m_targets.Stage->SetCaptureDistance(0.0f);
 				PlaceLowCover(NavBoxCoverPosition);
 				// 箱を置いた後のメッシュで経路を引かせる（いつもは描く前に気づいて作り直す）。
 				Game::Manager::NavigationManager::Instance().RebuildIfChanged();
@@ -1147,10 +1147,6 @@ namespace Game {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 			} });
-			// 直前の追跡を続けたまま立ち止まり、追いつかれて捕まるかを見る。捕獲で全て止まるので最後に置く。
-			m_cases.push_back({ "戦闘態勢の鬼に追われている間に立ち止まると捕まる", CaseKind::Capture, [this]() {
-				m_targets.PlayerControl->ClearScriptedInput();
-			} });
 			m_cases.push_back({ "自己検証の間、音を一度も鳴らしていない", CaseKind::MuteCheck, nullptr });
 		}
 
@@ -1181,10 +1177,9 @@ namespace Game {
 			for (float& gain : m_healthGains) {
 				gain = 0.0f;
 			}
-			if (current.Kind != CaseKind::Capture && current.Kind != CaseKind::MuteCheck &&
+			if (current.Kind != CaseKind::MuteCheck &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
-				// 捕獲の検証は直前の戦闘態勢を引き継ぐので、配置と視認係数を戻さない。
 				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
 				if (m_enemyDefaults.empty()) {
 					for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -1198,11 +1193,6 @@ namespace Game {
 					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
 					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
 				}
-				// 捕まる距離も、項目が変えていれば最初に読んだ値へ戻す。
-				if (m_defaultCaptureDistance < 0.0f) {
-					m_defaultCaptureDistance = m_targets.Stage->GetCaptureDistance();
-				}
-				m_targets.Stage->SetCaptureDistance(m_defaultCaptureDistance);
 				// 眠っている鬼は起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Controller->ResetState();
@@ -1418,7 +1408,7 @@ namespace Game {
 				m_phaseTime += deltaTime;
 				if (m_targets.Stage->IsFinished()) {
 					FinishCase(false, Format("走っている途中 %.2f 秒で決着した", m_phaseTime) +
-						(m_targets.Stage->GetResult() == StageFlow::Result::Caught ? "（捕まった）" : "（クリアになった）"));
+						(m_targets.Stage->GetResult() == StageFlow::Result::Down ? "（倒れた）" : "（クリアになった）"));
 				}
 				else if (m_phaseTime >= EscapeRunSeconds) {
 					const float distance = GetEnemyDistance(EnemyB);
@@ -1658,13 +1648,15 @@ namespace Game {
 				m_sawChase = m_sawChase || enemy->GetState() == EnemyController::State::Combat;
 				m_minimumDistance = (std::min)(m_minimumDistance, GetEnemyDistance(EnemyB));
 				if (m_targets.Stage->IsFinished()) {
-					FinishCase(false, Format("%.2f 秒で捕まった（距離 %.1f）", m_caseTime, GetEnemyDistance(EnemyB)));
+					FinishCase(false, Format("%.2f 秒で決着した（距離 %.1f）", m_caseTime, GetEnemyDistance(EnemyB)));
 				}
 				else if (m_caseTime >= NotCaughtWatchSeconds) {
-					const bool reachedCaptureRange = m_minimumDistance <= m_targets.Stage->GetCaptureDistance();
-					FinishCase(m_sawChase && reachedCaptureRange && m_targets.Hiding->IsHidden(),
-						Format("鬼は戦闘態勢で %.1f まで近づいた（捕獲距離 %.0f）が、", m_minimumDistance, m_targets.Stage->GetCaptureDistance()) +
-						Format("%.0f 秒間捕まらなかった", NotCaughtWatchSeconds) +
+					const float closeDistance = enemy->GetChaseStopDistance() + CloseApproachMargin;
+					const bool reachedCloseRange = m_minimumDistance <= closeDistance;
+					const bool unseen = !m_targets.Enemies[EnemyB].Vision->CanSeeTarget();
+					FinishCase(m_sawChase && reachedCloseRange && unseen && m_targets.Hiding->IsHidden(),
+						Format("鬼は戦闘態勢で %.1f まで近づいた（触れる手前 %.0f）が、", m_minimumDistance, closeDistance) +
+						Format("%.0f 秒間見つからず、決着もしなかった", NotCaughtWatchSeconds) + (unseen ? "" : " ※見えている扱いになった") +
 						(m_sawChase ? "" : " ※鬼が戦闘態勢にならなかった"));
 				}
 				break;
@@ -3952,15 +3944,15 @@ namespace Game {
 				const float distance = HorizontalDistance(enemy.Body->GetPosition(), m_targets.Player->GetPosition());
 				m_minimumDistance = (std::min)(m_minimumDistance, distance);
 				m_navSawTarget = m_navSawTarget || (enemy.Controller->GetState() == EnemyController::State::Combat && enemy.Vision->CanSeeTarget());
-				const float captureDistance = m_defaultCaptureDistance;
-				if (m_minimumDistance <= captureDistance) {
-					FinishCase(m_navSawTarget, Format("%.2f 秒で、捕まる距離（%.0f）の内側の", m_caseTime, captureDistance) +
+				const float closeDistance = enemy.Controller->GetChaseStopDistance() + CloseApproachMargin;
+				if (m_minimumDistance <= closeDistance) {
+					FinishCase(m_navSawTarget, Format("%.2f 秒で、体が触れる手前（%.0f）の内側の", m_caseTime, closeDistance) +
 						Format(" %.1f まで回り込んで近づいた", m_minimumDistance) +
 						(m_navSawTarget ? "（戦闘態勢で箱越しに見えていた）" : "（戦闘態勢で一度も見えていない）"));
 				}
 				else if (m_caseTime >= NavBoxTimeout) {
 					const Engine::Vector3 position = enemy.Body->GetPosition();
-					FinishCase(false, Format("%.1f 秒たっても捕まる距離まで近づけない（最も近づいた距離 %.1f・", m_caseTime, m_minimumDistance) +
+					FinishCase(false, Format("%.1f 秒たっても体が触れる手前まで近づけない（最も近づいた距離 %.1f・", m_caseTime, m_minimumDistance) +
 						Format("位置 %.1f, %.1f）", position.x, position.z) + (m_navSawTarget ? "" : "。戦闘態勢で一度も見えていない"));
 				}
 				break;
@@ -4219,14 +4211,6 @@ namespace Game {
 					(audio.IsMuted() ? "（消音中）" : "（消音になっていない）"));
 				break;
 			}
-			case CaseKind::Capture:
-				if (m_targets.Stage->GetResult() == StageFlow::Result::Caught) {
-					FinishCase(true, Format("%.2f 秒で捕まった（捕まった時の距離 %.1f）", m_caseTime, GetEnemyDistance(EnemyB)));
-				}
-				else if (m_caseTime >= CaptureTimeout) {
-					FinishCase(false, Format("%.1f 秒たっても捕まらない（距離 %.1f）", m_caseTime, GetEnemyDistance(EnemyB)));
-				}
-				break;
 			}
 		}
 
