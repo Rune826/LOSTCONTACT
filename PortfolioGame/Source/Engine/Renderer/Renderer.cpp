@@ -938,7 +938,7 @@ namespace Engine {
             //    赤へ寄せるのは、緑と青を弱めて赤を少し足すだけ（色を掛ける）。明暗の差はそのまま残るので、物の形は見え続ける。
             // 3. 血：重ねる画像の透明度を「現れる順」として使う。濃い所（縁の大きな染み）から現れ、Damageが増えると薄い所（内側の飛沫）まで出る（どこまで出すかはOverlaySpread）。
             //    現れた所は、画像の透明度のまま重ねる（薄い所は、下の絵が透ける）。
-            // 4. 赤い光：撃たれた瞬間、縁を中心に足す。
+            // 4. 赤い光：撃たれた瞬間、縁へ足す。中央にはほとんど足さない（撃たれている最中こそ、周りが見えなければ逃げられない）。
             // 5. 暗い赤：倒れた時、全体を明るさだけ残した暗い赤へ沈める。
             "float3 ApplyScreenEffect(float3 color, float2 uv) {\n"
             "    if (EffectEnabled <= 0.0f) { return color; }\n"
@@ -960,8 +960,8 @@ namespace Engine {
             "    float threshold = 1.0f - saturate(EffectDamage * EffectOverlaySpread + toward * 0.2f);\n"
             "    float reveal = smoothstep(threshold, threshold + 0.22f, blood.a) * saturate(EffectDamage * 6.0f) * EffectOverlayWeight;\n"
             "    color = lerp(color, blood.rgb * (0.7f + 0.3f * luma), saturate(reveal) * saturate(blood.a * 1.15f));\n"
-            "    float flashShape = 0.25f + 0.75f * smoothstep(0.2f, 1.2f, radius) + toward * 0.6f;\n"
-            "    color += float3(0.55f, 0.03f, 0.02f) * (EffectFlash * flashShape);\n"
+            "    float flashShape = 0.08f + 0.92f * smoothstep(0.45f, 1.3f, radius) + toward * 0.4f * smoothstep(0.3f, 1.0f, radius);\n"
+            "    color += float3(0.4f, 0.02f, 0.015f) * (EffectFlash * flashShape);\n"
             "    luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));\n"
             "    color = lerp(color, float3(luma * 0.30f + 0.015f, 0.0f, 0.0f), EffectFade);\n"
             "    return saturate(color);\n"
