@@ -416,6 +416,30 @@ namespace Game {
 				return buffer;
 			}
 
+			// 起動引数の --selftest-only= に続く文字列（空白まで。UTF-8）。無ければ空。
+			std::string ReadOnlyFilter()
+			{
+				constexpr const wchar_t* Option = L"--selftest-only=";
+				const wchar_t* commandLine = GetCommandLineW();
+				const wchar_t* found = commandLine ? std::wcsstr(commandLine, Option) : nullptr;
+				if (!found) {
+					return {};
+				}
+				const wchar_t* begin = found + std::wcslen(Option);
+				const wchar_t* end = begin;
+				while (*end != L'\0' && *end != L' ' && *end != L'"') {
+					++end;
+				}
+				const int wideLength = static_cast<int>(end - begin);
+				if (wideLength <= 0) {
+					return {};
+				}
+				const int length = WideCharToMultiByte(CP_UTF8, 0, begin, wideLength, nullptr, 0, nullptr, nullptr);
+				std::string text(static_cast<std::size_t>(length), '\0');
+				WideCharToMultiByte(CP_UTF8, 0, begin, wideLength, text.data(), length, nullptr, nullptr);
+				return text;
+			}
+
 			float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 			{
 				return Engine::Vector3(a.x - b.x, 0.0f, a.z - b.z).Length();
@@ -463,6 +487,12 @@ namespace Game {
 				}
 			}
 			BuildCases();
+			// --selftest-only=文字列 が付いていれば、名前にその文字列を含む項目だけを残す（変えた所に関係する項目だけを走らせる時に使う）。
+			const std::string only = ReadOnlyFilter();
+			if (!only.empty()) {
+				std::erase_if(m_cases, [&only](const Case& item) { return item.Name.find(only) == std::string::npos; });
+				Engine::LogInfo("自己検証を、名前に「" + only + "」を含む " + std::to_string(m_cases.size()) + " 項目に絞ります。");
+			}
 			// 検証の間は、手で触ったキーボード・マウスの入力を読まない（主人公の操作は検証側の差し替え入力だけで決める）。
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			// 開始直後から鬼を止め、検証の配置を始めるまで勝手に動かないようにする。
