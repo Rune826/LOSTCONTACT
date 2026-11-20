@@ -21,6 +21,7 @@
 #include "../Component/PlayerController/PlayerController.h"
 #include "../Component/PlayerCover/PlayerCover.h"
 #include "../Component/PlayerFootsteps/PlayerFootsteps.h"
+#include "../Component/PlayerHealth/PlayerHealth.h"
 #include "../Component/PlayerHiding/PlayerHiding.h"
 #include "../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 
@@ -296,7 +297,9 @@ namespace Game {
 			// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 			parts.Player->AddComponent<Game::Component::PlayerFootsteps>(pController, FootstepSoundPath);
 			// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
-			parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
+			auto* hiding = parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
+			// 体力。押し戻し後の位置の差から「どれだけ動いているか」を測るためLateUpdateで動く。隠れ場所の中は止まっている扱いにする。
+			parts.Player->AddComponent<Game::Component::PlayerHealth>(pController, hiding);
 			// 麻酔銃。押し戻し後のカメラで撃つためLateUpdateで動き、鬼の視界（鬼のLateUpdate）より先に当たりを決める。
 			auto* tranquilizer = parts.Player->AddComponent<Game::Component::PlayerTranquilizer>(pController, playerCamera);
 			tranquilizer->SetMaxAmmo(TranquilizerAmmo);

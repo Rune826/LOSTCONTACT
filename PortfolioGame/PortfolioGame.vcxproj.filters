@@ -99,6 +99,9 @@
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\PlayerHealth\PlayerHealth.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -408,6 +411,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\PlayerHealth\PlayerHealth.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.h">
