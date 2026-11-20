@@ -15,6 +15,7 @@ namespace Game {
 	namespace Component {
 		class EnemyController;
 		class PlayerController;
+		class PlayerHealth;
 		class PlayerHiding;
 
 		// ステージの勝敗を一度だけ確定する。主人公の体が目標地点に触れたら「クリア」、
@@ -26,6 +27,7 @@ namespace Game {
 			enum class Result {
 				Playing,	// まだ決着していない。
 				Caught,		// 鬼に捕まった（ゲームオーバー）。
+				Down,		// 体力が尽きて倒れた（ゲームオーバー）。
 				Cleared,	// 目標地点に着いた（クリア）。
 			};
 
@@ -40,6 +42,9 @@ namespace Game {
 
 			// 主人公が隠れているかを読むPlayerHiding。見られずに隠れている間は捕まえない。捕まったら出入りを止める。
 			void SetPlayerHiding(PlayerHiding* hiding) noexcept { m_playerHiding = hiding; }
+			// 主人公の体力。尽きたら「倒れた」で決着させ、倒れた事を体力へ伝える（以後は減りも戻りもしない）。
+			// クリアした後は、体力を最大へ戻して無敵にする（結果の画面に赤みを残さない）。
+			void SetPlayerHealth(PlayerHealth* health) noexcept { m_playerHealth = health; }
 			// 捕獲を判定し、捕まった時に止める鬼を登録する。
 			void AddEnemy(EnemyController* enemy);
 			// 目標地点。centerを中心に一辺halfSize×2の正方形（水平）で、主人公の体（半径playerRadius）が触れたらクリア。
@@ -71,6 +76,7 @@ namespace Game {
 			Engine::Component::Transform* m_player = nullptr;	// 主人公のTransform。所有権は持たない。
 			PlayerController* m_playerController = nullptr;		// 主人公の操作。所有権は持たない。
 			PlayerHiding* m_playerHiding = nullptr;				// 主人公の隠れ場所の出入り。所有権は持たない。
+			PlayerHealth* m_playerHealth = nullptr;				// 主人公の体力。所有権は持たない。
 			std::vector<EnemyController*> m_enemies;			// 鬼。所有権は持たない。
 			float m_captureDistance = 40.0f;
 			Engine::Vector3 m_goalCenter = Engine::Vector3::Zero;

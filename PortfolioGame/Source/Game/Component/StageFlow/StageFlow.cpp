@@ -5,6 +5,7 @@
 #include "../EnemyController/EnemyController.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../PlayerController/PlayerController.h"
+#include "../PlayerHealth/PlayerHealth.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
@@ -43,6 +44,11 @@ namespace Game {
 				Finish(Result::Cleared);
 				return;
 			}
+			// 体力が尽きたら、倒れて決着する（企画書「体力とリトライ」）。
+			if (m_playerHealth && m_playerHealth->IsDepleted()) {
+				Finish(Result::Down);
+				return;
+			}
 			for (const EnemyController* enemy : m_enemies) {
 				if (enemy && IsCaughtBy(*enemy)) {
 					Finish(Result::Caught);
@@ -69,6 +75,11 @@ namespace Game {
 			}
 			if (m_playerHiding) {
 				m_playerHiding->SetLocked(false);
+			}
+			// 体力は最大へ戻し、倒れた状態と無敵を解く。
+			if (m_playerHealth) {
+				m_playerHealth->ResetHealth();
+				m_playerHealth->SetInvulnerable(false);
 			}
 			for (EnemyController* enemy : m_enemies) {
 				if (enemy) {
@@ -108,6 +119,7 @@ namespace Game {
 			m_player = nullptr;
 			m_playerController = nullptr;
 			m_playerHiding = nullptr;
+			m_playerHealth = nullptr;
 			m_enemies.clear();
 			m_result = Result::Playing;
 			m_hasGoal = false;
@@ -166,7 +178,23 @@ namespace Game {
 					SetVisionPaused(*enemy, true);
 				}
 			}
-			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" : "鬼に捕まりました。");
+			if (m_playerHealth) {
+				if (result == Result::Down) {
+					// 倒れた事を伝える（見た目は倒れるモーションを再生し、画面は暗い赤へ沈む）。
+					m_playerHealth->SetDown(true);
+				}
+				else if (result == Result::Cleared) {
+					// クリアした後に、遅れて届いた弾で倒れたり、結果の画面に赤みが残ったりしないようにする。
+					m_playerHealth->ResetHealth();
+					m_playerHealth->SetInvulnerable(true);
+				}
+			}
+			if (result == Result::Down && m_playerController) {
+				// 伏せた姿勢にする。カメラが床の近くまで下がり、倒れるモーションが無い時も、伏せた待機の姿勢で倒れて見える。
+				m_playerController->SetProne(true);
+			}
+			Engine::LogInfo(result == Result::Cleared ? "目標地点に着きました（クリア）。" :
+				result == Result::Down ? "体力が尽きて倒れました。" : "鬼に捕まりました。");
 		}
 
 		void StageFlow::Reflect(Engine::Editor::PropertyVisitor& visitor)

@@ -12,6 +12,7 @@
 #include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/NavMeshGizmo/NavMeshGizmo.h"
 #include "../../Component/PlayerController/PlayerController.h"
+#include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageFlow/StageFlow.h"
@@ -131,7 +132,8 @@ namespace Game {
 			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらの後に作る。
 			GameObject* flow = SpawnSingle(Kind::StageFlow, [&](const MapObjectRecord&) {
 				return Prefab::CreateStageFlow(
-					playerTransform, playerController, playerHiding, stage.GoalCenter, stage.GoalHalfSize, enemyControllers);
+					playerTransform, playerController, playerHiding, m_player->GetComponent<Game::Component::PlayerHealth>(),
+					stage.GoalCenter, stage.GoalHalfSize, enemyControllers);
 			});
 			stage.Flow = flow->GetComponent<Game::Component::StageFlow>();
 

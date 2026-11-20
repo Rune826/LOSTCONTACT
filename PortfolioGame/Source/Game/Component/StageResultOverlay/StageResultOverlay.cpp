@@ -17,6 +17,7 @@ namespace Game {
 			constexpr float MaximumBackgroundOpacity = 0.6f;
 			constexpr float RetryInstructionSpacing = 24.0f;
 			constexpr const char* CaughtMessage = "つかまった";
+			constexpr const char* DownMessage = "やられた";
 			constexpr const char* ClearedMessage = "クリア";
 			constexpr const char* RetryInstruction = "Rキーでリトライ";
 			// 捕まった時の見出しは、明るい床の上でも危険と分かる赤みのある白にする。
@@ -27,7 +28,7 @@ namespace Game {
 
 		const char* StageResultOverlay::GetTitleText() noexcept
 		{
-			static const std::string text = std::string(CaughtMessage) + ClearedMessage;
+			static const std::string text = std::string(CaughtMessage) + DownMessage + ClearedMessage;
 			return text.c_str();
 		}
 
@@ -77,9 +78,20 @@ namespace Game {
 			if (!m_stageFlow || !m_stageFlow->IsFinished()) {
 				// Scene生成直後は必ず非表示から始め、古いSceneの進行率を持ち越さない。
 				m_elapsedTime = 0.0f;
+				m_delayElapsed = 0.0f;
 				m_opacity = 0.0f;
 				m_isVisible = false;
 				return;
+			}
+
+			// 倒れた時は、倒れる動きと赤く暗くなる画面を先に見せてから、結果を出し始める。
+			if (m_stageFlow->GetResult() == StageFlow::Result::Down && m_delayElapsed < m_downDelaySeconds) {
+				if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+					m_delayElapsed += deltaTime;
+				}
+				if (m_delayElapsed < m_downDelaySeconds) {
+					return;
+				}
 			}
 
 			// StageFlowは同じGameObjectで先にLateUpdateするので、捕まったフレームから表示を始められる。
@@ -99,6 +111,7 @@ namespace Game {
 			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
 			m_stageFlow = nullptr;
 			m_elapsedTime = 0.0f;
+			m_delayElapsed = 0.0f;
 			m_opacity = 0.0f;
 			m_isVisible = false;
 		}
@@ -115,7 +128,8 @@ namespace Game {
 
 			// 結果ごとの見出し。
 			const bool isCleared = m_stageFlow->GetResult() == StageFlow::Result::Cleared;
-			const char* title = isCleared ? ClearedMessage : CaughtMessage;
+			const char* title = isCleared ? ClearedMessage :
+				m_stageFlow->GetResult() == StageFlow::Result::Down ? DownMessage : CaughtMessage;
 			ImVec4 titleColor = isCleared ? ClearedTitleColor : CaughtTitleColor;
 			titleColor.w = m_opacity;
 
@@ -181,6 +195,7 @@ namespace Game {
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("fadeDuration", "結果が出るまでの秒数", m_fadeDuration, { 0.05f, 3.0f, "%.2f" });
+			visitor.Float("downDelaySeconds", "倒れてから結果を出し始めるまでの秒数", m_downDelaySeconds, { 0.0f, 6.0f, "%.2f" });
 		}
 	} // namespace Component
 } // namespace Game

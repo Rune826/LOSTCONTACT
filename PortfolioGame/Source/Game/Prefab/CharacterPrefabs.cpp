@@ -97,6 +97,8 @@ namespace Game {
 				// その場で足を踏み替えて左・右へ向きを変える（警備兵）。
 				const char* TurnLeft = nullptr;
 				const char* TurnRight = nullptr;
+				// 体力が尽きて倒れる（プレイヤー）。
+				const char* Death = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -117,7 +119,11 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Prone To Crouch.fbx",
 				// 伏せた所から立つ専用のモーションは使わない。Mixamo の Getting Up は顔を床に付けた姿勢から始まり（伏せた待機とつながらない）、
 				// 立ち上がるのに4秒かかるので、しゃがみへ起きるモーションの後に立ち・走りへ混ぜる（CharacterFigure）。
-				nullptr };
+				nullptr,
+				nullptr,
+				nullptr,
+				// Mixamo の Dying（後ろへ倒れて仰向けになる。4.4秒）。
+				"Assets/Characters/AlienSoldier/PlayerDying.fbx" };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
@@ -216,6 +222,7 @@ namespace Game {
 				clips.ProneToStand = LoadMotion(assets.ProneToStand, false);
 				clips.TurnLeft = LoadMotion(assets.TurnLeft, false);
 				clips.TurnRight = LoadMotion(assets.TurnRight, false);
+				clips.Death = LoadMotion(assets.Death, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。
@@ -305,6 +312,10 @@ namespace Game {
 			auto* hiding = parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
 			// 体力。押し戻し後の位置の差から「どれだけ動いているか」を測るためLateUpdateで動く。隠れ場所の中は止まっている扱いにする。
 			auto* health = parts.Player->AddComponent<Game::Component::PlayerHealth>(pController, hiding);
+			if (playerFigure) {
+				// 倒れた後は、倒れるモーションを再生する。
+				playerFigure->SetHealthSource(health);
+			}
 			// 体力を、画面の端の血と赤みで示す（ゲージは出さない）。体力がそのフレームに決めた値を読むので、体力の後に追加する。
 			parts.Player->AddComponent<Game::Component::PlayerDamageScreen>(health, playerCamera, BloodOverlayPath, HitSoundPath);
 			// 麻酔銃。押し戻し後のカメラで撃つためLateUpdateで動き、鬼の視界（鬼のLateUpdate）より先に当たりを決める。

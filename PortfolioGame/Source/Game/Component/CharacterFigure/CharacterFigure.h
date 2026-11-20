@@ -21,6 +21,7 @@ namespace Game {
 	namespace Component {
 		class EnemyController;
 		class PlayerController;
+		class PlayerHealth;
 
 		// プレイヤーと警備兵の見た目（企画書「見た目（初版の値）」）。骨で動かす人型のモデルに、状態に合ったモーションを再生させる。
 		// どのモーションを再生するかは、プレイヤー・警備兵の状態と、実際に動いた速さから毎フレーム決める。
@@ -61,6 +62,8 @@ namespace Game {
 				// 無ければ、待機のまま体を回す。
 				Clip TurnLeft;
 				Clip TurnRight;
+				// 体力が尽きて倒れる（プレイヤー）。1回だけ再生して、倒れた姿勢で止まる。無ければ、伏せた待機で代用する。
+				Clip Death;
 			};
 
 			// 調整値。ここの初期値の上から、保存データ（Assets/Prefabs/Prefabs.json）の値を読み込む。
@@ -91,6 +94,8 @@ namespace Game {
 				// 警備兵が、その場でこれ以上（ラジアン）向きを変える時だけ、足を踏み替えて回るモーションを再生する。
 				// 小さな向き替えは、頭と上半身の先行だけで済ませる（待機のまま体を回す）。
 				float TurnClipMinAngle = Engine::PI * 45.0f / 180.0f;
+				// 倒れるモーションの再生の速さ（1で元の速さ。元は、よろけてから約3秒で床に倒れる）。
+				float DeathSpeed = 1.3f;
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
@@ -110,6 +115,8 @@ namespace Game {
 			// 動きを決める元。どちらか片方を渡す。Sceneが所有し、このComponentより長く生存させる。
 			void SetPlayerSource(const PlayerController* player) noexcept { m_player = player; }
 			void SetEnemySource(const EnemyController* enemy) noexcept { m_enemy = enemy; }
+			// プレイヤーの体力。倒れた後（PlayerHealth::IsDown）は、倒れるモーションを再生する。渡さなければ、倒れる見た目は出さない。
+			void SetHealthSource(const PlayerHealth* health) noexcept { m_health = health; }
 
 			// 体（と麻酔銃）を出す・消す（隠れ場所に入った時など）。
 			void SetVisible(bool visible) noexcept;
@@ -186,6 +193,7 @@ namespace Game {
 				bool IsCrouching = false;
 				bool IsProne = false;
 				bool IsSleeping = false;
+				bool IsDown = false;	// 体力が尽きて倒れた
 				// 伏せる・起きる途中なら、その移り変わりのモーション（無ければnullptr）と、かける秒数、移り変わりの種類（0は無し）。
 				const Clip* TransitionClip = nullptr;
 				float TransitionSeconds = 0.0f;
@@ -238,6 +246,7 @@ namespace Game {
 			Engine::Component::Transform* m_transform = nullptr;		// 同じGameObjectが所有する。
 			const PlayerController* m_player = nullptr;					// 所有権は持たない。
 			const EnemyController* m_enemy = nullptr;					// 所有権は持たない。
+			const PlayerHealth* m_health = nullptr;						// 所有権は持たない。
 			Clips m_clips;
 			Tuning m_tuning;
 			float m_height = 90.0f;
@@ -288,6 +297,8 @@ namespace Game {
 			// 直前のフレームでしゃがんでいたか・伏せていたかと、しゃがむ・立つ秒数で混ぜる残りの秒数。
 			bool m_wasCrouching = false;
 			bool m_wasProne = false;
+			// 直前のフレームで倒れていたか。倒れたフレームに、倒れるモーションを頭から再生する。
+			bool m_wasDown = false;
 			float m_crouchBlendRemaining = 0.0f;
 			float m_bodyRadius = 0.0f;
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ

@@ -100,7 +100,7 @@ namespace Game {
 			float m_overlayWeight = 0.2f;
 			float m_overlaySpread = 0.25f;
 			// 倒れてから、暗い赤へ沈み切るまでの秒数。
-			float m_deathSeconds = 1.6f;
+			float m_deathSeconds = 2.2f;
 			// 撃たれた音の大きさ（0〜1）。
 			float m_hitVolume = 0.8f;
 

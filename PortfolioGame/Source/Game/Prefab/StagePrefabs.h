@@ -16,6 +16,7 @@ namespace Game {
 	namespace Component {
 		class EnemyController;
 		class PlayerController;
+		class PlayerHealth;
 		class PlayerHiding;
 	}
 
@@ -55,6 +56,7 @@ namespace Game {
 			Engine::Component::Transform* player,
 			Game::Component::PlayerController* playerController,
 			Game::Component::PlayerHiding* playerHiding,
+			Game::Component::PlayerHealth* playerHealth,
 			const Engine::Vector3& goalCenter,
 			float goalHalfSize,
 			const std::vector<Game::Component::EnemyController*>& enemies);

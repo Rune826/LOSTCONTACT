@@ -6,6 +6,7 @@
 
 #include "../EnemyController/EnemyController.h"
 #include "../PlayerController/PlayerController.h"
+#include "../PlayerHealth/PlayerHealth.h"
 #include "../../../Engine/Component/Animator/Animator.h"
 #include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
@@ -55,6 +56,8 @@ namespace Game {
 			const Engine::Vector3 ModelForward(0.0f, 0.0f, -1.0f);
 			const Engine::Vector3 ModelRight(-1.0f, 0.0f, 0.0f);
 			const Engine::Vector3 ModelLeft(1.0f, 0.0f, 0.0f);
+			// 倒れるモーションへ混ぜる秒数。撃たれた瞬間の姿勢から、少しだけなだらかに倒れ始める。
+			constexpr float DeathBlendSeconds = 0.15f;
 			// 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
 			// カバーの体の広がりを骨の位置から測る時に足す、骨から体の表面までの厚み（ワールド単位）。
@@ -176,6 +179,7 @@ namespace Game {
 			m_transform = nullptr;
 			m_player = nullptr;
 			m_enemy = nullptr;
+			m_health = nullptr;
 			m_clips = {};
 		}
 
@@ -273,6 +277,14 @@ namespace Game {
 				options.Speed = 0.0f;
 			}
 			m_lastTransitionKind = targets.TransitionKind;
+			// 倒れるモーションは、倒れたフレームに頭から1回だけ再生して、最後の姿勢（倒れた姿勢）で止める。
+			if (targets.IsDown && m_clips.Death && baseClip == m_clips.Death) {
+				options.Loop = false;
+				options.Speed = (std::max)(m_tuning.DeathSpeed, 0.1f);
+				options.Restart = !m_wasDown;
+				options.FadeSeconds = DeathBlendSeconds;
+			}
+			m_wasDown = targets.IsDown;
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
 			if (naturalSpeed > 0.0f) {
 				// 再生の速さは、実際に動いた速さと、入力どおりに進めた時の速さの大きい方で決める
@@ -301,7 +313,7 @@ namespace Game {
 				targets.TransitionKind == static_cast<int>(PlayerController::PostureTransition::ProneToStand);
 			const bool wantsBareArms =
 				(targets.IsCrouching || targets.Cover > 0.0f || isStandingUpFromProne) &&
-				!isCoverPose && !targets.IsSleeping && baseClip != m_clips.Run;
+				!isCoverPose && !targets.IsSleeping && !targets.IsDown && baseClip != m_clips.Run;
 			m_bareArms = Approach(m_bareArms, wantsBareArms ? 1.0f : 0.0f,
 				deltaTime / (std::max)(options.FadeSeconds, 0.001f));
 			UpdateBareArms(baseClip, isLocomotion, options.FadeSeconds, options.Speed);
@@ -494,6 +506,18 @@ namespace Game {
 				const bool hasCoverPose =
 					!targets.IsMoving && SelectCoverClip(targets.IsCrouching, targets.WallSide >= 0.0f) != nullptr;
 				targets.Cover = targets.IsInCover && !targets.IsCrouching && !hasCoverPose ? 1.0f : 0.0f;
+				// 倒れた後は、構え・カバー・伏せる途中の動きをやめて、倒れるモーションだけにする（無ければ、伏せた待機）。
+				if (m_health && m_health->IsDown()) {
+					targets.IsDown = true;
+					targets.IsMoving = false;
+					targets.IntendedSpeed = 0.0f;
+					targets.Aim = 0.0f;
+					targets.IsInCover = false;
+					targets.Cover = 0.0f;
+					targets.TransitionClip = nullptr;
+					targets.TransitionKind = 0;
+					targets.TransitionSeconds = 0.0f;
+				}
 			}
 			else if (m_enemy) {
 				targets.IsSleeping = m_enemy->IsSleeping();
@@ -545,6 +569,9 @@ namespace Game {
 			outIsCoverPose = false;
 			if (targets.IsSleeping) {
 				return m_clips.Sleep ? m_clips.Sleep : m_clips.Idle;
+			}
+			if (targets.IsDown && m_clips.Death) {
+				return m_clips.Death;
 			}
 			// カバーで止まっている間は、背中を壁に付けた姿勢にする。壁に沿って動く間は、進む向きを向いて歩く（下の通常の選び方）。
 			if (targets.IsInCover && !targets.IsMoving) {
@@ -831,6 +858,10 @@ namespace Game {
 			}
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
+			// 倒れるモーションを持つ人型（プレイヤー）だけ出す。
+			if (m_clips.Death) {
+				visitor.Float("deathSpeed", "倒れるモーションの速さ", m_tuning.DeathSpeed, { 0.25f, 3.0f, "%.2f" });
+			}
 			// その場で向きを変えるモーションを持つ人型（警備兵）だけ出す。
 			if (m_clips.TurnLeft || m_clips.TurnRight) {
 				visitor.Angle("turnClipMinAngle", "足を踏み替えて回る最小の角度", m_tuning.TurnClipMinAngle, 0.0f, 180.0f);

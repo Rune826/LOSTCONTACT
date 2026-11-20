@@ -28,6 +28,8 @@ namespace Game {
 
 			// 暗転が終わり、リトライの案内を出しているか。RetryControllerの受付条件にも使う。
 			bool IsFadeComplete() const noexcept { return m_isVisible && m_opacity >= 1.0f; }
+			// 倒れた時に、結果を出し始めるまで待つ秒数（倒れる動きと、赤く暗くなる画面を先に見せる）。
+			float GetDownDelaySeconds() const noexcept { return m_downDelaySeconds; }
 
 			// 結果の表示が出るまでの秒数を、ステージ進行の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "StageResultOverlay"; }
@@ -38,6 +40,9 @@ namespace Game {
 
 			StageFlow* m_stageFlow = nullptr;	// 同じGameObjectが所有する。
 			float m_fadeDuration = 0.5f;
+			float m_downDelaySeconds = 2.6f;
+			// 倒れてから、結果を出し始めるのを待った秒数。
+			float m_delayElapsed = 0.0f;
 			float m_elapsedTime = 0.0f;
 			float m_opacity = 0.0f;
 			bool m_isVisible = false;
