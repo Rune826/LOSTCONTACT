@@ -19,6 +19,7 @@ namespace Game {
 	namespace Component {
 		class CharacterFigure;
 		class EnemyController;
+		class EnemyGun;
 		class EnemyVision;
 		class PlayerCamera;
 		class PlayerController;
@@ -41,6 +42,7 @@ namespace Game {
 				EnemyController* Controller = nullptr;
 				EnemyVision* Vision = nullptr;
 				Engine::Component::Transform* Body = nullptr;
+				EnemyGun* Gun = nullptr;
 			};
 
 			struct Targets {
@@ -80,6 +82,14 @@ namespace Game {
 				Speed,			// 主人公の移動の速さを測る。
 				HealthRegenStill,	// 止まっている間、体力が決めた速さで戻ることを確かめる。
 				HealthRegenMoving,	// 歩くと戻りが遅くなり、走るとほとんど戻らず、壁へ走り込んで進めない間も走っている扱いになることを確かめる。
+				DamageScreen,	// 撃たれると画面が赤く光って撃たれた音を鳴らそうとし、縁の赤みが体力に合った広がりへ寄り、体力が戻ると消えることを確かめる。
+				GunBurst,		// 戦闘態勢で見えている警備兵が、止まって構え、決めた間隔で連射と小休止を繰り返し、弾倉を撃ち切ると決めた秒数で替え、
+								// 当たった数が「狙いの良さ」の合計と合い、ダメージが毎回同じでないことを確かめる。
+				GunFarCrouch,	// 遠くでしゃがんでいる主人公には、当たりにくいことを確かめる。
+				GunCoverAim,	// 低い物陰でしゃがむと狙えず、立つと頭だけ狙え、物陰が無ければ胴を狙えることを確かめる。
+				GunAllyInLine,	// 仲間が射線にいる間は撃たず、どくと撃つことを確かめる。
+				GunNoise,		// 銃声を聞いた巡回中の仲間が、調べに来る（捜索になる）ことを確かめる。
+				HideSeenShot,	// 隠れる瞬間を見られると、隠れ場所の中でも撃たれて体力が減ることを確かめる。
 				HealthRegenDelay,	// 撃たれると体力が減って撃たれた向きが残り、決めた秒数は戻らず、その後に戻り始め、無敵の間は減らないことを確かめる。
 				FigureHeight,	// 見た目の人型の背丈（立ち・しゃがみ）と、歩き・走りでモーションの進む速さが実際の速さと合う（足が滑らない）ことを確かめる。
 				CoverEnter,		// 壁へ押し続けるとカバーに入り、肩を壁に付けて壁に沿った向きを向くことを確かめる。
@@ -180,6 +190,8 @@ namespace Game {
 			// 配置の補助。yawは+Zを0とした向き（ラジアン）。
 			void PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted);
 			void ParkEnemies();
+			// 鬼の射程を、最初に読んだ値へ戻す（項目の始めは0＝撃たない。銃の項目が配置の中で呼ぶ）。
+			void UseGun(std::size_t index);
 			void PlacePlayer(const Engine::Vector3& position, bool crouching);
 			void PlaceLowCover(const Engine::Vector3& position);
 			void HideLowCover();
@@ -267,7 +279,20 @@ namespace Game {
 				float PatrolSpeed = 0.0f;
 				float ChaseSpeed = 0.0f;
 				float AlertRadius = 0.0f;
+				float HoldDistance = 0.0f;
 			};
+			// 銃の項目の記録（項目の始めに初期値へ戻す）。数えた発数、「狙いの良さ」の合計、最初・最後の1発の時刻、当たった時のダメージの最小・最大。
+			struct GunRecord {
+				std::uint32_t SeenShots = 0;
+				float QualitySum = 0.0f;
+				float FirstShotTime = -1.0f;
+				float LastShotTime = -1.0f;
+				float MinDamage = 1.0e9f;
+				float MaxDamage = 0.0f;
+			};
+			GunRecord m_gun;
+			// 銃の項目で、今の発数までの記録を進める。
+			void TrackGunShots(const EnemyGun& gun);
 			std::vector<EnemyDefaults> m_enemyDefaults;
 			// 経路探索の項目。壁を回り込んだ時に、壁の真ん中の線から横へ離れた最大と、戦闘態勢で主人公が見えていたか。
 			float m_navMaxDetour = 0.0f;

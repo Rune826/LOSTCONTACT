@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "../EnemyController/EnemyController.h"
+#include "../EnemyGun/EnemyGun.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../CharacterFigure/CharacterFigure.h"
 #include "../PlayerCamera/PlayerCamera.h"
@@ -120,6 +121,29 @@ namespace Game {
 			constexpr float SpecHealthRegenDelay = 4.0f;
 			constexpr float HealthDelayTolerance = 0.05f;
 			constexpr float HealthDelayTimeout = 8.0f;
+			// 画面の項目。与えるダメージ（体力の最大に対する割合）、縁の赤みが落ち着くのを待つ秒数、広がりの許す誤差。
+			constexpr float ScreenTestDamageRatio = 0.7f;
+			constexpr float ScreenSettleSeconds = 2.5f;
+			constexpr float ScreenAmountTolerance = 0.03f;
+			// 銃の項目の配置。撃つ鬼B、近い的（距離150）、遠い的（距離350。射程380の内側）、射線に立つ仲間、銃声を聞く仲間。
+			const Engine::Vector3 GunShooterPosition(300.0f, 0.0f, 0.0f);
+			const Engine::Vector3 GunTargetNear(300.0f, 0.0f, 150.0f);
+			const Engine::Vector3 GunTargetFar(300.0f, 0.0f, 350.0f);
+			const Engine::Vector3 GunAllyBetween(300.0f, 0.0f, 75.0f);
+			const Engine::Vector3 GunListenerPosition(500.0f, 0.0f, 250.0f);
+			// 銃の項目の打ち切りの秒数、連射の時間・弾倉を替える秒数の許す誤差、当たった数と「狙いの良さ」の合計の許す差。
+			constexpr float GunTimeout = 16.0f;
+			constexpr float GunTimingTolerance = 0.15f;
+			constexpr float GunHitTolerance = 1.01f;
+			// 遠くでしゃがんだ時に数える発数と、その時の「狙いの良さ」の平均の上限。
+			constexpr std::uint32_t GunFarShots = 12;
+			constexpr float GunFarMaxQuality = 0.4f;
+			// 仲間が射線にいる間に待つ秒数、どいてから撃つまでの上限、銃声を聞いてから捜索になるまでの上限。
+			constexpr float GunAllyWatchSeconds = 2.0f;
+			constexpr float GunAllyClearTimeout = 2.0f;
+			constexpr float GunNoiseReactTimeout = 1.5f;
+			// 見られて隠れた後、撃たれて体力が減るまでの上限。
+			constexpr float HideSeenShotTimeout = 8.0f;
 			// 倒れる項目。結果を出し始めるどれだけ手前で体と画面を見るか、その時の頭の高さの上限（倒れていれば床の近く）、画面の暗い赤の下限。
 			constexpr float DownCheckMargin = 0.1f;
 			constexpr float DownMaxHeadHeight = 45.0f;
@@ -487,7 +511,7 @@ namespace Game {
 				return;
 			}
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
-				if (!enemy.Controller || !enemy.Vision || !enemy.Body) {
+				if (!enemy.Controller || !enemy.Vision || !enemy.Body || !enemy.Gun) {
 					Game::Utility::DiagnosticRun::Abort("自己検証の鬼の参照が欠けています。");
 					SetActive(false);
 					return;
@@ -638,6 +662,51 @@ namespace Game {
 			} });
 			m_cases.push_back({ "体力：撃たれると減り、決めた秒数は戻らず、その後に戻り始める。無敵の間は減らない", CaseKind::HealthRegenDelay, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+			} });
+			m_cases.push_back({ "画面：撃たれると赤く光って音を鳴らそうとし、縁の赤みが体力に合った広がりになり、体力が戻ると消える", CaseKind::DamageScreen, [this]() {
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.Health->SetInvulnerable(false);
+			} });
+			// 警備兵の銃。鬼Bを南、主人公を北に置き、主人公の位置を伝えて戦闘態勢にする（射程は、配置の中で戻す）。
+			// 主人公は無敵のまま（当たった数は銃が数える。体力は減らないので、倒れて決着しない）。
+			m_cases.push_back({ "銃：止まって構え、4発の連射と小休止を繰り返し、弾倉を撃ち切ると替える。当たる数は狙いの良さどおりで、ダメージは毎回違う", CaseKind::GunBurst, [this]() {
+				PlacePlayer(GunTargetNear, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, false);
+				UseGun(EnemyB);
+				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
+			} });
+			m_cases.push_back({ "銃：遠くでしゃがんでいる主人公には、当たりにくい", CaseKind::GunFarCrouch, [this]() {
+				PlacePlayer(GunTargetFar, true);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, false);
+				UseGun(EnemyB);
+				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetFar);
+			} });
+			// 視認係数の「低い物陰」の項目と同じ配置（高さ60の物陰を、主人公の30手前に置く）。鬼は止めたまま、狙える点だけを調べる。
+			m_cases.push_back({ "銃：低い物陰でしゃがむと狙えず、立つと頭だけ狙え、物陰が無ければ胴を狙える", CaseKind::GunCoverAim, [this]() {
+				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, true);
+				PlacePlayer(GunTargetNear, true);
+				PlaceLowCover(GunTargetNear - Engine::Vector3(0.0f, 0.0f, 30.0f));
+			} });
+			// 鬼Aを、鬼Bと主人公の間に立たせる（止めたまま。体の当たり判定だけがある）。
+			m_cases.push_back({ "銃：仲間が射線にいる間は撃たず、どくと撃つ", CaseKind::GunAllyInLine, [this]() {
+				PlacePlayer(GunTargetNear, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, false);
+				PlaceEnemy(EnemyA, GunAllyBetween, FaceForward, true);
+				UseGun(EnemyB);
+				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
+			} });
+			// 鬼Aは、離れた所で巡回の状態のまま動かす（主人公は見えない扱い）。鬼Bの銃声を聞くかを見る。
+			m_cases.push_back({ "銃：銃声を聞いた巡回中の仲間が、調べに来る", CaseKind::GunNoise, [this]() {
+				PlacePlayer(GunTargetNear, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, false);
+				PlaceEnemy(EnemyA, GunListenerPosition, FaceRight, false);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				UseGun(EnemyB);
+				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
 			} });
 			m_cases.push_back({ "Ctrl短押しでしゃがみ・立ち、長押し0.3秒で伏せ、伏せる途中は動けず、匍匐は構えられず無音、短押しでしゃがみへ起き、Shiftで立ち上がって走る",
 				CaseKind::ProneControl, [this]() {
@@ -894,6 +963,13 @@ namespace Game {
 			m_cases.push_back({ "見られたかは隠れるその瞬間の視線で決まる（前のフレームの結果を使わない）", CaseKind::HideEnterMoment, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 				PlacePlayer(LockerFront, false);
+			} });
+			// 鬼Bに見られている状態で隠れる。鬼Bは動かして、発見 → 戦闘態勢 → 隠れ場所へ向けて撃つ、までを見る（主人公の無敵は解く）。
+			m_cases.push_back({ "隠れる瞬間を見られると、隠れ場所の中でも撃たれる", CaseKind::HideSeenShot, [this]() {
+				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, false);
+				PlacePlayer(LockerFront, false);
+				UseGun(EnemyB);
+				m_targets.Health->SetInvulnerable(false);
 			} });
 			// 鬼Bは背を向けて立たせ、見られずに隠れた後で、隠れた位置を最後に見たとして追わせる。
 			m_cases.push_back({ "見られずに隠れれば、鬼がそばまで来ても見つからない", CaseKind::HideNotCaught, [this]() {
@@ -1184,7 +1260,7 @@ namespace Game {
 				if (m_enemyDefaults.empty()) {
 					for (const EnemyRefs& enemy : m_targets.Enemies) {
 						m_enemyDefaults.push_back({ enemy.Controller->GetPatrolSpeed(), enemy.Controller->GetChaseSpeed(),
-							enemy.Controller->GetAlertRadius() });
+							enemy.Controller->GetAlertRadius(), enemy.Controller->GetHoldDistance() });
 					}
 				}
 				for (std::size_t i = 0; i < m_targets.Enemies.size(); ++i) {
@@ -1192,7 +1268,12 @@ namespace Game {
 					controller->SetPatrolSpeed(m_enemyDefaults[i].PatrolSpeed);
 					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
 					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
+					// 射程は0にして、撃たずに体が触れる手前まで詰める警備兵にする（状態の移り変わり・追い方・経路を見る項目が、
+					// 射撃の距離や狙いに左右されないように）。銃の項目は、配置の中で射程を戻す（UseGun）。
+					controller->SetHoldDistance(0.0f);
+					m_targets.Enemies[i].Gun->ResetState();
 				}
+				m_gun = GunRecord{};
 				// 眠っている鬼は起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Controller->ResetState();
@@ -1342,6 +1423,227 @@ namespace Game {
 				}
 				++m_phase;
 				m_phaseTime = 0.0f;
+				break;
+			}
+			case CaseKind::DamageScreen: {
+				PlayerHealth* health = m_targets.Health;
+				PlayerDamageScreen* screen = m_targets.DamageScreen;
+				if (m_phase == 0) {
+					m_startShotCount = screen->GetHitSoundCount();
+					health->ApplyDamage(health->GetMaxHealth() * ScreenTestDamageRatio, HealthTestSource);
+					m_phase = 1;
+					m_phaseTime = 0.0f;
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phase == 1) {
+					// 撃たれた次のフレーム：赤く光り、撃たれた音を1回鳴らそうとした。
+					m_recordedDistance = screen->GetFlash();
+					m_requestShotCount = screen->GetHitSoundCount() - m_startShotCount;
+					m_phase = 2;
+					break;
+				}
+				if (m_phase == 2) {
+					if (m_phaseTime >= ScreenSettleSeconds) {
+						// 縁の赤みが落ち着いた（撃たれた直後なので、体力はまだ戻っていない）。光は消えている。
+						m_healthMark = screen->GetDamageAmount();
+						m_healthGains[0] = screen->ComputeDamageTarget(health->GetRatio());
+						m_healthGains[1] = screen->GetFlash();
+						health->ResetHealth();
+						m_phase = 3;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				if (m_phaseTime >= ScreenSettleSeconds) {
+					const float cleared = screen->GetDamageAmount();
+					const bool flashed = m_recordedDistance > 0.3f && m_healthGains[1] <= 0.001f;
+					const bool amountOk = m_healthGains[0] > 0.3f && std::abs(m_healthMark - m_healthGains[0]) <= ScreenAmountTolerance;
+					FinishCase(flashed && amountOk && m_requestShotCount == 1 && cleared <= ScreenAmountTolerance,
+						Format("撃たれた瞬間の光 %.2f（後で %.2f）、縁の赤みの広がり %.2f", m_recordedDistance, m_healthGains[1], m_healthMark) +
+						Format("（期待 %.2f）、体力を戻した後 %.2f、撃たれた音 %.0f 回", m_healthGains[0], cleared, static_cast<double>(m_requestShotCount)));
+				}
+				break;
+			}
+			case CaseKind::GunBurst: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				EnemyGun* gun = enemy.Gun;
+				const std::uint32_t magazineSize = static_cast<std::uint32_t>(gun->GetMagazineSize());
+				if (m_phase == 0) {
+					// 数えるのは、最初の弾倉の分だけ（替え終わると、すぐ次の連射を始める）。
+					TrackGunShots(*gun);
+					if (gun->GetShotCount() >= magazineSize) {
+						// 弾倉を撃ち切った。替え始めているはず。
+						m_note = gun->IsReloading() ? "" : "撃ち切っても弾倉を替え始めない。";
+						m_recordedDistance = enemy.Controller->GetMoveSpeed();
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= GunTimeout) {
+						FinishCase(false, Format("%.1f 秒で %.0f 発しか撃たない", m_caseTime, static_cast<double>(gun->GetShotCount())) +
+							(enemy.Controller->IsAiming() ? "（構えている）" : "（構えていない）"));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (!gun->IsReloading()) {
+					const int burst = gun->GetBurstCount();
+					const float burstSeconds = static_cast<float>(burst - 1) * gun->GetShotInterval();
+					const float bursts = static_cast<float>(magazineSize) / static_cast<float>(burst);
+					const float expectedSpan = (bursts - 1.0f) * (burstSeconds + gun->GetBurstPause()) + burstSeconds;
+					const float span = m_gun.LastShotTime - m_gun.FirstShotTime;
+					const float hits = static_cast<float>(gun->GetHitCount());
+					const bool spanOk = std::abs(span - expectedSpan) <= GunTimingTolerance;
+					const bool reloadOk = std::abs(m_phaseTime - gun->GetReloadSeconds()) <= GunTimingTolerance;
+					const bool hitsOk = std::abs(hits - m_gun.QualitySum) <= GunHitTolerance && hits >= 1.0f;
+					const bool damageVaries = m_gun.MaxDamage - m_gun.MinDamage > 0.5f && m_gun.MinDamage > 0.0f;
+					const bool stood = m_recordedDistance <= 0.01f && gun->GetMagazine() >= gun->GetMagazineSize() - burst;
+					FinishCase(m_note.empty() && spanOk && reloadOk && hitsOk && damageVaries && stood,
+						Format("%.0f 発を %.2f 秒で撃った（期待 %.2f 秒）", static_cast<double>(magazineSize), span, expectedSpan) +
+						Format("、弾倉の交換 %.2f 秒（期待 %.2f 秒）、当たり %.0f 発", m_phaseTime, gun->GetReloadSeconds(), hits) +
+						Format("（狙いの良さの合計 %.2f）、ダメージ %.1f〜%.1f", m_gun.QualitySum, m_gun.MinDamage, m_gun.MaxDamage) + m_note +
+						(stood ? "" : "、止まっていないか弾倉が戻っていない"));
+				}
+				else if (m_phaseTime >= gun->GetReloadSeconds() + 2.0f) {
+					FinishCase(false, Format("%.1f 秒たっても弾倉を替え終わらない", m_phaseTime));
+				}
+				break;
+			}
+			case CaseKind::GunFarCrouch: {
+				EnemyGun* gun = m_targets.Enemies[EnemyB].Gun;
+				TrackGunShots(*gun);
+				if (gun->GetShotCount() >= GunFarShots) {
+					const float shots = static_cast<float>(gun->GetShotCount());
+					const float average = m_gun.QualitySum / shots;
+					const float hits = static_cast<float>(gun->GetHitCount());
+					FinishCase(average <= GunFarMaxQuality && average > 0.0f && std::abs(hits - m_gun.QualitySum) <= GunHitTolerance,
+						Format("%.0f 発のうち当たり %.0f 発、狙いの良さの平均 %.2f", shots, hits, average) +
+						Format("（%.2f 以下で合格。距離 %.0f）", GunFarMaxQuality, GetEnemyDistance(EnemyB)));
+				}
+				else if (m_caseTime >= GunTimeout) {
+					FinishCase(false, Format("%.1f 秒で %.0f 発しか撃たない", m_caseTime, static_cast<double>(gun->GetShotCount())));
+				}
+				break;
+			}
+			case CaseKind::GunCoverAim: {
+				// 配置の次のフレームから順に、しゃがみ → 立ち → 物陰なし、で狙える点を調べる（姿勢は、次のフレームの視界から効く）。
+				Engine::Vector3 point;
+				bool headOnly = false;
+				const bool canAim = vision->FindAimPoint(point, headOnly);
+				if (m_phase == 0) {
+					m_note = canAim ? "しゃがんでいるのに狙えた。" : "";
+					m_targets.PlayerControl->SetCrouching(false);
+					m_phase = 1;
+				}
+				else if (m_phase == 1) {
+					if (!canAim || !headOnly) {
+						m_note += canAim ? "立った時に、頭だけでなく胴を狙えた。" : "立っても狙えない。";
+					}
+					m_recordedDistance = point.y;
+					HideLowCover();
+					m_phase = 2;
+				}
+				else {
+					if (!canAim || headOnly) {
+						m_note += canAim ? "物陰が無いのに、頭だけ狙った。" : "物陰が無いのに狙えない。";
+					}
+					FinishCase(m_note.empty(), m_note.empty()
+						? Format("しゃがむと狙えない、立つと頭（高さ %.0f）だけ、物陰が無ければ胴（高さ %.0f）", m_recordedDistance, point.y)
+						: m_note);
+				}
+				break;
+			}
+			case CaseKind::GunAllyInLine: {
+				EnemyGun* gun = m_targets.Enemies[EnemyB].Gun;
+				if (m_phase == 0) {
+					if (gun->GetShotCount() > 0) {
+						FinishCase(false, Format("仲間が射線にいるのに、%.2f 秒で撃った", m_caseTime));
+					}
+					else if (m_caseTime >= GunAllyWatchSeconds) {
+						if (gun->GetHeldForAllyCount() == 0) {
+							FinishCase(false, Format("%.1f 秒たっても、撃とうとしていない", m_caseTime) +
+								(m_targets.Enemies[EnemyB].Controller->IsReadyToFire() ? "（構えて向いている）" : "（構えていない）"));
+							break;
+						}
+						m_startShotCount = gun->GetHeldForAllyCount();
+						// 仲間をどかす。
+						PlaceEnemy(EnemyA, Engine::Vector3(600.0f, 0.0f, 0.0f), FaceRight, true);
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (gun->GetShotCount() > 0) {
+					FinishCase(true, Format("仲間が射線にいる %.1f 秒間は撃たず（見送り %.0f 回）、", GunAllyWatchSeconds, static_cast<double>(m_startShotCount)) +
+						Format("どいて %.2f 秒で撃った", m_phaseTime));
+				}
+				else if (m_phaseTime >= GunAllyClearTimeout) {
+					FinishCase(false, Format("仲間がどいても、%.1f 秒撃たない", m_phaseTime));
+				}
+				break;
+			}
+			case CaseKind::GunNoise: {
+				EnemyGun* gun = m_targets.Enemies[EnemyB].Gun;
+				EnemyController* listener = m_targets.Enemies[EnemyA].Controller;
+				if (m_phase == 0) {
+					if (listener->GetState() != EnemyController::State::Patrol) {
+						FinishCase(false, "銃声の前に、仲間が巡回でなくなった");
+					}
+					else if (gun->GetShotCount() > 0) {
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= GunTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても撃たない", m_caseTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (listener->GetState() == EnemyController::State::Search) {
+					const float gap = HorizontalDistance(listener->GetKnownPosition(), GunShooterPosition);
+					FinishCase(gap <= 1.0f, Format("銃声から %.2f 秒で捜索になった（調べる先と、撃った警備兵の位置のずれ %.1f）", m_phaseTime, gap) +
+						Format("。距離 %.0f、銃声の届く半径 %.0f", HorizontalDistance(GunListenerPosition, GunShooterPosition), gun->GetGunshotNoiseRadius()));
+				}
+				else if (m_phaseTime >= GunNoiseReactTimeout) {
+					FinishCase(false, Format("銃声から %.1f 秒たっても、仲間が捜索にならない", m_phaseTime));
+				}
+				break;
+			}
+			case CaseKind::HideSeenShot: {
+				PlayerHealth* health = m_targets.Health;
+				EnemyGun* gun = m_targets.Enemies[EnemyB].Gun;
+				if (m_phase == 0) {
+					if (vision->CanSeeTarget()) {
+						// 見えている状態で隠れる。
+						m_targets.Hiding->RequestToggle();
+						if (!m_targets.Hiding->IsHidden() || !m_targets.Hiding->IsExposed()) {
+							FinishCase(false, "見られた状態で隠れられなかった");
+							break;
+						}
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= SeenEnteringTimeout) {
+						FinishCase(false, Format("%.2f 秒たっても鬼に見えない", m_caseTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (health->GetHealth() < health->GetMaxHealth()) {
+					const bool stillHidden = m_targets.Hiding->IsHidden();
+					FinishCase(stillHidden && gun->GetHitCount() > 0,
+						Format("隠れて %.2f 秒で撃たれた（%.0f 発目。体力 %.1f）", m_phaseTime, static_cast<double>(gun->GetShotCount()), health->GetHealth()) +
+						(stillHidden ? "、隠れたまま" : "、隠れ場所から出ていた"));
+					health->SetInvulnerable(true);
+					if (m_targets.Stage->IsFinished()) {
+						m_targets.Stage->ResetResult();
+					}
+				}
+				else if (m_phaseTime >= HideSeenShotTimeout) {
+					FinishCase(false, Format("%.1f 秒たっても撃たれない（撃った数 %.0f）", m_phaseTime, static_cast<double>(gun->GetShotCount())) +
+						(m_targets.Enemies[EnemyB].Controller->IsAiming() ? "（構えている）" : "（構えていない）"));
+				}
 				break;
 			}
 			case CaseKind::HealthRegenDelay: {
@@ -4283,6 +4585,34 @@ namespace Game {
 			enemy.Body->SetPosition(position);
 			enemy.Body->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(yaw, 0.0f, 0.0f));
 			enemy.Controller->SetHalted(halted);
+		}
+
+		void SelfTest::UseGun(std::size_t index)
+		{
+			// 項目の始めに0にした射程を、最初に読んだ値へ戻す（射程の内側で止まって構え、撃つ警備兵にする）。
+			if (index < m_enemyDefaults.size()) {
+				m_targets.Enemies[index].Controller->SetHoldDistance(m_enemyDefaults[index].HoldDistance);
+			}
+		}
+
+		void SelfTest::TrackGunShots(const EnemyGun& gun)
+		{
+			const std::uint32_t shots = gun.GetShotCount();
+			if (shots == m_gun.SeenShots) {
+				return;
+			}
+			// 1フレームに2発以上撃った時は、最後の1発の値で数える（ふつうは1フレームに1発まで）。
+			const EnemyGun::ShotResult& last = gun.GetLastShot();
+			m_gun.QualitySum += last.Quality * static_cast<float>(shots - m_gun.SeenShots);
+			if (m_gun.FirstShotTime < 0.0f) {
+				m_gun.FirstShotTime = m_caseTime;
+			}
+			m_gun.LastShotTime = m_caseTime;
+			if (last.Hit) {
+				m_gun.MinDamage = (std::min)(m_gun.MinDamage, last.Damage);
+				m_gun.MaxDamage = (std::max)(m_gun.MaxDamage, last.Damage);
+			}
+			m_gun.SeenShots = shots;
 		}
 
 		void SelfTest::ParkEnemies()
