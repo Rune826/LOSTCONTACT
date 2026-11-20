@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
@@ -8,6 +10,9 @@
 namespace Engine {
 	namespace Component {
 		class Transform;
+	}
+	namespace Resource {
+		class SoundResource;
 	}
 }
 
@@ -51,6 +56,8 @@ namespace Game {
 			void SetSleepSeconds(float seconds) noexcept;
 			// 発射音と着弾音の届く半径。
 			void SetNoiseRadii(float shotRadius, float impactRadius) noexcept;
+			// スピーカーから鳴らす発射音（消音器を付けたような音）。Initより前に渡す。無ければ鳴らさない。
+			void SetShotSound(std::filesystem::path path) { m_shotSoundPath = std::move(path); }
 
 			bool IsAiming() const noexcept { return m_isAiming; }
 			// これまでに撃った回数と、直前の1発の結果。
@@ -83,6 +90,10 @@ namespace Game {
 			float m_sleepSeconds = 30.0f;
 			float m_shotNoiseRadius = 150.0f;
 			float m_impactNoiseRadius = 300.0f;
+			// スピーカーから鳴らす発射音と、その大きさ（0〜1）。警備兵が聞くかは、物音の半径だけで決まる。
+			std::filesystem::path m_shotSoundPath;
+			std::shared_ptr<Engine::Resource::SoundResource> m_shotSound;
+			float m_shotVolume = 0.7f;
 
 			float m_cooldownTimer = 0.0f;
 			bool m_isAiming = false;

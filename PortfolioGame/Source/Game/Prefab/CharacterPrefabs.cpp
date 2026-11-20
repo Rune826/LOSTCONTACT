@@ -345,6 +345,7 @@ namespace Game {
 			tranquilizer->SetCooldownSeconds(TranquilizerCooldownSeconds);
 			tranquilizer->SetSleepSeconds(TranquilizerSleepSeconds);
 			tranquilizer->SetNoiseRadii(TranquilizerShotNoiseRadius, TranquilizerImpactNoiseRadius);
+			tranquilizer->SetShotSound(TranquilizerSoundPath);
 			return parts;
 		}
 

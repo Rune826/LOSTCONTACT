@@ -15,6 +15,7 @@
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -60,6 +61,11 @@ namespace Game {
 				return;
 			}
 			m_ammo = m_maxAmmo;
+			// 発射音。無ければ鳴らさない（撃つ事・物音を出す事は変わらない）。
+			std::error_code soundError;
+			if (!m_shotSoundPath.empty() && std::filesystem::exists(m_shotSoundPath, soundError)) {
+				m_shotSound = Engine::Manager::AudioManager::Instance().Load(m_shotSoundPath);
+			}
 			// 製品表示へ登録し、Debug Windowとは独立した描画順で呼び出してもらう。
 			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
 				[this]() {
@@ -112,6 +118,7 @@ namespace Game {
 			m_hasScriptedAim = false;
 			m_isFireRequested = false;
 			m_lastShot = {};
+			m_shotSound.reset();
 		}
 
 		void PlayerTranquilizer::SetMaxAmmo(int ammo) noexcept
@@ -181,6 +188,7 @@ namespace Game {
 			// 発射音は、撃った主人公の足元から広がる。
 			auto& noise = Game::Manager::NoiseManager::Instance();
 			noise.Emit(m_lastShot.Shooter, m_shotNoiseRadius);
+			Engine::Manager::AudioManager::Instance().Play(m_shotSound, m_shotVolume);
 
 			// 弾は画面中央（カメラの視線）をまっすぐ進む。
 			Engine::Vector3 direction = m_camera->GetForward();
@@ -285,6 +293,7 @@ namespace Game {
 			if (changed) {
 				SetNoiseRadii(shotRadius, impactRadius);
 			}
+			visitor.Float("shotVolume", "発射音の大きさ", m_shotVolume, { 0.0f, 1.0f, "%.2f" });
 		}
 	} // namespace Component
 } // namespace Game
