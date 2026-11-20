@@ -89,9 +89,9 @@ namespace Game {
 			// 体力は、主に画面全体の赤い色味（m_redTint）で示す。色を掛けるだけなので、明暗の差は残り、視界は遮らない。
 			// 塗りつぶす赤（縁の赤み）は縁に留める（m_edgeReach。中央へどこまで寄るか）。血しぶきは、縁にわずかに出すだけ。
 			float m_edgeWidth = 0.4f;
-			float m_edgeStrength = 0.6f;
+			float m_edgeStrength = 0.4f;
 			float m_edgeReach = 0.4f;
-			float m_redTint = 0.6f;
+			float m_redTint = 0.35f;
 			// 鼓動の速さ（1秒あたりの回数。体力が尽きかけた時。減り始めはこの半分）。
 			float m_pulseSpeed = 1.8f;
 			// 鼓動で縁が濃くなる強さ（0〜1）。
