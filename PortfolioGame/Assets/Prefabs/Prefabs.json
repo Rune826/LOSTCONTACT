@@ -161,7 +161,7 @@
 				"weaponPitch": 6.0,
 				"weaponYaw": -161.0,
 				"weaponRoll": 99.0,
-				"supportGunPoint": [1.6, 0.77, 0.0],
+				"supportGunPoint": [1.75, 0.55, 0.0],
 				"supportPalmOffset": [0.0, 9.5, -1.2]
 			}
 		},
