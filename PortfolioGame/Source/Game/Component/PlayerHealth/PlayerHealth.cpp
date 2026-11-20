@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
+
+#include <Windows.h>
 
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerHiding/PlayerHiding.h"
@@ -17,6 +20,19 @@ namespace Game {
 			constexpr float TeleportSpeed = 400.0f;
 			// 実際に動いた速さを均す秒数。押し合いなどで1フレームだけ出る速さで、警備兵の狙いが揺れないようにする。
 			constexpr float VelocitySmoothingSeconds = 0.1f;
+
+			// 起動引数の --health=数値（確認用）。体力をその値に固定して、画面の血と赤みの出方を見る。無ければ負。
+			float ReadFixedHealth() noexcept
+			{
+				constexpr const wchar_t* Option = L"--health=";
+				const wchar_t* commandLine = GetCommandLineW();
+				const wchar_t* found = commandLine ? std::wcsstr(commandLine, Option) : nullptr;
+				if (!found) {
+					return -1.0f;
+				}
+				const float value = static_cast<float>(std::wcstod(found + std::wcslen(Option), nullptr));
+				return std::isfinite(value) && value >= 0.0f ? value : -1.0f;
+			}
 
 			bool IsFiniteNonNegative(float value) noexcept
 			{
@@ -41,6 +57,7 @@ namespace Game {
 			}
 			// Sceneを作り直すたびに、体力は最大から始める（リトライ）。
 			ResetHealth();
+			m_fixedHealth = ReadFixedHealth();
 			m_hasPreviousPosition = false;
 			m_velocity = Engine::Vector3::Zero;
 			m_lastDamage = Damage{};
@@ -69,6 +86,11 @@ namespace Game {
 			const bool isHidden = m_hiding && m_hiding->IsHidden();
 			m_motionSpeed = isHidden ? 0.0f : (std::max)(velocity.Length(), m_controller->GetIntendedSpeed());
 			m_regenRate = 0.0f;
+			// 確認用に体力を固定している間は、戻りも減りもさせずに、その値へ合わせ続ける。
+			if (m_fixedHealth >= 0.0f) {
+				m_health = (std::min)(m_fixedHealth, m_maxHealth);
+				return;
+			}
 			if (m_isDown) {
 				return;
 			}

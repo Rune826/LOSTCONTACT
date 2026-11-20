@@ -99,6 +99,8 @@ namespace Game {
 			bool m_hasPreviousPosition = false;
 			bool m_isDown = false;
 			bool m_isInvulnerable = false;
+			// 起動引数 --health= で固定した体力（確認用）。固定していなければ負。
+			float m_fixedHealth = -1.0f;
 			Damage m_lastDamage;
 		};
 	} // namespace Component
