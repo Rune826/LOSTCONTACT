@@ -85,6 +85,15 @@ namespace Engine {
 				(void)value;
 			}
 
+			// 確かめるためだけに動かす値（スライダー）。インスペクターには出すが、JSONには書かず、読みもしない
+			// （調整値を変えた結果を、その場で見るための入力。例：体力を仮に減らして、画面の赤みの出方を見る）。変えた時だけtrue。
+			virtual bool PreviewFloat(const char* label, float& value, const FloatRange& range)
+			{
+				(void)label;
+				(void)value;
+				(void)range;
+				return false;
+			}
 			// 値が多い時の見出し。falseを返したら中身を描かずEndGroupも呼ばない。JSONの形には影響しない。
 			virtual bool BeginGroup(const char* label)
 			{

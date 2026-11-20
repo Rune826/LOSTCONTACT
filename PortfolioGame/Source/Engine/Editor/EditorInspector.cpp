@@ -145,6 +145,8 @@ namespace Engine {
 
 				bool HasKindChange() const noexcept { return m_hasKindChange; }
 				bool HasInstanceChange() const noexcept { return m_hasInstanceChange; }
+				// 確かめるためだけの値（PreviewFloat）を動かしたか。
+				bool HasPreviewChange() const noexcept { return m_hasPreviewChange; }
 				const std::string& GetChangedLabel() const noexcept { return m_changedLabel; }
 
 				bool Float(const char* key, const char* label, float& value, const FloatRange& range) override
@@ -288,6 +290,21 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				bool PreviewFloat(const char* label, float& value, const FloatRange& range) override
+				{
+					// 保存しない値なので、キーは表示名で代用する（行の見分けにだけ使う）。
+					BeginRow(label, label);
+					bool changed = DrawSliderWithField(value, range.Min, range.Max, range.Format);
+					// EndRowと違い、「調整値を変えた」印は付けない（保存の対象でも、元に戻すの対象でもない）。
+					if (m_isRowDisabled) {
+						ImGui::EndDisabled();
+						changed = false;
+					}
+					ImGui::PopID();
+					m_hasPreviewChange |= changed;
+					return changed;
+				}
+
 				void Text(const char* label, const std::string& value) override
 				{
 					ImGui::PushID(label);
@@ -358,6 +375,7 @@ namespace Engine {
 				bool m_isRowDisabled = false;
 				bool m_hasKindChange = false;
 				bool m_hasInstanceChange = false;
+				bool m_hasPreviewChange = false;
 				std::string m_changedLabel;
 			};
 		}
@@ -482,6 +500,10 @@ namespace Engine {
 					component->Reflect(visitor);
 					hasKindChange |= visitor.HasKindChange();
 					hasInstanceChange |= visitor.HasInstanceChange();
+					// 確かめるためだけの値を動かした時は、そのComponentへ知らせるだけ（ゲームを止めている間も、すぐ画面へ出せるように）。
+					if (visitor.HasPreviewChange()) {
+						component->OnEditorValuesChanged();
+					}
 					if (changedLabel.empty()) {
 						changedLabel = visitor.GetChangedLabel();
 					}
