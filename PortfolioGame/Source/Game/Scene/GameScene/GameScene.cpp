@@ -112,7 +112,8 @@ namespace Game {
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			stage.Enemies = SpawnEach(Kind::Enemy, [&](const MapObjectRecord& record) {
-				return Prefab::CreateEnemy(Map::ReadRecordWaypoints(record), playerTransform, playerController, playerHiding);
+				return Prefab::CreateEnemy(Map::ReadRecordWaypoints(record), playerTransform, playerController, playerHiding,
+					m_player->GetComponent<Game::Component::PlayerHealth>());
 			});
 			std::vector<Game::Component::EnemyController*> enemyControllers;
 			for (GameObject* enemy : stage.Enemies) {

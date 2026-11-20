@@ -15,6 +15,7 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		class PlayerController;
+		class PlayerHealth;
 		class PlayerHiding;
 	}
 
@@ -30,13 +31,14 @@ namespace Game {
 		PlayerParts CreatePlayer(const Engine::Vector3& start);
 
 		// 巡回路を歩く鬼（角と光る目の付いた赤い人型）。視界で主人公を探し、頭上に状態の印を出す（視認係数そのものは出さない）。
-		// 位置と向きは巡回路の最初の地点から決まる。player・playerPosture・playerHidingは見る相手の非所有参照で、
+		// 位置と向きは巡回路の最初の地点から決まる。player・playerPosture・playerHiding・playerHealth（撃つ相手の体力）は非所有参照で、
 		// 鬼は主人公より先に破棄する。
 		std::unique_ptr<Engine::GameObject> CreateEnemy(
 			std::vector<Engine::Vector3> waypoints,
 			Engine::Component::Transform* player,
 			const Game::Component::PlayerController* playerPosture,
-			const Game::Component::PlayerHiding* playerHiding);
+			const Game::Component::PlayerHiding* playerHiding,
+			Game::Component::PlayerHealth* playerHealth);
 
 		// キャラクターのモデルとモーションの確認用（--charpreview）に置く、骨で動かすモデル1体。
 		// 当たり判定も操作も持たず、その場でClipPathsのモーションをSecondsPerClip秒ごとに順に再生する。

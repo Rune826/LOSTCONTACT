@@ -20,6 +20,7 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		class EnemyController;
+		class EnemyGun;
 		class PlayerController;
 		class PlayerHealth;
 
@@ -64,6 +65,9 @@ namespace Game {
 				Clip TurnRight;
 				// 体力が尽きて倒れる（プレイヤー）。1回だけ再生して、倒れた姿勢で止まる。無ければ、伏せた待機で代用する。
 				Clip Death;
+				// 警備兵が撃つ間（反動）と、弾倉を替える間に、構えの代わりに上半身へ重ねる。無ければ、構えのまま。
+				Clip Fire;
+				Clip Reload;
 			};
 
 			// 調整値。ここの初期値の上から、保存データ（Assets/Prefabs/Prefabs.json）の値を読み込む。
@@ -117,6 +121,8 @@ namespace Game {
 			void SetEnemySource(const EnemyController* enemy) noexcept { m_enemy = enemy; }
 			// プレイヤーの体力。倒れた後（PlayerHealth::IsDown）は、倒れるモーションを再生する。渡さなければ、倒れる見た目は出さない。
 			void SetHealthSource(const PlayerHealth* health) noexcept { m_health = health; }
+			// 警備兵の銃。撃っている間・弾倉を替えている間の上半身のモーションを決めるのに読む。渡さなければ、構えだけ。
+			void SetEnemyGun(const EnemyGun* gun) noexcept { m_gun = gun; }
 
 			// 体（と麻酔銃）を出す・消す（隠れ場所に入った時など）。
 			void SetVisible(bool visible) noexcept;
@@ -127,6 +133,13 @@ namespace Game {
 			// 直前のLateUpdateでの、銃口が向いている向き（ワールド。長さ1）。銃を持たない・まだ決まっていない時はゼロ。
 			// 自己検証が、構えた銃が前を向いている事を確かめる（モーションや持ち方の値を変えた時に、向きが狂っていないか）。
 			Engine::Vector3 GetWeaponDirection() const noexcept;
+			// 銃口の位置（銃のモデルの座標。銃口が+X）を渡す。組み立てる時に渡す。
+			void SetWeaponMuzzle(const Engine::Vector3& point) noexcept {
+				m_weaponMuzzle = point;
+				m_hasWeaponMuzzle = true;
+			}
+			// 直前のLateUpdateでの、銃口の位置（ワールド）。銃を手に持っていない・銃口の位置を渡されていない時はfalse。
+			bool GetWeaponMuzzlePosition(Engine::Vector3& outPosition) const noexcept;
 			// 直前のLateUpdateで、左の手のひらが、銃の上の添える点からどれだけ離れていたか（ワールドの長さ）。左手を添えていない間は負。
 			// 自己検証が、左手が銃へ届いている事を確かめる（銃・モーション・持ち方の値を変えた時に、手が銃から離れていないか）。
 			float GetWeaponSupportGap() const noexcept { return m_weaponSupportGap; }
@@ -247,6 +260,7 @@ namespace Game {
 			const PlayerController* m_player = nullptr;					// 所有権は持たない。
 			const EnemyController* m_enemy = nullptr;					// 所有権は持たない。
 			const PlayerHealth* m_health = nullptr;						// 所有権は持たない。
+			const EnemyGun* m_gun = nullptr;							// 同じGameObjectが所有する。
 			Clips m_clips;
 			Tuning m_tuning;
 			float m_height = 90.0f;
@@ -311,6 +325,14 @@ namespace Game {
 			float m_weaponSupportGap = -1.0f;
 			// 直前に決めた、銃口の向き（Transformから見た向き。長さ1）。
 			Engine::Vector3 m_weaponLocalDirection = Engine::Vector3::Zero;
+			// 銃口の位置（銃のモデルの座標）と、直前に決めた銃口の位置（Transformから見た位置）。
+			Engine::Vector3 m_weaponMuzzle = Engine::Vector3::Zero;
+			Engine::Vector3 m_weaponLocalMuzzle = Engine::Vector3::Zero;
+			bool m_hasWeaponMuzzle = false;
+			// 直前のフレームで弾倉を替えていたか（替え始めたフレームに、替えるモーションを頭から再生する）と、
+			// 眠りから起きた後、ゆっくり混ぜる残りの秒数。
+			bool m_wasReloading = false;
+			float m_wakeBlendRemaining = 0.0f;
 			Engine::Vector3 m_previousPosition = Engine::Vector3::Zero;
 			bool m_hasPreviousPosition = false;
 			bool m_isVisible = true;

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "../EnemyController/EnemyController.h"
+#include "../EnemyGun/EnemyGun.h"
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerHealth/PlayerHealth.h"
 #include "../../../Engine/Component/Animator/Animator.h"
@@ -180,6 +181,7 @@ namespace Game {
 			m_player = nullptr;
 			m_enemy = nullptr;
 			m_health = nullptr;
+			m_gun = nullptr;
 			m_clips = {};
 		}
 
@@ -227,7 +229,26 @@ namespace Game {
 			m_aim = Approach(m_aim, targets.Aim, step);
 			// 左手を銃へ添える度合い。銃を手に持っている間（プレイヤーは構えている間、警備兵は起きている間）だけ添える。
 			const bool holdsWeapon = m_weapon && ((m_isWeaponAlwaysHeld && !targets.IsSleeping) || targets.Aim > 0.5f);
-			m_support = Approach(m_support, holdsWeapon ? 1.0f : 0.0f, step);
+			// 弾倉を替えている間は、左手を銃へ添えない（左手は、弾倉を替えるモーションのとおりに動かす）。
+			const bool isReloading = m_gun && m_gun->IsReloading() && !targets.IsSleeping;
+			m_support = Approach(m_support, holdsWeapon && !isReloading ? 1.0f : 0.0f, step);
+			// 警備兵の上半身：弾倉を替えている間は替えるモーション（替える秒数に合わせて1回）、撃っている間は撃つモーション、ほかは構え。
+			if (m_enemy && m_upperLayer >= 0) {
+				Animator::PlayOptions upperOptions;
+				upperOptions.FadeSeconds = m_tuning.BlendSeconds;
+				const Clip* upperClip = &m_clips.Aim;
+				if (isReloading && m_clips.Reload) {
+					upperClip = &m_clips.Reload;
+					upperOptions.Loop = false;
+					upperOptions.Speed = m_clips.Reload->GetDuration() / (std::max)(m_gun->GetReloadSeconds(), 0.1f);
+					upperOptions.Restart = !m_wasReloading;
+				}
+				else if (m_gun && m_gun->IsFiring() && m_clips.Fire) {
+					upperClip = &m_clips.Fire;
+				}
+				m_animator->Play(*upperClip, upperOptions, m_upperLayer);
+			}
+			m_wasReloading = isReloading;
 			// 腰を落とす度合いは、カバーの秒数で移す（カバーに入る・出る、止まる・歩き出すのたびに変わる）。
 			m_cover = Approach(m_cover, targets.Cover, deltaTime / (std::max)(m_tuning.CoverBlendSeconds, 0.001f));
 
@@ -456,6 +477,15 @@ namespace Game {
 			return Engine::Vector3::Transform(m_weaponLocalDirection, m_transform->GetRotation());
 		}
 
+		bool CharacterFigure::GetWeaponMuzzlePosition(Engine::Vector3& outPosition) const noexcept
+		{
+			if (!m_hasWeaponMuzzle || !m_transform || !IsWeaponShown()) {
+				return false;
+			}
+			outPosition = m_transform->GetPosition() + Engine::Vector3::Transform(m_weaponLocalMuzzle, m_transform->GetRotation());
+			return true;
+		}
+
 		bool CharacterFigure::IsPreviewingAim() const noexcept
 		{
 			return m_animator && m_clips.Aim && m_animator->IsPreviewing() && m_animator->GetPreviewClip() == m_clips.Aim;
@@ -523,6 +553,9 @@ namespace Game {
 				targets.IsSleeping = m_enemy->IsSleeping();
 				targets.IsRunning = m_enemy->IsRunningPace();
 				targets.IsMoving = moving && !targets.IsSleeping;
+				// 止まって銃を構えている間と、弾倉を替えている間は、上半身へ構え（撃つ・替えるモーション）を重ねる。
+				const bool isReloading = m_gun && m_gun->IsReloading();
+				targets.Aim = !targets.IsSleeping && (m_enemy->IsAiming() || isReloading) ? 1.0f : 0.0f;
 			}
 			return targets;
 		}
@@ -662,6 +695,9 @@ namespace Game {
 				// 銃のモデルは、銃口が+Xを向いている。
 				m_weaponLocalDirection = Engine::Vector3(pose._11, pose._12, pose._13);
 				m_weaponLocalDirection.Normalize();
+				if (m_hasWeaponMuzzle) {
+					m_weaponLocalMuzzle = Engine::Vector3::Transform(m_weaponMuzzle, pose);
+				}
 
 				// 左手を銃へ添える。銃の上の点を、人型のモデルの座標へ直し、そこへ左の手のひらが来るよう、左腕を曲げる。
 				// 手首を届かせる先は「銃の上の点 − 手首から手のひらまでのずれ」（手の向きはモーションのままなので、今の手の骨の向きで測る）。

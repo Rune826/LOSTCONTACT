@@ -16,6 +16,7 @@
 #include "../Component/CharacterPreview/CharacterPreview.h"
 #include "../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../Component/EnemyController/EnemyController.h"
+#include "../Component/EnemyGun/EnemyGun.h"
 #include "../Component/EnemyVision/EnemyVision.h"
 #include "../Component/PlayerCamera/PlayerCamera.h"
 #include "../Component/PlayerController/PlayerController.h"
@@ -38,6 +39,12 @@ namespace Game {
 			// どちらも、無ければ無い物として動く（画面は赤みだけ・音は鳴らない）。
 			constexpr const char* BloodOverlayPath = "Assets/Texture/blood.png";
 			constexpr const char* HitSoundPath = "Assets/Sounds/Hit.wav";
+			// 麻酔銃の発射音（消音器を付けたような音）と、警備兵の銃声（1発ぶん）・弾倉を外す音・入れる音。
+			// 元の音（mp3）から Tools/import_sounds.py で作る。無ければ鳴らさない。
+			constexpr const char* TranquilizerSoundPath = "Assets/Sounds/SleepGun.wav";
+			constexpr const char* GunShotSoundPath = "Assets/Sounds/ShotSubMachineGun.wav";
+			constexpr const char* MagazineOutSoundPath = "Assets/Sounds/RemoveSubMachineGun.wav";
+			constexpr const char* MagazineInSoundPath = "Assets/Sounds/SetSubMachineGun.wav";
 
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
@@ -99,6 +106,9 @@ namespace Game {
 				const char* TurnRight = nullptr;
 				// 体力が尽きて倒れる（プレイヤー）。
 				const char* Death = nullptr;
+				// 撃つ間（反動）と、弾倉を替える間に、上半身へ重ねる（警備兵）。
+				const char* Fire = nullptr;
+				const char* Reload = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -132,7 +142,8 @@ namespace Game {
 				"Assets/Characters/GasMask/Rifle Run Slow.fbx",
 				nullptr,
 				nullptr,
-				nullptr,
+				// 構え：Mixamo の Rifle Aiming Idle（ライフルを肩に付けて狙う）。上半身へ重ねる。
+				"Assets/Characters/GasMask/Rifle Aiming Idle.fbx",
 				"Assets/Characters/GasMask/Sitting Dazed.fbx",
 				nullptr,
 				nullptr,
@@ -145,7 +156,11 @@ namespace Game {
 				nullptr,
 				// Mixamo の Turn 90 Left / Right（ライフルを持ったまま、その場で 90° 回る。1秒）。
 				"Assets/Characters/GasMask/Rifle Turn Left 90.fbx",
-				"Assets/Characters/GasMask/Rifle Turn Right 90.fbx" };
+				"Assets/Characters/GasMask/Rifle Turn Right 90.fbx",
+				nullptr,
+				// 撃つ間の反動：Mixamo の Firing Rifle。弾倉を替える：Slim Shooter Pack の reloading。
+				"Assets/Characters/GasMask/Firing Rifle.fbx",
+				"Assets/Characters/GasMask/Slim Shooter Pack/reloading.fbx" };
 
 			// 手に持つ銃。Quaternius の Ultimate Gun Pack（CC0）から Tools/import_gun_pack.py で取り込んだモデル。
 			// モデルの向きは、銃口が+X、上が+Y、原点はグリップの中心。画像は無く、材質の色で塗られている。
@@ -162,13 +177,15 @@ namespace Game {
 				// 左の手のひらを当てる、銃の上の点（銃のモデルの座標）と、左手の骨から見た手のひらの中心（人型のモデルの単位）。初期値。
 				Vector3 SupportGunPoint;
 				Vector3 SupportPalmOffset;
+				// 銃口の位置（銃のモデルの座標。Tools/import_gun_pack.py が取り込む時に出す値）。弾の線と銃口の光を出す所。
+				Vector3 Muzzle;
 			};
 			// プレイヤーの麻酔銃：サイレンサー付きのピストル。構えている間だけ右手に出す（企画書「見た目」）。
 			const WeaponSpec PlayerWeapon = {
-				"Assets/Weapons/TranquilizerPistol.obj", 9.5f, Vector3(-1.3f, 10.6f, -1.9f), Vector3(11.0f, -178.0f, 93.0f), false, Vector3(0.0f, -0.18f, 0.26f), Vector3(0.0f, 9.0f, -1.2f) };
+				"Assets/Weapons/TranquilizerPistol.obj", 9.5f, Vector3(-1.3f, 10.6f, -1.9f), Vector3(11.0f, -178.0f, 93.0f), false, Vector3(0.0f, -0.18f, 0.26f), Vector3(0.0f, 9.0f, -1.2f), Vector3(1.61f, 0.96f, 0.0f) };
 			// 警備兵のライフル：M4風のアサルトライフル。いつも持つ。左手は、ハンドガード（銃身を覆う筒）の真ん中の下へ添える。
 			const WeaponSpec GuardWeapon = {
-				"Assets/Weapons/GuardRifle.obj", 17.0f, Vector3(0.45f, 9.0f, -1.8f), Vector3(6.0f, -161.0f, 99.0f), true, Vector3(1.75f, 0.55f, 0.0f), Vector3(0.0f, 9.5f, -1.2f) };
+				"Assets/Weapons/GuardRifle.obj", 17.0f, Vector3(0.45f, 9.0f, -1.8f), Vector3(6.0f, -161.0f, 99.0f), true, Vector3(1.75f, 0.55f, 0.0f), Vector3(0.0f, 9.5f, -1.2f), Vector3(3.61f, 0.64f, 0.0f) };
 
 			// モーションを読み込む。requiredでないモーションが無い時は、近いモーションで代用する（CharacterFigure）ので知らせるだけ。
 			Game::Component::CharacterFigure::Clip LoadMotion(const char* path, bool required)
@@ -223,6 +240,8 @@ namespace Game {
 				clips.TurnLeft = LoadMotion(assets.TurnLeft, false);
 				clips.TurnRight = LoadMotion(assets.TurnRight, false);
 				clips.Death = LoadMotion(assets.Death, false);
+				clips.Fire = LoadMotion(assets.Fire, false);
+				clips.Reload = LoadMotion(assets.Reload, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。
@@ -243,6 +262,7 @@ namespace Game {
 					DirectX::XMConvertToRadians(weaponSpec.GripDegrees.z)));
 				figure->SetWeaponAlwaysHeld(weaponSpec.AlwaysHeld);
 				figure->SetWeaponSupport(weaponSpec.SupportGunPoint, weaponSpec.SupportPalmOffset);
+				figure->SetWeaponMuzzle(weaponSpec.Muzzle);
 				figure->SetBodyRadius(PlayerRadius);
 				return figure;
 			}
@@ -332,7 +352,8 @@ namespace Game {
 			std::vector<Vector3> waypoints,
 			Transform* player,
 			const Game::Component::PlayerController* playerPosture,
-			const Game::Component::PlayerHiding* playerHiding)
+			const Game::Component::PlayerHiding* playerHiding,
+			Game::Component::PlayerHealth* playerHealth)
 		{
 			auto enemy = std::make_unique<GameObject>();
 			// 鬼の位置と向きは巡回路の最初の地点から決まる（EnemyController）。Transformは保存しない。
@@ -363,8 +384,19 @@ namespace Game {
 			controller->SetWakeVisibility(EnemyWakeVisibility);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
 			// 見た目（戦闘服にガスマスクの人型のモデルと、いつも持つライフル）。EnemyControllerの状態（走る・眠り）を読むため、その後に追加する。
-			if (auto* figure = AddCharacterFigure(*enemy, GuardAssets, GuardWeapon)) {
+			auto* figure = AddCharacterFigure(*enemy, GuardAssets, GuardWeapon);
+			if (figure) {
 				figure->SetEnemySource(controller);
+			}
+			// 銃。止まって構えている間だけ撃つ。そのフレームの視界の結果と、見た目の銃口の位置を使うので、視界・見た目の後に追加する。
+			Game::Component::EnemyGun::Sounds gunSounds;
+			gunSounds.Shot = GunShotSoundPath;
+			gunSounds.MagazineOut = MagazineOutSoundPath;
+			gunSounds.MagazineIn = MagazineInSoundPath;
+			auto* gun = enemy->AddComponent<Game::Component::EnemyGun>(
+				controller, vision, figure, player, playerPosture, playerHealth, std::move(gunSounds));
+			if (figure) {
+				figure->SetEnemyGun(gun);
 			}
 			return enemy;
 		}
