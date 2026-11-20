@@ -20,6 +20,7 @@
 #include "../Component/PlayerCamera/PlayerCamera.h"
 #include "../Component/PlayerController/PlayerController.h"
 #include "../Component/PlayerCover/PlayerCover.h"
+#include "../Component/PlayerDamageScreen/PlayerDamageScreen.h"
 #include "../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../Component/PlayerHealth/PlayerHealth.h"
 #include "../Component/PlayerHiding/PlayerHiding.h"
@@ -33,6 +34,10 @@ namespace Game {
 		namespace {
 			// 足音の効果音。Pythonで合成した短い「ドン」という音（44.1kHz・モノラル・16bit）。
 			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep.wav";
+			// 体力が減った時に画面の端へ重ねる血しぶきの画像（透明度つき。透明度の濃い所から順に現れる）と、撃たれた時の音。
+			// どちらも、無ければ無い物として動く（画面は赤みだけ・音は鳴らない）。
+			constexpr const char* BloodOverlayPath = "Assets/Texture/blood.png";
+			constexpr const char* HitSoundPath = "Assets/Sounds/Hit.wav";
 
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
@@ -299,7 +304,9 @@ namespace Game {
 			// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
 			auto* hiding = parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
 			// 体力。押し戻し後の位置の差から「どれだけ動いているか」を測るためLateUpdateで動く。隠れ場所の中は止まっている扱いにする。
-			parts.Player->AddComponent<Game::Component::PlayerHealth>(pController, hiding);
+			auto* health = parts.Player->AddComponent<Game::Component::PlayerHealth>(pController, hiding);
+			// 体力を、画面の端の血と赤みで示す（ゲージは出さない）。体力がそのフレームに決めた値を読むので、体力の後に追加する。
+			parts.Player->AddComponent<Game::Component::PlayerDamageScreen>(health, playerCamera, BloodOverlayPath, HitSoundPath);
 			// 麻酔銃。押し戻し後のカメラで撃つためLateUpdateで動き、鬼の視界（鬼のLateUpdate）より先に当たりを決める。
 			auto* tranquilizer = parts.Player->AddComponent<Game::Component::PlayerTranquilizer>(pController, playerCamera);
 			tranquilizer->SetMaxAmmo(TranquilizerAmmo);

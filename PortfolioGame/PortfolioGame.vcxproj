@@ -281,6 +281,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.cpp" />
     <ClCompile Include="Source\Game\Component\HidingSpot\HidingSpot.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp" />
+    <ClCompile Include="Source\Game\Component\PlayerDamageScreen\PlayerDamageScreen.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerHealth\PlayerHealth.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.cpp" />
     <ClCompile Include="Source\Game\Component\StageCheck\StageCheck.cpp" />
@@ -396,6 +397,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.h" />
     <ClInclude Include="Source\Game\Component\HidingSpot\HidingSpot.h" />
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h" />
+    <ClInclude Include="Source\Game\Component\PlayerDamageScreen\PlayerDamageScreen.h" />
     <ClInclude Include="Source\Game\Component\PlayerHealth\PlayerHealth.h" />
     <ClInclude Include="Source\Game\Component\PlayerTranquilizer\PlayerTranquilizer.h" />
     <ClInclude Include="Source\Game\Component\StageCheck\StageCheck.h" />
