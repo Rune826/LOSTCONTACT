@@ -21,7 +21,8 @@ namespace Game {
 		// 押し戻し後の位置で判定するためLateUpdateで動き、結果は次フレームのEnemyController::Updateが使う。
 		// 見えているかは、目の高さから主人公の頭と胴への視線が壁・床に遮られないかをレイで確かめる。
 		// 主人公の姿勢（しゃがみ・走り）が分かれば、視線を通す高さと視認係数の上がる速さを変える。
-		// 主人公が隠れ場所に隠れている間は見えない。鬼が眠っている間（SetBlinded）は何も見ない。
+		// 主人公が隠れ場所に隠れている間は見えない（隠れる瞬間を見られていた時は、隠れ場所の中でも見えている扱いにする）。
+		// 鬼が眠っている間（SetBlinded）は何も見ない。
 		class EnemyVision final : public Engine::Component::Component {
 		public:
 			// targetは主人公のTransform（足元）。Sceneが所有し、このComponentより長く生存させる。

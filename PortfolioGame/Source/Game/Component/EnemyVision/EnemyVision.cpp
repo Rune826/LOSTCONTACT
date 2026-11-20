@@ -284,8 +284,9 @@ namespace Game {
 			if (!m_transform || !m_target) {
 				return false;
 			}
-			// 隠れ場所に隠れている主人公は見えない。
-			if (m_targetHiding && m_targetHiding->IsHidden()) {
+			// 隠れ場所に隠れている主人公は見えない。隠れる瞬間を見られていた時は、どこに入ったかを知られているので、
+			// 隠れ場所の中でも見えている扱いにする（企画書「隠れ場所」：入る瞬間を見られると、中でも撃たれる）。
+			if (m_targetHiding && m_targetHiding->IsHidden() && !m_targetHiding->IsExposed()) {
 				return false;
 			}
 
@@ -322,7 +323,7 @@ namespace Game {
 			if (!m_transform || !m_target || m_isBlinded) {
 				return false;
 			}
-			if (m_targetHiding && m_targetHiding->IsHidden()) {
+			if (m_targetHiding && m_targetHiding->IsHidden() && !m_targetHiding->IsExposed()) {
 				return false;
 			}
 			const Engine::Vector3 targetPosition = m_target->GetPosition();
