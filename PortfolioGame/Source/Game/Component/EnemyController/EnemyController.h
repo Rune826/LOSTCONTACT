@@ -165,6 +165,12 @@ namespace Game {
 			void ResetState() noexcept;
 			// 起きた時の視認係数（0～100）。
 			void SetWakeVisibility(float level) noexcept;
+			// 眠りから覚めて、起き上がるまでの秒数。その間は動かず、向きも変えない（倒れた姿勢から立ち上がる見た目に合わせる）。
+			// 目は覚めているので、見えていれば視認係数は上がる。
+			void SetWakeUpSeconds(float seconds) noexcept;
+			float GetWakeUpSeconds() const noexcept { return m_wakeUpSeconds; }
+			// 起き上がっている途中か。
+			bool IsGettingUp() const noexcept { return m_wakeUpTimer > 0.0f; }
 			// 仲間の鬼。眠っているのに気づく相手で、戦闘態勢を伝え、見えている位置を共有する相手でもある。
 			// Sceneが所有し、このComponentより長く生存させる。
 			void AddAlly(EnemyController* ally);
@@ -324,6 +330,8 @@ namespace Game {
 			float m_searchLookSeconds = 2.6f;
 			float m_hearingReactSeconds = 0.5f;
 			float m_wakeVisibility = 20.0f;
+			float m_wakeUpSeconds = 1.0f;
+			float m_wakeUpTimer = 0.0f;	// 起き上がり終えるまでの残り秒数
 
 			// 視認係数のしきい値（企画書「警備兵の状態と視認係数」）。
 			float m_searchThreshold = 25.0f;

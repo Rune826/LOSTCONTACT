@@ -59,6 +59,9 @@ namespace Game {
 			const Engine::Vector3 ModelLeft(1.0f, 0.0f, 0.0f);
 			// 倒れるモーションへ混ぜる秒数。撃たれた瞬間の姿勢から、少しだけなだらかに倒れ始める。
 			constexpr float DeathBlendSeconds = 0.15f;
+			// 眠りのモーション（崩れて倒れる）へ混ぜる秒数と、起きた時に、倒れた姿勢から立った姿勢へ混ぜる秒数。
+			constexpr float SleepBlendSeconds = 0.2f;
+			constexpr float WakeBlendSeconds = 0.8f;
 			// 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
 			// カバーの体の広がりを骨の位置から測る時に足す、骨から体の表面までの厚み（ワールド単位）。
@@ -306,6 +309,21 @@ namespace Game {
 				options.FadeSeconds = DeathBlendSeconds;
 			}
 			m_wasDown = targets.IsDown;
+			// 眠りのモーション（膝から崩れてうつ伏せに倒れる）は、眠ったフレームに頭から1回だけ再生して、倒れた姿勢で止める。
+			// 起きた時は、倒れた姿勢から立った姿勢へ、ふだんより長い秒数で混ぜる（一瞬で立ち上がって見えないように）。
+			if (targets.IsSleeping && m_clips.Sleep && baseClip == m_clips.Sleep) {
+				options.Loop = false;
+				options.Speed = 1.0f;
+				options.Restart = !m_isSleeping;
+				options.FadeSeconds = SleepBlendSeconds;
+			}
+			else if (m_isSleeping && !targets.IsSleeping) {
+				m_wakeBlendRemaining = WakeBlendSeconds;
+			}
+			if (m_wakeBlendRemaining > 0.0f && !targets.IsSleeping) {
+				options.FadeSeconds = WakeBlendSeconds;
+				m_wakeBlendRemaining -= deltaTime;
+			}
 			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
 			if (naturalSpeed > 0.0f) {
 				// 再生の速さは、実際に動いた速さと、入力どおりに進めた時の速さの大きい方で決める

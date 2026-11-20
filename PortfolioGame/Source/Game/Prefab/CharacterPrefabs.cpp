@@ -144,7 +144,8 @@ namespace Game {
 				nullptr,
 				// 構え：Mixamo の Rifle Aiming Idle（ライフルを肩に付けて狙う）。上半身へ重ねる。
 				"Assets/Characters/GasMask/Rifle Aiming Idle.fbx",
-				"Assets/Characters/GasMask/Sitting Dazed.fbx",
+				// 眠り：麻酔銃が当たると、膝から崩れてうつ伏せに倒れる（1回だけ再生して、倒れた姿勢で止める）。
+				"Assets/Characters/GasMask/EnemySleep.fbx",
 				nullptr,
 				nullptr,
 				nullptr,

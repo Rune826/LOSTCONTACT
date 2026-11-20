@@ -200,6 +200,17 @@ namespace Game {
 				m_inPlaceTurn = InPlaceTurn{};
 				return;
 			}
+			// 眠りから覚めた直後は、起き上がるまで動かない・向きも変えない（状態も変えない）。見えてはいるので、視界は今の緩急で動かす。
+			if (m_wakeUpTimer > 0.0f) {
+				m_wakeUpTimer -= deltaTime;
+				m_turnVelocity = 0.0f;
+				m_moveSpeed = 0.0f;
+				m_inPlaceTurn = InPlaceTurn{};
+				// 起きた時の視認係数は、起き上がる間は下げない（撃たれた方を向いて確かめる時間を、起き上がった後に取る）。
+				m_vision->RaiseVisibility(m_wakeVisibility);
+				ApplyVisibilityRates();
+				return;
+			}
 
 			// 頭は、何もしなければ正面へ戻す。見回し・向き替えが、このフレームの向ける先を書き換える。
 			m_lookTarget = 0.0f;
@@ -443,6 +454,7 @@ namespace Game {
 			}
 			// 発見の反応中に眠れば、戦闘態勢にならない（周りへも伝わらない）。
 			m_state = State::Sleep;
+			m_wakeUpTimer = 0.0f;
 			m_isAiming = false;
 			m_isReadyToFire = false;
 			m_isHolding = false;
@@ -473,6 +485,7 @@ namespace Game {
 				ClearPath();
 			}
 			m_sleepTimer = 0.0f;
+			m_wakeUpTimer = 0.0f;
 			if (m_vision) {
 				m_vision->SetBlinded(false);
 			}
@@ -492,6 +505,13 @@ namespace Game {
 			m_moveSpeed = 0.0f;
 			m_inPlaceTurn = InPlaceTurn{};
 			ApplyVisibilityRates();
+		}
+
+		void EnemyController::SetWakeUpSeconds(float seconds) noexcept
+		{
+			if (IsFiniteNonNegative(seconds)) {
+				m_wakeUpSeconds = seconds;
+			}
 		}
 
 		void EnemyController::SetWakeVisibility(float level) noexcept
@@ -555,6 +575,7 @@ namespace Game {
 		{
 			// 撃たれた位置の方を向いて確かめる（警戒）。視認係数が0になれば巡回へ戻る。
 			m_sleepTimer = 0.0f;
+			m_wakeUpTimer = m_wakeUpSeconds;
 			m_knownPosition = m_wakeLookPosition;
 			m_hasKnownPosition = true;
 			EnterCaution(m_returnToNearest);
@@ -1691,6 +1712,7 @@ namespace Game {
 			ReflectFloat(visitor, "turnSmoothSeconds", "向きを変える時に上限まで加速する秒数", m_turnSmoothSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
+			ReflectFloat(visitor, "wakeUpSeconds", "眠りから覚めて起き上がる秒数", m_wakeUpSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetWakeUpSeconds(value); });
 			ReflectFloat(visitor, "holdDistance", "射撃を始める距離（射程。0なら撃たない）", m_holdDistance, { 0.0f, 1000.0f, "%.0f" }, [this](float value) { SetHoldDistance(value); });
 			// 歩き方（ステアリング）。
 			ReflectFloat(visitor, "pathLookAhead", "経路の先を見る距離（角を丸く回る）", m_pathLookAhead, { 0.0f, 150.0f, "%.1f" }, [this](float value) { SetPathLookAhead(value); });

@@ -2846,7 +2846,8 @@ namespace Game {
 					}
 					break;
 				}
-				if (m_phaseTime >= WakeTurnCheckSeconds) {
+				// 起きた後は、起き上がる間（動かない）を置いてから向きを変える。その分も待ってから見る。
+				if (m_phaseTime >= WakeTurnCheckSeconds + m_targets.Enemies[EnemyB].Controller->GetWakeUpSeconds()) {
 					// 撃たれた位置（主人公）の方を向いているか。
 					const Engine::Vector3 toShooter = ShooterPosition - enemy.Body->GetPosition();
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, enemy.Body->GetRotation());
@@ -2857,7 +2858,7 @@ namespace Game {
 						m_maximumAwareness >= SpecWakeVisibility - 5.0f && m_maximumAwareness <= SpecWakeVisibility + 1.0f;
 					const bool facingOk = yawError <= WakeFacingTolerance;
 					FinishCase(wakeOk && suspiciousOk && facingOk,
-						m_note + Format("、%.1f 秒後に撃たれた方とのずれ %.1f 度", WakeTurnCheckSeconds,
+						m_note + Format("、起き上がってから %.1f 秒後に撃たれた方とのずれ %.1f 度", WakeTurnCheckSeconds,
 							DirectX::XMConvertToDegrees(yawError)));
 				}
 				break;
@@ -3998,8 +3999,8 @@ namespace Game {
 				const float bodyYaw = BodyYaw(*enemy.Body);
 				const EnemyController::State state = enemy.Controller->GetState();
 				if (m_phase == 0) {
-					// 段階0: 起きて警戒になる（まだ回っていない）。
-					if (state == EnemyController::State::Caution) {
+					// 段階0: 起きて警戒になり、起き上がり終える（まだ回っていない）。
+					if (state == EnemyController::State::Caution && !enemy.Controller->IsGettingUp()) {
 						const Engine::Vector3 toTarget = m_noisePosition - enemy.Body->GetPosition();
 						m_lookTurn.TargetYaw = std::atan2(toTarget.x, toTarget.z);
 						m_lookTurn.Sign = DirectX::XMScalarModAngle(m_lookTurn.TargetYaw - bodyYaw) >= 0.0f ? 1.0f : -1.0f;
