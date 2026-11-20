@@ -29,8 +29,8 @@ TARGET = os.path.join(REPO, "PortfolioGame", "Assets", "Weapons")
 WEAPONS = {
     # プレイヤーの麻酔銃：ピストルに短いサイレンサー。
     "TranquilizerPistol": ("Pistol_4", ["Accessories/Silencer_Short"]),
-    # 警備兵のライフル。
-    "GuardRifle": ("Bullpup_2", []),
+    # 警備兵のライフル：M4 風のアサルトライフル（長い銃身・筒形のハンドガード・伸ばした銃床）。
+    "GuardRifle": ("AssaultRifle2_1", []),
 }
 
 # 銃口とみなす範囲（+X の端からこの距離までの頂点）。

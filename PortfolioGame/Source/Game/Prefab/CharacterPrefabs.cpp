@@ -155,9 +155,9 @@ namespace Game {
 			// プレイヤーの麻酔銃：サイレンサー付きのピストル。構えている間だけ右手に出す（企画書「見た目」）。
 			const WeaponSpec PlayerWeapon = {
 				"Assets/Weapons/TranquilizerPistol.obj", 9.5f, Vector3(-1.3f, 10.6f, -1.9f), Vector3(11.0f, -178.0f, 93.0f), false, Vector3(0.0f, -0.18f, 0.26f), Vector3(0.0f, 9.0f, -1.2f) };
-			// 警備兵のライフル：いつも持つ（見た目だけ。撃たない）。
+			// 警備兵のライフル：M4風のアサルトライフル。いつも持つ。左手は、ハンドガード（銃身を覆う筒）の真ん中の下へ添える。
 			const WeaponSpec GuardWeapon = {
-				"Assets/Weapons/GuardRifle.obj", 18.0f, Vector3(0.45f, 9.0f, -1.8f), Vector3(6.0f, -161.0f, 99.0f), true, Vector3(1.6f, 0.77f, 0.0f), Vector3(0.0f, 9.5f, -1.2f) };
+				"Assets/Weapons/GuardRifle.obj", 17.0f, Vector3(0.45f, 9.0f, -1.8f), Vector3(6.0f, -161.0f, 99.0f), true, Vector3(1.75f, 0.55f, 0.0f), Vector3(0.0f, 9.5f, -1.2f) };
 
 			// モーションを読み込む。requiredでないモーションが無い時は、近いモーションで代用する（CharacterFigure）ので知らせるだけ。
 			Game::Component::CharacterFigure::Clip LoadMotion(const char* path, bool required)
