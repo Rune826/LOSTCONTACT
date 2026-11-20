@@ -84,19 +84,21 @@ namespace Game {
 			float m_flashStrength = 1.0f;
 			float m_directionSeconds = 1.6f;
 			// 体力が尽きかけた時に、全体の色を抜く度合い（0〜1）。
-			float m_desaturation = 0.6f;
+			float m_desaturation = 0.25f;
 			// 縁の赤みの、ぼかす幅と濃さ（0〜1）。体力が尽きかけた時に、画面全体を赤へ寄せる度合い（0〜1）。
-			// 体力は、血しぶきよりも、この赤みで主に示す。
-			float m_edgeWidth = 0.6f;
-			float m_edgeStrength = 0.9f;
-			float m_redTint = 0.45f;
+			// 体力は、主に画面全体の赤い色味（m_redTint）で示す。色を掛けるだけなので、明暗の差は残り、視界は遮らない。
+			// 塗りつぶす赤（縁の赤み）は縁に留める（m_edgeReach。中央へどこまで寄るか）。血しぶきは、縁にわずかに出すだけ。
+			float m_edgeWidth = 0.4f;
+			float m_edgeStrength = 0.6f;
+			float m_edgeReach = 0.4f;
+			float m_redTint = 0.6f;
 			// 鼓動の速さ（1秒あたりの回数。体力が尽きかけた時。減り始めはこの半分）。
 			float m_pulseSpeed = 1.8f;
 			// 鼓動で縁が濃くなる強さ（0〜1）。
 			float m_pulseStrength = 1.0f;
 			// 血しぶきの画像の濃さ（0〜1）と、体力が尽きた時にどこまで出すか（0〜1。小さいほど、縁の濃い染みだけになる）。
-			float m_overlayWeight = 0.45f;
-			float m_overlaySpread = 0.5f;
+			float m_overlayWeight = 0.2f;
+			float m_overlaySpread = 0.25f;
 			// 倒れてから、暗い赤へ沈み切るまでの秒数。
 			float m_deathSeconds = 1.6f;
 			// 撃たれた音の大きさ（0〜1）。

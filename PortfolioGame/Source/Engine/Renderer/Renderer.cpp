@@ -167,7 +167,8 @@ namespace Engine {
             float OverlaySpread;
             float Tint;
             float EdgeStrength;
-            float Padding[2];
+            float EdgeReach;
+            float Padding;
         };
         static_assert(sizeof(ScreenEffectConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
         float Clamp01(float value) noexcept
@@ -905,7 +906,7 @@ namespace Engine {
             "    float EffectDamage; float EffectFlash; float EffectDesaturation; float EffectPulse;\n"
             "    float EffectFade; float EffectEdgeWidth; float EffectOverlayWeight; float EffectDirectionStrength;\n"
             "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n"
-            "    float EffectTint; float EffectEdgeStrength; float2 EffectPadding;\n"
+            "    float EffectTint; float EffectEdgeStrength; float EffectEdgeReach; float EffectPadding;\n"
             "}\n"
             "#if MULTISAMPLE\n"
             "Texture2DMS<float4> SceneColor : register(t0);\n"
@@ -932,8 +933,9 @@ namespace Engine {
             "    return c <= 0.0031308f ? low : high;\n"
             "}\n"
             // 画面全体へ掛ける効果。colorは、明るさを画面に収めた後のリニアの色（0〜1）。uvは画面の左上が(0,0)。
-            // 1. 縁の赤み：中央からの距離で決める。Damageが大きいほど、赤みの始まる所が中央へ寄る。撃たれた向きの側は、さらに内側まで。
+            // 1. 縁の赤み：中央からの距離で決める。Damageが大きいほど、赤みの始まる所が中央へ寄る（どこまで寄るかはEdgeReach。小さければ、中央は最後まで元の絵のまま見える）。撃たれた向きの側は、さらに内側まで。
             // 2. 色あせと赤み：全体の色を、明るさだけへ寄せ、Tintの分だけ全体を赤へ寄せる。
+            //    赤へ寄せるのは、緑と青を弱めて赤を少し足すだけ（色を掛ける）。明暗の差はそのまま残るので、物の形は見え続ける。
             // 3. 血：重ねる画像の透明度を「現れる順」として使う。濃い所（縁の大きな染み）から現れ、Damageが増えると薄い所（内側の飛沫）まで出る（どこまで出すかはOverlaySpread）。
             //    現れた所は、画像の透明度のまま重ねる（薄い所は、下の絵が透ける）。
             // 4. 赤い光：撃たれた瞬間、縁を中心に足す。
@@ -945,12 +947,13 @@ namespace Engine {
             "    float2 outward = centered / max(length(centered), 1.0e-4f);\n"
             "    float toward = saturate(dot(outward, EffectDirection)) * EffectDirectionStrength;\n"
             "    float damage = saturate(EffectDamage + toward * 0.35f * saturate(EffectDamage * 4.0f + EffectFlash));\n"
-            "    float inner = lerp(1.35f, 0.3f, damage);\n"
+            "    float inner = lerp(1.35f, lerp(1.1f, 0.3f, EffectEdgeReach), damage);\n"
             "    float vignette = smoothstep(inner, inner + max(EffectEdgeWidth, 0.05f), radius) * saturate(damage * 4.0f);\n"
             "    vignette = saturate(vignette * (1.0f + EffectPulse * 0.35f));\n"
             "    float luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));\n"
             "    color = lerp(color, luma.xxx, saturate(EffectDesaturation * EffectDamage));\n"
-            "    color = lerp(color, float3(luma * 1.1f + 0.03f, luma * 0.22f, luma * 0.2f), saturate(EffectTint * EffectDamage));\n"
+            "    float tint = saturate(EffectTint * EffectDamage);\n"
+            "    color = float3(color.r * (1.0f + 0.2f * tint) + 0.025f * tint, color.g * (1.0f - 0.55f * tint), color.b * (1.0f - 0.6f * tint));\n"
             "    float3 reddened = float3(luma * 0.6f + 0.14f, luma * 0.05f, luma * 0.04f);\n"
             "    color = lerp(color, reddened, saturate(vignette * EffectEdgeStrength));\n"
             "    float4 blood = EffectOverlay.SampleLevel(EffectSampler, uv, 0.0f);\n"
@@ -1059,6 +1062,7 @@ namespace Engine {
         m_ScreenEffect.OverlaySpread = Clamp01(effect.OverlaySpread);
         m_ScreenEffect.Tint = Clamp01(effect.Tint);
         m_ScreenEffect.EdgeStrength = Clamp01(effect.EdgeStrength);
+        m_ScreenEffect.EdgeReach = Clamp01(effect.EdgeReach);
         m_ScreenEffect.DirectionStrength = Clamp01(effect.DirectionStrength);
         // 向きは長さ1にそろえる。向きが無い（長さ0・数でない）時は、向きの効果を切る。
         const float length = std::sqrt(effect.DirectionX * effect.DirectionX + effect.DirectionY * effect.DirectionY);
@@ -1237,6 +1241,7 @@ namespace Engine {
             effect.OverlaySpread = m_ScreenEffect.OverlaySpread;
             effect.Tint = m_ScreenEffect.Tint;
             effect.EdgeStrength = m_ScreenEffect.EdgeStrength;
+            effect.EdgeReach = m_ScreenEffect.EdgeReach;
             m_DeviceContext->UpdateSubresource(m_ScreenEffectBuffer.Get(), 0, nullptr, &effect, 0, 0);
             m_DeviceContext->PSSetConstantBuffers(11, 1, m_ScreenEffectBuffer.GetAddressOf());
         }

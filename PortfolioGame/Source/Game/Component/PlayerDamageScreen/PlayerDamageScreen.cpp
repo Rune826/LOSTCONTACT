@@ -192,6 +192,7 @@ namespace Game {
 			effect.Fade = m_fade;
 			effect.EdgeWidth = m_edgeWidth;
 			effect.EdgeStrength = m_edgeStrength;
+			effect.EdgeReach = m_edgeReach;
 			effect.Tint = m_redTint;
 			effect.OverlayWeight = m_overlay ? m_overlayWeight : 0.0f;
 			effect.OverlaySpread = m_overlaySpread;
@@ -227,6 +228,7 @@ namespace Game {
 			visitor.Float("desaturation", "色あせの度合い", m_desaturation, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("edgeWidth", "縁の赤みをぼかす幅", m_edgeWidth, { 0.05f, 2.0f, "%.2f" });
 			visitor.Float("edgeStrength", "縁の赤みの濃さ", m_edgeStrength, { 0.0f, 1.0f, "%.2f" });
+			visitor.Float("edgeReach", "縁の赤みが中央へ寄る度合い", m_edgeReach, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("redTint", "画面全体を赤くする度合い", m_redTint, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("pulseSpeed", "鼓動の速さ（1秒あたりの回数）", m_pulseSpeed, { 0.0f, 4.0f, "%.2f" });
 			visitor.Float("pulseStrength", "鼓動の強さ", m_pulseStrength, { 0.0f, 1.0f, "%.2f" });

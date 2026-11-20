@@ -145,6 +145,7 @@ namespace Engine {
 		float Fade = 0.0f;				// 0〜1。全体を暗い赤へ沈める度合い（倒れた時）
 		float EdgeWidth = 0.6f;			// 縁の赤みの、ぼかす幅（画面の中央から縁までを1として）
 		float EdgeStrength = 1.0f;		// 0〜1。縁の赤みの濃さ
+		float EdgeReach = 0.4f;			// 0〜1。Damageが1の時に、縁の赤みが中央へどこまで寄るか（0なら縁だけ、1なら中央の近くまで）
 		float Tint = 0.0f;				// 0〜1。Damageが1の時に、画面全体をどこまで赤へ寄せるか
 		float OverlayWeight = 1.0f;		// 0〜1。重ねる画像（血しぶき）の濃さ
 		float OverlaySpread = 1.0f;		// 0〜1。Damageが1の時に、重ねる画像のどこまで（透明度の薄い所まで）を出すか
