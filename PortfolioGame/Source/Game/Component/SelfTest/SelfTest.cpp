@@ -46,6 +46,7 @@
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/DebugUI.h"
 #include "../../Utility/DiagnosticRun.h"
+#include "../../../Engine/AI/BehaviorTree.h"
 
 namespace Game {
 	namespace Component {
@@ -470,6 +471,18 @@ namespace Game {
 				return text;
 			}
 
+			// ビヘイビアツリーの項目で動かす、小さな持ち主。優先の高い行動（条件付き）と、低い行動（中断の片付け付き）を数える。
+			struct TreeProbe {
+				bool IsHighWanted = false;
+				int HighTicks = 0;
+				int LowTicks = 0;
+				int LowAborts = 0;
+				bool IsHigh() const { return IsHighWanted; }
+				Engine::AI::NodeStatus ActHigh(float) { ++HighTicks; return Engine::AI::NodeStatus::Running; }
+				Engine::AI::NodeStatus ActLow(float) { ++LowTicks; return Engine::AI::NodeStatus::Running; }
+				void AbortLow() { ++LowAborts; }
+			};
+
 			float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 			{
 				return Engine::Vector3(a.x - b.x, 0.0f, a.z - b.z).Length();
@@ -582,6 +595,7 @@ namespace Game {
 			// 音は鳴らさず、読み込みと出力先の準備だけを確かめる。
 			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある（鳴らさない）", CaseKind::SoundAsset, nullptr });
 			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
+			m_cases.push_back({ "ツリー：優先の高い枝へ移ると、走っていた行動を中断して片付け、条件が崩れると戻る", CaseKind::BehaviorTreeSwitch, nullptr });
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
 			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
 			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
@@ -1253,7 +1267,7 @@ namespace Game {
 			for (float& gain : m_healthGains) {
 				gain = 0.0f;
 			}
-			if (current.Kind != CaseKind::MuteCheck &&
+			if (current.Kind != CaseKind::MuteCheck && current.Kind != CaseKind::BehaviorTreeSwitch &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
 				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
@@ -4375,6 +4389,38 @@ namespace Game {
 							Format("・%.0f バイト", static_cast<double>(sound->GetData().size())) +
 							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない")
 						: std::string("読み込めない: ") + audio.GetLastError());
+				break;
+			}
+			case CaseKind::BehaviorTreeSwitch: {
+				// 根：選ぶ節 { 順に行う節 { 条件「高いか」, 行動「高い」 }, 行動「低い」（中断で片付け） }
+				using Engine::AI::NodeStatus;
+				Engine::AI::Tree<TreeProbe> tree;
+				tree.SetRoot(tree.MakeSelector("根", {
+					tree.MakeSequence("高い枝", {
+						tree.MakeCondition("高いか", &TreeProbe::IsHigh),
+						tree.MakeAction("高い", &TreeProbe::ActHigh) }),
+					tree.MakeAction("低い", &TreeProbe::ActLow, &TreeProbe::AbortLow) }));
+				TreeProbe probe;
+				std::string note;
+				// 1. 条件が成り立たない間は、低い行動が走る。
+				const bool firstRunning = tree.Tick(probe, 0.1f) == NodeStatus::Running;
+				const std::string lowPath = tree.GetActivePath().ToString(">");
+				// 2. 条件が成り立つと高い行動へ移り、走っていた低い行動を1回だけ中断する。続けても中断は増えない。
+				probe.IsHighWanted = true;
+				tree.Tick(probe, 0.1f);
+				const std::string highPath = tree.GetActivePath().ToString(">");
+				tree.Tick(probe, 0.1f);
+				const int abortsAfterSwitch = probe.LowAborts;
+				// 3. 条件が崩れると、低い行動へ戻る（高い行動には片付けが無いので、中断の数は変わらない）。
+				probe.IsHighWanted = false;
+				tree.Tick(probe, 0.1f);
+				// 4. 最初からにすると、走っている低い行動を中断する。
+				tree.Reset(probe);
+				const bool ok = firstRunning && lowPath == "根>低い" && highPath == "根>高い枝>高いか>高い" &&
+					probe.HighTicks == 2 && probe.LowTicks == 2 && abortsAfterSwitch == 1 && probe.LowAborts == 2;
+				FinishCase(ok, "走った枝「" + lowPath + "」→「" + highPath + "」" +
+					Format("、高い行動 %.0f 回・低い行動 %.0f 回・低い行動の中断 %.0f 回", probe.HighTicks, probe.LowTicks, probe.LowAborts) +
+					Format("（移った時 %.0f 回。期待：2・2・2、移った時 1）", abortsAfterSwitch));
 				break;
 			}
 			case CaseKind::LightCulling: {

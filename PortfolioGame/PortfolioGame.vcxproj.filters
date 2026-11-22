@@ -386,6 +386,9 @@
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyController.h">
       <Filter>Game</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\AI\BehaviorTree.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyMover.h">
       <Filter>Game</Filter>
     </ClInclude>

@@ -387,6 +387,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\GameObject\GameObject.h" />
     <ClInclude Include="Source\Game\Component\EnemyAwarenessHud\EnemyAwarenessHud.h" />
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyController.h" />
+    <ClInclude Include="Source\Engine\AI\BehaviorTree.h" />
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyMover.h" />
     <ClInclude Include="Source\Game\Component\EnemyGun\EnemyGun.h" />
     <ClInclude Include="Source\Game\Component\EnemyVision\EnemyVision.h" />
