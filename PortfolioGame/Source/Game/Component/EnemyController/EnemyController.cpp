@@ -6,6 +6,7 @@
 #include <limits>
 #include <utility>
 
+#include "EnemyControllerDetail.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
@@ -22,13 +23,10 @@
 
 namespace Game {
 	namespace Component {
+		using namespace EnemyDetail;
+
 		namespace {
 			constexpr float DirectionEpsilon = 1.0e-6f;
-			// 巡回・見て回る地点は1歩で届けば着いたとみなす。最後に知った位置は少し手前で着いたとみなす。
-			constexpr float WaypointArriveDistance = 0.0f;
-			constexpr float LostPositionArriveDistance = 20.0f;
-			// 射程の内側で止まった後、主人公がこの倍率の距離より離れるまでは、歩き出さない。
-			constexpr float HoldReleaseRatio = 1.15f;
 			// 行き先がこれより動いた時だけ、行き先を変えた回数に数える（同じ物音は2フレーム聞こえる）。
 			constexpr float RetargetMinDistanceSquared = 1.0f;
 
@@ -75,11 +73,6 @@ namespace Game {
 				return Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
 			}
 
-			float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
-			{
-				return Engine::Vector3(a.x - b.x, 0.0f, a.z - b.z).Length();
-			}
-
 			bool IsFinitePositive(float value) noexcept
 			{
 				return std::isfinite(value) && value > 0.0f;
@@ -124,6 +117,9 @@ namespace Game {
 			}
 			m_targetIndex = m_waypoints.size() >= 2 ? 1 : 0;
 			m_state = State::Patrol;
+			if (!m_combatTree.HasRoot()) {
+				BuildCombatTree();
+			}
 			m_mover.ResetProgress();
 			m_mover.ClearPath();
 			UpdateLookSeed();
@@ -815,67 +811,6 @@ namespace Game {
 			}
 		}
 
-		void EnemyController::UpdateCombat(float deltaTime) noexcept
-		{
-			const Engine::Vector3 position = m_transform->GetPosition();
-			if (!m_hasKnownPosition) {
-				m_knownPosition = position;
-				m_hasKnownPosition = true;
-			}
-
-			// EnemyVisionは見えている間、最後に見た位置を主人公の今の位置へ更新し続ける。
-			const Engine::Vector3 target = m_knownPosition;
-			if (m_vision->CanSeeTarget()) {
-				// 主人公が逃げ続けている間は距離が縮まらないこともあるので、阻まれ判定はしない。
-				m_mover.ResetProgress();
-				// 射程の内側なら、近づかずに止まって構える（企画書「警備兵の捜索と戦闘態勢」：見えている間は止まって撃つ）。
-				// 射程が無い（0）時は、今までどおり、体が触れる手前まで詰めて向き直るだけ。
-				const bool shoots = m_holdDistance > m_chaseStopDistance;
-				// 止まった後は、少し離れられただけでは歩き出さない（射程の境目で、止まる・歩き出すを繰り返さない）。
-				const float stopDistance = shoots ? m_holdDistance * (m_isHolding ? HoldReleaseRatio : 1.0f) : m_chaseStopDistance;
-				if (HorizontalDistance(position, target) <= stopDistance) {
-					m_isHolding = shoots;
-					m_mover.SetMoveTarget(target);
-					const bool isFacing = m_mover.TurnTowards(target - position, deltaTime);
-					m_isAiming = shoots;
-					m_isReadyToFire = shoots && isFacing;
-					return;
-				}
-				m_isHolding = false;
-				m_mover.MoveTowards(target, m_chaseSpeed, m_chaseStopDistance, false, false, true, deltaTime);
-				return;
-			}
-			m_isHolding = false;
-
-			// 見失ったら最後に知った位置まで走り、着いたらその場で見回す。壁に阻まれた場合も同じ。
-			m_lostTimer += deltaTime;
-			if (!m_hasArrived) {
-				const MoveResult result = m_mover.MoveTowards(
-					target, m_chaseSpeed, LostPositionArriveDistance, false, true, true, deltaTime);
-				if (result != MoveResult::Moving) {
-					m_hasArrived = true;
-					StartLook();
-				}
-				return;
-			}
-			UpdateLookAround(deltaTime, false);
-		}
-
-		void EnemyController::UpdatePursuit(float deltaTime) noexcept
-		{
-			if (!m_hasArrived) {
-				// 最後に知った位置（音を聞いた時は音の地点）まで走る。
-				const MoveResult result = m_mover.MoveTowards(
-					m_knownPosition, m_chaseSpeed, LostPositionArriveDistance, false, true, false, deltaTime);
-				if (result != MoveResult::Moving) {
-					m_hasArrived = true;
-					BeginLookAround();
-				}
-				return;
-			}
-			UpdateLookAround(deltaTime, true);
-		}
-
 		void EnemyController::UpdateLookAround(float deltaTime, bool visitPoints) noexcept
 		{
 			const bool hasNextPoint = visitPoints && m_searchIndex < m_searchPoints.size();
@@ -998,6 +933,7 @@ namespace Game {
 		void EnemyController::EnterCombat(bool alertAllies) noexcept
 		{
 			m_state = State::Combat;
+			m_combatTree.Reset(*this);
 			m_lostTimer = 0.0f;
 			m_hasArrived = false;
 			m_isAfterCombat = false;
@@ -1022,6 +958,7 @@ namespace Game {
 		void EnemyController::EnterPursuit() noexcept
 		{
 			m_state = State::Pursuit;
+			m_combatTree.Reset(*this);
 			m_isLooking = false;
 			m_searchPoints.clear();
 			m_mover.ResetProgress();

@@ -1,0 +1,150 @@
+﻿// EnemyControllerのうち、戦闘態勢・追跡の中身（ビヘイビアツリー）。
+// 状態の移り変わり（巡回〜追跡・眠り）はEnemyController.cppのUpdateStateだけが決める。ここは、戦闘態勢・追跡の間に
+// 「どう動くか」を、上から順に条件を見て1つ選ぶ。条件と行動は、警備兵自身のメンバー関数で書く。
+#include "EnemyController.h"
+
+#include "EnemyControllerDetail.h"
+#include "../EnemyVision/EnemyVision.h"
+#include "../../../Engine/Component/Transform/Transform.h"
+
+namespace Game {
+	namespace Component {
+		using namespace EnemyDetail;
+		using Engine::AI::NodeStatus;
+
+		void EnemyController::BuildCombatTree()
+		{
+			auto& tree = m_combatTree;
+			// 戦闘態勢：見えていれば構える・詰める。見失ったら最後に知った所へ走り、着いたらその場で見回す。
+			auto* combat = tree.MakeSequence("戦闘態勢", {
+				tree.MakeCondition("戦闘態勢か", &EnemyController::IsCombatState),
+				tree.MakeSelector("動き", {
+					tree.MakeSequence("見えている", {
+						tree.MakeCondition("見えているか", &EnemyController::IsTargetVisible),
+						tree.MakeAction("構える・詰める", &EnemyController::ActEngage) }),
+					tree.MakeSequence("最後に知った所へ", {
+						tree.MakeCondition("まだ着いていないか", &EnemyController::IsNotArrived),
+						tree.MakeAction("走って向かう", &EnemyController::ActRunToKnownInCombat) }),
+					tree.MakeAction("その場で見回す", &EnemyController::ActLookAroundHere) }) });
+			// 追跡：最後に知った所へ走り、着いたら周りを見て回る。
+			auto* pursuit = tree.MakeSequence("追跡", {
+				tree.MakeCondition("追跡か", &EnemyController::IsPursuitState),
+				tree.MakeSelector("動き", {
+					tree.MakeSequence("最後に知った所へ", {
+						tree.MakeCondition("まだ着いていないか", &EnemyController::IsNotArrived),
+						tree.MakeAction("走って向かう", &EnemyController::ActRunToKnownInPursuit) }),
+					tree.MakeAction("周りを見て回る", &EnemyController::ActSearchAround) }) });
+			tree.SetRoot(tree.MakeSelector("戦闘", { combat, pursuit }));
+		}
+
+		void EnemyController::UpdateCombat(float deltaTime) noexcept
+		{
+			if (!m_hasKnownPosition) {
+				m_knownPosition = m_transform->GetPosition();
+				m_hasKnownPosition = true;
+			}
+			// 見失っている間は、射程の内側で止まっていた事を忘れ、見失ってからの時間を数える。
+			if (!m_vision->CanSeeTarget()) {
+				m_isHolding = false;
+				m_lostTimer += deltaTime;
+			}
+			m_combatTree.Tick(*this, deltaTime);
+		}
+
+		void EnemyController::UpdatePursuit(float deltaTime) noexcept
+		{
+			m_combatTree.Tick(*this, deltaTime);
+		}
+
+		bool EnemyController::IsCombatState() const
+		{
+			return m_state == State::Combat;
+		}
+
+		bool EnemyController::IsPursuitState() const
+		{
+			return m_state == State::Pursuit;
+		}
+
+		bool EnemyController::IsTargetVisible() const
+		{
+			// EnemyVisionは見えている間、最後に見た位置を主人公の今の位置へ更新し続ける。
+			return m_vision->CanSeeTarget();
+		}
+
+		bool EnemyController::IsNotArrived() const
+		{
+			return !m_hasArrived;
+		}
+
+		NodeStatus EnemyController::ActEngage(float deltaTime)
+		{
+			const Engine::Vector3 position = m_transform->GetPosition();
+			const Engine::Vector3 target = m_knownPosition;
+			// 主人公が逃げ続けている間は距離が縮まらないこともあるので、阻まれ判定はしない。
+			m_mover.ResetProgress();
+			// 射程の内側なら、近づかずに止まって構える（企画書「警備兵の捜索と戦闘態勢」：見えている間は止まって撃つ）。
+			// 射程が無い（0）時は、今までどおり、体が触れる手前まで詰めて向き直るだけ。
+			const bool shoots = m_holdDistance > m_chaseStopDistance;
+			// 止まった後は、少し離れられただけでは歩き出さない（射程の境目で、止まる・歩き出すを繰り返さない）。
+			const float stopDistance = shoots ? m_holdDistance * (m_isHolding ? HoldReleaseRatio : 1.0f) : m_chaseStopDistance;
+			if (HorizontalDistance(position, target) <= stopDistance) {
+				m_isHolding = shoots;
+				m_mover.SetMoveTarget(target);
+				const bool isFacing = m_mover.TurnTowards(target - position, deltaTime);
+				m_isAiming = shoots;
+				m_isReadyToFire = shoots && isFacing;
+				return NodeStatus::Running;
+			}
+			m_isHolding = false;
+			m_mover.MoveTowards(target, m_chaseSpeed, m_chaseStopDistance, false, false, true, deltaTime);
+			return NodeStatus::Running;
+		}
+
+		NodeStatus EnemyController::ActRunToKnownInCombat(float deltaTime)
+		{
+			// 見失ったら最後に知った位置まで走り、着いたらその場で見回す。壁に阻まれた場合も同じ。
+			const MoveResult result = m_mover.MoveTowards(
+				m_knownPosition, m_chaseSpeed, LostPositionArriveDistance, false, true, true, deltaTime);
+			if (result != MoveResult::Moving) {
+				m_hasArrived = true;
+				StartLook();
+				return NodeStatus::Success;
+			}
+			return NodeStatus::Running;
+		}
+
+		NodeStatus EnemyController::ActLookAroundHere(float deltaTime)
+		{
+			UpdateLookAround(deltaTime, false);
+			return NodeStatus::Running;
+		}
+
+		NodeStatus EnemyController::ActRunToKnownInPursuit(float deltaTime)
+		{
+			// 最後に知った位置（音を聞いた時は音の地点）まで走る。
+			const MoveResult result = m_mover.MoveTowards(
+				m_knownPosition, m_chaseSpeed, LostPositionArriveDistance, false, true, false, deltaTime);
+			if (result != MoveResult::Moving) {
+				m_hasArrived = true;
+				BeginLookAround();
+				return NodeStatus::Success;
+			}
+			return NodeStatus::Running;
+		}
+
+		NodeStatus EnemyController::ActSearchAround(float deltaTime)
+		{
+			UpdateLookAround(deltaTime, true);
+			return NodeStatus::Running;
+		}
+
+		std::string EnemyController::GetActivityText() const
+		{
+			if (m_state != State::Combat && m_state != State::Pursuit) {
+				return {};
+			}
+			return m_combatTree.GetActivePath().ToString();
+		}
+	} // namespace Component
+} // namespace Game

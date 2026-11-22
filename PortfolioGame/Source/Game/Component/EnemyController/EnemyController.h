@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "../../../Engine/AI/BehaviorTree.h"
+
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
 #include "EnemyMover.h"
@@ -188,6 +190,10 @@ namespace Game {
 			std::uint32_t GetPatrolArrivedCount() const noexcept { return m_patrolArrivedCount; }
 			std::uint32_t GetPatrolBlockedCount() const noexcept { return m_patrolBlockedCount; }
 
+			// 戦闘態勢・追跡の間に、今どの行動をしているか（ビヘイビアツリーの走っている枝の名前。「戦闘 > 戦闘態勢 > …」）。
+			// それ以外の状態では空。インスペクター・ギズモに出す。
+			std::string GetActivityText() const;
+
 			// 今の経路の残り（曲がる角と行き先。行き先に着く・向かい終えると空）。自己検証・ギズモ用。
 			const std::vector<Engine::Vector3>& GetPath() const noexcept { return m_mover.GetPath(); }
 			std::size_t GetPathIndex() const noexcept { return m_mover.GetPathIndex(); }
@@ -215,8 +221,22 @@ namespace Game {
 			void UpdatePatrol(float deltaTime) noexcept;
 			void UpdateSearch(float deltaTime) noexcept;
 			void UpdateDiscovered(float deltaTime) noexcept;
+			// 戦闘態勢・追跡の中身（EnemyControllerCombat.cpp）。状態は変えず、ビヘイビアツリーで「どう動くか」を決める。
 			void UpdateCombat(float deltaTime) noexcept;
 			void UpdatePursuit(float deltaTime) noexcept;
+			void BuildCombatTree();
+			bool IsCombatState() const;
+			bool IsPursuitState() const;
+			bool IsTargetVisible() const;
+			bool IsNotArrived() const;
+			// 見えている：射程の内側なら止まって構え、外なら走って近づく。
+			Engine::AI::NodeStatus ActEngage(float deltaTime);
+			// 最後に知った所へ走る（戦闘態勢は一定の間隔で経路を引き直す）。着いたら見回し・見て回る準備をしてSuccess。
+			Engine::AI::NodeStatus ActRunToKnownInCombat(float deltaTime);
+			Engine::AI::NodeStatus ActRunToKnownInPursuit(float deltaTime);
+			// 着いた所で見回す（戦闘態勢はその場で、追跡は周りの地点を歩いて回る）。
+			Engine::AI::NodeStatus ActLookAroundHere(float deltaTime);
+			Engine::AI::NodeStatus ActSearchAround(float deltaTime);
 			// 着いた所で見回し、visitPointsなら捜索の地点も歩いて回る（地点が尽きたら、その場で見回し続ける）。
 			void UpdateLookAround(float deltaTime, bool visitPoints) noexcept;
 			// 見回しの途中の時刻から、頭を向ける先と、そこへ寄せる秒数を決める（片側→止まる→反対側→止まる→正面）。
@@ -346,6 +366,8 @@ namespace Game {
 
 			// 体を動かす部品（経路・歩き方・向き替え・仲間との間隔）。
 			EnemyMover m_mover;
+			// 戦闘態勢・追跡の中身のビヘイビアツリー（Initで組み立てる）。
+			Engine::AI::Tree<EnemyController> m_combatTree;
 
 			State m_state = State::Patrol;
 			bool m_isHalted = false;
