@@ -9,6 +9,7 @@
 #include "EnemyControllerDetail.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
+#include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -183,9 +184,9 @@ namespace Game {
 				break;
 			case State::Caution:
 				// 歩かず、気づいた位置へ向いて確かめる。
-				if (m_hasKnownPosition) {
-					m_mover.SetMoveTarget(m_knownPosition);
-					m_mover.TurnTowards(m_knownPosition - m_transform->GetPosition(), deltaTime);
+				if (m_memory.HasValue) {
+					m_mover.SetMoveTarget(m_memory.Center);
+					m_mover.TurnTowards(m_memory.Center - m_transform->GetPosition(), deltaTime);
 				}
 				break;
 			case State::Search:
@@ -221,7 +222,7 @@ namespace Game {
 			m_mover.ClearPath();
 			m_sleepTimer = 0.0f;
 			m_sleepCount = 0;
-			m_hasKnownPosition = false;
+			m_memory.Forget();
 			m_hasArrived = false;
 			m_isAfterCombat = false;
 			m_returnToNearest = false;
@@ -441,7 +442,7 @@ namespace Game {
 		{
 			ResetSleep();
 			EnterPatrol(false);
-			m_hasKnownPosition = false;
+			m_memory.Forget();
 			m_reactTimer = 0.0f;
 			m_lostTimer = 0.0f;
 			m_searchRetargets = 0;
@@ -486,8 +487,7 @@ namespace Game {
 				m_state == State::Sleep || m_state == State::Discovered) {
 				return;
 			}
-			m_knownPosition = knownPosition;
-			m_hasKnownPosition = true;
+			Remember(knownPosition, EnemyMemory::Source::Callout);
 			// 伝えられた側からは、さらに伝えない。
 			EnterCombat(false);
 			ApplyVisibilityRates();
@@ -520,8 +520,7 @@ namespace Game {
 			// 撃たれた位置の方を向いて確かめる（警戒）。視認係数が0になれば巡回へ戻る。
 			m_sleepTimer = 0.0f;
 			m_wakeUpTimer = m_wakeUpSeconds;
-			m_knownPosition = m_wakeLookPosition;
-			m_hasKnownPosition = true;
+			Remember(m_wakeLookPosition, EnemyMemory::Source::Shot);
 			EnterCaution(m_returnToNearest);
 			if (m_vision) {
 				m_vision->SetBlinded(false);
@@ -575,9 +574,26 @@ namespace Game {
 			if (!m_vision->CanSeeTarget() || !m_vision->HasLastSeenPosition()) {
 				return false;
 			}
-			m_knownPosition = m_vision->GetLastSeenPosition();
-			m_hasKnownPosition = true;
+			Remember(m_vision->GetLastSeenPosition(), EnemyMemory::Source::Sight);
 			return true;
+		}
+
+		void EnemyController::Remember(const Engine::Vector3& position, EnemyMemory::Source source) noexcept
+		{
+			m_memory.Remember(position, Game::Manager::CalloutManager::Instance().GetNow(), source);
+		}
+
+		bool EnemyController::NoticeSleepingAllyOrNoise(Engine::Vector3& outPosition, EnemyMemory::Source& outSource)
+		{
+			if (NoticeSleepingAlly(outPosition)) {
+				outSource = EnemyMemory::Source::SleepingAlly;
+				return true;
+			}
+			if (HearNoise(outPosition)) {
+				outSource = EnemyMemory::Source::Noise;
+				return true;
+			}
+			return false;
 		}
 
 		void EnemyController::UpdateState() noexcept
@@ -588,6 +604,7 @@ namespace Game {
 			bool isKnown = isSeeing;
 			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前の主人公を優先する。
 			Engine::Vector3 noticedPosition;
+			EnemyMemory::Source noticedSource = EnemyMemory::Source::None;
 			switch (m_state) {
 			case State::Patrol:
 			case State::Caution:
@@ -597,19 +614,22 @@ namespace Game {
 				else if (visibility > m_searchThreshold) {
 					// 見えた位置（見えていないのに上がった時は、視界が覚えている位置）を確かめに行く。
 					if (!isSeeing && m_vision->HasLastSeenPosition()) {
-						m_knownPosition = m_vision->GetLastSeenPosition();
-						m_hasKnownPosition = true;
+						Remember(m_vision->GetLastSeenPosition(), EnemyMemory::Source::Sight);
 					}
-					EnterSearch(m_hasKnownPosition ? m_knownPosition : m_transform->GetPosition(), false);
+					if (m_memory.HasValue) {
+						EnterSearch(m_memory.Center, false, m_memory.Origin);
+					}
+					else {
+						EnterSearch(m_transform->GetPosition(), false, EnemyMemory::Source::Assumed);
+					}
 				}
-				else if (NoticeSleepingAlly(noticedPosition) || HearNoise(noticedPosition)) {
-					EnterSearch(noticedPosition, true);
+				else if (NoticeSleepingAllyOrNoise(noticedPosition, noticedSource)) {
+					EnterSearch(noticedPosition, true, noticedSource);
 				}
 				else if (m_state == State::Patrol) {
 					if (visibility > 0.0f) {
 						if (!isSeeing && m_vision->HasLastSeenPosition()) {
-							m_knownPosition = m_vision->GetLastSeenPosition();
-							m_hasKnownPosition = true;
+							Remember(m_vision->GetLastSeenPosition(), EnemyMemory::Source::Sight);
 						}
 						EnterCaution(false);
 					}
@@ -626,9 +646,9 @@ namespace Game {
 				else if (visibility <= m_searchThreshold) {
 					EnterCaution(true);
 				}
-				else if (NoticeSleepingAlly(noticedPosition) || HearNoise(noticedPosition)) {
+				else if (NoticeSleepingAllyOrNoise(noticedPosition, noticedSource)) {
 					// 捜索の途中で気づいた新しい地点へ行き先を変える。立ち止まり直しはしない。
-					RetargetSearch(noticedPosition);
+					RetargetSearch(noticedPosition, noticedSource);
 				}
 				break;
 			case State::Discovered:
@@ -637,8 +657,7 @@ namespace Game {
 			case State::Combat:
 				// 自分には見えていなくても、戦闘扱いの仲間が見えていれば、その位置を知る。
 				if (!isSeeing && FindAllySighting(noticedPosition)) {
-					m_knownPosition = noticedPosition;
-					m_hasKnownPosition = true;
+					Remember(noticedPosition, EnemyMemory::Source::Callout);
 					isKnown = true;
 				}
 				if (isKnown) {
@@ -646,7 +665,7 @@ namespace Game {
 					m_vision->SetVisibility(EnemyVision::MaxVisibility);
 					m_lostTimer = 0.0f;
 					// 知った位置から離れていれば向かい直す。もう着いているなら、その場で見回して自分の目でも探す。
-					if (isSeeing || HorizontalDistance(m_transform->GetPosition(), m_knownPosition) > LostPositionArriveDistance) {
+					if (isSeeing || HorizontalDistance(m_transform->GetPosition(), m_memory.Center) > LostPositionArriveDistance) {
 						m_hasArrived = false;
 						m_isLooking = false;
 					}
@@ -662,8 +681,7 @@ namespace Game {
 				}
 				else if (FindAllySighting(noticedPosition)) {
 					// 仲間が見つけた。その位置を知って戦闘態勢へ戻る（自分からは伝えない）。
-					m_knownPosition = noticedPosition;
-					m_hasKnownPosition = true;
+					Remember(noticedPosition, EnemyMemory::Source::Callout);
 					EnterCombat(false);
 				}
 				else if (visibility < m_combatEndThreshold) {
@@ -671,14 +689,13 @@ namespace Game {
 				}
 				else if (HearNoise(noticedPosition)) {
 					// 探す位置を音の地点へ変える（視認係数は変えない）。
-					if (Engine::Vector3::DistanceSquared(noticedPosition, m_knownPosition) > RetargetMinDistanceSquared) {
+					if (Engine::Vector3::DistanceSquared(noticedPosition, m_memory.Center) > RetargetMinDistanceSquared) {
 						m_hasArrived = false;
 						m_isLooking = false;
 						m_searchPoints.clear();
 						m_mover.ClearPath();
 					}
-					m_knownPosition = noticedPosition;
-					m_hasKnownPosition = true;
+					Remember(noticedPosition, EnemyMemory::Source::Noise);
 				}
 				break;
 			case State::Sleep:
@@ -759,12 +776,13 @@ namespace Game {
 
 		void EnemyController::UpdateSearch(float deltaTime) noexcept
 		{
-			m_mover.SetMoveTarget(m_knownPosition);
+			const Engine::Vector3 knownPosition = m_memory.Center;
+			m_mover.SetMoveTarget(knownPosition);
 			const Engine::Vector3 position = m_transform->GetPosition();
 			// 物音・眠った仲間に気づいてからしばらくは、立ち止まって行き先の方を向く。
 			if (m_reactTimer > 0.0f) {
 				m_reactTimer -= deltaTime;
-				m_mover.TurnTowards(m_knownPosition - position, deltaTime);
+				m_mover.TurnTowards(knownPosition - position, deltaTime);
 				return;
 			}
 
@@ -774,22 +792,22 @@ namespace Game {
 				m_isLooking = false;
 				m_searchPoints.clear();
 				m_mover.ResetProgress();
-				if (HorizontalDistance(position, m_knownPosition) <= m_chaseStopDistance) {
-					m_mover.TurnTowards(m_knownPosition - position, deltaTime);
+				if (HorizontalDistance(position, knownPosition) <= m_chaseStopDistance) {
+					m_mover.TurnTowards(knownPosition - position, deltaTime);
 					return;
 				}
-				m_mover.MoveTowards(m_knownPosition, m_patrolSpeed, m_chaseStopDistance, true, false, false, deltaTime);
+				m_mover.MoveTowards(knownPosition, m_patrolSpeed, m_chaseStopDistance, true, false, false, deltaTime);
 				return;
 			}
 
 			if (!m_hasArrived) {
 				// 行き先まで歩き、着くか壁に阻まれたら、そこで周りを見回す。
 				const MoveResult result = m_mover.MoveTowards(
-					m_knownPosition, m_patrolSpeed, LostPositionArriveDistance, true, true, false, deltaTime);
+					knownPosition, m_patrolSpeed, LostPositionArriveDistance, true, true, false, deltaTime);
 				if (result != MoveResult::Moving) {
 					m_lastSearchReport.HasValue = true;
 					m_lastSearchReport.Arrived = result == MoveResult::Arrived;
-					m_lastSearchReport.Target = m_knownPosition;
+					m_lastSearchReport.Target = knownPosition;
 					m_lastSearchReport.EndPosition = m_transform->GetPosition();
 					m_lastSearchReport.Retargets = m_searchRetargets;
 					m_hasArrived = true;
@@ -803,9 +821,9 @@ namespace Game {
 		void EnemyController::UpdateDiscovered(float deltaTime) noexcept
 		{
 			// 立ち止まって、見つけた方を向いて反応する。
-			if (m_hasKnownPosition) {
-				m_mover.SetMoveTarget(m_knownPosition);
-				m_mover.TurnTowards(m_knownPosition - m_transform->GetPosition(), deltaTime);
+			if (m_memory.HasValue) {
+				m_mover.SetMoveTarget(m_memory.Center);
+				m_mover.TurnTowards(m_memory.Center - m_transform->GetPosition(), deltaTime);
 			}
 			m_reactTimer += deltaTime;
 			if (m_reactTimer >= m_discoverReactSeconds) {
@@ -879,11 +897,10 @@ namespace Game {
 			m_mover.ClearPath();
 		}
 
-		void EnemyController::EnterSearch(const Engine::Vector3& target, bool react) noexcept
+		void EnemyController::EnterSearch(const Engine::Vector3& target, bool react, EnemyMemory::Source source) noexcept
 		{
 			m_state = State::Search;
-			m_knownPosition = target;
-			m_hasKnownPosition = true;
+			Remember(target, source);
 			m_hasArrived = false;
 			m_returnToNearest = true;
 			m_reactTimer = react ? m_hearingReactSeconds : 0.0f;
@@ -898,10 +915,10 @@ namespace Game {
 			m_vision->RaiseVisibility(m_searchVisibility);
 		}
 
-		void EnemyController::RetargetSearch(const Engine::Vector3& target) noexcept
+		void EnemyController::RetargetSearch(const Engine::Vector3& target, EnemyMemory::Source source) noexcept
 		{
 			// 同じ物音は2フレーム聞こえるので、行き先が実際に変わった時だけ向かい直す。
-			if (Engine::Vector3::DistanceSquared(target, m_knownPosition) > RetargetMinDistanceSquared) {
+			if (Engine::Vector3::DistanceSquared(target, m_memory.Center) > RetargetMinDistanceSquared) {
 				++m_searchRetargets;
 				// 向かい直すので、前の行き先へ着いた時の記録は消す。
 				m_lastSearchReport = SearchReport{};
@@ -910,8 +927,7 @@ namespace Game {
 				m_searchPoints.clear();
 				m_mover.ClearPath();
 			}
-			m_knownPosition = target;
-			m_hasKnownPosition = true;
+			Remember(target, source);
 			m_vision->RaiseVisibility(m_searchVisibility);
 		}
 
@@ -927,8 +943,7 @@ namespace Game {
 			m_mover.ClearPath();
 			// 見えていないのに発見になった時（隠れる瞬間を見られた時）は、視界が覚えている位置を使う。
 			if (m_vision->HasLastSeenPosition()) {
-				m_knownPosition = m_vision->GetLastSeenPosition();
-				m_hasKnownPosition = true;
+				Remember(m_vision->GetLastSeenPosition(), EnemyMemory::Source::Sight);
 			}
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
 		}
@@ -946,14 +961,14 @@ namespace Game {
 			m_mover.ResetProgress();
 			m_mover.ClearPath();
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
-			if (!alertAllies || !m_hasKnownPosition) {
+			if (!alertAllies || !m_memory.HasValue) {
 				return;
 			}
 			// 半径内の仲間へ、知っている位置ごと伝える。眠っている仲間・止められている仲間は、受け取っても変わらない。
 			const Engine::Vector3 position = m_transform->GetPosition();
 			for (EnemyController* ally : m_allies) {
 				if (ally && HorizontalDistance(ally->GetPosition(), position) <= m_alertRadius) {
-					ally->ReceiveAlert(m_knownPosition);
+					ally->ReceiveAlert(m_memory.Center);
 				}
 			}
 		}

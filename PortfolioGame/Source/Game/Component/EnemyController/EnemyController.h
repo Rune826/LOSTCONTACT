@@ -9,6 +9,7 @@
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
+#include "EnemyMemory.h"
 #include "EnemyMover.h"
 
 namespace Engine {
@@ -182,8 +183,10 @@ namespace Game {
 			// 戦闘態勢・追跡の間に、自分の目で主人公が見えているか。仲間が位置を共有するために読む。
 			bool IsSharingSight() const noexcept;
 			// 最後に知った主人公の位置。HasKnownPositionがfalseの間は使わない。
-			bool HasKnownPosition() const noexcept { return m_hasKnownPosition; }
-			const Engine::Vector3& GetKnownPosition() const noexcept { return m_knownPosition; }
+			bool HasKnownPosition() const noexcept { return m_memory.HasValue; }
+			const Engine::Vector3& GetKnownPosition() const noexcept { return m_memory.Center; }
+			// 主人公について知っている事（中心・知った時刻・出どころ）。
+			const EnemyMemory& GetMemory() const noexcept { return m_memory; }
 			// 足元の位置。Transformがなければ原点。
 			Engine::Vector3 GetPosition() const noexcept;
 			// 巡回で地点に着いた回数と、壁に阻まれて次の地点へ移った回数。巡回路がステージと合っているかの検査に使う。
@@ -251,6 +254,10 @@ namespace Game {
 			void ApplyVisibilityRates() noexcept;
 			// 見えていれば、最後に知った位置を主人公の今の位置にする。見えていたらtrue。
 			bool SyncKnownPositionFromSight() noexcept;
+			// 主人公の位置を、今の時刻と出どころ付きで覚える。
+			void Remember(const Engine::Vector3& position, EnemyMemory::Source source) noexcept;
+			// 眠った仲間か物音に気づいたら、調べる位置と出どころを返す（眠った仲間を先に見る）。
+			bool NoticeSleepingAllyOrNoise(Engine::Vector3& outPosition, EnemyMemory::Source& outSource);
 			// 届いている物音があれば、その発生位置を返す。
 			bool HearNoise(Engine::Vector3& outPosition) const;
 			// まだ気づいていない眠った仲間が見えたら、そのそばの調べに行く位置を返す。
@@ -260,9 +267,9 @@ namespace Game {
 			void EnterPatrol(bool fromNearestWaypoint) noexcept;
 			void EnterCaution(bool returnToNearestWaypoint) noexcept;
 			// targetを捜索しに行く。reactなら、歩き出す前に立ち止まって行き先の方を向く（物音・眠った仲間）。
-			void EnterSearch(const Engine::Vector3& target, bool react) noexcept;
+			void EnterSearch(const Engine::Vector3& target, bool react, EnemyMemory::Source source) noexcept;
 			// 捜索の途中で行き先を変える。立ち止まり直しはしない。
-			void RetargetSearch(const Engine::Vector3& target) noexcept;
+			void RetargetSearch(const Engine::Vector3& target, EnemyMemory::Source source) noexcept;
 			void EnterDiscovered() noexcept;
 			// alertAlliesなら、周りの仲間へ伝える（自分の目で見て戦闘態勢になった時）。
 			void EnterCombat(bool alertAllies) noexcept;
@@ -331,9 +338,9 @@ namespace Game {
 			std::vector<EnemyController*> m_allies;
 			std::vector<std::uint32_t> m_noticedSleepCounts;
 
-			// 最後に知った主人公の位置（見えた位置・音の地点・眠った仲間のそば）。警戒で向く先と、捜索・戦闘態勢・追跡の行き先。
-			Engine::Vector3 m_knownPosition = Engine::Vector3::Zero;
-			bool m_hasKnownPosition = false;
+			// 主人公について知っている事。中心は最後に知った位置（見えた位置・音の地点・眠った仲間のそば）で、
+			// 警戒で向く先と、捜索・戦闘態勢・追跡の行き先。
+			EnemyMemory m_memory;
 			bool m_hasArrived = false;			// 行き先（最後に知った位置）に着いたか、阻まれて向かい終えたか。
 			bool m_isAfterCombat = false;		// 一度戦闘になった後、まだ巡回へ戻り切っていないか。
 			bool m_returnToNearest = false;		// 巡回へ戻る時、中断した地点でなく、いちばん近い地点から続けるか。

@@ -39,9 +39,8 @@ namespace Game {
 
 		void EnemyController::UpdateCombat(float deltaTime) noexcept
 		{
-			if (!m_hasKnownPosition) {
-				m_knownPosition = m_transform->GetPosition();
-				m_hasKnownPosition = true;
+			if (!m_memory.HasValue) {
+				Remember(m_transform->GetPosition(), EnemyMemory::Source::Assumed);
 			}
 			// 見失っている間は、射程の内側で止まっていた事を忘れ、見失ってからの時間を数える。
 			if (!m_vision->CanSeeTarget()) {
@@ -80,7 +79,7 @@ namespace Game {
 		NodeStatus EnemyController::ActEngage(float deltaTime)
 		{
 			const Engine::Vector3 position = m_transform->GetPosition();
-			const Engine::Vector3 target = m_knownPosition;
+			const Engine::Vector3 target = m_memory.Center;
 			// 主人公が逃げ続けている間は距離が縮まらないこともあるので、阻まれ判定はしない。
 			m_mover.ResetProgress();
 			// 射程の内側なら、近づかずに止まって構える（企画書「警備兵の捜索と戦闘態勢」：見えている間は止まって撃つ）。
@@ -105,7 +104,7 @@ namespace Game {
 		{
 			// 見失ったら最後に知った位置まで走り、着いたらその場で見回す。壁に阻まれた場合も同じ。
 			const MoveResult result = m_mover.MoveTowards(
-				m_knownPosition, m_chaseSpeed, LostPositionArriveDistance, false, true, true, deltaTime);
+				m_memory.Center, m_chaseSpeed, LostPositionArriveDistance, false, true, true, deltaTime);
 			if (result != MoveResult::Moving) {
 				m_hasArrived = true;
 				StartLook();
@@ -124,7 +123,7 @@ namespace Game {
 		{
 			// 最後に知った位置（音を聞いた時は音の地点）まで走る。
 			const MoveResult result = m_mover.MoveTowards(
-				m_knownPosition, m_chaseSpeed, LostPositionArriveDistance, false, true, false, deltaTime);
+				m_memory.Center, m_chaseSpeed, LostPositionArriveDistance, false, true, false, deltaTime);
 			if (result != MoveResult::Moving) {
 				m_hasArrived = true;
 				BeginLookAround();
