@@ -1,6 +1,6 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`（2026-11-22）、
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`（2026-11-22）、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 
@@ -22,7 +22,7 @@ Manager は 13 本（Engine 9 本 + Game 4 本）、Resource は 6 種。
 | `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
-| `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。まだ誰も叫ばない | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
+| `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。警備兵の発見・居場所の叫びが使う | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -440,7 +440,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 - **役割**: 警備兵の声（内部の知らせ。**実際の音は鳴らさない**）を、届く仲間へ運ぶ「空気」の役（`0f34e18`、2026-11-22）。
   誰にも命令せず、何も決めない。声は叫んだ位置から**水平距離が半径以内**の仲間へ、決めた遅れの後に届く。
-  **まだ誰も叫ばない**（運ぶ仕組みと、計算だけの自己検証「連携：…」だけがある。→ [09](09_ゲーム実装.md)）。
+  **叫ぶのは警備兵**（`EnemyController`。`7362a40`）: 自分の目で見て戦闘態勢になった時の発見の叫び（`Kind::Alert`、1 回）と、戦闘態勢で見えている間に間隔ごとに出す居場所の叫び（`Kind::Spotted`）。届く半径・遅れ・間隔は警備兵の調整値（`alertRadius` / `calloutDelay` / `spottedCalloutInterval`）。行き先の宣言（`Kind::Intent`）はまだ誰も出さない。
+  聞くのも警備兵で、`UpdateState` の始めの `HearCallouts` が `GetArrived()` を読み、自分の番号（`SpeakerId`）の声と、`Reaches` で届いていない声を飛ばす（→ [09](09_ゲーム実装.md)）。声で名乗る番号は、`GameScene::OnBuild` が置いた順に 1 から振る（`SetCalloutId`）。
 - **公開 API**: `BeginFrame(deltaTime)` / `Clear()` / `Emit(callout, delaySeconds)`（`SentTime`・`ArriveTime` はここで決める。半径 0 以下と非有限は無視）/
   `GetArrived()`（このフレームに届いた声。叫んだ順）/ `static Reaches(callout, listenerPosition)`（半径の内側か。高さは見ない）/
   `GetNow()`（今の時刻）/ `GetEmittedCount()`（叫ばれた数。自己検証・調査用）/ `GetPending()`（届く途中の声）
@@ -449,7 +450,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **届いたフレームだけ読める**: `GameScene::Update` の冒頭（`NoiseManager::BeginFrame()` の後）の `BeginFrame(deltaTime)` で時刻を進め、
   前のフレームに届いた声を捨て、届く時刻になった声を叫んだ順のまま「このフレームに届いた声」へ移す。
   届いたかの距離は、叫んだ時の位置と、聞く側のそのフレームの始めの位置で測るので、警備兵の更新の順に左右されない（ヘッダーのコメントより）。
-- **時刻**: このManagerがゲームの時間を数える（`BeginFrame` で進む。`Clear()` では戻さない）。記憶の「いつ知ったか」もこの時刻で持つ。
+- **時刻**: このManagerがゲームの時間を数える（`BeginFrame` で進む。`Clear()` では戻さない）。警備兵の記憶（`EnemyMemory`）の「いつ知ったか」と、そこから広げる推定の半径もこの時刻で測る（`142b6ad`・`8c7085d`）。声は、送った側が見た時刻（`ObservedTime`）を運ぶ。
 - `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` し、届く途中の声と届いた声を持ち越さない。
 
 ## Resource 一覧
