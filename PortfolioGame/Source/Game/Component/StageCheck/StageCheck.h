@@ -73,6 +73,8 @@ namespace Game {
 			void CheckReachability();
 			void CheckSavedScene();
 			void CheckGeometry();
+			// 経路のメッシュから見分けた部屋と出入口を確かめ、マス目の図をファイルへ書く。
+			void CheckRegions();
 			void UpdateStartSafety(float deltaTime);
 			void BeginPatrolLap();
 			void UpdatePatrolLap(float deltaTime);

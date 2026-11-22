@@ -23,6 +23,8 @@
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
+#include "../../../Engine/Navigation/NavMeshBuilder.h"
+#include "../../../Engine/Navigation/NavMeshRegions.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../StageFlow/StageFlow.h"
@@ -1185,6 +1187,7 @@ namespace Game {
 			// 経路探索（企画書「警備兵の捜索と戦闘態勢（初版の値）」：壁や物を回り込んで向かい、行けない所なら次の行動へ移る）。
 			m_cases.push_back({ "経路探索のメッシュが作られ、区画の間の壁の両側がつながり、壁の上は通れない", CaseKind::NavMeshBuilt, nullptr });
 			m_cases.push_back({ "経路：1点からの長さが、引いた経路の長さと合い、打ち切った先と床の外は届かない", CaseKind::NavDistanceField, nullptr });
+			m_cases.push_back({ "経路：壁の扉を出入口と見分けて部屋を2つに分け、柱のそばの隙間は出入口にしない", CaseKind::NavRegions, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
 			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
 			m_cases.push_back({ "壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着く", CaseKind::EnemyPathNoise, [this]() {
@@ -4296,6 +4299,46 @@ namespace Game {
 					Format("組み立て %.2f ms。", stats.Milliseconds) +
 					"壁の南" + (southOk ? "は通れる" : "が通れない") + "・北" + (northOk ? "は通れる" : "が通れない") +
 					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
+				break;
+			}
+			case CaseKind::NavRegions: {
+				// 300×200の床（マス5）。外周は通れない。x 150〜170に南北の壁があり、z 80〜120だけ扉が開いている。
+				// 左の部屋の中には柱（20四方）が1本ある（柱と外周の間は狭いが、柱は短いので出入口にしない）。
+				constexpr int Width = 60;
+				constexpr int Depth = 40;
+				constexpr float Cell = 5.0f;
+				std::vector<unsigned char> walkable(static_cast<std::size_t>(Width * Depth), 1);
+				const auto block = [&](int minX, int maxX, int minZ, int maxZ) {
+					for (int z = minZ; z < maxZ; ++z) {
+						for (int x = minX; x < maxX; ++x) {
+							walkable[static_cast<std::size_t>(z * Width + x)] = 0;
+						}
+					}
+				};
+				block(0, Width, 0, 1);
+				block(0, Width, Depth - 1, Depth);
+				block(0, 1, 0, Depth);
+				block(Width - 1, Width, 0, Depth);
+				block(30, 34, 0, 16);		// 壁（扉の南）
+				block(30, 34, 24, Depth);	// 壁（扉の北）
+				block(10, 14, 10, 14);		// 柱
+				Engine::Navigation::NavMesh mesh;
+				const bool built = Engine::Navigation::NavMeshBuilder::BuildFromGrid(
+					walkable, Width, Depth, Engine::Vector2::Zero, Cell, 0.0f, 30, mesh);
+				Engine::Navigation::NavMeshRegions regions;
+				regions.Build(mesh, Engine::Navigation::NavMeshRegionSettings{});
+				const auto& doorways = regions.GetDoorways();
+				const int leftRoom = regions.FindRoom(Engine::Vector3(60.0f, 0.0f, 150.0f));
+				const int rightRoom = regions.FindRoom(Engine::Vector3(250.0f, 0.0f, 100.0f));
+				const bool oneDoor = doorways.size() == 1;
+				const bool doorPlace = oneDoor && std::abs(doorways[0].Center.z - 100.0f) <= Cell &&
+					doorways[0].Center.x >= 150.0f && doorways[0].Center.x <= 170.0f && doorways[0].Normal.x > 0.5f;
+				const bool doorRooms = oneDoor && leftRoom >= 0 && rightRoom >= 0 && leftRoom != rightRoom &&
+					doorways[0].RoomNegative == leftRoom && doorways[0].RoomPositive == rightRoom;
+				FinishCase(built && regions.GetRooms().size() == 2 && oneDoor && doorPlace && doorRooms,
+					Format("部屋 %.0f・出入口 %.0f（期待 2・1）", static_cast<double>(regions.GetRooms().size()), static_cast<double>(doorways.size())) +
+					(oneDoor ? Format("、出入口の中心 (%.0f, %.0f)・幅 %.0f", doorways[0].Center.x, doorways[0].Center.z, doorways[0].Width) : std::string()) +
+					(doorRooms ? "、左右の部屋をつなぐ" : "、左右の部屋と合わない"));
 				break;
 			}
 			case CaseKind::NavDistanceField: {

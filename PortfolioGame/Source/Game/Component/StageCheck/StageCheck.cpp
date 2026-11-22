@@ -22,6 +22,7 @@
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Utility/DiagnosticRun.h"
 
 namespace Game {
@@ -29,6 +30,8 @@ namespace Game {
 		namespace {
 			constexpr const wchar_t* StageCheckArgument = L"--stagecheck";
 			constexpr const char* ResultFileName = "stagecheck_result.txt";
+			// 見分けた部屋と出入口の図（調べる時に開く）。
+			constexpr const char* RegionsFileName = "stagecheck_regions.txt";
 
 			// 鬼と主人公の体の半径（15）より少し外側を、足元・胴・頭の高さで調べる。
 			constexpr float BodyClearance = 16.0f;
@@ -94,6 +97,7 @@ namespace Game {
 			case Step::Geometry:
 				// 最初のLateUpdateでは、ColliderManagerが全てのColliderの境界を揃え終えている。
 				CheckGeometry();
+				CheckRegions();
 				m_step = Step::StartSafety;
 				m_stepTime = 0.0f;
 				m_maximumVisibility = 0.0f;
@@ -312,6 +316,38 @@ namespace Game {
 					(stillPatrolling ? "" : "、巡回以外の状態になった"));
 			}
 			FinishAll();
+		}
+
+		void StageCheck::CheckRegions()
+		{
+			const Engine::Navigation::NavMeshRegions& regions = Game::Manager::NavigationManager::Instance().GetRegions();
+			const auto& rooms = regions.GetRooms();
+			const auto& doorways = regions.GetDoorways();
+			std::ofstream file(RegionsFileName, std::ios::binary | std::ios::trunc);
+			if (file) {
+				for (std::size_t index = 0; index < doorways.size(); ++index) {
+					const auto& doorway = doorways[index];
+					char line[160];
+					std::snprintf(line, sizeof(line), "出入口 %zu: 中心 (%.0f, %.0f)・幅 %.0f・部屋 %d と %d\n",
+						index, doorway.Center.x, doorway.Center.z, doorway.Width, doorway.RoomNegative, doorway.RoomPositive);
+					file << line;
+				}
+				for (std::size_t index = 0; index < rooms.size(); ++index) {
+					char line[160];
+					std::snprintf(line, sizeof(line), "部屋 %zu（%c）: 広さ %.0f・中心 (%.0f, %.0f)・出入口 %zu・探す地点 %zu\n",
+						index, static_cast<char>('A' + index % 26), rooms[index].Area, rooms[index].Center.x, rooms[index].Center.z,
+						rooms[index].Doorways.size(), rooms[index].SearchPoints.size());
+					file << line;
+				}
+				file << regions.DescribeGrid();
+			}
+			const int goalRoom = regions.FindRoom(m_targets.GoalCenter);
+			const std::size_t goalDoorways = goalRoom >= 0 ? rooms[static_cast<std::size_t>(goalRoom)].Doorways.size() : 0;
+			// 目標地点の部屋（保管庫）へは、1つの出入口からしか入れない作り。
+			Report(rooms.size() >= 2 && goalDoorways == 1, "経路のメッシュから部屋と出入口を見分け、目標地点の部屋（保管庫）の出入口を1つと見分ける",
+				Format("部屋 %.0f・出入口 %.0f（候補の行 %.0f）", static_cast<double>(rooms.size()), static_cast<double>(doorways.size()),
+					static_cast<double>(regions.GetCandidateCount())) +
+				Format("、目標地点の部屋の出入口 %.0f", static_cast<double>(goalDoorways)));
 		}
 
 		void StageCheck::Report(bool passed, const std::string& name, const std::string& detail)
