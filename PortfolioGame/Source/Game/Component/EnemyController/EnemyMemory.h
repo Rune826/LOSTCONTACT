@@ -48,6 +48,15 @@ namespace Game {
 				return HasValue ? (std::max)(now - ObservedTime, 0.0f) : 0.0f;
 			}
 
+			// 「たぶんこの辺り」の半径。最初の半径から、知ってからの時間×想定の速さで広がり、上限で止まる（知らなければ0）。
+			float GetUncertaintyRadius(float now, float initialRadius, float assumedSpeed, float maxRadius) const noexcept
+			{
+				if (!HasValue) {
+					return 0.0f;
+				}
+				return (std::min)(initialRadius + GetAge(now) * assumedSpeed, (std::max)(maxRadius, initialRadius));
+			}
+
 			static const char* GetSourceName(Source source) noexcept
 			{
 				switch (source) {

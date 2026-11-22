@@ -11,6 +11,7 @@
 #include "../../../Engine/Utility/CommonTypes.h"
 #include "EnemyMemory.h"
 #include "EnemyMover.h"
+#include "EnemyTacticsTuning.h"
 
 namespace Engine {
 	namespace Component {
@@ -179,12 +180,18 @@ namespace Game {
 			std::uint32_t GetCalloutId() const noexcept { return m_calloutId; }
 			// 声の届く半径（水平）。自分の目で見て戦闘態勢になった時の発見の叫びと、見ている間の居場所の叫びが、この内側の仲間に届く。
 			void SetAlertRadius(float radius) noexcept;
-			float GetAlertRadius() const noexcept { return m_alertRadius; }
+			float GetAlertRadius() const noexcept { return m_tactics.AlertRadius; }
 			// 声が届くまでの秒数（聞いて、何が起きたか分かるまでの間）と、見ている間に居場所を叫ぶ間隔。
 			void SetCalloutDelay(float seconds) noexcept;
-			float GetCalloutDelay() const noexcept { return m_calloutDelay; }
+			float GetCalloutDelay() const noexcept { return m_tactics.CalloutDelay; }
 			void SetSpottedCalloutInterval(float seconds) noexcept;
-			float GetSpottedCalloutInterval() const noexcept { return m_spottedCalloutInterval; }
+			float GetSpottedCalloutInterval() const noexcept { return m_tactics.SpottedCalloutInterval; }
+			// 推定の広がり：仲間の声で知った位置の最初の半径・知ってから主人公が動いたと見る速さ・広がりの上限。
+			void SetUncertaintyParameters(float calloutRadius, float assumedSpeed, float maxRadius) noexcept;
+			// 「連携」の調整値の束。
+			const EnemyTacticsTuning& GetTacticsTuning() const noexcept { return m_tactics; }
+			// 今の「たぶんこの辺り」の半径（知らなければ0）。ギズモと自己検証で使う。
+			float GetUncertaintyRadius() const noexcept;
 			// 声を経ずに、すぐ戦闘態勢を知らせる（自己検証で条件をそろえる時に使う）。反応なしで戦闘態勢になり、knownPositionへ走る。
 			// 眠っている間・止められている間・自分の発見の反応中は変わらない。知らされた側は叫ばない。
 			void ReceiveAlert(const Engine::Vector3& knownPosition) noexcept;
@@ -329,10 +336,8 @@ namespace Game {
 			float m_searchVisibility = 40.0f;
 			float m_discoverReactSeconds = 0.7f;
 			float m_combatHoldSeconds = 3.0f;
-			// 企画書「警備兵の連携」。声の届く半径・届くまでの秒数・見ている間に居場所を叫ぶ間隔。
-			float m_alertRadius = 600.0f;
-			float m_calloutDelay = 0.4f;
-			float m_spottedCalloutInterval = 0.5f;
+			// 企画書「警備兵の連携」。声・推定の広がりの調整値の束。
+			EnemyTacticsTuning m_tactics;
 			// 次に居場所を叫ぶまでの残り秒数（戦闘態勢の間に数える）と、声で名乗る番号。
 			float m_spottedCalloutTimer = 0.0f;
 			std::uint32_t m_calloutId = 0;

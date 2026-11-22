@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <utility>
 
@@ -63,6 +64,10 @@ namespace Game {
 			// デバッグ表示の目印。
 			constexpr float MarkerRadius = 6.0f;
 			constexpr ImU32 SearchPointColor = IM_COL32(120, 200, 255, 230);
+			// 推定の範囲（たぶんこの辺り）の円と中心の色。出どころが自分の目なら赤、仲間の声なら橙、それ以外（物音など）は黄。
+			constexpr ImU32 MemorySightColor = IM_COL32(255, 90, 90, 220);
+			constexpr ImU32 MemoryCalloutColor = IM_COL32(255, 170, 60, 220);
+			constexpr ImU32 MemoryOtherColor = IM_COL32(240, 230, 90, 200);
 			// 今の行動の文字を出す高さ（足元から。頭上の状態の印より上）と色。
 			constexpr float ActivityTextHeight = 135.0f;
 			constexpr ImU32 ActivityTextColor = IM_COL32(255, 235, 160, 255);
@@ -479,14 +484,14 @@ namespace Game {
 		void EnemyController::SetAlertRadius(float radius) noexcept
 		{
 			if (IsFiniteNonNegative(radius)) {
-				m_alertRadius = radius;
+				m_tactics.AlertRadius = radius;
 			}
 		}
 
 		void EnemyController::SetCalloutDelay(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
-				m_calloutDelay = seconds;
+				m_tactics.CalloutDelay = seconds;
 			}
 		}
 
@@ -494,8 +499,25 @@ namespace Game {
 		{
 			// 0だと毎フレーム叫ぶ。叫びすぎないよう、1フレームより短くはしない。
 			if (std::isfinite(seconds) && seconds > 0.0f) {
-				m_spottedCalloutInterval = seconds;
+				m_tactics.SpottedCalloutInterval = seconds;
 			}
+		}
+
+		void EnemyController::SetUncertaintyParameters(float calloutRadius, float assumedSpeed, float maxRadius) noexcept
+		{
+			if (IsFiniteNonNegative(calloutRadius) && IsFiniteNonNegative(assumedSpeed) && IsFiniteNonNegative(maxRadius)) {
+				m_tactics.CalloutUncertainty = calloutRadius;
+				m_tactics.AssumedTargetSpeed = assumedSpeed;
+				m_tactics.MaxUncertainty = maxRadius;
+			}
+		}
+
+		float EnemyController::GetUncertaintyRadius() const noexcept
+		{
+			// 自分の目・物音・眠った仲間・撃たれた方は、知った時は1点。仲間の声は、最初から少しあいまい。
+			const float initialRadius = m_memory.Origin == EnemyMemory::Source::Callout ? m_tactics.CalloutUncertainty : 0.0f;
+			return m_memory.GetUncertaintyRadius(Game::Manager::CalloutManager::Instance().GetNow(),
+				initialRadius, m_tactics.AssumedTargetSpeed, m_tactics.MaxUncertainty);
 		}
 
 		void EnemyController::ReceiveAlert(const Engine::Vector3& knownPosition) noexcept
@@ -552,7 +574,7 @@ namespace Game {
 			m_spottedCalloutTimer = (std::max)(m_spottedCalloutTimer - deltaTime, 0.0f);
 			if (m_spottedCalloutTimer <= 0.0f && m_vision->CanSeeTarget() && m_memory.HasValue) {
 				EmitCallout(static_cast<std::uint8_t>(Game::Manager::CalloutManager::Kind::Spotted));
-				m_spottedCalloutTimer = m_spottedCalloutInterval;
+				m_spottedCalloutTimer = m_tactics.SpottedCalloutInterval;
 			}
 		}
 
@@ -563,10 +585,10 @@ namespace Game {
 			callout.Type = static_cast<CalloutManager::Kind>(kind);
 			callout.SpeakerId = m_calloutId;
 			callout.SpeakerPosition = m_transform->GetPosition();
-			callout.Radius = m_alertRadius;
+			callout.Radius = m_tactics.AlertRadius;
 			callout.Subject = m_memory.Center;
 			callout.ObservedTime = m_memory.ObservedTime;
-			CalloutManager::Instance().Emit(callout, m_calloutDelay);
+			CalloutManager::Instance().Emit(callout, m_tactics.CalloutDelay);
 		}
 
 		Engine::Vector3 EnemyController::GetPosition() const noexcept
@@ -1021,7 +1043,7 @@ namespace Game {
 			m_mover.ClearPath();
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
 			// 聞いて戦闘態勢になった時は、見えればすぐ居場所を叫ぶ。自分で見つけた時は、発見の叫びの後、間隔をあける。
-			m_spottedCalloutTimer = alertAllies ? m_spottedCalloutInterval : 0.0f;
+			m_spottedCalloutTimer = alertAllies ? m_tactics.SpottedCalloutInterval : 0.0f;
 			if (!alertAllies || !m_memory.HasValue) {
 				return;
 			}
@@ -1184,6 +1206,17 @@ namespace Game {
 					Engine::Editor::Gizmos::Marker(point + lift, SearchPointColor, MarkerRadius);
 				}
 			}
+			// 主人公について知っている所（推定の中心と、たぶんこの辺りの範囲）。巡回中は描かない。
+			if (m_memory.HasValue && m_state != State::Patrol && m_state != State::Sleep) {
+				const ImU32 color = m_memory.Origin == EnemyMemory::Source::Sight ? MemorySightColor
+					: m_memory.Origin == EnemyMemory::Source::Callout ? MemoryCalloutColor
+					: MemoryOtherColor;
+				Engine::Editor::Gizmos::Marker(m_memory.Center + lift, color, MarkerRadius);
+				const float radius = GetUncertaintyRadius();
+				if (radius > 0.0f) {
+					Engine::Editor::Gizmos::CircleXZ(m_memory.Center + lift, radius, color);
+				}
+			}
 		}
 
 		void EnemyController::Reflect(Engine::Editor::PropertyVisitor& visitor)
@@ -1229,9 +1262,22 @@ namespace Game {
 			ReflectFloat(visitor, "searchVisibility", "捜索に入った時に引き上げる視認係数", m_searchVisibility, { 0.0f, 100.0f, "%.0f" }, [this](float value) { SetSearchVisibility(value); });
 			ReflectFloat(visitor, "discoverReactSeconds", "発見で反応する秒数", m_discoverReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetDiscoverReactSeconds(value); });
 			ReflectFloat(visitor, "combatHoldSeconds", "見失っても100のままの秒数", m_combatHoldSeconds, { 0.0f, 30.0f, "%.1f" }, [this](float value) { SetCombatHoldSeconds(value); });
-			ReflectFloat(visitor, "alertRadius", "声の届く半径（発見・居場所の叫び）", m_alertRadius, { 0.0f, 3000.0f, "%.0f" }, [this](float value) { SetAlertRadius(value); });
-			ReflectFloat(visitor, "calloutDelay", "声が仲間に届くまでの秒数", m_calloutDelay, { 0.0f, 3.0f, "%.2f" }, [this](float value) { SetCalloutDelay(value); });
-			ReflectFloat(visitor, "spottedCalloutInterval", "見ている間に居場所を叫ぶ間隔（秒）", m_spottedCalloutInterval, { 0.05f, 5.0f, "%.2f" }, [this](float value) { SetSpottedCalloutInterval(value); });
+			// 連携（声と推定の広がり）。後で難易度の段階として束ごと差し替える。
+			if (visitor.BeginGroup("連携")) {
+				ReflectFloat(visitor, "alertRadius", "声の届く半径（発見・居場所の叫び）", m_tactics.AlertRadius, { 0.0f, 3000.0f, "%.0f" }, [this](float value) { SetAlertRadius(value); });
+				ReflectFloat(visitor, "calloutDelay", "声が仲間に届くまでの秒数", m_tactics.CalloutDelay, { 0.0f, 3.0f, "%.2f" }, [this](float value) { SetCalloutDelay(value); });
+				ReflectFloat(visitor, "spottedCalloutInterval", "見ている間に居場所を叫ぶ間隔（秒）", m_tactics.SpottedCalloutInterval, { 0.05f, 5.0f, "%.2f" }, [this](float value) { SetSpottedCalloutInterval(value); });
+				float calloutUncertainty = m_tactics.CalloutUncertainty;
+				float assumedTargetSpeed = m_tactics.AssumedTargetSpeed;
+				float maxUncertainty = m_tactics.MaxUncertainty;
+				bool uncertaintyChanged = visitor.Float("calloutUncertainty", "声で知った位置の最初のあいまいさ（半径）", calloutUncertainty, { 0.0f, 300.0f, "%.0f" });
+				uncertaintyChanged |= visitor.Float("assumedTargetSpeed", "知ってから主人公が動いたと見る速さ", assumedTargetSpeed, { 0.0f, 400.0f, "%.0f" });
+				uncertaintyChanged |= visitor.Float("maxUncertainty", "あいまいさの上限（半径）", maxUncertainty, { 0.0f, 2000.0f, "%.0f" });
+				if (uncertaintyChanged) {
+					SetUncertaintyParameters(calloutUncertainty, assumedTargetSpeed, maxUncertainty);
+				}
+				visitor.EndGroup();
+			}
 
 			// 状態ごとの緩急。上がる倍率と、見えていない間に1秒で下がる量。
 			visitor.Float("cautionRiseMultiplier", "上がる倍率（巡回・警戒）", m_cautionRiseMultiplier, { 0.0f, 5.0f, "%.2f" });
@@ -1247,6 +1293,13 @@ namespace Game {
 			// 表示するだけの値（保存しない）。戦闘態勢・追跡の間の、今の行動。
 			if (const std::string activity = GetActivityText(); !activity.empty()) {
 				visitor.Text("今の行動", activity);
+			}
+			if (m_memory.HasValue) {
+				char memoryText[96];
+				std::snprintf(memoryText, sizeof(memoryText), "%s・%.1f 秒前・半径 %.0f",
+					EnemyMemory::GetSourceName(m_memory.Origin),
+					m_memory.GetAge(Game::Manager::CalloutManager::Instance().GetNow()), GetUncertaintyRadius());
+				visitor.Text("主人公を知っている所", memoryText);
 			}
 			std::vector<Engine::Vector3> waypoints = m_waypoints;
 			if (visitor.WorldPoints("waypoints", "巡回路", waypoints)) {

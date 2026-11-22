@@ -392,6 +392,9 @@
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyController.h">
       <Filter>Game</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemyController\EnemyTacticsTuning.h">
+      <Filter>Game</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyMemory.h">
       <Filter>Game</Filter>
     </ClInclude>
