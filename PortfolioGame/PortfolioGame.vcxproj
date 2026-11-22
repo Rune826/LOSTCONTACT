@@ -269,6 +269,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Engine\GameObject\GameObject.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyAwarenessHud\EnemyAwarenessHud.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyController.cpp" />
+    <ClCompile Include="Source\Game\Component\EnemyController\EnemyMover.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyGun\EnemyGun.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyVision\EnemyVision.cpp" />
     <ClCompile Include="Source\Game\Utility\ScreenProjection.cpp" />
@@ -386,6 +387,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\GameObject\GameObject.h" />
     <ClInclude Include="Source\Game\Component\EnemyAwarenessHud\EnemyAwarenessHud.h" />
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyController.h" />
+    <ClInclude Include="Source\Game\Component\EnemyController\EnemyMover.h" />
     <ClInclude Include="Source\Game\Component\EnemyGun\EnemyGun.h" />
     <ClInclude Include="Source\Game\Component\EnemyVision\EnemyVision.h" />
     <ClInclude Include="Source\Game\Utility\ScreenProjection.h" />
