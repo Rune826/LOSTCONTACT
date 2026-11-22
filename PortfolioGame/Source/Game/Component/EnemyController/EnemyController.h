@@ -11,6 +11,7 @@
 #include "../../../Engine/Utility/CommonTypes.h"
 #include "EnemyMemory.h"
 #include "EnemyMover.h"
+#include "EnemyTactics.h"
 #include "EnemyTacticsTuning.h"
 
 namespace Engine {
@@ -192,6 +193,16 @@ namespace Game {
 			const EnemyTacticsTuning& GetTacticsTuning() const noexcept { return m_tactics; }
 			// 今の「たぶんこの辺り」の半径（知らなければ0）。ギズモと自己検証で使う。
 			float GetUncertaintyRadius() const noexcept;
+			// 出口を押さえる・回り込むを使うか（自己検証で、使わない時と比べる）。
+			void SetTacticsEnabled(bool useHoldExit, bool useFlank) noexcept;
+			// 戦闘態勢で見えていない間の役と行き先（宣言している物）。宣言していなければHasTacticIntentがfalse。
+			bool HasTacticIntent() const noexcept { return m_intent.HasValue; }
+			EnemyTactics::Role GetTacticRole() const noexcept { return m_intent.IntentRole; }
+			const Engine::Vector3& GetTacticDestination() const noexcept { return m_intent.Destination; }
+			// 出口に着いて、部屋の方を向いて構えて待っているか。
+			bool IsTacticHolding() const noexcept;
+			// 役の名前と、決めてからの秒数（戦闘態勢で宣言している間だけ。インスペクター用）。
+			std::string GetTacticText() const;
 			// 声を経ずに、すぐ戦闘態勢を知らせる（自己検証で条件をそろえる時に使う）。反応なしで戦闘態勢になり、knownPositionへ走る。
 			// 眠っている間・止められている間・自分の発見の反応中は変わらない。知らされた側は叫ばない。
 			void ReceiveAlert(const Engine::Vector3& knownPosition) noexcept;
@@ -253,6 +264,22 @@ namespace Game {
 			// 着いた所で見回す（戦闘態勢はその場で、追跡は周りの地点を歩いて回る）。
 			Engine::AI::NodeStatus ActLookAroundHere(float deltaTime);
 			Engine::AI::NodeStatus ActSearchAround(float deltaTime);
+			// 立ち位置（EnemyControllerTactics.cpp）。見えていない間に役と行き先を決め直し、宣言する。
+			void UpdateTactics(float deltaTime) noexcept;
+			void DecideTactics(float now, bool isForced) noexcept;
+			void AdoptDecision(const EnemyTactics::Decision& decision, float now) noexcept;
+			void EmitIntent() noexcept;
+			void StoreAllyIntent(const EnemyTactics::AllyIntent& intent) noexcept;
+			// 先に決めた仲間が、同じ出口・同じ向きを受け持っていて、自分が譲るべきか。
+			bool IsYieldingIntent() const noexcept;
+			void ClearTactics() noexcept;
+			bool IsHoldingExitRole() const;
+			bool IsFlankingRole() const;
+			// 出口へ走り、着いたら部屋の方を向いて構えて待つ。行けなければ役をやめてFailure。
+			Engine::AI::NodeStatus ActHoldExit(float deltaTime);
+			// 回り込む点へ走り、着いたら役を「追う」に替えてFailure（次の枝で推定の中心へ入る）。
+			Engine::AI::NodeStatus ActFlank(float deltaTime);
+			void DrawTacticsGizmos() const;
 			// 着いた所で見回し、visitPointsなら捜索の地点も歩いて回る（地点が尽きたら、その場で見回し続ける）。
 			void UpdateLookAround(float deltaTime, bool visitPoints) noexcept;
 			// 見回しの途中の時刻から、頭を向ける先と、そこへ寄せる秒数を決める（片側→止まる→反対側→止まる→正面）。
@@ -341,6 +368,19 @@ namespace Game {
 			// 次に居場所を叫ぶまでの残り秒数（戦闘態勢の間に数える）と、声で名乗る番号。
 			float m_spottedCalloutTimer = 0.0f;
 			std::uint32_t m_calloutId = 0;
+			// 立ち位置。聞いた仲間の宣言（番号ごとに最新の1つと、聞いた時刻）、今の自分の宣言と決めた中身、
+			// 次に決め直すまでと次に念押しするまでの秒数、行き先に着いたか、決めた時の推定の中心。
+			struct HeardIntent {
+				EnemyTactics::AllyIntent Intent;
+				float HeardTime = 0.0f;
+			};
+			std::vector<HeardIntent> m_heardIntents;
+			EnemyTactics::CurrentIntent m_intent;
+			EnemyTactics::Decision m_decision;
+			float m_decideTimer = 0.0f;
+			float m_intentRepeatTimer = 0.0f;
+			bool m_tacticArrived = false;
+			Engine::Vector3 m_decisionCenter = Engine::Vector3::Zero;
 			// 状態ごとの緩急（企画書「視認係数の上がり方と下がり方（初版の値）」）。上がる倍率と、見えていない間に1秒で下がる量。
 			float m_cautionRiseMultiplier = 1.0f;
 			float m_searchRiseMultiplier = 1.0f;

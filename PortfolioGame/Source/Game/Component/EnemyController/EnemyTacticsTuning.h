@@ -14,6 +14,24 @@ namespace Game {
 			float CalloutUncertainty = 40.0f;
 			float AssumedTargetSpeed = 90.0f;
 			float MaxUncertainty = 300.0f;
+			// 立ち位置（見えていない間の役と行き先）。出口を押さえる・回り込むを使うか（難易度の段階と、検証で使わない時と比べるため）。
+			bool UseHoldExit = true;
+			bool UseFlank = true;
+			// 決め直す間隔（警備兵ごとに始まりをずらす）・一度決めたら続ける秒数・推定がこれより大きく動いたらすぐ決め直す距離・
+			// 自分の目で見てからこの秒数の間は、まっすぐ追う。
+			float DecideInterval = 0.5f;
+			float CommitSeconds = 1.5f;
+			float RedecideJumpDistance = 150.0f;
+			float FreshSightSeconds = 1.0f;
+			// 行き先の宣言を念押しする間隔と、聞いた宣言を忘れる秒数（眠った仲間の受け持ちは自然に誰かが引き継ぐ）。
+			float IntentRepeatSeconds = 1.5f;
+			float IntentForgetSeconds = 2.5f;
+			// 出口へ主人公より何秒先に着ければ押さえに行くか。回り込む時に仲間の入る向きと違えるべき最小の角度（度）・
+			// 回り込むのをやめる推定の古さ・開けた所で回り込む点の、推定の中心からの距離。
+			float ExitMarginSeconds = 0.5f;
+			float FlankMinAngleDegrees = 90.0f;
+			float FlankMaxAge = 6.0f;
+			float FlankRadius = 150.0f;
 		};
 	} // namespace Component
 } // namespace Game

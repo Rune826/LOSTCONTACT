@@ -271,6 +271,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Component\EnemyAwarenessHud\EnemyAwarenessHud.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyController.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyControllerCombat.cpp" />
+    <ClCompile Include="Source\Game\Component\EnemyController\EnemyControllerTactics.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyMover.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyTactics.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyGun\EnemyGun.cpp" />

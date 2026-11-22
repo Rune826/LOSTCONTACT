@@ -258,7 +258,8 @@ namespace Game {
 
 		bool EnemyController::IsRunningPace() const noexcept
 		{
-			return m_state == State::Combat || (m_state == State::Pursuit && !m_hasArrived);
+			// 出口に着いて構えて待っている間は走りではない。
+			return (m_state == State::Combat && !IsTacticHolding()) || (m_state == State::Pursuit && !m_hasArrived);
 		}
 
 		void EnemyController::SetHalted(bool halted) noexcept
@@ -450,6 +451,8 @@ namespace Game {
 			ResetSleep();
 			EnterPatrol(false);
 			m_memory.Forget();
+			ClearTactics();
+			m_heardIntents.clear();
 			m_reactTimer = 0.0f;
 			m_lostTimer = 0.0f;
 			m_searchRetargets = 0;
@@ -512,6 +515,12 @@ namespace Game {
 			}
 		}
 
+		void EnemyController::SetTacticsEnabled(bool useHoldExit, bool useFlank) noexcept
+		{
+			m_tactics.UseHoldExit = useHoldExit;
+			m_tactics.UseFlank = useFlank;
+		}
+
 		float EnemyController::GetUncertaintyRadius() const noexcept
 		{
 			// 自分の目・物音・眠った仲間・撃たれた方は、知った時は1点。仲間の声は、最初から少しあいまい。
@@ -540,6 +549,12 @@ namespace Game {
 			bool heardNewer = false;
 			for (const CalloutManager::Callout& callout : CalloutManager::Instance().GetArrived()) {
 				if (callout.SpeakerId == m_calloutId || !CalloutManager::Reaches(callout, position)) {
+					continue;
+				}
+				if (callout.Type == CalloutManager::Kind::Intent) {
+					// 行き先の宣言は覚えておくだけ（自分の役を決める時に、仲間の受け持ちとして使う）。
+					StoreAllyIntent({ callout.SpeakerId, static_cast<EnemyTactics::Role>(callout.Role),
+						callout.Destination, callout.EntryDirection, callout.DecidedTime });
 					continue;
 				}
 				if (callout.Type != CalloutManager::Kind::Alert && callout.Type != CalloutManager::Kind::Spotted) {
@@ -1033,6 +1048,7 @@ namespace Game {
 		{
 			m_state = State::Combat;
 			m_combatTree.Reset(*this);
+			ClearTactics();
 			m_lostTimer = 0.0f;
 			m_hasArrived = false;
 			m_isAfterCombat = false;
@@ -1055,6 +1071,7 @@ namespace Game {
 		{
 			m_state = State::Pursuit;
 			m_combatTree.Reset(*this);
+			ClearTactics();
 			m_isLooking = false;
 			m_searchPoints.clear();
 			m_mover.ResetProgress();
@@ -1194,6 +1211,7 @@ namespace Game {
 				return;
 			}
 			m_mover.DrawGizmos();
+			DrawTacticsGizmos();
 			const Engine::Vector3 lift(0.0f, 2.0f, 0.0f);
 			// 戦闘態勢・追跡の間は、今の行動（ビヘイビアツリーの走っている枝）を頭の上に出す。
 			const std::string activity = GetActivityText();
@@ -1276,6 +1294,26 @@ namespace Game {
 				if (uncertaintyChanged) {
 					SetUncertaintyParameters(calloutUncertainty, assumedTargetSpeed, maxUncertainty);
 				}
+				// 立ち位置（見えていない間の役）。
+				visitor.Bool("useHoldExit", "出口を押さえる", m_tactics.UseHoldExit);
+				visitor.Bool("useFlank", "回り込む", m_tactics.UseFlank);
+				const auto positive = [](float& target) {
+					return [&target](float value) {
+						if (std::isfinite(value) && value >= 0.0f) {
+							target = value;
+						}
+					};
+				};
+				ReflectFloat(visitor, "tacticDecideInterval", "役を決め直す間隔（秒）", m_tactics.DecideInterval, { 0.05f, 5.0f, "%.2f" }, positive(m_tactics.DecideInterval));
+				ReflectFloat(visitor, "tacticCommitSeconds", "一度決めた役を続ける秒数", m_tactics.CommitSeconds, { 0.0f, 10.0f, "%.2f" }, positive(m_tactics.CommitSeconds));
+				ReflectFloat(visitor, "tacticJumpDistance", "推定がこれだけ動いたらすぐ決め直す距離", m_tactics.RedecideJumpDistance, { 0.0f, 1000.0f, "%.0f" }, positive(m_tactics.RedecideJumpDistance));
+				ReflectFloat(visitor, "freshSightSeconds", "見失ってからまっすぐ追う秒数", m_tactics.FreshSightSeconds, { 0.0f, 10.0f, "%.2f" }, positive(m_tactics.FreshSightSeconds));
+				ReflectFloat(visitor, "intentRepeatSeconds", "行き先の宣言を念押しする間隔（秒）", m_tactics.IntentRepeatSeconds, { 0.1f, 10.0f, "%.2f" }, positive(m_tactics.IntentRepeatSeconds));
+				ReflectFloat(visitor, "intentForgetSeconds", "聞いた宣言を忘れる秒数", m_tactics.IntentForgetSeconds, { 0.1f, 20.0f, "%.2f" }, positive(m_tactics.IntentForgetSeconds));
+				ReflectFloat(visitor, "exitMarginSeconds", "出口へ主人公より先に着くべき秒数", m_tactics.ExitMarginSeconds, { 0.0f, 10.0f, "%.2f" }, positive(m_tactics.ExitMarginSeconds));
+				ReflectFloat(visitor, "flankMinAngle", "回り込む時、仲間と違えるべき入る向きの角度（度）", m_tactics.FlankMinAngleDegrees, { 0.0f, 180.0f, "%.0f" }, positive(m_tactics.FlankMinAngleDegrees));
+				ReflectFloat(visitor, "flankMaxAge", "回り込むのをやめる推定の古さ（秒）", m_tactics.FlankMaxAge, { 0.0f, 30.0f, "%.1f" }, positive(m_tactics.FlankMaxAge));
+				ReflectFloat(visitor, "flankRadius", "開けた所で回り込む点の、推定の中心からの距離", m_tactics.FlankRadius, { 0.0f, 600.0f, "%.0f" }, positive(m_tactics.FlankRadius));
 				visitor.EndGroup();
 			}
 
@@ -1293,6 +1331,9 @@ namespace Game {
 			// 表示するだけの値（保存しない）。戦闘態勢・追跡の間の、今の行動。
 			if (const std::string activity = GetActivityText(); !activity.empty()) {
 				visitor.Text("今の行動", activity);
+			}
+			if (const std::string tactic = GetTacticText(); !tactic.empty()) {
+				visitor.Text("立ち位置の役", tactic);
 			}
 			if (m_memory.HasValue) {
 				char memoryText[96];

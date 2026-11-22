@@ -22,6 +22,13 @@ namespace Game {
 					tree.MakeSequence("見えている", {
 						tree.MakeCondition("見えているか", &EnemyController::IsTargetVisible),
 						tree.MakeAction("構える・詰める", &EnemyController::ActEngage) }),
+					// 見えていない間は、決めた役（EnemyControllerTactics.cpp）に従う。役が「追う」なら最後に知った所へ。
+					tree.MakeSequence("出口を押さえる", {
+						tree.MakeCondition("出口の役か", &EnemyController::IsHoldingExitRole),
+						tree.MakeAction("出口へ走って構える", &EnemyController::ActHoldExit) }),
+					tree.MakeSequence("回り込む", {
+						tree.MakeCondition("回り込む役か", &EnemyController::IsFlankingRole),
+						tree.MakeAction("回り込む所へ走る", &EnemyController::ActFlank) }),
 					tree.MakeSequence("最後に知った所へ", {
 						tree.MakeCondition("まだ着いていないか", &EnemyController::IsNotArrived),
 						tree.MakeAction("走って向かう", &EnemyController::ActRunToKnownInCombat) }),
@@ -47,6 +54,8 @@ namespace Game {
 				m_isHolding = false;
 				m_lostTimer += deltaTime;
 			}
+			// 見えていない間の役と行き先を決め直す（見えている間は「追う」と宣言する）。
+			UpdateTactics(deltaTime);
 			m_combatTree.Tick(*this, deltaTime);
 		}
 

@@ -66,6 +66,9 @@
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyControllerCombat.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemyController\EnemyControllerTactics.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyMover.cpp">
       <Filter>Game</Filter>
     </ClCompile>
