@@ -804,6 +804,14 @@ namespace Game {
 		if (!(deltaTime > 0.0f)) {
 			deltaTime = 1.0f / 60.0f;
 		}
+#ifdef _DEBUG
+		// --fixedstep（Debugの診断用）：かかった時間に関係なく、毎コマ1/60秒ずつ進める。乱数を使わない作りなので、
+		// 同じ版を2回走らせると、自己検証・ステージの検査の結果が完全に同じになる（挙動を変えない作り直しの前後を比べる時に使う）。
+		static const bool s_isFixedStep = HasCommandLineOption(L"--fixedstep");
+		if (s_isFixedStep) {
+			deltaTime = 1.0f / 60.0f;
+		}
+#endif
 		if (!m_isInitialized) {
 			fpsrate.EndFrame();
 			return;
