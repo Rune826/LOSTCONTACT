@@ -192,8 +192,10 @@ namespace Game {
 				m_decision = decision;
 				return;
 			}
-			// 一度決めたら続ける。ただし推定が大きく動いた・先に決めた仲間に譲る時は、すぐ替える。
-			const bool isCommitted = m_intent.HasValue && now - m_intent.DecidedTime < m_tactics.CommitSeconds;
+			// 一度決めた役（出口・回り込み）は続ける。ただし推定が大きく動いた・先に決めた仲間に譲る時は、すぐ替える。
+			// 「追う」はいつもの動きなので縛らない（仲間の宣言を聞いたら、すぐ回り込みへ替えてよい）。
+			const bool isCommitted = m_intent.HasValue && m_intent.IntentRole != EnemyTactics::Role::Chase &&
+				now - m_intent.DecidedTime < m_tactics.CommitSeconds;
 			if (isCommitted && !isForced && !IsYieldingIntent()) {
 				return;
 			}
