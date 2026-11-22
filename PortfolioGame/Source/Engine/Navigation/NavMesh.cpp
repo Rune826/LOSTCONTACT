@@ -319,13 +319,24 @@ namespace Engine {
 			return !outPoints.empty();
 		}
 
-		bool NavMesh::ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField) const
+		bool NavMesh::ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField,
+			const std::vector<float>* costScale) const
 		{
 			constexpr float Infinite = (std::numeric_limits<float>::max)();
 			outField.IsValid = false;
 			outField.StartPolygon = -1;
 			outField.Cost.assign(m_polygons.size(), Infinite);
 			outField.Entry.assign(m_polygons.size(), Vector2::Zero);
+			outField.Scale.clear();
+			if (costScale && costScale->size() == m_polygons.size()) {
+				outField.Scale = *costScale;
+				for (float& scale : outField.Scale) {
+					scale = std::isfinite(scale) ? (std::max)(scale, 1.0f) : 1.0f;
+				}
+			}
+			const auto scaleOf = [&outField](std::size_t polygon) {
+				return outField.Scale.empty() ? 1.0f : outField.Scale[polygon];
+			};
 			Vector3 start;
 			if (!std::isfinite(maxDistance) && maxDistance != Infinite) {
 				maxDistance = Infinite;
@@ -359,7 +370,8 @@ namespace Engine {
 				for (std::uint32_t index = 0; index < polygon.PortalCount; ++index) {
 					const Portal& portal = m_portals[polygon.FirstPortal + index];
 					const Vector2 entryPoint = ClosestPointOnSegment(portal.Start, portal.End, position);
-					const float cost = entry.first + Vector2::Distance(position, entryPoint);
+					// 入った点から出入口までは、今の長方形の中を進む。
+					const float cost = entry.first + Vector2::Distance(position, entryPoint) * scaleOf(current);
 					if (cost < outField.Cost[portal.Neighbor] && cost <= maxDistance) {
 						outField.Cost[portal.Neighbor] = cost;
 						outField.Entry[portal.Neighbor] = entryPoint;
@@ -385,14 +397,17 @@ namespace Engine {
 				return Infinite;
 			}
 			const Vector2 point2(snapped.x, snapped.z);
+			const auto scaleOf = [&field](std::size_t index) {
+				return field.Scale.empty() ? 1.0f : field.Scale[index];
+			};
+			const std::size_t index = static_cast<std::size_t>(polygon);
 			// 長方形は凸なので、入った点（始点の長方形なら始点）からはまっすぐ行ける。
 			if (polygon == field.StartPolygon) {
-				return Vector2::Distance(field.Start, point2);
+				return Vector2::Distance(field.Start, point2) * scaleOf(index);
 			}
-			const std::size_t index = static_cast<std::size_t>(polygon);
 			float best = field.Cost[index] == Infinite
 				? Infinite
-				: field.Cost[index] + Vector2::Distance(field.Entry[index], point2);
+				: field.Cost[index] + Vector2::Distance(field.Entry[index], point2) * scaleOf(index);
 			// 隣の長方形の入った点から、出入口を通ってpointへ（隣も凸なので、入った点から出入口まではまっすぐ行ける）。
 			// 出入口は軸に沿っているので、入った点→pointの線が出入口の線を横切る所を、出入口の両端の内側へ収めて通る。
 			const Polygon& target = m_polygons[index];
@@ -418,7 +433,8 @@ namespace Engine {
 					crossing = point2;
 				}
 				crossing = ClosestPointOnSegment(portal.Start, portal.End, crossing);
-				const float cost = neighborCost + Vector2::Distance(from, crossing) + Vector2::Distance(crossing, point2);
+				const float cost = neighborCost + Vector2::Distance(from, crossing) * scaleOf(portal.Neighbor) +
+					Vector2::Distance(crossing, point2) * scaleOf(index);
 				best = (std::min)(best, cost);
 			}
 			return best;

@@ -158,13 +158,42 @@ namespace Game {
 							}
 							return true;
 						};
+						// 仲間の道筋の帯に掛かる長方形を高くつけて、自分からの長さを測り直す。
+						const auto& polygons = mesh->GetPolygons();
+						std::vector<float> scale(polygons.size(), 1.0f);
+						for (const Engine::Vector3& taken : takenDirections) {
+							const Engine::Vector3 routeNear = input.TargetCenter - taken * settings.AllyRouteNear;
+							const Engine::Vector3 routeFar = input.TargetCenter - taken * settings.AllyRouteFar;
+							const Engine::Vector2 a(routeNear.x, routeNear.z);
+							const Engine::Vector2 b(routeFar.x, routeFar.z);
+							for (std::size_t index = 0; index < polygons.size(); ++index) {
+								Engine::Vector2 minimum;
+								Engine::Vector2 maximum;
+								mesh->GetPolygonRect(polygons[index], minimum, maximum);
+								// 帯の線分の上の点を細かく取り、長方形までの距離が幅以内なら掛かるとみなす。
+								constexpr int Samples = 16;
+								for (int sample = 0; sample <= Samples; ++sample) {
+									const Engine::Vector2 point = a + (b - a) * (static_cast<float>(sample) / static_cast<float>(Samples));
+									const float dx = (std::max)((std::max)(minimum.x - point.x, 0.0f), point.x - maximum.x);
+									const float dz = (std::max)((std::max)(minimum.y - point.y, 0.0f), point.y - maximum.y);
+									if (dx * dx + dz * dz <= settings.AllyRouteWidth * settings.AllyRouteWidth) {
+										scale[index] = (std::max)(scale[index], settings.AllyRouteScale);
+										break;
+									}
+								}
+							}
+						}
+						Engine::Navigation::NavMesh::DistanceField routeField;
+						if (!mesh->ComputeDistanceField(input.SelfPosition, settings.SearchMaxDistance, routeField, &scale)) {
+							routeField = selfField;
+						}
 						float bestCost = Infinite;
 						Decision best;
 						const auto consider = [&](const Engine::Vector3& point, const Engine::Vector3& entryDirection, int doorwayIndex) {
 							if (entryDirection.LengthSquared() <= DirectionEpsilon || !isFree(entryDirection)) {
 								return;
 							}
-							const float cost = mesh->GetFieldDistance(selfField, point);
+							const float cost = mesh->GetFieldDistance(routeField, point);
 							if (cost == Infinite) {
 								return;
 							}

@@ -41,6 +41,7 @@ namespace Engine {
 				Vector2 Start = Vector2::Zero;		// 始点（寄せた後。X・Z）
 				std::vector<float> Cost;			// その長方形へ入った点までの長さ。届かない・打ち切った所は無限
 				std::vector<Vector2> Entry;			// その長方形へ入った点（X・Z）
+				std::vector<float> Scale;			// 長方形ごとの長さの倍率（空ならすべて1）
 			};
 
 			NavMesh() = default;
@@ -71,7 +72,9 @@ namespace Engine {
 			// fromから、maxDistance以内の長方形すべてへの長さを、長方形の上のダイクストラで求める（A*と同じ測り方：
 			// 出入口の上で、手前の点にいちばん近い所から入る）。何人もの警備兵の行き先の候補を比べる時に、経路を1本ずつ引かずに済む。
 			// fromが通れない所なら寄せる。寄せられなければfalse（outFieldは無効）。
-			bool ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField) const;
+			// costScaleを渡すと、長方形の中を進む長さにその倍率（1以上。並びはGetPolygonsと同じ）を掛ける（仲間の通る道を避ける時に使う）。
+			bool ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField,
+				const std::vector<float>* costScale = nullptr) const;
 			// fieldの始点からpoint（通れなければ寄せる）までの長さ。届かない・打ち切った所・寄せられない時は無限。
 			// pointの長方形へは、隣の長方形それぞれの入った点からpointへの線が出入口を横切る所を通ったとして、いちばん短い物を採る
 			// （入る点を行き先に合わせて選び直すので、広い部屋の奥の点でも長く出過ぎない）。

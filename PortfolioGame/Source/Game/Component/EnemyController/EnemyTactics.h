@@ -54,6 +54,12 @@ namespace Game {
 				float FlankRadius = 150.0f;				// 開けた所で回り込む点を、推定の中心からこれだけ離す（推定の半径の方が大きければそちら）
 				float ClaimRadius = 80.0f;				// 仲間の宣言した行き先とこれより近い所は、仲間の受け持ちとみなす
 				float SearchMaxDistance = 4000.0f;		// 距離を求める打ち切り
+				// 回り込む点を比べる時、先に決めた仲間が推定の中心へ入ってくる道筋（中心から仲間の側へ、Near〜Farの区間の
+				// 幅Widthの帯）に掛かる長方形の長さに掛ける倍率。同じ通路を通って、最後だけ違う向きから入る点を選ばないため。
+				float AllyRouteScale = 3.0f;
+				float AllyRouteNear = 75.0f;
+				float AllyRouteFar = 400.0f;
+				float AllyRouteWidth = 60.0f;
 			};
 
 			struct Input {
