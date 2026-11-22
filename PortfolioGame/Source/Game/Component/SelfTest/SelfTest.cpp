@@ -409,6 +409,7 @@ namespace Game {
 			constexpr float FlankWallWest = 375.0f;
 			constexpr float FlankWallEast = 525.0f;
 			constexpr float FlankTimeout = 10.0f;
+			constexpr float FlankRepeatTolerance = 5.0f;
 			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西に警備兵、部屋の中に主人公。
 			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);
 			const Engine::Vector3 ExitPlayerPosition(560.0f, 0.0f, 520.0f);
@@ -1202,7 +1203,7 @@ namespace Game {
 				m_exitHoldStart = -1.0f;
 				m_exitMinFacing = 1.0f;
 			} });
-			m_cases.push_back({ "連携：壁の向こうの主人公を知った2体は、壁の両端に分かれて回り込む（連携を切ると同じ側から回る）", CaseKind::TacticsFlank, [this]() {
+			m_cases.push_back({ "連携：壁の向こうの主人公を知った2体は、壁の両端に分かれて回り込み、何度でも同じ道を選ぶ（連携を切ると同じ側から回る）", CaseKind::TacticsFlank, [this]() {
 				PlaceFlankers(true);
 			} });
 			m_cases.push_back({ "見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に戻る（7秒・10秒・10秒・2秒）", CaseKind::EnemyCoolDown, [this]() {
@@ -4423,9 +4424,23 @@ namespace Game {
 				if (m_phase == 0) {
 					m_flankSplit = split;
 					m_note = "連携あり：" + result + (split ? "、両端に分かれた" : "、分かれなかった");
+					m_flankFirstX[0] = m_flankCrossX[0];
+					m_flankFirstX[1] = m_flankCrossX[1];
+					// 同じ置き方から、もう一度連携ありで。
+					PlaceFlankers(true);
+					m_phase = 1;
+					break;
+				}
+				if (m_phase == 1) {
+					// 2回目も、同じ端の、ほぼ同じ所を越える（決め方に乱数や並びの揺れが無い）。
+					const bool repeated = bothCrossed &&
+						std::abs(m_flankCrossX[0] - m_flankFirstX[0]) <= FlankRepeatTolerance &&
+						std::abs(m_flankCrossX[1] - m_flankFirstX[1]) <= FlankRepeatTolerance;
+					m_flankSplit = m_flankSplit && repeated;
+					m_note += repeated ? "。2回目も同じ所を越えた" : "。2回目は " + result;
 					// 連携を切って、同じ置き方からもう一度。
 					PlaceFlankers(false);
-					m_phase = 1;
+					m_phase = 2;
 					break;
 				}
 				for (const EnemyRefs& each : m_targets.Enemies) {

@@ -326,6 +326,7 @@ namespace Game {
 			bool m_flankCrossed[2] = {};
 			float m_flankPreviousZ[2] = {};
 			bool m_flankSplit = false;
+			float m_flankFirstX[2] = {};
 			// 出口を押さえる項目。押さえ始めた時刻（まだなら負）と、押さえている間の向きの内積の最小。
 			float m_exitHoldStart = -1.0f;
 			float m_exitMinFacing = 1.0f;
