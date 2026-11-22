@@ -1309,6 +1309,9 @@ namespace Game {
 			if (current.Setup) {
 				current.Setup();
 			}
+			// 箱を置いた・片付けた後は、経路のメッシュをその置き方に合わせる。ふだんは描く前（Game::GatherRenderLists）に気づいて
+			// 作り直すが、窓が最小化されている間は描かないので、作り直す時機が走らせるたびに変わり、結果が揺れていた（「走れば引き離せる」）。
+			Game::Manager::NavigationManager::Instance().RebuildIfChanged();
 			m_startPosition = m_targets.Player->GetPosition();
 			m_startStepCount = m_targets.Footsteps->GetStepCount();
 			m_startPlayRequests = Engine::Manager::AudioManager::Instance().GetPlayRequestCount();
