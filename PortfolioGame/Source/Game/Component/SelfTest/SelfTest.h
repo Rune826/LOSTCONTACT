@@ -123,6 +123,7 @@ namespace Game {
 									// 出入口にしない事を確かめる（計算だけ。当たり判定は使わない）。
 				TacticsHoldExit,	// 出口が1つの小部屋の中の主人公を知った警備兵が、主人公より先に着ける扉の外に立ち、部屋の中を向いて
 									// 構えて待ち続ける事を確かめる（見えない設定にして、立ち位置だけを見る）。
+				TacticsSplitSearch,	// 同じ所で見失った2体が、追跡で探す地点を、同じ時に同じ所にしない（手分けする）事を確かめる。
 				TacticsFlank,		// 壁の向こうの主人公を知った2体が、壁の両端に分かれて回り込み、連携を切ると同じ側から回る事を確かめる。
 				TacticsChoice,		// 立ち位置の計算が、主人公より先に着ける出口を押さえ、先に決めた仲間の出口は譲り、
 									// 仲間と違う向きから回り込み、同じ入力なら仲間の宣言の順に関わらず同じ答えを返す事を確かめる（計算だけ）。
@@ -330,6 +331,12 @@ namespace Game {
 			// 出口を押さえる項目。押さえ始めた時刻（まだなら負）と、押さえている間の向きの内積の最小。
 			float m_exitHoldStart = -1.0f;
 			float m_exitMinFacing = 1.0f;
+			// 手分けして探す項目。2体が同時に探す地点を宣言していた間の、地点どうしの距離の最小と、その時間・
+			// それぞれが選んだ地点の数と、最後に選んだ地点。
+			float m_splitMinDistance = 0.0f;
+			float m_splitTogetherSeconds = 0.0f;
+			int m_splitPicks[2] = {};
+			Engine::Vector3 m_splitLastPoint[2] = {};
 			bool m_navSawTarget = false;
 			bool m_navStaticOk = false;
 			std::uint32_t m_navStartPlanCount = 0;	// 項目を始めた時の、鬼Bが経路を引いた回数

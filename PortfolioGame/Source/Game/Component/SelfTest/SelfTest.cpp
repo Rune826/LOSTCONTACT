@@ -410,6 +410,12 @@ namespace Game {
 			constexpr float FlankWallEast = 525.0f;
 			constexpr float FlankTimeout = 10.0f;
 			constexpr float FlankRepeatTolerance = 5.0f;
+			// 手分けして探す項目。2体を並べ、北の同じ所を知らせて見失わせる。探す地点が重なったとみなす距離と、見る時間。
+			const Engine::Vector3 SplitEnemyAPosition(250.0f, 0.0f, 150.0f);
+			const Engine::Vector3 SplitEnemyBPosition(350.0f, 0.0f, 150.0f);
+			const Engine::Vector3 SplitKnownPosition(300.0f, 0.0f, 300.0f);
+			constexpr float SplitOverlapDistance = 80.0f;
+			constexpr float SplitTimeout = 26.0f;
 			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西に警備兵、部屋の中に主人公。
 			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);
 			const Engine::Vector3 ExitPlayerPosition(560.0f, 0.0f, 520.0f);
@@ -1202,6 +1208,22 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 				m_exitHoldStart = -1.0f;
 				m_exitMinFacing = 1.0f;
+			} });
+			m_cases.push_back({ "連携：同じ所で見失った2体は、探す地点を手分けし、同じ時に同じ所を探さない", CaseKind::TacticsSplitSearch, [this]() {
+				PlaceEnemy(EnemyA, SplitEnemyAPosition, FaceForward, false);
+				PlaceEnemy(EnemyB, SplitEnemyBPosition, FaceForward, false);
+				for (const EnemyRefs& each : m_targets.Enemies) {
+					each.Vision->SetTarget(nullptr);
+					each.Controller->ReceiveAlert(SplitKnownPosition);
+				}
+				PlacePlayer(AlertPlayerAwayPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_splitMinDistance = (std::numeric_limits<float>::max)();
+				m_splitTogetherSeconds = 0.0f;
+				for (std::size_t index = 0; index < 2; ++index) {
+					m_splitPicks[index] = 0;
+					m_splitLastPoint[index] = Engine::Vector3(-10000.0f, 0.0f, -10000.0f);
+				}
 			} });
 			m_cases.push_back({ "連携：壁の向こうの主人公を知った2体は、壁の両端に分かれて回り込み、何度でも同じ道を選ぶ（連携を切ると同じ側から回る）", CaseKind::TacticsFlank, [this]() {
 				PlaceFlankers(true);
@@ -4396,6 +4418,36 @@ namespace Game {
 						Format("%.1f 秒で扉から %.0f の所で押さえ始め", m_exitHoldStart, m_recordedDistance) +
 						Format("、%.1f 秒構えて待ち続けた（部屋の向きとの内積の最小 %.2f）", ExitHoldWatchSeconds, m_exitMinFacing) +
 						Format("。押さえる所 (%.0f, %.0f)", guard.Controller->GetTacticDestination().x, guard.Controller->GetTacticDestination().z));
+				}
+				break;
+			}
+			case CaseKind::TacticsSplitSearch: {
+				bool searching[2] = {};
+				for (std::size_t index = 0; index < 2; ++index) {
+					const EnemyController& controller = *m_targets.Enemies[index].Controller;
+					searching[index] = controller.GetState() == EnemyController::State::Pursuit && controller.HasTacticIntent() &&
+						controller.GetTacticRole() == Game::Component::EnemyTactics::Role::Search;
+					if (searching[index] &&
+						HorizontalDistance(controller.GetTacticDestination(), m_splitLastPoint[index]) > 1.0f) {
+						++m_splitPicks[index];
+						m_splitLastPoint[index] = controller.GetTacticDestination();
+					}
+				}
+				if (searching[0] && searching[1]) {
+					m_splitTogetherSeconds += deltaTime;
+					m_splitMinDistance = (std::min)(m_splitMinDistance, HorizontalDistance(
+						m_targets.Enemies[0].Controller->GetTacticDestination(), m_targets.Enemies[1].Controller->GetTacticDestination()));
+				}
+				const bool stillPursuing = m_targets.Enemies[0].Controller->GetState() == EnemyController::State::Pursuit ||
+					m_targets.Enemies[1].Controller->GetState() == EnemyController::State::Pursuit;
+				const bool hasStarted = m_splitPicks[0] > 0 || m_splitPicks[1] > 0;
+				if ((hasStarted && !stillPursuing) || m_caseTime >= SplitTimeout) {
+					const bool ok = m_splitPicks[0] >= 1 && m_splitPicks[1] >= 1 && m_splitTogetherSeconds >= 1.0f &&
+						m_splitMinDistance > SplitOverlapDistance;
+					FinishCase(ok, Format("選んだ探す地点 鬼A %.0f・鬼B %.0f", m_splitPicks[0], m_splitPicks[1]) +
+						Format("、同時に探していた %.1f 秒の間の地点どうしの距離の最小 %.0f", m_splitTogetherSeconds,
+							m_splitTogetherSeconds > 0.0f ? m_splitMinDistance : 0.0f) +
+						Format("（%.0f より離れていれば合格。%.1f 秒で終えた）", SplitOverlapDistance, m_caseTime));
 				}
 				break;
 			}
