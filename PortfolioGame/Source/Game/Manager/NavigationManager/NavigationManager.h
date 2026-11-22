@@ -5,6 +5,7 @@
 
 #include "../../../Engine/Navigation/NavMesh.h"
 #include "../../../Engine/Navigation/NavMeshBuilder.h"
+#include "../../../Engine/Navigation/NavMeshRegions.h"
 #include "../../../Engine/Utility/CommonTypes.h"
 #include "../../../Engine/Utility/NonCopyable.h"
 
@@ -34,12 +35,14 @@ namespace Game {
 			const Engine::Navigation::NavMesh& GetMesh() const noexcept { return m_mesh; }
 			// 経路を引く（NavMesh::FindPath）。メッシュを持っていなければfalse。
 			bool FindPath(const Engine::Vector3& from, const Engine::Vector3& to, std::vector<Engine::Vector3>& outPoints) const;
+			// メッシュから見分けた出入口と部屋（組み立てる・作り直す時に一緒に作る）。
+			const Engine::Navigation::NavMeshRegions& GetRegions() const noexcept { return m_regions; }
 
 			// 直前の組み立ての規模と、これまでに組み立てた回数（調査・自己検証用）。
 			const Engine::Navigation::NavMeshBuildStats& GetLastBuildStats() const noexcept { return m_stats; }
 			std::uint32_t GetBuildCount() const noexcept { return m_buildCount; }
 
-			// メッシュの長方形の縁を、エディタのギズモとして床の上に描く（NavMeshGizmoのOnDrawGizmosから呼ぶ）。
+			// メッシュの長方形の縁と、出入口の線・部屋の探す地点を、エディタのギズモとして床の上に描く（NavMeshGizmoのOnDrawGizmosから呼ぶ）。
 			void DrawGizmos() const;
 
 		private:
@@ -47,6 +50,8 @@ namespace Game {
 
 			Engine::Navigation::NavMeshBuildSettings m_settings;
 			Engine::Navigation::NavMesh m_mesh;
+			Engine::Navigation::NavMeshRegionSettings m_regionSettings;
+			Engine::Navigation::NavMeshRegions m_regions;
 			Engine::Navigation::NavMeshBuildStats m_stats;
 			std::uint64_t m_signature = 0;		// 組み立てた時の当たり判定の置き方のしるし
 			std::uint32_t m_buildCount = 0;

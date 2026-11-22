@@ -215,6 +215,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Engine\Manager\ColliderManager\ColliderManager.cpp" />
     <ClCompile Include="Source\Engine\Navigation\NavMeshBuilder.cpp" />
     <ClCompile Include="Source\Engine\Navigation\NavMesh.cpp" />
+    <ClCompile Include="Source\Engine\Navigation\NavMeshRegions.cpp" />
     <ClCompile Include="Source\Engine\Manager\ModelManager\ModelManager.cpp" />
     <ClCompile Include="Source\Engine\Manager\EffectManager\EffectManager.cpp" />
     <ClCompile Include="Source\Game\Manager\SceneManager\SceneManager.cpp" />
@@ -331,6 +332,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Manager\ColliderManager\ColliderManager.h" />
     <ClInclude Include="Source\Engine\Navigation\NavMeshBuilder.h" />
     <ClInclude Include="Source\Engine\Navigation\NavMesh.h" />
+    <ClInclude Include="Source\Engine\Navigation\NavMeshRegions.h" />
     <ClInclude Include="Source\Engine\Manager\ModelManager\ModelManager.h" />
     <ClInclude Include="Source\Engine\Manager\EffectManager\EffectManager.h" />
     <ClInclude Include="Source\Game\Manager\SceneManager\SceneManager.h" />

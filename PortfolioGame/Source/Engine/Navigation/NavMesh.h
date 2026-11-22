@@ -89,6 +89,14 @@ namespace Engine {
 			void GetPolygonRect(const Polygon& polygon, Vector2& outMin, Vector2& outMax) const noexcept;
 			// 点がある長方形の番号。通れない所なら-1。
 			int FindPolygon(const Vector3& point) const noexcept;
+			// マス目の-X・-Zの角（ワールド）と、マス(x, z)が通れるか（範囲の外は通れない）。部屋の見分け（NavMeshRegions）が使う。
+			float GetOriginX() const noexcept { return m_originX; }
+			float GetOriginZ() const noexcept { return m_originZ; }
+			bool IsCellWalkable(int x, int z) const noexcept
+			{
+				return x >= 0 && z >= 0 && x < m_width && z < m_depth &&
+					m_cellPolygons[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(x)] >= 0;
+			}
 
 		private:
 			friend class NavMeshBuilder;

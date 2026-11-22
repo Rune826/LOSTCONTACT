@@ -13,6 +13,10 @@ namespace Game {
 			// メッシュの縁を描く色と、床から浮かせる高さ（床と重なって見えなくならないよう）。
 			constexpr ImU32 PolygonEdgeColor = IM_COL32(80, 220, 160, 110);
 			constexpr float GizmoLift = 1.0f;
+			// 出入口の線（太く見えるよう2本）と、部屋の探す地点の色。
+			constexpr ImU32 DoorwayColor = IM_COL32(255, 120, 220, 230);
+			constexpr ImU32 RoomPointColor = IM_COL32(170, 140, 255, 200);
+			constexpr float DoorwayThickOffset = 2.0f;
 		}
 
 		NavigationManager::NavigationManager()
@@ -27,11 +31,13 @@ namespace Game {
 			m_signature = Engine::Navigation::NavMeshBuilder::ComputeSourceSignature(m_settings);
 			m_hasMesh = Engine::Navigation::NavMeshBuilder::Build(m_settings, m_mesh, &m_stats);
 			++m_buildCount;
-			char text[256];
+			m_regions.Build(m_mesh, m_regionSettings);
+			char text[320];
 			std::snprintf(text, sizeof(text),
-				"経路探索のメッシュを組み立てました：長方形 %zu・出入口 %zu・マス %d×%d（通れる %zu / 床 %zu）・障害物 %zu・%.2f ms",
+				"経路探索のメッシュを組み立てました：長方形 %zu・出入口 %zu・マス %d×%d（通れる %zu / 床 %zu）・障害物 %zu・%.2f ms。部屋 %zu・部屋の出入口 %zu",
 				m_stats.PolygonCount, m_stats.PortalCount, m_stats.Width, m_stats.Depth,
-				m_stats.WalkableCellCount, m_stats.FloorCellCount, m_stats.ObstacleCount, m_stats.Milliseconds);
+				m_stats.WalkableCellCount, m_stats.FloorCellCount, m_stats.ObstacleCount, m_stats.Milliseconds,
+				m_regions.GetRooms().size(), m_regions.GetDoorways().size());
 			Engine::LogInfo(std::string(text));
 		}
 
@@ -50,6 +56,7 @@ namespace Game {
 		void NavigationManager::Clear() noexcept
 		{
 			m_mesh.Clear();
+			m_regions.Clear();
 			m_stats = {};
 			m_signature = 0;
 			m_hasMesh = false;
@@ -84,6 +91,18 @@ namespace Game {
 				Engine::Editor::Gizmos::Line(b, c, PolygonEdgeColor);
 				Engine::Editor::Gizmos::Line(c, d, PolygonEdgeColor);
 				Engine::Editor::Gizmos::Line(d, a, PolygonEdgeColor);
+			}
+			// 部屋の出入口の線と、部屋ごとの探す地点。
+			for (const Engine::Navigation::NavMeshRegions::Doorway& doorway : m_regions.GetDoorways()) {
+				const Engine::Vector3 lift(0.0f, GizmoLift, 0.0f);
+				const Engine::Vector3 side = doorway.Normal * DoorwayThickOffset;
+				Engine::Editor::Gizmos::Line(doorway.Start + lift - side, doorway.End + lift - side, DoorwayColor);
+				Engine::Editor::Gizmos::Line(doorway.Start + lift + side, doorway.End + lift + side, DoorwayColor);
+			}
+			for (const Engine::Navigation::NavMeshRegions::Room& room : m_regions.GetRooms()) {
+				for (const Engine::Vector3& point : room.SearchPoints) {
+					Engine::Editor::Gizmos::Marker(point + Engine::Vector3(0.0f, GizmoLift, 0.0f), RoomPointColor, 4.0f);
+				}
 			}
 		}
 	} // namespace Manager
