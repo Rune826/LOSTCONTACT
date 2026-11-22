@@ -250,6 +250,14 @@ namespace Engine {
 			}
 			stats.WalkableCellCount = static_cast<std::size_t>(std::count(walkable.begin(), walkable.end(), 1));
 
+			BuildPolygons(walkable, width, depth, minimum, cellSize, floorHeight, settings.MaxPolygonCells, outMesh, stats);
+			return finish(true);
+		}
+
+		void NavMeshBuilder::BuildPolygons(const std::vector<unsigned char>& walkable, int width, int depth,
+			const Vector2& minimum, float cellSize, float floorHeight, int maxPolygonCells, NavMesh& outMesh, NavMeshBuildStats& stats)
+		{
+			const std::size_t cellCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(depth);
 			// 3. 通れるマスを、端から順に、まず+Xへ、次に+Zへ伸ばせるだけ伸ばした長方形へまとめる。
 			outMesh.m_originX = minimum.x;
 			outMesh.m_originZ = minimum.y;
@@ -259,7 +267,7 @@ namespace Engine {
 			outMesh.m_height = floorHeight;
 			outMesh.m_walkableCellCount = stats.WalkableCellCount;
 			outMesh.m_cellPolygons.assign(cellCount, -1);
-			const int maxCells = (std::max)(1, settings.MaxPolygonCells);
+			const int maxCells = (std::max)(1, maxPolygonCells);
 			const auto isFree = [&](int x, int z) {
 				const std::size_t index = static_cast<std::size_t>(z * width + x);
 				return walkable[index] && outMesh.m_cellPolygons[index] < 0;
@@ -372,7 +380,23 @@ namespace Engine {
 			}
 			stats.PolygonCount = outMesh.m_polygons.size();
 			stats.PortalCount = outMesh.m_portals.size();
-			return finish(true);
+		}
+
+		bool NavMeshBuilder::BuildFromGrid(const std::vector<unsigned char>& walkable, int width, int depth,
+			const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh)
+		{
+			outMesh.Clear();
+			if (width <= 0 || depth <= 0 || !(cellSize > 0.0f) ||
+				walkable.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(depth)) {
+				return false;
+			}
+			NavMeshBuildStats stats;
+			stats.Width = width;
+			stats.Depth = depth;
+			stats.FloorCellCount = walkable.size();
+			stats.WalkableCellCount = static_cast<std::size_t>(std::count_if(walkable.begin(), walkable.end(), [](unsigned char cell) { return cell != 0; }));
+			BuildPolygons(walkable, width, depth, origin, cellSize, height, maxPolygonCells, outMesh, stats);
+			return true;
 		}
 
 		std::uint64_t NavMeshBuilder::ComputeSourceSignature(const NavMeshBuildSettings& settings)

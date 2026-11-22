@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "../Component/Collider/LayerMask.h"
 #include "NavMesh.h"
@@ -48,6 +49,16 @@ namespace Engine {
 
 			// 組み立てに使うColliderの置き方の「しるし」。前に組み立てた時と違えば、床や障害物が動いた・増えた・減った。
 			static std::uint64_t ComputeSourceSignature(const NavMeshBuildSettings& settings);
+
+			// 通れるマスの並び（walkable[z * width + x]が0でなければ通れる）から、手順3・4だけで組み立てる。
+			// 当たり判定を使わずに、決まった形のメッシュで計算を確かめる（自己検証）ために使う。
+			static bool BuildFromGrid(const std::vector<unsigned char>& walkable, int width, int depth,
+				const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh);
+
+		private:
+			// 手順3・4：通れるマスを長方形へまとめ、隣り合う長方形を出入口でつなぐ。
+			static void BuildPolygons(const std::vector<unsigned char>& walkable, int width, int depth,
+				const Vector2& minimum, float cellSize, float floorHeight, int maxPolygonCells, NavMesh& outMesh, NavMeshBuildStats& stats);
 		};
 	} // namespace Navigation
 } // namespace Engine
