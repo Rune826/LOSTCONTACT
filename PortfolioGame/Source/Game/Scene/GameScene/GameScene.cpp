@@ -123,6 +123,10 @@ namespace Game {
 				// 隠れる瞬間を見ているかを、鬼ごとの視界で調べる。
 				playerHiding->AddWatcher(enemy->GetComponent<Game::Component::EnemyVision>());
 			}
+			// 声で名乗る番号を、置いた順に1から振る（自分の声を聞かない・譲る順を決める）。
+			for (std::size_t index = 0; index < enemyControllers.size(); ++index) {
+				enemyControllers[index]->SetCalloutId(static_cast<std::uint32_t>(index + 1));
+			}
 			// 眠っている仲間に気づけるよう、鬼どうしを互いに登録する。
 			for (Game::Component::EnemyController* watcher : enemyControllers) {
 				for (Game::Component::EnemyController* ally : enemyControllers) {

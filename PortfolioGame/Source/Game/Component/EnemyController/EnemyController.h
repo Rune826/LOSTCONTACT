@@ -171,17 +171,23 @@ namespace Game {
 			float GetWakeUpSeconds() const noexcept { return m_wakeUpSeconds; }
 			// 起き上がっている途中か。
 			bool IsGettingUp() const noexcept { return m_wakeUpTimer > 0.0f; }
-			// 仲間の鬼。眠っているのに気づく相手で、戦闘態勢を伝え、見えている位置を共有する相手でもある。
+			// 仲間の鬼。眠っているのに気づく相手で、経路の上で間をあける相手でもある（知らせは声で届くので、直接は渡さない）。
 			// Sceneが所有し、このComponentより長く生存させる。
 			void AddAlly(EnemyController* ally);
-			// 自分の目で見て戦闘態勢になった時に、この水平距離以内の起きている仲間へ伝える。
+			// 声（CalloutManager）で名乗る番号。置いた順に1から振る。自分の声を聞かないためと、譲る順を決めるために使う。
+			void SetCalloutId(std::uint32_t id) noexcept { m_calloutId = id; }
+			std::uint32_t GetCalloutId() const noexcept { return m_calloutId; }
+			// 声の届く半径（水平）。自分の目で見て戦闘態勢になった時の発見の叫びと、見ている間の居場所の叫びが、この内側の仲間に届く。
 			void SetAlertRadius(float radius) noexcept;
 			float GetAlertRadius() const noexcept { return m_alertRadius; }
-			// 仲間から戦闘態勢を伝えられた時に呼ばれる。反応なしで戦闘態勢になり、knownPositionへ走る。
-			// 眠っている間・止められている間・自分の発見の反応中は変わらない。伝えられた側からは、さらに伝えない。
+			// 声が届くまでの秒数（聞いて、何が起きたか分かるまでの間）と、見ている間に居場所を叫ぶ間隔。
+			void SetCalloutDelay(float seconds) noexcept;
+			float GetCalloutDelay() const noexcept { return m_calloutDelay; }
+			void SetSpottedCalloutInterval(float seconds) noexcept;
+			float GetSpottedCalloutInterval() const noexcept { return m_spottedCalloutInterval; }
+			// 声を経ずに、すぐ戦闘態勢を知らせる（自己検証で条件をそろえる時に使う）。反応なしで戦闘態勢になり、knownPositionへ走る。
+			// 眠っている間・止められている間・自分の発見の反応中は変わらない。知らされた側は叫ばない。
 			void ReceiveAlert(const Engine::Vector3& knownPosition) noexcept;
-			// 戦闘態勢・追跡の間に、自分の目で主人公が見えているか。仲間が位置を共有するために読む。
-			bool IsSharingSight() const noexcept;
 			// 最後に知った主人公の位置。HasKnownPositionがfalseの間は使わない。
 			bool HasKnownPosition() const noexcept { return m_memory.HasValue; }
 			const Engine::Vector3& GetKnownPosition() const noexcept { return m_memory.Center; }
@@ -254,6 +260,13 @@ namespace Game {
 			void ApplyVisibilityRates() noexcept;
 			// 見えていれば、最後に知った位置を主人公の今の位置にする。見えていたらtrue。
 			bool SyncKnownPositionFromSight() noexcept;
+			// このフレームに届いた仲間の声を聞く。発見の叫びなら（巡回・警戒・捜索の間）戦闘態勢になる。
+			// 戦闘態勢・追跡の間は、自分の知っている事より新しい位置なら覚える。新しい位置を知ったらtrue。
+			bool HearCallouts() noexcept;
+			// 戦闘態勢で主人公が見えている間、決めた間隔で居場所を叫ぶ。
+			void UpdateSpottedCallout(float deltaTime) noexcept;
+			// 知っている位置を、声にして叫ぶ。
+			void EmitCallout(std::uint8_t kind) noexcept;
 			// 主人公の位置を、今の時刻と出どころ付きで覚える。
 			void Remember(const Engine::Vector3& position, EnemyMemory::Source source) noexcept;
 			// 眠った仲間か物音に気づいたら、調べる位置と出どころを返す（眠った仲間を先に見る）。
@@ -271,10 +284,8 @@ namespace Game {
 			// 捜索の途中で行き先を変える。立ち止まり直しはしない。
 			void RetargetSearch(const Engine::Vector3& target, EnemyMemory::Source source) noexcept;
 			void EnterDiscovered() noexcept;
-			// alertAlliesなら、周りの仲間へ伝える（自分の目で見て戦闘態勢になった時）。
+			// alertAlliesなら、発見の叫びを上げる（自分の目で見て戦闘態勢になった時）。
 			void EnterCombat(bool alertAllies) noexcept;
-			// 見えている仲間（戦闘扱い）がいれば、その仲間が見ている位置を返す。
-			bool FindAllySighting(Engine::Vector3& outPosition) const noexcept;
 			void EnterPursuit() noexcept;
 			// 追跡から、戦闘扱いを解いた捜索へ移る。見て回っている途中なら、そのまま続ける。
 			void EnterSearchAfterCombat() noexcept;
@@ -318,8 +329,13 @@ namespace Game {
 			float m_searchVisibility = 40.0f;
 			float m_discoverReactSeconds = 0.7f;
 			float m_combatHoldSeconds = 3.0f;
-			// 企画書「警備兵の連携」。
+			// 企画書「警備兵の連携」。声の届く半径・届くまでの秒数・見ている間に居場所を叫ぶ間隔。
 			float m_alertRadius = 600.0f;
+			float m_calloutDelay = 0.4f;
+			float m_spottedCalloutInterval = 0.5f;
+			// 次に居場所を叫ぶまでの残り秒数（戦闘態勢の間に数える）と、声で名乗る番号。
+			float m_spottedCalloutTimer = 0.0f;
+			std::uint32_t m_calloutId = 0;
 			// 状態ごとの緩急（企画書「視認係数の上がり方と下がり方（初版の値）」）。上がる倍率と、見えていない間に1秒で下がる量。
 			float m_cautionRiseMultiplier = 1.0f;
 			float m_searchRiseMultiplier = 1.0f;

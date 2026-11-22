@@ -1109,7 +1109,7 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			m_cases.push_back({ "戦闘態勢になると半径内の仲間は戦闘態勢になり、半径の外の仲間はならない", CaseKind::EnemyAlertRadius, [this]() {
+			m_cases.push_back({ "連携：発見の叫びで、半径内の仲間は遅れて戦闘態勢になり、半径の外の仲間はならない", CaseKind::EnemyAlertRadius, [this]() {
 				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
 				m_targets.Enemies[EnemyB].Controller->SetAlertRadius(AlertTestRadius);
 				PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, false);
@@ -1118,9 +1118,11 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			// 鬼Bは南の端から見つけさせて止め（見え続ける）、主人公を北へ歩かせる。鬼Aは離れた所で動かず、主人公を見ない。
-			m_cases.push_back({ "戦闘扱いの1体が見えている間、見えていない仲間も今の位置を知って100のまま", CaseKind::EnemySharedSight, [this]() {
+			// 鬼Bは南の端から見つけさせ、その場で向きだけ変えて見続ける（追う速さ0。止めると叫ばない）。主人公を北へ歩かせる。
+			// 鬼Aは声の届く所で動かず、主人公を見ない。
+			m_cases.push_back({ "連携：見ている仲間の居場所の叫びで、見えていない仲間も少し遅れて位置を知り、100のまま", CaseKind::EnemySharedSight, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 50.0f), FaceForward, false);
+				m_targets.Enemies[EnemyB].Controller->SetChaseSpeed(0.0f);
 				PlaceEnemy(EnemyA, Engine::Vector3(500.0f, 0.0f, 300.0f), FaceRight, false);
 				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
 				m_targets.Enemies[EnemyA].Controller->SetPatrolSpeed(0.0f);
@@ -3748,23 +3750,14 @@ namespace Game {
 					if (state == EnemyController::State::Combat) {
 						const float allyDistance = HorizontalDistance(ally.Body->GetPosition(), enemy.Body->GetPosition());
 						if (m_phase == 0) {
-							// 半径の内側。同じフレームのうちに戦闘態勢になり、発見した鬼の知っている位置を受け取っている。
-							const bool allyCombat = ally.Controller->GetState() == EnemyController::State::Combat;
-							const float gap = ally.Controller->HasKnownPosition()
-								? HorizontalDistance(ally.Controller->GetKnownPosition(), m_targets.Player->GetPosition())
-								: -1.0f;
-							m_toggleResult = allyCombat && gap >= 0.0f && gap <= SharedPositionTolerance;
-							m_note = Format("距離 %.0f の仲間は", allyDistance) + (allyCombat ? "戦闘態勢になった" : "戦闘態勢にならない") +
-								Format("（知っている位置のずれ %.1f）", gap);
-							// 置き直して、今度は半径の外側で確かめる。
-							for (const EnemyRefs& each : m_targets.Enemies) {
-								each.Controller->ResetState();
-								each.Vision->ResetVisibility();
+							// 半径の内側。発見の叫びが届く（決めた遅れの後）のを待つ。
+							if (ally.Controller->IsInCombat()) {
+								FinishCase(false, Format("距離 %.0f の仲間が、叫びの届く前（同じフレーム）に戦闘扱いになった", allyDistance));
+								break;
 							}
-							PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
-							PlaceEnemy(EnemyA, AlertAllyOutsidePosition, FaceRight, false);
-							m_phase = 1;
-							m_enemyMarkTime = m_caseTime;
+							m_recordedDistance = allyDistance;
+							m_phase = 3;
+							m_phaseTime = 0.0f;
 						}
 						else {
 							// 発見した鬼を止めて（捕まえに来ない）、仲間がしばらく戦闘扱いにならないことを見る。
@@ -3780,6 +3773,33 @@ namespace Game {
 					break;
 				}
 				m_phaseTime += deltaTime;
+				if (m_phase == 3) {
+					// 叫んでから届くまでの秒数を、決めた遅れと比べる（フレームの刻みの分だけ前後してよい）。
+					const float delay = enemy.Controller->GetCalloutDelay();
+					if (ally.Controller->GetState() == EnemyController::State::Combat) {
+						const float gap = ally.Controller->HasKnownPosition()
+							? HorizontalDistance(ally.Controller->GetKnownPosition(), m_targets.Player->GetPosition())
+							: -1.0f;
+						const bool timely = std::abs(m_phaseTime - delay) <= 2.0f * m_caseMaxDeltaTime + 1.0e-3f;
+						m_toggleResult = timely && gap >= 0.0f && gap <= SharedPositionTolerance;
+						m_note = Format("距離 %.0f の仲間は %.2f 秒後に戦闘態勢になった", m_recordedDistance, m_phaseTime) +
+							Format("（遅れ %.2f、知っている位置のずれ %.1f）", delay, gap);
+						// 置き直して、今度は半径の外側で確かめる（届く途中の声も捨てる）。
+						for (const EnemyRefs& each : m_targets.Enemies) {
+							each.Controller->ResetState();
+							each.Vision->ResetVisibility();
+						}
+						Game::Manager::CalloutManager::Instance().Clear();
+						PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+						PlaceEnemy(EnemyA, AlertAllyOutsidePosition, FaceRight, false);
+						m_phase = 1;
+						m_enemyMarkTime = m_caseTime;
+					}
+					else if (m_phaseTime >= delay + 1.0f) {
+						FinishCase(false, Format("距離 %.0f の仲間に、%.1f 秒たっても叫びが届かない", m_recordedDistance, m_phaseTime));
+					}
+					break;
+				}
 				if (ally.Controller->IsInCombat()) {
 					FinishCase(false, m_note + Format("。距離 %.0f（半径 %.0f の外）の仲間も戦闘扱いになった", m_recordedDistance, AlertTestRadius));
 				}
@@ -3795,20 +3815,18 @@ namespace Game {
 				const EnemyRefs& ally = m_targets.Enemies[EnemyA];
 				const float allyVisibility = ally.Vision->GetVisibility();
 				if (m_phase == 0) {
-					if (enemy.Controller->GetState() == EnemyController::State::Combat) {
-						if (ally.Controller->GetState() != EnemyController::State::Combat) {
-							FinishCase(false, "見つけた鬼が戦闘態勢になっても、仲間に伝わらない");
-							break;
-						}
-						// 見つけた鬼はその場に止める（見え続ける）。主人公を北へ歩かせる。
-						enemy.Controller->SetHalted(true);
+					const bool enemyCombat = enemy.Controller->GetState() == EnemyController::State::Combat;
+					if (enemyCombat && ally.Controller->GetState() == EnemyController::State::Combat) {
+						// 発見の叫びが仲間に届いた。主人公を北へ歩かせる（見つけた鬼は、その場で向きを変えて見続ける）。
 						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 						m_maximumAwareness = 0.0f;	// 仲間の知っている位置と、主人公の位置のずれの最大
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
-					else if (m_caseTime >= EnemyStateTimeout) {
-						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime));
+					else if (m_caseTime >= EnemyStateTimeout + 1.0f) {
+						FinishCase(false, enemyCombat
+							? Format("%.1f 秒たっても、見つけた鬼の叫びが仲間に届かない", m_caseTime)
+							: Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime));
 					}
 					break;
 				}
@@ -3823,22 +3841,35 @@ namespace Game {
 					}
 					else if (m_phaseTime >= SharedWatchSeconds) {
 						m_recordedDistance = HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition);
-						// 見つけた鬼にも見えなくする。ここからは仲間も見失った扱いになり、3秒の後に下がり始める。
+						// 見つけた鬼にも見えなくする。届く途中の声が届き終えた後、仲間も見失った扱いになり、最後に聞いてから3秒の後に下がり始める。
 						m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 						enemy.Vision->SetTarget(nullptr);
+						m_sharedLastObserved = ally.Controller->GetMemory().ObservedTime;
+						m_sharedLastHeard = 0.0f;
 						m_phase = 2;
 						m_phaseTime = 0.0f;
 					}
 					break;
 				}
-				if (m_phaseTime >= SpecCombatHoldSeconds + SharedLostExtraSeconds) {
-					const float expected = Game::Component::EnemyVision::MaxVisibility - SpecCombatDecay * SharedLostExtraSeconds;
-					const bool sharedOk = m_maximumAwareness <= SharedPositionTolerance &&
+				if (ally.Controller->GetMemory().ObservedTime != m_sharedLastObserved) {
+					m_sharedLastObserved = ally.Controller->GetMemory().ObservedTime;
+					m_sharedLastHeard = m_phaseTime;
+				}
+				// 届く途中の声は、遅れの秒数のうちに届き終える。その後、最後に聞いてから決めた秒数がたった所で測る。
+				const float delay = enemy.Controller->GetCalloutDelay();
+				if (m_phaseTime >= delay + SpecCombatHoldSeconds + SharedLostExtraSeconds) {
+					const float decaySeconds = m_phaseTime - m_sharedLastHeard - SpecCombatHoldSeconds;
+					const float expected = Game::Component::EnemyVision::MaxVisibility - SpecCombatDecay * decaySeconds;
+					// 主人公は歩いているので、聞いた位置は「遅れ＋叫ぶ間隔」の間に歩いた分だけ古くなってよい。
+					const float walkSpeed = m_recordedDistance / SharedWatchSeconds;
+					const float allowedGap = walkSpeed * (delay + enemy.Controller->GetSpottedCalloutInterval()) + SharedPositionTolerance;
+					const bool sharedOk = m_maximumAwareness <= allowedGap &&
 						m_enemyMinimumVisibility >= Game::Component::EnemyVision::MaxVisibility - 0.5f;
 					const bool lostOk = std::abs(allyVisibility - expected) <= SpecCombatDecay * StateLongTolerance;
 					FinishCase(sharedOk && lostOk && m_recordedDistance >= 200.0f,
-						Format("主人公が %.0f 歩く間、仲間の知っている位置のずれは最大 %.1f、視認係数の最小 %.1f", m_recordedDistance, m_maximumAwareness, m_enemyMinimumVisibility) +
-						Format("。見えなくして %.1f 秒後の仲間の視認係数 %.1f（期待 %.1f）", m_phaseTime, allyVisibility, expected));
+						Format("主人公が %.0f 歩く間、仲間の知っている位置のずれは最大 %.1f（許容 %.1f）", m_recordedDistance, m_maximumAwareness, allowedGap) +
+						Format("、視認係数の最小 %.1f", m_enemyMinimumVisibility) +
+						Format("。最後に聞いてから %.1f 秒後の仲間の視認係数 %.1f（期待 %.1f）", m_phaseTime - m_sharedLastHeard, allyVisibility, expected));
 				}
 				break;
 			}

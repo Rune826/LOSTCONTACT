@@ -278,6 +278,9 @@ namespace Game {
 			float m_enemyMarkTime = 0.0f;
 			float m_enemyDurations[4] = {};
 			float m_enemyMinimumVisibility = 0.0f;
+			// 声の項目。仲間が最後に覚えた「送った側が見た時刻」と、それが変わった（新しい声を聞いた）時の、区間の始めからの秒数。
+			float m_sharedLastObserved = 0.0f;
+			float m_sharedLastHeard = 0.0f;
 			struct EnemyDefaults {
 				float PatrolSpeed = 0.0f;
 				float ChaseSpeed = 0.0f;

@@ -178,6 +178,8 @@ namespace Game {
 
 			// 状態は前フレームのLateUpdateで確定した視認係数から決める。
 			UpdateState();
+			// 戦闘態勢で見えている間は、居場所を叫ぶ。
+			UpdateSpottedCallout(deltaTime);
 			switch (m_state) {
 			case State::Patrol:
 				UpdatePatrol(deltaTime);
@@ -481,6 +483,21 @@ namespace Game {
 			}
 		}
 
+		void EnemyController::SetCalloutDelay(float seconds) noexcept
+		{
+			if (IsFiniteNonNegative(seconds)) {
+				m_calloutDelay = seconds;
+			}
+		}
+
+		void EnemyController::SetSpottedCalloutInterval(float seconds) noexcept
+		{
+			// 0だと毎フレーム叫ぶ。叫びすぎないよう、1フレームより短くはしない。
+			if (std::isfinite(seconds) && seconds > 0.0f) {
+				m_spottedCalloutInterval = seconds;
+			}
+		}
+
 		void EnemyController::ReceiveAlert(const Engine::Vector3& knownPosition) noexcept
 		{
 			if (!m_transform || !m_vision || m_isHalted ||
@@ -488,26 +505,68 @@ namespace Game {
 				return;
 			}
 			Remember(knownPosition, EnemyMemory::Source::Callout);
-			// 伝えられた側からは、さらに伝えない。
+			// 知らされた側は叫ばない。
 			EnterCombat(false);
 			ApplyVisibilityRates();
 		}
 
-		bool EnemyController::IsSharingSight() const noexcept
+		bool EnemyController::HearCallouts() noexcept
 		{
-			return (m_state == State::Combat || m_state == State::Pursuit) &&
-				m_vision && m_vision->CanSeeTarget() && m_vision->HasLastSeenPosition();
-		}
-
-		bool EnemyController::FindAllySighting(Engine::Vector3& outPosition) const noexcept
-		{
-			for (const EnemyController* ally : m_allies) {
-				if (ally && ally->IsSharingSight()) {
-					outPosition = ally->m_vision->GetLastSeenPosition();
-					return true;
+			using Game::Manager::CalloutManager;
+			// 届いたかは、叫んだ時の位置と、聞く側のこのフレームの始めの位置（まだ動いていない）で測る。
+			const Engine::Vector3 position = m_transform->GetPosition();
+			bool heardNewer = false;
+			for (const CalloutManager::Callout& callout : CalloutManager::Instance().GetArrived()) {
+				if (callout.SpeakerId == m_calloutId || !CalloutManager::Reaches(callout, position)) {
+					continue;
+				}
+				if (callout.Type != CalloutManager::Kind::Alert && callout.Type != CalloutManager::Kind::Spotted) {
+					continue;
+				}
+				const bool isFighting = m_state == State::Combat || m_state == State::Pursuit;
+				if (!isFighting) {
+					// 発見の叫びだけが、まだ戦っていない仲間を戦闘態勢にする（自分の発見の反応中は、自分の反応を優先する）。
+					if (callout.Type == CalloutManager::Kind::Alert &&
+						(m_state == State::Patrol || m_state == State::Caution || m_state == State::Search)) {
+						m_memory.Remember(callout.Subject, callout.ObservedTime, EnemyMemory::Source::Callout);
+						// 聞いた側は叫び直さない（叫びは連鎖しない）。
+						EnterCombat(false);
+						heardNewer = true;
+					}
+					continue;
+				}
+				// 送った側が見た時刻で比べる。遅れて届いた声より、同じ瞬間の自分の目を新しいと見る。
+				if (!m_memory.HasValue || callout.ObservedTime > m_memory.ObservedTime) {
+					m_memory.Remember(callout.Subject, callout.ObservedTime, EnemyMemory::Source::Callout);
+					heardNewer = true;
 				}
 			}
-			return false;
+			return heardNewer;
+		}
+
+		void EnemyController::UpdateSpottedCallout(float deltaTime) noexcept
+		{
+			if (m_state != State::Combat) {
+				return;
+			}
+			m_spottedCalloutTimer = (std::max)(m_spottedCalloutTimer - deltaTime, 0.0f);
+			if (m_spottedCalloutTimer <= 0.0f && m_vision->CanSeeTarget() && m_memory.HasValue) {
+				EmitCallout(static_cast<std::uint8_t>(Game::Manager::CalloutManager::Kind::Spotted));
+				m_spottedCalloutTimer = m_spottedCalloutInterval;
+			}
+		}
+
+		void EnemyController::EmitCallout(std::uint8_t kind) noexcept
+		{
+			using Game::Manager::CalloutManager;
+			CalloutManager::Callout callout;
+			callout.Type = static_cast<CalloutManager::Kind>(kind);
+			callout.SpeakerId = m_calloutId;
+			callout.SpeakerPosition = m_transform->GetPosition();
+			callout.Radius = m_alertRadius;
+			callout.Subject = m_memory.Center;
+			callout.ObservedTime = m_memory.ObservedTime;
+			CalloutManager::Instance().Emit(callout, m_calloutDelay);
 		}
 
 		Engine::Vector3 EnemyController::GetPosition() const noexcept
@@ -600,7 +659,9 @@ namespace Game {
 		{
 			const float visibility = m_vision->GetVisibility();
 			const bool isSeeing = SyncKnownPositionFromSight();
-			// 自分か、戦闘扱いの仲間に見えているか（戦闘態勢の間だけ使う）。
+			// 仲間の声を聞く（発見の叫びなら、ここで戦闘態勢になる）。
+			const bool heardNewer = HearCallouts();
+			// 自分に見えているか、仲間の声で新しい位置を知ったか（戦闘態勢の間だけ使う）。
 			bool isKnown = isSeeing;
 			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前の主人公を優先する。
 			Engine::Vector3 noticedPosition;
@@ -655,13 +716,12 @@ namespace Game {
 				// 反応が終わると、UpdateDiscoveredが戦闘態勢へ移す。
 				break;
 			case State::Combat:
-				// 自分には見えていなくても、戦闘扱いの仲間が見えていれば、その位置を知る。
-				if (!isSeeing && FindAllySighting(noticedPosition)) {
-					Remember(noticedPosition, EnemyMemory::Source::Callout);
+				// 自分には見えていなくても、仲間の居場所の叫びで新しい位置を知れば、見えているのと同じに扱う。
+				if (heardNewer) {
 					isKnown = true;
 				}
 				if (isKnown) {
-					// 誰かに見えている間は100のまま。見失ってからの時間も数え直す。
+					// 自分か仲間に見えている間は100のまま。見失ってからの時間も数え直す。
 					m_vision->SetVisibility(EnemyVision::MaxVisibility);
 					m_lostTimer = 0.0f;
 					// 知った位置から離れていれば向かい直す。もう着いているなら、その場で見回して自分の目でも探す。
@@ -679,9 +739,8 @@ namespace Game {
 					// 戦闘扱いの間に見つけたら、反応なしで戦闘態勢へ戻り、周りへも伝える。
 					EnterCombat(true);
 				}
-				else if (FindAllySighting(noticedPosition)) {
-					// 仲間が見つけた。その位置を知って戦闘態勢へ戻る（自分からは伝えない）。
-					Remember(noticedPosition, EnemyMemory::Source::Callout);
+				else if (heardNewer) {
+					// 仲間の声で新しい位置を知った。戦闘態勢へ戻る（自分からは叫ばない）。
 					EnterCombat(false);
 				}
 				else if (visibility < m_combatEndThreshold) {
@@ -961,16 +1020,13 @@ namespace Game {
 			m_mover.ResetProgress();
 			m_mover.ClearPath();
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
+			// 聞いて戦闘態勢になった時は、見えればすぐ居場所を叫ぶ。自分で見つけた時は、発見の叫びの後、間隔をあける。
+			m_spottedCalloutTimer = alertAllies ? m_spottedCalloutInterval : 0.0f;
 			if (!alertAllies || !m_memory.HasValue) {
 				return;
 			}
-			// 半径内の仲間へ、知っている位置ごと伝える。眠っている仲間・止められている仲間は、受け取っても変わらない。
-			const Engine::Vector3 position = m_transform->GetPosition();
-			for (EnemyController* ally : m_allies) {
-				if (ally && HorizontalDistance(ally->GetPosition(), position) <= m_alertRadius) {
-					ally->ReceiveAlert(m_memory.Center);
-				}
-			}
+			// 発見の叫び。届いた起きている仲間が、少し遅れて戦闘態勢になる（眠っている仲間・止められている仲間は聞かない）。
+			EmitCallout(static_cast<std::uint8_t>(Game::Manager::CalloutManager::Kind::Alert));
 		}
 
 		void EnemyController::EnterPursuit() noexcept
@@ -1173,7 +1229,9 @@ namespace Game {
 			ReflectFloat(visitor, "searchVisibility", "捜索に入った時に引き上げる視認係数", m_searchVisibility, { 0.0f, 100.0f, "%.0f" }, [this](float value) { SetSearchVisibility(value); });
 			ReflectFloat(visitor, "discoverReactSeconds", "発見で反応する秒数", m_discoverReactSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetDiscoverReactSeconds(value); });
 			ReflectFloat(visitor, "combatHoldSeconds", "見失っても100のままの秒数", m_combatHoldSeconds, { 0.0f, 30.0f, "%.1f" }, [this](float value) { SetCombatHoldSeconds(value); });
-			ReflectFloat(visitor, "alertRadius", "戦闘態勢を仲間へ伝える半径", m_alertRadius, { 0.0f, 3000.0f, "%.0f" }, [this](float value) { SetAlertRadius(value); });
+			ReflectFloat(visitor, "alertRadius", "声の届く半径（発見・居場所の叫び）", m_alertRadius, { 0.0f, 3000.0f, "%.0f" }, [this](float value) { SetAlertRadius(value); });
+			ReflectFloat(visitor, "calloutDelay", "声が仲間に届くまでの秒数", m_calloutDelay, { 0.0f, 3.0f, "%.2f" }, [this](float value) { SetCalloutDelay(value); });
+			ReflectFloat(visitor, "spottedCalloutInterval", "見ている間に居場所を叫ぶ間隔（秒）", m_spottedCalloutInterval, { 0.05f, 5.0f, "%.2f" }, [this](float value) { SetSpottedCalloutInterval(value); });
 
 			// 状態ごとの緩急。上がる倍率と、見えていない間に1秒で下がる量。
 			visitor.Float("cautionRiseMultiplier", "上がる倍率（巡回・警戒）", m_cautionRiseMultiplier, { 0.0f, 5.0f, "%.2f" });
