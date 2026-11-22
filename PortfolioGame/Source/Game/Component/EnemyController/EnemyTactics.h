@@ -49,6 +49,7 @@ namespace Game {
 				float AssumedTargetSpeed = 90.0f;		// 主人公が動いたと見る速さ
 				float ExitMarginSeconds = 0.5f;			// 出口へ主人公より何秒先に着ければ押さえに行くか
 				float HoldOffset = 45.0f;				// 出口の線から、部屋の外側へ下がって待つ距離
+				float HoldMaxAge = 8.0f;				// 押さえている出口は、推定がこれより古くなるまで押さえ続ける（主人公より先に着けたかは問わない）
 				float FlankMinAngleCos = 0.0f;			// 仲間の入る向きと、これより大きく違う（内積がこれ以下の）向きから回り込む（cos 90°）
 				float FlankMaxAge = 6.0f;				// 推定がこれより古ければ回り込まない（どこから入っても同じ）
 				float FlankRadius = 150.0f;				// 開けた所で回り込む点を、推定の中心からこれだけ離す（推定の半径の方が大きければそちら）

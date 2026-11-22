@@ -164,6 +164,7 @@ namespace Game {
 				settings.SelfSpeed = m_chaseSpeed;
 				settings.AssumedTargetSpeed = m_tactics.AssumedTargetSpeed;
 				settings.ExitMarginSeconds = m_tactics.ExitMarginSeconds;
+				settings.HoldMaxAge = m_tactics.HoldMaxSeconds;
 				settings.FlankMinAngleCos = std::cos(m_tactics.FlankMinAngleDegrees * Engine::PI / 180.0f);
 				settings.FlankMaxAge = m_tactics.FlankMaxAge;
 				settings.FlankRadius = m_tactics.FlankRadius;

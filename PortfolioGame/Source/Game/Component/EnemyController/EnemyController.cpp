@@ -1311,6 +1311,7 @@ namespace Game {
 				ReflectFloat(visitor, "intentRepeatSeconds", "行き先の宣言を念押しする間隔（秒）", m_tactics.IntentRepeatSeconds, { 0.1f, 10.0f, "%.2f" }, positive(m_tactics.IntentRepeatSeconds));
 				ReflectFloat(visitor, "intentForgetSeconds", "聞いた宣言を忘れる秒数", m_tactics.IntentForgetSeconds, { 0.1f, 20.0f, "%.2f" }, positive(m_tactics.IntentForgetSeconds));
 				ReflectFloat(visitor, "exitMarginSeconds", "出口へ主人公より先に着くべき秒数", m_tactics.ExitMarginSeconds, { 0.0f, 10.0f, "%.2f" }, positive(m_tactics.ExitMarginSeconds));
+				ReflectFloat(visitor, "holdExitMaxSeconds", "出口を押さえ続ける推定の古さ（秒）", m_tactics.HoldMaxSeconds, { 0.0f, 60.0f, "%.1f" }, positive(m_tactics.HoldMaxSeconds));
 				ReflectFloat(visitor, "flankMinAngle", "回り込む時、仲間と違えるべき入る向きの角度（度）", m_tactics.FlankMinAngleDegrees, { 0.0f, 180.0f, "%.0f" }, positive(m_tactics.FlankMinAngleDegrees));
 				ReflectFloat(visitor, "flankMaxAge", "回り込むのをやめる推定の古さ（秒）", m_tactics.FlankMaxAge, { 0.0f, 30.0f, "%.1f" }, positive(m_tactics.FlankMaxAge));
 				ReflectFloat(visitor, "flankRadius", "開けた所で回り込む点の、推定の中心からの距離", m_tactics.FlankRadius, { 0.0f, 600.0f, "%.0f" }, positive(m_tactics.FlankRadius));

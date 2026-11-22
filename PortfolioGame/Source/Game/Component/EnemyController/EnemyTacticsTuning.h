@@ -29,6 +29,7 @@ namespace Game {
 			// 出口へ主人公より何秒先に着ければ押さえに行くか。回り込む時に仲間の入る向きと違えるべき最小の角度（度）・
 			// 回り込むのをやめる推定の古さ・開けた所で回り込む点の、推定の中心からの距離。
 			float ExitMarginSeconds = 0.5f;
+			float HoldMaxSeconds = 8.0f;	// 押さえている出口を、推定がこれより古くなるまで押さえ続ける
 			float FlankMinAngleDegrees = 90.0f;
 			float FlankMaxAge = 6.0f;
 			float FlankRadius = 150.0f;

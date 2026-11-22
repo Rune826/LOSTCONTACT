@@ -105,11 +105,16 @@ namespace Game {
 							}
 							// 主人公は、知ってからの時間だけもう動いているかもしれない。
 							const float targetTime = (std::max)(targetDistance - input.TargetAge * targetSpeed, 0.0f) / targetSpeed;
-							const float slack = targetTime - (selfDistance / selfSpeed + settings.ExitMarginSeconds);
+							float slack = targetTime - (selfDistance / selfSpeed + settings.ExitMarginSeconds);
+							const float myTime = DecidedTimeFor(input, settings, Role::HoldExit, holdPoint);
+							// もう押さえている出口は、推定が古くなり過ぎるまで押さえ続ける（主人公がまだ部屋にいるかもしれない）。
+							constexpr float KeepSlack = 1.0e6f;
+							if (myTime != input.Now && input.TargetAge <= settings.HoldMaxAge) {
+								slack = KeepSlack;
+							}
 							if (slack <= 0.0f || slack <= bestSlack) {
 								continue;
 							}
-							const float myTime = DecidedTimeFor(input, settings, Role::HoldExit, holdPoint);
 							bool isClaimed = false;
 							for (const AllyIntent& ally : input.Allies) {
 								if (ally.IntentRole == Role::HoldExit &&
