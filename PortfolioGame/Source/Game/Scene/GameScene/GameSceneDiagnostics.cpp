@@ -173,6 +173,12 @@ namespace Game {
 				targets.Stage = parts.Flow;
 				targets.LowCover = cover->GetComponent<Transform>();
 				targets.CornerBox = cornerBox->GetComponent<Transform>();
+				// 出口を押さえる確認用の小部屋の仮の壁（南・北は東西に長く、西の2枚の間が扉）。
+				for (const Engine::Vector3& size : {
+					Engine::Vector3(260.0f, 110.0f, 20.0f), Engine::Vector3(260.0f, 110.0f, 20.0f),
+					Engine::Vector3(20.0f, 110.0f, 115.0f), Engine::Vector3(20.0f, 110.0f, 115.0f) }) {
+					targets.RoomWalls.push_back(Own(Prefab::CreateSelfTestWallPiece(size))->GetComponent<Transform>());
+				}
 				targets.BarrelA = barrels[0];
 				targets.BarrelB = barrels[1];
 				auto selfTest = std::make_unique<GameObject>();

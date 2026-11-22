@@ -439,6 +439,11 @@ namespace Game {
 		{
 			return CreateSelfTestBox(Vector3(60.0f, 110.0f, 60.0f));
 		}
+
+		std::unique_ptr<GameObject> CreateSelfTestWallPiece(const Vector3& size)
+		{
+			return CreateSelfTestBox(size);
+		}
 #endif
 	} // namespace Prefab
 } // namespace Game

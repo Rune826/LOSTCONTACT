@@ -62,6 +62,8 @@ namespace Game {
 				Engine::Component::Transform* CornerBox = nullptr;	// 角を回り込む確認用の高い箱。使わない間は床の下へ退かす
 				Engine::Component::Transform* BarrelA = nullptr;	// 小物の樽（ステージと同じ作り）。使わない間は床の下へ退かす
 				Engine::Component::Transform* BarrelB = nullptr;	// 2本目の樽
+				// 出口を押さえる確認用の小部屋の仮の壁（南・北・西の扉の南・西の扉の北の順）。使わない間は床の下へ退かす。
+				std::vector<Engine::Component::Transform*> RoomWalls;
 			};
 
 			// 起動引数に --selftest が付いているか。
@@ -119,6 +121,8 @@ namespace Game {
 									// 条件が崩れると元の枝へ戻り、木を最初からにすると走っている行動を中断することを確かめる（計算だけ）。
 				NavRegions,			// 決めたマス目（壁に扉が1つ・部屋の中に柱）から、部屋を2つ・出入口を1つと見分け、柱のそばの隙間を
 									// 出入口にしない事を確かめる（計算だけ。当たり判定は使わない）。
+				TacticsHoldExit,	// 出口が1つの小部屋の中の主人公を知った警備兵が、主人公より先に着ける扉の外に立ち、部屋の中を向いて
+									// 構えて待ち続ける事を確かめる（見えない設定にして、立ち位置だけを見る）。
 				TacticsFlank,		// 壁の向こうの主人公を知った2体が、壁の両端に分かれて回り込み、連携を切ると同じ側から回る事を確かめる。
 				TacticsChoice,		// 立ち位置の計算が、主人公より先に着ける出口を押さえ、先に決めた仲間の出口は譲り、
 									// 仲間と違う向きから回り込み、同じ入力なら仲間の宣言の順に関わらず同じ答えを返す事を確かめる（計算だけ）。
@@ -211,6 +215,8 @@ namespace Game {
 			void PlacePlayer(const Engine::Vector3& position, bool crouching);
 			void PlaceLowCover(const Engine::Vector3& position);
 			void HideLowCover();
+			// 出口が1つの小部屋を、仮の壁で組む（HideLowCoverで片付ける）。
+			void PlaceExitRoom();
 			void ResetAllVisibility();
 			float GetEnemyDistance(std::size_t index) const noexcept;
 			// 企画書「警備兵の視界（初版の値）」「走る・しゃがむ（初版の値）」から、視認係数が0から100になるまでの秒数を求める。
@@ -320,6 +326,9 @@ namespace Game {
 			bool m_flankCrossed[2] = {};
 			float m_flankPreviousZ[2] = {};
 			bool m_flankSplit = false;
+			// 出口を押さえる項目。押さえ始めた時刻（まだなら負）と、押さえている間の向きの内積の最小。
+			float m_exitHoldStart = -1.0f;
+			float m_exitMinFacing = 1.0f;
 			bool m_navSawTarget = false;
 			bool m_navStaticOk = false;
 			std::uint32_t m_navStartPlanCount = 0;	// 項目を始めた時の、鬼Bが経路を引いた回数

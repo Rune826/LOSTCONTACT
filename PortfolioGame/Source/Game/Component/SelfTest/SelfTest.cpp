@@ -409,6 +409,13 @@ namespace Game {
 			constexpr float FlankWallWest = 375.0f;
 			constexpr float FlankWallEast = 525.0f;
 			constexpr float FlankTimeout = 10.0f;
+			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西に警備兵、部屋の中に主人公。
+			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);
+			const Engine::Vector3 ExitPlayerPosition(560.0f, 0.0f, 520.0f);
+			constexpr float ExitDoorX = 440.0f;
+			constexpr float ExitDoorZ = 530.0f;
+			constexpr float ExitHoldWatchSeconds = 2.0f;
+			constexpr float ExitTimeout = 5.0f;
 			// 1点からの長さの項目。経路より長く出てよい割合と、壁の北へ届かない打ち切りの長さ（直線150より短い）。
 			constexpr float NavFieldMaxRatio = 1.15f;
 			constexpr float NavFieldCutoff = 120.0f;
@@ -1184,6 +1191,16 @@ namespace Game {
 				m_targets.Enemies[EnemyA].Controller->SetChaseSpeed(0.0f);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 200.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "連携：出口が1つの部屋の主人公を知ると、先に着ける扉の外に立ち、部屋の中を向いて構えて待つ", CaseKind::TacticsHoldExit, [this]() {
+				PlaceExitRoom();
+				PlaceEnemy(EnemyA, ExitGuardPosition, FaceRight, false);
+				UseGun(EnemyA);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				PlacePlayer(ExitPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_exitHoldStart = -1.0f;
+				m_exitMinFacing = 1.0f;
 			} });
 			m_cases.push_back({ "連携：壁の向こうの主人公を知った2体は、壁の両端に分かれて回り込む（連携を切ると同じ側から回る）", CaseKind::TacticsFlank, [this]() {
 				PlaceFlankers(true);
@@ -4344,6 +4361,43 @@ namespace Game {
 					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
 				break;
 			}
+			case CaseKind::TacticsHoldExit: {
+				const EnemyRefs& guard = m_targets.Enemies[EnemyA];
+				// 部屋の作り直しは項目の始めに済んでいるので、最初のフレームで知らせる。
+				if (m_caseFrames == 1) {
+					guard.Controller->ReceiveAlert(ExitPlayerPosition);
+				}
+				const Engine::Vector3 position = guard.Body->GetPosition();
+				const float facing = DirectionOfYaw(BodyYaw(*guard.Body)).Dot(Engine::Vector3(1.0f, 0.0f, 0.0f));
+				if (m_exitHoldStart < 0.0f) {
+					if (guard.Controller->IsTacticHolding()) {
+						m_exitHoldStart = m_caseTime;
+						m_recordedDistance = HorizontalDistance(position, Engine::Vector3(ExitDoorX, 0.0f, ExitDoorZ));
+					}
+					else if (m_caseTime >= ExitTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても出口を押さえない（役：", m_caseTime) +
+							(guard.Controller->HasTacticIntent() ? EnemyTactics::GetRoleName(guard.Controller->GetTacticRole()) : "なし") +
+							Format("、位置 (%.0f, %.0f)）", position.x, position.z));
+					}
+					break;
+				}
+				// 押さえている間：扉の外（西）に立ち、部屋の中（東）を向いて構え続ける。
+				const bool keeps = guard.Controller->IsTacticHolding() && guard.Controller->IsAiming() && position.x < ExitDoorX;
+				if (m_caseTime - m_exitHoldStart >= 0.3f) {
+					m_exitMinFacing = (std::min)(m_exitMinFacing, facing);
+				}
+				if (!keeps) {
+					FinishCase(false, Format("押さえ始めて %.2f 秒で、押さえるのをやめた・扉の中へ入った・構えをやめた（位置 (%.0f, %.0f)）",
+						m_caseTime - m_exitHoldStart, position.x, position.z));
+				}
+				else if (m_caseTime - m_exitHoldStart >= ExitHoldWatchSeconds) {
+					FinishCase(m_exitMinFacing >= 0.9f,
+						Format("%.1f 秒で扉から %.0f の所で押さえ始め", m_exitHoldStart, m_recordedDistance) +
+						Format("、%.1f 秒構えて待ち続けた（部屋の向きとの内積の最小 %.2f）", ExitHoldWatchSeconds, m_exitMinFacing) +
+						Format("。押さえる所 (%.0f, %.0f)", guard.Controller->GetTacticDestination().x, guard.Controller->GetTacticDestination().z));
+				}
+				break;
+			}
 			case CaseKind::TacticsFlank: {
 				m_phaseTime += deltaTime;
 				// 壁の線（z 375）を南から越えた時のXを記録する（壁の両端のどちらを回ったか）。
@@ -5000,6 +5054,17 @@ namespace Game {
 			return false;
 		}
 
+		void SelfTest::PlaceExitRoom()
+		{
+			// 部屋の中は x 450〜665（東は部屋の外周の壁）・z 450〜610。西の壁の z 495〜565 が扉。
+			const Engine::Vector3 positions[] = {
+				Engine::Vector3(560.0f, 0.0f, 440.0f), Engine::Vector3(560.0f, 0.0f, 620.0f),
+				Engine::Vector3(440.0f, 0.0f, 437.5f), Engine::Vector3(440.0f, 0.0f, 622.5f) };
+			for (std::size_t index = 0; index < m_targets.RoomWalls.size() && index < std::size(positions); ++index) {
+				m_targets.RoomWalls[index]->SetPosition(positions[index]);
+			}
+		}
+
 		void SelfTest::PlaceFlankers(bool useTactics)
 		{
 			// 2体を壁の南に置き、主人公は北で動かず、2体からは見えない所から始める（声を経ずにすぐ知らせる）。
@@ -5082,6 +5147,9 @@ namespace Game {
 			m_targets.CornerBox->SetPosition(HiddenCoverPosition);
 			m_targets.BarrelA->SetPosition(HiddenCoverPosition);
 			m_targets.BarrelB->SetPosition(HiddenCoverPosition);
+			for (Engine::Component::Transform* wall : m_targets.RoomWalls) {
+				wall->SetPosition(HiddenCoverPosition);
+			}
 			// 細い物の項目が縮めた大きさを、途中で終わった時も元へ戻す。
 			m_targets.CornerBox->SetScale(Engine::Vector3::One);
 		}

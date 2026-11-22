@@ -73,6 +73,8 @@ namespace Game {
 		std::unique_ptr<Engine::GameObject> CreateSelfTestLowCover();
 		// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
 		std::unique_ptr<Engine::GameObject> CreateSelfTestCornerBox();
+		// 仮の壁（大きさを決めて作る。高さは警備兵の背丈より高くする）。出口を押さえる確認用の小部屋を組む。
+		std::unique_ptr<Engine::GameObject> CreateSelfTestWallPiece(const Engine::Vector3& size);
 #endif
 	} // namespace Prefab
 } // namespace Game
