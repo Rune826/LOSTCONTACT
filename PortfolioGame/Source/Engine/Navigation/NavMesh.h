@@ -34,6 +34,15 @@ namespace Engine {
 				Vector2 Outward = Vector2::Zero;
 			};
 
+			// 1点から、つながった長方形それぞれへの長さ（ComputeDistanceFieldの結果）。並びはGetPolygonsと同じ。
+			struct DistanceField {
+				bool IsValid = false;
+				int StartPolygon = -1;
+				Vector2 Start = Vector2::Zero;		// 始点（寄せた後。X・Z）
+				std::vector<float> Cost;			// その長方形へ入った点までの長さ。届かない・打ち切った所は無限
+				std::vector<Vector2> Entry;			// その長方形へ入った点（X・Z）
+			};
+
 			NavMesh() = default;
 
 			// 何も持っていない（組み立てていない・床が無い）か。
@@ -58,6 +67,15 @@ namespace Engine {
 			// 最後の点が寄せた点になり、toとは違う）。寄せられない・つながっていなければfalseで、outPointsは空。
 			// 点の高さは、始点の高さにそろえる。
 			bool FindPath(const Vector3& from, const Vector3& to, std::vector<Vector3>& outPoints) const;
+
+			// fromから、maxDistance以内の長方形すべてへの長さを、長方形の上のダイクストラで求める（A*と同じ測り方：
+			// 出入口の上で、手前の点にいちばん近い所から入る）。何人もの警備兵の行き先の候補を比べる時に、経路を1本ずつ引かずに済む。
+			// fromが通れない所なら寄せる。寄せられなければfalse（outFieldは無効）。
+			bool ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField) const;
+			// fieldの始点からpoint（通れなければ寄せる）までの長さ。届かない・打ち切った所・寄せられない時は無限。
+			// pointの長方形へは、隣の長方形それぞれの入った点からpointへの線が出入口を横切る所を通ったとして、いちばん短い物を採る
+			// （入る点を行き先に合わせて選び直すので、広い部屋の奥の点でも長く出過ぎない）。
+			float GetFieldDistance(const DistanceField& field, const Vector3& point) const;
 
 			// 調べる・描くための値。
 			float GetCellSize() const noexcept { return m_cellSize; }

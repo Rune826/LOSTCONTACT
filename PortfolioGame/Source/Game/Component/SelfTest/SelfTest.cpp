@@ -1,6 +1,8 @@
 ﻿#include "SelfTest.h"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
@@ -395,6 +397,9 @@ namespace Game {
 			constexpr float NavDetourMinOffset = 75.0f;
 			// 床の無い所（部屋の東の外壁のさらに外。通れる所へ寄せてよい距離75より遠い）と、そこの物音を聞く鬼の位置。
 			const Engine::Vector3 NavOffFloorPoint(900.0f, 0.0f, 300.0f);
+			// 1点からの長さの項目。経路より長く出てよい割合と、壁の北へ届かない打ち切りの長さ（直線150より短い）。
+			constexpr float NavFieldMaxRatio = 1.15f;
+			constexpr float NavFieldCutoff = 120.0f;
 			const Engine::Vector3 NavOffFloorListener(550.0f, 0.0f, 300.0f);
 			constexpr float NavNoiseRadius = 400.0f;
 			// 物音へ着くまで・行けない所を諦めるまで・箱を回り込むまでに待つ上限。諦める時に動いてよい距離の上限。
@@ -1179,6 +1184,7 @@ namespace Game {
 			} });
 			// 経路探索（企画書「警備兵の捜索と戦闘態勢（初版の値）」：壁や物を回り込んで向かい、行けない所なら次の行動へ移る）。
 			m_cases.push_back({ "経路探索のメッシュが作られ、区画の間の壁の両側がつながり、壁の上は通れない", CaseKind::NavMeshBuilt, nullptr });
+			m_cases.push_back({ "経路：1点からの長さが、引いた経路の長さと合い、打ち切った先と床の外は届かない", CaseKind::NavDistanceField, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
 			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
 			m_cases.push_back({ "壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着く", CaseKind::EnemyPathNoise, [this]() {
@@ -4290,6 +4296,48 @@ namespace Game {
 					Format("組み立て %.2f ms。", stats.Milliseconds) +
 					"壁の南" + (southOk ? "は通れる" : "が通れない") + "・北" + (northOk ? "は通れる" : "が通れない") +
 					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
+				break;
+			}
+			case CaseKind::NavDistanceField: {
+				// 壁の南の点から、いくつかの点への長さを、1本ずつ引いた経路の長さと比べる。測り方は出入口の上の点を
+				// 貪欲に選ぶので、角を張った経路より少し長く出てよい（短くは出ない）。
+				const Engine::Navigation::NavMesh& mesh = Game::Manager::NavigationManager::Instance().GetMesh();
+				const std::array<Engine::Vector3, 4> targets = {
+					NavWallNorthPoint, AlertPlayerPosition, LookWatcherPosition, AlertAllyOutsidePosition };
+				const auto startTime = std::chrono::steady_clock::now();
+				Engine::Navigation::NavMesh::DistanceField field;
+				const bool built = mesh.ComputeDistanceField(NavWallSouthPoint, (std::numeric_limits<float>::max)(), field);
+				const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTime).count();
+				int matched = 0;
+				float worstRatio = 1.0f;
+				for (const Engine::Vector3& target : targets) {
+					std::vector<Engine::Vector3> points;
+					if (!mesh.FindPath(NavWallSouthPoint, target, points)) {
+						continue;
+					}
+					float length = 0.0f;
+					Engine::Vector3 previous = NavWallSouthPoint;
+					for (const Engine::Vector3& point : points) {
+						length += HorizontalDistance(previous, point);
+						previous = point;
+					}
+					const float distance = mesh.GetFieldDistance(field, target);
+					const float ratio = length > 1.0f ? distance / length : 1.0f;
+					worstRatio = (std::max)(worstRatio, ratio);
+					if (distance >= length - 0.5f && distance <= length * NavFieldMaxRatio + 1.0f) {
+						++matched;
+					}
+				}
+				const bool offFloorUnreached = mesh.GetFieldDistance(field, NavOffFloorPoint) == (std::numeric_limits<float>::max)();
+				// 打ち切り：壁の北へは回り込むので、直線（150）より短い所で打ち切ると届かない。
+				Engine::Navigation::NavMesh::DistanceField shortField;
+				mesh.ComputeDistanceField(NavWallSouthPoint, NavFieldCutoff, shortField);
+				const bool cutoffUnreached = mesh.GetFieldDistance(shortField, NavWallNorthPoint) == (std::numeric_limits<float>::max)();
+				FinishCase(built && matched == static_cast<int>(targets.size()) && offFloorUnreached && cutoffUnreached,
+					Format("経路と合った点 %.0f / %.0f（長さの比の最大 %.3f）", matched, static_cast<double>(targets.size()), worstRatio) +
+					(offFloorUnreached ? "、床の外は届かない" : "、床の外に届いてしまう") +
+					(cutoffUnreached ? "、打ち切った先は届かない" : "、打ち切った先に届いてしまう") +
+					Format("、長方形 %.0f 個で %.3f ms", static_cast<double>(mesh.GetPolygons().size()), milliseconds));
 				break;
 			}
 			case CaseKind::NavPathDetour: {

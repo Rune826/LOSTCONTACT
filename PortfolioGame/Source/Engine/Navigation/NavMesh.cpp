@@ -319,6 +319,111 @@ namespace Engine {
 			return !outPoints.empty();
 		}
 
+		bool NavMesh::ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField) const
+		{
+			constexpr float Infinite = (std::numeric_limits<float>::max)();
+			outField.IsValid = false;
+			outField.StartPolygon = -1;
+			outField.Cost.assign(m_polygons.size(), Infinite);
+			outField.Entry.assign(m_polygons.size(), Vector2::Zero);
+			Vector3 start;
+			if (!std::isfinite(maxDistance) && maxDistance != Infinite) {
+				maxDistance = Infinite;
+			}
+			if (!ClosestWalkable(from, m_maxSnapDistance, start)) {
+				return false;
+			}
+			const int startPolygon = FindPolygon(start);
+			if (startPolygon < 0) {
+				return false;
+			}
+			outField.IsValid = true;
+			outField.StartPolygon = startPolygon;
+			outField.Start = Vector2(start.x, start.z);
+			outField.Cost[static_cast<std::size_t>(startPolygon)] = 0.0f;
+			outField.Entry[static_cast<std::size_t>(startPolygon)] = outField.Start;
+
+			// 長さの短い順に広げる。同じ長さなら番号の小さい順（std::pairの比べ方）で、毎回同じ結果になる。
+			using OpenEntry = std::pair<float, int>;
+			std::priority_queue<OpenEntry, std::vector<OpenEntry>, std::greater<OpenEntry>> open;
+			open.push({ 0.0f, startPolygon });
+			while (!open.empty()) {
+				const OpenEntry entry = open.top();
+				open.pop();
+				const std::size_t current = static_cast<std::size_t>(entry.second);
+				if (entry.first > outField.Cost[current]) {
+					continue;	// もっと短く入れると分かった後の、古い候補
+				}
+				const Vector2 position = outField.Entry[current];
+				const Polygon& polygon = m_polygons[current];
+				for (std::uint32_t index = 0; index < polygon.PortalCount; ++index) {
+					const Portal& portal = m_portals[polygon.FirstPortal + index];
+					const Vector2 entryPoint = ClosestPointOnSegment(portal.Start, portal.End, position);
+					const float cost = entry.first + Vector2::Distance(position, entryPoint);
+					if (cost < outField.Cost[portal.Neighbor] && cost <= maxDistance) {
+						outField.Cost[portal.Neighbor] = cost;
+						outField.Entry[portal.Neighbor] = entryPoint;
+						open.push({ cost, static_cast<int>(portal.Neighbor) });
+					}
+				}
+			}
+			return true;
+		}
+
+		float NavMesh::GetFieldDistance(const DistanceField& field, const Vector3& point) const
+		{
+			constexpr float Infinite = (std::numeric_limits<float>::max)();
+			if (!field.IsValid || field.Cost.size() != m_polygons.size()) {
+				return Infinite;
+			}
+			Vector3 snapped;
+			if (!ClosestWalkable(point, m_maxSnapDistance, snapped)) {
+				return Infinite;
+			}
+			const int polygon = FindPolygon(snapped);
+			if (polygon < 0) {
+				return Infinite;
+			}
+			const Vector2 point2(snapped.x, snapped.z);
+			// 長方形は凸なので、入った点（始点の長方形なら始点）からはまっすぐ行ける。
+			if (polygon == field.StartPolygon) {
+				return Vector2::Distance(field.Start, point2);
+			}
+			const std::size_t index = static_cast<std::size_t>(polygon);
+			float best = field.Cost[index] == Infinite
+				? Infinite
+				: field.Cost[index] + Vector2::Distance(field.Entry[index], point2);
+			// 隣の長方形の入った点から、出入口を通ってpointへ（隣も凸なので、入った点から出入口まではまっすぐ行ける）。
+			// 出入口は軸に沿っているので、入った点→pointの線が出入口の線を横切る所を、出入口の両端の内側へ収めて通る。
+			const Polygon& target = m_polygons[index];
+			for (std::uint32_t portalIndex = 0; portalIndex < target.PortalCount; ++portalIndex) {
+				const Portal& portal = m_portals[target.FirstPortal + portalIndex];
+				const float neighborCost = field.Cost[portal.Neighbor];
+				if (neighborCost == Infinite) {
+					continue;
+				}
+				const Vector2 from = portal.Neighbor == static_cast<std::uint32_t>(field.StartPolygon)
+					? field.Start
+					: field.Entry[portal.Neighbor];
+				Vector2 crossing;
+				const bool alongX = std::fabs(portal.End.y - portal.Start.y) <= std::fabs(portal.End.x - portal.Start.x);
+				const float lineFrom = alongX ? from.y : from.x;
+				const float lineTo = alongX ? point2.y : point2.x;
+				const float linePosition = alongX ? portal.Start.y : portal.Start.x;
+				if (std::fabs(lineTo - lineFrom) > 1.0e-6f) {
+					const float ratio = std::clamp((linePosition - lineFrom) / (lineTo - lineFrom), 0.0f, 1.0f);
+					crossing = from + (point2 - from) * ratio;
+				}
+				else {
+					crossing = point2;
+				}
+				crossing = ClosestPointOnSegment(portal.Start, portal.End, crossing);
+				const float cost = neighborCost + Vector2::Distance(from, crossing) + Vector2::Distance(crossing, point2);
+				best = (std::min)(best, cost);
+			}
+			return best;
+		}
+
 		void NavMesh::StringPull(const std::vector<int>& corridor, const Vector2& start, const Vector2& goal,
 			float height, std::vector<Vector3>& outPoints) const
 		{
