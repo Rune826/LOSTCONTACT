@@ -18,6 +18,7 @@
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
+#include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../../Map/MapList.h"
 #include "../../Prefab/CharacterPrefabs.h"
 #include "../../Prefab/PrefabKind.h"
@@ -52,8 +53,9 @@ namespace Game {
 
 		void GameScene::OnBuild()
 		{
-			// 前のSceneの物音と経路探索のメッシュを持ち越さない。
+			// 前のSceneの物音・警備兵の声と経路探索のメッシュを持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
+			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
 
 			// 遊べる形に必要な物（カメラ・主人公・目標地点・進行が1つずつ）が揃っていなければ、何も置かない。
@@ -155,6 +157,8 @@ namespace Game {
 		{
 			// 物音は出たフレームと次のフレームだけ聞こえる。Componentが出す前に、古い物音を片付ける。
 			Game::Manager::NoiseManager::Instance().BeginFrame();
+			// 警備兵の声の時刻を進め、届く時刻になった声を、このフレームに聞ける声へ移す。
+			Game::Manager::CalloutManager::Instance().BeginFrame(deltaTime);
 			DocumentScene::Update(deltaTime);
 		}
 
@@ -245,6 +249,7 @@ namespace Game {
 			m_player = nullptr;
 			m_diagnostics = nullptr;
 			Game::Manager::NoiseManager::Instance().Clear();
+			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
 		}
 	} // namespace Scene

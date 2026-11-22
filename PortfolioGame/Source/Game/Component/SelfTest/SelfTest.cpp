@@ -22,6 +22,7 @@
 #include "../PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
+#include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../StageFlow/StageFlow.h"
 #include "../../Core/FrameTime.h"
 #include "../StageResultOverlay/StageResultOverlay.h"
@@ -596,6 +597,7 @@ namespace Game {
 			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある（鳴らさない）", CaseKind::SoundAsset, nullptr });
 			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "ツリー：優先の高い枝へ移ると、走っていた行動を中断して片付け、条件が崩れると戻る", CaseKind::BehaviorTreeSwitch, nullptr });
+			m_cases.push_back({ "連携：声は決めた遅れの後に、半径の内側にだけ届き、届いたフレームの間だけ読める", CaseKind::CalloutDelivery, nullptr });
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
 			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
 			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
@@ -1268,6 +1270,7 @@ namespace Game {
 				gain = 0.0f;
 			}
 			if (current.Kind != CaseKind::MuteCheck && current.Kind != CaseKind::BehaviorTreeSwitch &&
+				current.Kind != CaseKind::CalloutDelivery &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
 				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
@@ -1300,8 +1303,9 @@ namespace Game {
 					enemy.Vision->SetTarget(m_targets.Player);
 				}
 			}
-			// 前の項目で出た物音（足音など）を、次の項目へ持ち越さない。
+			// 前の項目で出た物音（足音など）と警備兵の声を、次の項目へ持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
+			Game::Manager::CalloutManager::Instance().Clear();
 			// 配置の中で出入りの結果を記録する項目があるので、配置より前に消しておく。
 			m_toggleResult = false;
 			m_caseFrames = 0;
@@ -4424,6 +4428,54 @@ namespace Game {
 				FinishCase(ok, "走った枝「" + lowPath + "」→「" + highPath + "」" +
 					Format("、高い行動 %.0f 回・低い行動 %.0f 回・低い行動の中断 %.0f 回", probe.HighTicks, probe.LowTicks, probe.LowAborts) +
 					Format("（移った時 %.0f 回。期待：2・2・2、移った時 1）", abortsAfterSwitch));
+				break;
+			}
+			case CaseKind::CalloutDelivery: {
+				// 声を運ぶ役だけを、時刻を手で進めて確かめる（警備兵は使わない）。最後に片付けて、ゲームの声を残さない。
+				using Callout = Game::Manager::CalloutManager::Callout;
+				auto& callouts = Game::Manager::CalloutManager::Instance();
+				callouts.Clear();
+				constexpr float Delay = 0.4f;
+				constexpr float Radius = 300.0f;
+				Callout nearCall;
+				nearCall.SpeakerId = 1;
+				nearCall.SpeakerPosition = Engine::Vector3(0.0f, 0.0f, 0.0f);
+				nearCall.Radius = Radius;
+				Callout farCall = nearCall;
+				farCall.SpeakerId = 2;
+				farCall.SpeakerPosition = Engine::Vector3(1000.0f, 0.0f, 0.0f);
+				Callout silentCall = nearCall;
+				silentCall.SpeakerId = 3;
+				silentCall.Radius = 0.0f;
+				const std::uint32_t emittedBefore = callouts.GetEmittedCount();
+				callouts.Emit(nearCall, Delay);
+				callouts.Emit(farCall, Delay);
+				callouts.Emit(silentCall, Delay);	// 半径が0の声は出ない
+				const std::uint32_t emitted = callouts.GetEmittedCount() - emittedBefore;
+				// 1. 遅れより前には届かない。
+				callouts.BeginFrame(0.2f);
+				const std::size_t earlyCount = callouts.GetArrived().size();
+				// 2. 遅れを過ぎたフレームに、叫んだ順で届く。半径の内側（高さは見ない）には届き、外には届かない。
+				callouts.BeginFrame(0.25f);
+				const std::vector<Callout> arrived = callouts.GetArrived();
+				const bool inOrder = arrived.size() == 2 && arrived[0].SpeakerId == 1 && arrived[1].SpeakerId == 2;
+				const bool reachInside = inOrder &&
+					Game::Manager::CalloutManager::Reaches(arrived[0], Engine::Vector3(250.0f, 400.0f, 100.0f));
+				const bool reachOutside = inOrder &&
+					Game::Manager::CalloutManager::Reaches(arrived[0], Engine::Vector3(310.0f, 0.0f, 0.0f));
+				const bool sentTimes = inOrder &&
+					std::fabs(arrived[0].ArriveTime - arrived[0].SentTime - Delay) < 1.0e-4f;
+				// 3. 次のフレームには、もう読めない。
+				callouts.BeginFrame(0.1f);
+				const std::size_t lateCount = callouts.GetArrived().size();
+				callouts.Clear();
+				const bool ok = emitted == 2 && earlyCount == 0 && inOrder && reachInside && !reachOutside &&
+					sentTimes && lateCount == 0;
+				FinishCase(ok, Format("出た声 %.0f（期待 2）、遅れの前に届いた %.0f・遅れの後 %.0f",
+						emitted, static_cast<double>(earlyCount), static_cast<double>(arrived.size())) + Format("・次のフレーム %.0f（期待 0・2・0）", static_cast<double>(lateCount)) +
+					(reachInside ? "、半径の内側に届く" : "、半径の内側に届かない") +
+					(reachOutside ? "、外にも届いてしまう" : "、外には届かない") +
+					(sentTimes ? "" : "、届く時刻が遅れと合わない"));
 				break;
 			}
 			case CaseKind::LightCulling: {
