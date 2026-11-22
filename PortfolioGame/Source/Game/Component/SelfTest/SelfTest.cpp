@@ -598,6 +598,7 @@ namespace Game {
 			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "ツリー：優先の高い枝へ移ると、走っていた行動を中断して片付け、条件が崩れると戻る", CaseKind::BehaviorTreeSwitch, nullptr });
 			m_cases.push_back({ "連携：声は決めた遅れの後に、半径の内側にだけ届き、届いたフレームの間だけ読める", CaseKind::CalloutDelivery, nullptr });
+			m_cases.push_back({ "連携：知ってからの時間で推定の半径が広がり、上限で止まる", CaseKind::MemoryUncertainty, nullptr });
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
 			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
 			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
@@ -1118,6 +1119,15 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
+			// 鬼Aは半径の内側で眠らせておく（後で、止めた鬼Aでも確かめる）。
+			m_cases.push_back({ "連携：眠っている仲間・止めた仲間は、叫びが届く所にいても戦闘態勢にならない", CaseKind::EnemyAlertDeaf, [this]() {
+				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+				PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, false);
+				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				m_targets.Enemies[EnemyA].Controller->Sleep(SpecSleepSeconds, AlertWatcherPosition);
+				PlacePlayer(AlertPlayerPosition, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
 			// 鬼Bは南の端から見つけさせ、その場で向きだけ変えて見続ける（追う速さ0。止めると叫ばない）。主人公を北へ歩かせる。
 			// 鬼Aは声の届く所で動かず、主人公を見ない。
 			m_cases.push_back({ "連携：見ている仲間の居場所の叫びで、見えていない仲間も少し遅れて位置を知り、100のまま", CaseKind::EnemySharedSight, [this]() {
@@ -1272,7 +1282,7 @@ namespace Game {
 				gain = 0.0f;
 			}
 			if (current.Kind != CaseKind::MuteCheck && current.Kind != CaseKind::BehaviorTreeSwitch &&
-				current.Kind != CaseKind::CalloutDelivery &&
+				current.Kind != CaseKind::CalloutDelivery && current.Kind != CaseKind::MemoryUncertainty &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayGlyphs) {
 				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
@@ -3810,6 +3820,56 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::EnemyAlertDeaf: {
+				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
+				const EnemyRefs& ally = m_targets.Enemies[EnemyA];
+				const float delay = enemy.Controller->GetCalloutDelay();
+				// 0：眠らせた仲間で、見つけるのを待つ　1：叫びが届き終えるまで見る
+				// 2：置き直し、止めた仲間で見つけるのを待つ　3：叫びが届き終えるまで見る　4：止めを解いて、居場所の叫びだけを聞かせる
+				if (m_phase == 0 || m_phase == 2) {
+					if (enemy.Controller->GetState() == EnemyController::State::Combat) {
+						m_phase += 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime - m_enemyMarkTime >= EnemyStateTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても戦闘態勢にならない", m_caseTime - m_enemyMarkTime));
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (ally.Controller->IsInCombat()) {
+					FinishCase(false, (m_phase == 1 ? std::string("眠っている仲間") : m_phase == 3 ? std::string("止めた仲間")
+						: std::string("止めを解いた仲間")) + Format("が、叫んでから %.2f 秒後に戦闘扱いになった", m_phaseTime));
+					break;
+				}
+				if (m_phase == 1 && m_phaseTime >= delay + 0.5f) {
+					if (!ally.Controller->IsSleeping()) {
+						FinishCase(false, "眠らせた仲間が、叫びの後に起きた");
+						break;
+					}
+					m_note = Format("眠っている仲間は、叫んでから %.1f 秒たっても眠ったまま", m_phaseTime);
+					// 置き直して、今度は止めた仲間で確かめる（届く途中の声も捨てる）。
+					for (const EnemyRefs& each : m_targets.Enemies) {
+						each.Controller->ResetState();
+						each.Vision->ResetVisibility();
+					}
+					Game::Manager::CalloutManager::Instance().Clear();
+					PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
+					PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, true);
+					m_phase = 2;
+					m_enemyMarkTime = m_caseTime;
+				}
+				else if (m_phase == 3 && m_phaseTime >= delay + 0.5f) {
+					// 止めを解く。見つけた鬼は見続けて居場所を叫ぶが、まだ戦っていない仲間はそれでは戦闘態勢にならない。
+					ally.Controller->SetHalted(false);
+					m_phase = 4;
+					m_phaseTime = 0.0f;
+				}
+				else if (m_phase == 4 && m_phaseTime >= 1.0f) {
+					FinishCase(true, m_note + Format("。止めた仲間も、止めを解いて %.1f 秒（居場所の叫びが届く間）戦闘扱いにならない", m_phaseTime));
+				}
+				break;
+			}
 			case CaseKind::EnemySharedSight: {
 				const EnemyRefs& enemy = m_targets.Enemies[EnemyB];
 				const EnemyRefs& ally = m_targets.Enemies[EnemyA];
@@ -4459,6 +4519,29 @@ namespace Game {
 				FinishCase(ok, "走った枝「" + lowPath + "」→「" + highPath + "」" +
 					Format("、高い行動 %.0f 回・低い行動 %.0f 回・低い行動の中断 %.0f 回", probe.HighTicks, probe.LowTicks, probe.LowAborts) +
 					Format("（移った時 %.0f 回。期待：2・2・2、移った時 1）", abortsAfterSwitch));
+				break;
+			}
+			case CaseKind::MemoryUncertainty: {
+				// 記憶だけを、時刻を決めて計算する（警備兵は使わない）。最初の半径40・想定の速さ90・上限300。
+				using Game::Component::EnemyMemory;
+				constexpr float Initial = 40.0f;
+				constexpr float Speed = 90.0f;
+				constexpr float Maximum = 300.0f;
+				EnemyMemory memory;
+				const float unknown = memory.GetUncertaintyRadius(5.0f, Initial, Speed, Maximum);
+				memory.Remember(Engine::Vector3(100.0f, 0.0f, 200.0f), 10.0f, EnemyMemory::Source::Callout);
+				const float atOnce = memory.GetUncertaintyRadius(10.0f, Initial, Speed, Maximum);
+				const float afterOne = memory.GetUncertaintyRadius(11.0f, Initial, Speed, Maximum);
+				const float afterTen = memory.GetUncertaintyRadius(20.0f, Initial, Speed, Maximum);
+				// 知った時刻より前の時刻で聞かれても、縮まない（0秒として扱う）。
+				const float before = memory.GetUncertaintyRadius(9.0f, Initial, Speed, Maximum);
+				memory.Forget();
+				const float forgotten = memory.GetUncertaintyRadius(20.0f, Initial, Speed, Maximum);
+				const auto isClose = [](float a, float b) { return std::fabs(a - b) < 1.0e-3f; };
+				const bool ok = isClose(unknown, 0.0f) && isClose(atOnce, Initial) && isClose(afterOne, Initial + Speed) &&
+					isClose(afterTen, Maximum) && isClose(before, Initial) && isClose(forgotten, 0.0f);
+				FinishCase(ok, Format("知った時 %.0f・1 秒後 %.0f・10 秒後 %.0f", atOnce, afterOne, afterTen) +
+					Format("（期待 40・130・300）、知る前 %.0f・忘れた後 %.0f・知らない時 %.0f（期待 40・0・0）", before, forgotten, unknown));
 				break;
 			}
 			case CaseKind::CalloutDelivery: {
