@@ -38,6 +38,8 @@ namespace Engine {
 			static void FanXZ(const Vector3& center, float radius, float yaw, float halfAngle, ImU32 color, int segments = 16) noexcept;
 			// 画面上で決まった大きさの丸い印。
 			static void Marker(const Vector3& position, ImU32 color, float radiusPixels = 6.0f) noexcept;
+			// 画面上で、その位置の真上に置く文字（黒い縁取り付き。画面上で決まった大きさ）。text は UTF-8。
+			static void Text(const Vector3& position, const char* text, ImU32 color) noexcept;
 
 		private:
 			static Target s_target;

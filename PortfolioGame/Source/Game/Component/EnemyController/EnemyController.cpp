@@ -62,6 +62,9 @@ namespace Game {
 			// デバッグ表示の目印。
 			constexpr float MarkerRadius = 6.0f;
 			constexpr ImU32 SearchPointColor = IM_COL32(120, 200, 255, 230);
+			// 今の行動の文字を出す高さ（足元から。頭上の状態の印より上）と色。
+			constexpr float ActivityTextHeight = 135.0f;
+			constexpr ImU32 ActivityTextColor = IM_COL32(255, 235, 160, 255);
 
 			float YawOf(const Engine::Vector3& direction) noexcept
 			{
@@ -1099,6 +1102,12 @@ namespace Game {
 			}
 			m_mover.DrawGizmos();
 			const Engine::Vector3 lift(0.0f, 2.0f, 0.0f);
+			// 戦闘態勢・追跡の間は、今の行動（ビヘイビアツリーの走っている枝）を頭の上に出す。
+			const std::string activity = GetActivityText();
+			if (!activity.empty()) {
+				Engine::Editor::Gizmos::Text(m_transform->GetPosition() + Engine::Vector3(0.0f, ActivityTextHeight, 0.0f),
+					activity.c_str(), ActivityTextColor);
+			}
 			if (m_state == State::Search || m_state == State::Pursuit) {
 				for (const Engine::Vector3& point : m_searchPoints) {
 					Engine::Editor::Gizmos::Marker(point + lift, SearchPointColor, MarkerRadius);
@@ -1162,6 +1171,10 @@ namespace Game {
 			visitor.Float("afterCombatDecay", "毎秒下がる量（戦闘明けの捜索）", m_afterCombatDecay, { 0.0f, 100.0f, "%.1f" });
 
 			visitor.SetScope(Engine::Editor::PropertyScope::Instance);
+			// 表示するだけの値（保存しない）。戦闘態勢・追跡の間の、今の行動。
+			if (const std::string activity = GetActivityText(); !activity.empty()) {
+				visitor.Text("今の行動", activity);
+			}
 			std::vector<Engine::Vector3> waypoints = m_waypoints;
 			if (visitor.WorldPoints("waypoints", "巡回路", waypoints)) {
 				// もう動き出している（プレイの途中で止めてエディタで変えた）なら、今いる所から続けられるよう巡回路だけを替える。

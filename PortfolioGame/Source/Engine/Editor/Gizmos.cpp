@@ -99,5 +99,26 @@ namespace Engine {
 				s_target.DrawList->AddCircle(screen, radiusPixels * s_target.Scale, color, 0, LineThickness * s_target.Scale);
 			}
 		}
+
+		void Gizmos::Text(const Vector3& position, const char* text, ImU32 color) noexcept
+		{
+			ImVec2 screen;
+			if (!text || !*text || !Project(position, screen)) {
+				return;
+			}
+			ImFont* font = ImGui::GetFont();
+			if (!font) {
+				return;
+			}
+			const float fontSize = ImGui::GetFontSize() * s_target.Scale;
+			const ImVec2 size = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text);
+			// 位置の真上に、文字の下端の真ん中を合わせる。
+			const ImVec2 origin(screen.x - size.x * 0.5f, screen.y - size.y);
+			const ImU32 outline = IM_COL32(0, 0, 0, 200);
+			for (const ImVec2 offset : { ImVec2(-1.0f, 0.0f), ImVec2(1.0f, 0.0f), ImVec2(0.0f, -1.0f), ImVec2(0.0f, 1.0f) }) {
+				s_target.DrawList->AddText(font, fontSize, ImVec2(origin.x + offset.x, origin.y + offset.y), outline, text);
+			}
+			s_target.DrawList->AddText(font, fontSize, origin, color, text);
+		}
 	} // namespace Editor
 } // namespace Engine
