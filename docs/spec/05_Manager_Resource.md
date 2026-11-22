@@ -1,10 +1,10 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`（2026-11-22）、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 
-Manager は 11 本（Engine 8 本 + Game 3 本）、Resource は 6 種。
+Manager は 13 本（Engine 9 本 + Game 4 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
 
 ## Manager 一覧
@@ -22,6 +22,7 @@ Manager は 11 本（Engine 8 本 + Game 3 本）、Resource は 6 種。
 | `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
+| `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。まだ誰も叫ばない | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -352,7 +353,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 - **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
   更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
-- `NoiseManager` とともに **`Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
+- `NoiseManager`・`NavigationManager`・`CalloutManager` とともに **`Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
 - **公開 API**
   - `static SceneManager& Instance()`
   - `void Init()` / `void Update(float deltaTime)` / `void Draw()` / `void Uninit()`
@@ -434,6 +435,22 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `Build()` / `RebuildIfChanged()` / `Clear()` / `HasMesh()` / `GetMesh()` / `FindPath(from, to, outPoints)` / `GetLastBuildStats()` / `GetBuildCount()` / `DrawGizmos()`
 - **作る・作り直す・捨てる**: `GameScene::OnBuild` の最後（全部置いた後）に `Build()`。エディタで止めたまま壁や箱を動かした時は、`Game.cpp` が影の焼き直しと同じ
   「動かない物の配置のしるし」の変化で `RebuildIfChanged()` を呼び、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
+
+## CalloutManager（`Source/Game/Manager/CalloutManager/` — 77 / 51 行）
+
+- **役割**: 警備兵の声（内部の知らせ。**実際の音は鳴らさない**）を、届く仲間へ運ぶ「空気」の役（`0f34e18`、2026-11-22）。
+  誰にも命令せず、何も決めない。声は叫んだ位置から**水平距離が半径以内**の仲間へ、決めた遅れの後に届く。
+  **まだ誰も叫ばない**（運ぶ仕組みと、計算だけの自己検証「連携：…」だけがある。→ [09](09_ゲーム実装.md)）。
+- **公開 API**: `BeginFrame(deltaTime)` / `Clear()` / `Emit(callout, delaySeconds)`（`SentTime`・`ArriveTime` はここで決める。半径 0 以下と非有限は無視）/
+  `GetArrived()`（このフレームに届いた声。叫んだ順）/ `static Reaches(callout, listenerPosition)`（半径の内側か。高さは見ない）/
+  `GetNow()`（今の時刻）/ `GetEmittedCount()`（叫ばれた数。自己検証・調査用）/ `GetPending()`（届く途中の声）
+- **声の形**（`Callout`）: 種類（`Kind::Alert` 発見の叫び / `Spotted` 居場所の叫び / `Intent` 行き先の宣言）、叫んだ警備兵の番号と位置、届く半径、
+  叫んだ・届く時刻、主人公について知った位置・時刻・速さ、行き先の宣言（向かう所・役割・決めた時刻・入る向き）。
+- **届いたフレームだけ読める**: `GameScene::Update` の冒頭（`NoiseManager::BeginFrame()` の後）の `BeginFrame(deltaTime)` で時刻を進め、
+  前のフレームに届いた声を捨て、届く時刻になった声を叫んだ順のまま「このフレームに届いた声」へ移す。
+  届いたかの距離は、叫んだ時の位置と、聞く側のそのフレームの始めの位置で測るので、警備兵の更新の順に左右されない（ヘッダーのコメントより）。
+- **時刻**: このManagerがゲームの時間を数える（`BeginFrame` で進む。`Clear()` では戻さない）。記憶の「いつ知ったか」もこの時刻で持つ。
+- `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` し、届く途中の声と届いた声を持ち越さない。
 
 ## Resource 一覧
 
