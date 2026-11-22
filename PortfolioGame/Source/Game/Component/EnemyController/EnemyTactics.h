@@ -1,0 +1,86 @@
+﻿#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "../../../Engine/Utility/CommonTypes.h"
+
+namespace Engine {
+	namespace Navigation {
+		class NavMesh;
+		class NavMeshRegions;
+	}
+}
+
+namespace Game {
+	namespace Component {
+		// 戦闘態勢で主人公が見えていない警備兵が、どこへ・どんな役で向かうかを決める計算（警備兵の状態は持たない）。
+		// 司令塔は作らない。材料は自分の記憶・自分の位置・声で聞いた仲間の宣言だけで、全員が同じ決め方をするので、
+		// 譲る側は必ず一方に決まる。同じ入力からは必ず同じ答えを返す（乱数・ポインターの値の並びを使わない）。
+		namespace EnemyTactics {
+			// 役。数値は声（CalloutManager::Callout::Role）でそのまま送る。
+			enum class Role : std::uint8_t {
+				Chase = 0,		// 推定の中心へまっすぐ向かう
+				HoldExit = 1,	// 主人公より先に着ける出口を押さえ、部屋の方を向いて構えて待つ
+				Flank = 2,		// 仲間と違う入口・向きから推定の中心へ回り込む
+			};
+
+			// 仲間が声で宣言した行き先。
+			struct AllyIntent {
+				std::uint32_t SpeakerId = 0;
+				Role IntentRole = Role::Chase;
+				Engine::Vector3 Destination = Engine::Vector3::Zero;
+				Engine::Vector3 EntryDirection = Engine::Vector3::Zero;	// 行き先へ入る時の進む向き（長さ1か0）
+				float DecidedTime = 0.0f;
+			};
+
+			// 今の自分の宣言（続けている役。揺れ止めの比べに使う）。
+			struct CurrentIntent {
+				bool HasValue = false;
+				Role IntentRole = Role::Chase;
+				Engine::Vector3 Destination = Engine::Vector3::Zero;
+				float DecidedTime = 0.0f;
+			};
+
+			struct Settings {
+				bool UseHoldExit = true;
+				bool UseFlank = true;
+				float SelfSpeed = 120.0f;				// 自分が走る速さ
+				float AssumedTargetSpeed = 90.0f;		// 主人公が動いたと見る速さ
+				float ExitMarginSeconds = 0.5f;			// 出口へ主人公より何秒先に着ければ押さえに行くか
+				float HoldOffset = 45.0f;				// 出口の線から、部屋の外側へ下がって待つ距離
+				float FlankMinAngleCos = 0.0f;			// 仲間の入る向きと、これより大きく違う（内積がこれ以下の）向きから回り込む（cos 90°）
+				float FlankMaxAge = 6.0f;				// 推定がこれより古ければ回り込まない（どこから入っても同じ）
+				float FlankRadius = 150.0f;				// 開けた所で回り込む点を、推定の中心からこれだけ離す（推定の半径の方が大きければそちら）
+				float ClaimRadius = 80.0f;				// 仲間の宣言した行き先とこれより近い所は、仲間の受け持ちとみなす
+				float SearchMaxDistance = 4000.0f;		// 距離を求める打ち切り
+			};
+
+			struct Input {
+				std::uint32_t SelfId = 0;
+				Engine::Vector3 SelfPosition = Engine::Vector3::Zero;
+				Engine::Vector3 TargetCenter = Engine::Vector3::Zero;	// 推定の中心
+				float TargetRadius = 0.0f;								// 推定の半径
+				float TargetAge = 0.0f;									// 知ってからの秒数
+				float Now = 0.0f;
+				CurrentIntent Current;
+				std::vector<AllyIntent> Allies;
+			};
+
+			struct Decision {
+				Role DecidedRole = Role::Chase;
+				Engine::Vector3 Destination = Engine::Vector3::Zero;
+				Engine::Vector3 FacePoint = Engine::Vector3::Zero;		// 着いた後に向く所（出口なら部屋の中）
+				Engine::Vector3 EntryDirection = Engine::Vector3::Zero;
+				int Doorway = -1;										// 押さえる・通る出入口の番号（無ければ-1）
+			};
+
+			// 役と行き先を決める。メッシュ・部屋が無い時は、推定の中心へ向かう（Chase）。
+			Decision Decide(const Input& input, const Settings& settings,
+				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions);
+
+			// 役の名前（ギズモ・インスペクター用）。
+			const char* GetRoleName(Role role) noexcept;
+		}
+	} // namespace Component
+} // namespace Game

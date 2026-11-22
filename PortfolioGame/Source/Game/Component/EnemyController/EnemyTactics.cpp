@@ -1,0 +1,228 @@
+﻿#include "EnemyTactics.h"
+
+#include <cmath>
+#include <limits>
+
+#include "../../../Engine/Navigation/NavMesh.h"
+#include "../../../Engine/Navigation/NavMeshRegions.h"
+
+namespace Game {
+	namespace Component {
+		namespace EnemyTactics {
+			namespace {
+				constexpr float Infinite = (std::numeric_limits<float>::max)();
+				constexpr float DirectionEpsilon = 1.0e-4f;
+				// 開けた所で回り込む点を探す向きの数（45度ごと）。
+				constexpr int FlankDirectionCount = 8;
+				// 出口の中で、部屋の奥を向く点の距離。
+				constexpr float FaceDistance = 100.0f;
+
+				float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
+				{
+					const float dx = a.x - b.x;
+					const float dz = a.z - b.z;
+					return std::sqrt(dx * dx + dz * dz);
+				}
+
+				Engine::Vector3 HorizontalDirection(const Engine::Vector3& from, const Engine::Vector3& to) noexcept
+				{
+					Engine::Vector3 direction(to.x - from.x, 0.0f, to.z - from.z);
+					const float length = direction.Length();
+					return length > DirectionEpsilon ? direction / length : Engine::Vector3::Zero;
+				}
+
+				// 自分から推定の中心へ向かう時に、中心のある長方形へ入る向き（経路が曲がっても、最後に進む向き）。
+				Engine::Vector3 ApproachDirection(const Engine::Navigation::NavMesh& mesh,
+					const Engine::Navigation::NavMesh::DistanceField& field, const Engine::Vector3& self, const Engine::Vector3& center)
+				{
+					const int polygon = mesh.FindPolygon(center);
+					if (polygon < 0 || polygon == field.StartPolygon ||
+						field.Cost[static_cast<std::size_t>(polygon)] == Infinite) {
+						return HorizontalDirection(self, center);
+					}
+					const Engine::Vector2 entry = field.Entry[static_cast<std::size_t>(polygon)];
+					const Engine::Vector3 direction = HorizontalDirection(Engine::Vector3(entry.x, center.y, entry.y), center);
+					return direction.LengthSquared() > 0.0f ? direction : HorizontalDirection(self, center);
+				}
+
+				// 仲間の宣言が、自分より先に決めた物か（同じ時刻なら番号の小さい方が先）。
+				bool HasPriority(const AllyIntent& ally, float myTime, std::uint32_t selfId) noexcept
+				{
+					return ally.DecidedTime < myTime || (ally.DecidedTime == myTime && ally.SpeakerId < selfId);
+				}
+
+				// 今の自分の宣言と同じ候補なら、その決めた時刻（揺れ止め：一度決めた物は後から来た仲間に譲らない）。
+				float DecidedTimeFor(const Input& input, const Settings& settings, Role role, const Engine::Vector3& point) noexcept
+				{
+					if (input.Current.HasValue && input.Current.IntentRole == role &&
+						HorizontalDistance(input.Current.Destination, point) <= settings.ClaimRadius) {
+						return input.Current.DecidedTime;
+					}
+					return input.Now;
+				}
+			}
+
+			Decision Decide(const Input& input, const Settings& settings,
+				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions)
+			{
+				Decision chase;
+				chase.DecidedRole = Role::Chase;
+				chase.Destination = input.TargetCenter;
+				chase.FacePoint = input.TargetCenter;
+				chase.EntryDirection = HorizontalDirection(input.SelfPosition, input.TargetCenter);
+				if (!mesh || mesh->IsEmpty()) {
+					return chase;
+				}
+				Engine::Navigation::NavMesh::DistanceField selfField;
+				if (!mesh->ComputeDistanceField(input.SelfPosition, settings.SearchMaxDistance, selfField)) {
+					return chase;
+				}
+				chase.EntryDirection = ApproachDirection(*mesh, selfField, input.SelfPosition, input.TargetCenter);
+				const float selfSpeed = settings.SelfSpeed > DirectionEpsilon ? settings.SelfSpeed : DirectionEpsilon;
+				const float targetSpeed = settings.AssumedTargetSpeed > DirectionEpsilon ? settings.AssumedTargetSpeed : DirectionEpsilon;
+				const int targetRoom = regions ? regions->FindRoom(input.TargetCenter) : -1;
+
+				// 1. 出口を押さえる：主人公の居そうな部屋の出入口のうち、主人公より決めた秒数以上先に着ける物。
+				//    いちばん余裕のある物（同じなら番号の小さい物）。自分より先に決めた仲間が押さえている出口は譲る。
+				if (settings.UseHoldExit && targetRoom >= 0) {
+					Engine::Navigation::NavMesh::DistanceField targetField;
+					if (mesh->ComputeDistanceField(input.TargetCenter, settings.SearchMaxDistance, targetField)) {
+						const auto& room = regions->GetRooms()[static_cast<std::size_t>(targetRoom)];
+						float bestSlack = -Infinite;
+						Decision best;
+						for (const int doorwayIndex : room.Doorways) {
+							const auto& doorway = regions->GetDoorways()[static_cast<std::size_t>(doorwayIndex)];
+							// 部屋から出る向き。
+							const Engine::Vector3 outward = doorway.RoomNegative == targetRoom ? doorway.Normal : -doorway.Normal;
+							Engine::Vector3 holdPoint = doorway.Center + outward * settings.HoldOffset;
+							if (!mesh->IsWalkable(holdPoint)) {
+								holdPoint = doorway.Center;
+							}
+							const float selfDistance = mesh->GetFieldDistance(selfField, holdPoint);
+							const float targetDistance = mesh->GetFieldDistance(targetField, doorway.Center);
+							if (selfDistance == Infinite || targetDistance == Infinite) {
+								continue;
+							}
+							// 主人公は、知ってからの時間だけもう動いているかもしれない。
+							const float targetTime = (std::max)(targetDistance - input.TargetAge * targetSpeed, 0.0f) / targetSpeed;
+							const float slack = targetTime - (selfDistance / selfSpeed + settings.ExitMarginSeconds);
+							if (slack <= 0.0f || slack <= bestSlack) {
+								continue;
+							}
+							const float myTime = DecidedTimeFor(input, settings, Role::HoldExit, holdPoint);
+							bool isClaimed = false;
+							for (const AllyIntent& ally : input.Allies) {
+								if (ally.IntentRole == Role::HoldExit &&
+									HorizontalDistance(ally.Destination, holdPoint) <= settings.ClaimRadius &&
+									HasPriority(ally, myTime, input.SelfId)) {
+									isClaimed = true;
+									break;
+								}
+							}
+							if (isClaimed) {
+								continue;
+							}
+							bestSlack = slack;
+							best.DecidedRole = Role::HoldExit;
+							best.Destination = holdPoint;
+							best.FacePoint = doorway.Center - outward * FaceDistance;
+							best.EntryDirection = -outward;
+							best.Doorway = doorwayIndex;
+						}
+						if (bestSlack > 0.0f) {
+							return best;
+						}
+					}
+				}
+
+				// 2. 回り込む：自分より先に決めた仲間が推定の中心へ向かっている時だけ、その仲間の入る向きと大きく違う向きから入る。
+				if (settings.UseFlank && input.TargetAge <= settings.FlankMaxAge) {
+					std::vector<Engine::Vector3> takenDirections;
+					for (const AllyIntent& ally : input.Allies) {
+						if ((ally.IntentRole != Role::Chase && ally.IntentRole != Role::Flank) ||
+							ally.EntryDirection.LengthSquared() <= DirectionEpsilon) {
+							continue;
+						}
+						const float myTime = DecidedTimeFor(input, settings, Role::Flank, ally.Destination);
+						if (HasPriority(ally, input.Current.HasValue && input.Current.IntentRole == Role::Flank
+							? input.Current.DecidedTime : myTime, input.SelfId)) {
+							takenDirections.push_back(ally.EntryDirection);
+						}
+					}
+					if (!takenDirections.empty()) {
+						const auto isFree = [&](const Engine::Vector3& direction) {
+							for (const Engine::Vector3& taken : takenDirections) {
+								if (direction.Dot(taken) > settings.FlankMinAngleCos) {
+									return false;
+								}
+							}
+							return true;
+						};
+						float bestCost = Infinite;
+						Decision best;
+						const auto consider = [&](const Engine::Vector3& point, const Engine::Vector3& entryDirection, int doorwayIndex) {
+							if (entryDirection.LengthSquared() <= DirectionEpsilon || !isFree(entryDirection)) {
+								return;
+							}
+							const float cost = mesh->GetFieldDistance(selfField, point);
+							if (cost == Infinite) {
+								return;
+							}
+							const float total = cost + HorizontalDistance(point, input.TargetCenter);
+							if (total < bestCost) {
+								bestCost = total;
+								best.DecidedRole = Role::Flank;
+								best.Destination = point;
+								best.FacePoint = input.TargetCenter;
+								best.EntryDirection = entryDirection;
+								best.Doorway = doorwayIndex;
+							}
+						};
+						const auto* room = targetRoom >= 0 ? &regions->GetRooms()[static_cast<std::size_t>(targetRoom)] : nullptr;
+						if (room && room->Doorways.size() >= 2) {
+							// 区切られた部屋：仲間と違う出入口から入る（出入口の内側の点へ向かう）。
+							for (const int doorwayIndex : room->Doorways) {
+								const auto& doorway = regions->GetDoorways()[static_cast<std::size_t>(doorwayIndex)];
+								const Engine::Vector3 inward = doorway.RoomNegative == targetRoom ? -doorway.Normal : doorway.Normal;
+								Engine::Vector3 entryPoint = doorway.Center + inward * settings.HoldOffset;
+								if (!mesh->IsWalkable(entryPoint)) {
+									entryPoint = doorway.Center;
+								}
+								consider(entryPoint, inward, doorwayIndex);
+							}
+						}
+						else {
+							// 開けた所：推定の中心の周りの点のうち、中心までまっすぐ見通せる所から入る。
+							const float radius = (std::max)(settings.FlankRadius, input.TargetRadius);
+							for (int index = 0; index < FlankDirectionCount; ++index) {
+								const float angle = Engine::PI * 2.0f * static_cast<float>(index) / static_cast<float>(FlankDirectionCount);
+								const Engine::Vector3 point = input.TargetCenter +
+									Engine::Vector3(std::cos(angle), 0.0f, std::sin(angle)) * radius;
+								if (!mesh->IsWalkable(point) || !mesh->IsStraightWalkable(point, input.TargetCenter)) {
+									continue;
+								}
+								consider(point, HorizontalDirection(point, input.TargetCenter), -1);
+							}
+						}
+						if (bestCost < Infinite) {
+							return best;
+						}
+					}
+				}
+
+				// 3. どれでもなければ、推定の中心へまっすぐ向かう。
+				return chase;
+			}
+
+			const char* GetRoleName(Role role) noexcept
+			{
+				switch (role) {
+				case Role::HoldExit: return "出口を押さえる";
+				case Role::Flank: return "回り込む";
+				case Role::Chase:
+				default: return "追う";
+				}
+			}
+		}
+	} // namespace Component
+} // namespace Game

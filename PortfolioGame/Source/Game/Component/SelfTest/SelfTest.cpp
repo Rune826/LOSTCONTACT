@@ -25,6 +25,7 @@
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../../Engine/Navigation/NavMeshBuilder.h"
 #include "../../../Engine/Navigation/NavMeshRegions.h"
+#include "../EnemyController/EnemyTactics.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../StageFlow/StageFlow.h"
@@ -453,6 +454,34 @@ namespace Game {
 				char buffer[256];
 				std::snprintf(buffer, sizeof(buffer), format, a, b, c);
 				return buffer;
+			}
+
+			// 計算だけの項目で使う、決まった形の床。300×200（マス5）で外周は通れない。x 150〜170に南北の壁があり、
+			// z 80〜120だけ扉が開いている（左右の部屋）。左の部屋の中には柱（20四方）が1本ある。
+			constexpr float TwoRoomCell = 5.0f;
+			bool BuildTwoRoomGrid(Engine::Navigation::NavMesh& mesh, Engine::Navigation::NavMeshRegions& regions)
+			{
+				constexpr int Width = 60;
+				constexpr int Depth = 40;
+				std::vector<unsigned char> walkable(static_cast<std::size_t>(Width * Depth), 1);
+				const auto block = [&](int minX, int maxX, int minZ, int maxZ) {
+					for (int z = minZ; z < maxZ; ++z) {
+						for (int x = minX; x < maxX; ++x) {
+							walkable[static_cast<std::size_t>(z * Width + x)] = 0;
+						}
+					}
+				};
+				block(0, Width, 0, 1);
+				block(0, Width, Depth - 1, Depth);
+				block(0, 1, 0, Depth);
+				block(Width - 1, Width, 0, Depth);
+				block(30, 34, 0, 16);		// 壁（扉の南）
+				block(30, 34, 24, Depth);	// 壁（扉の北）
+				block(10, 14, 10, 14);		// 柱
+				const bool built = Engine::Navigation::NavMeshBuilder::BuildFromGrid(
+					walkable, Width, Depth, Engine::Vector2::Zero, TwoRoomCell, 0.0f, 30, mesh);
+				regions.Build(mesh, Engine::Navigation::NavMeshRegionSettings{});
+				return built;
 			}
 
 			// 起動引数の --selftest-only= に続く文字列（空白まで。UTF-8）。無ければ空。
@@ -1188,6 +1217,7 @@ namespace Game {
 			m_cases.push_back({ "経路探索のメッシュが作られ、区画の間の壁の両側がつながり、壁の上は通れない", CaseKind::NavMeshBuilt, nullptr });
 			m_cases.push_back({ "経路：1点からの長さが、引いた経路の長さと合い、打ち切った先と床の外は届かない", CaseKind::NavDistanceField, nullptr });
 			m_cases.push_back({ "経路：壁の扉を出入口と見分けて部屋を2つに分け、柱のそばの隙間は出入口にしない", CaseKind::NavRegions, nullptr });
+			m_cases.push_back({ "連携：先に着ける出口を押さえ、先に決めた仲間には譲り、違う向きから回り込み、宣言の順に左右されない", CaseKind::TacticsChoice, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
 			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
 			m_cases.push_back({ "壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着く", CaseKind::EnemyPathNoise, [this]() {
@@ -4301,32 +4331,67 @@ namespace Game {
 					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
 				break;
 			}
-			case CaseKind::NavRegions: {
-				// 300×200の床（マス5）。外周は通れない。x 150〜170に南北の壁があり、z 80〜120だけ扉が開いている。
-				// 左の部屋の中には柱（20四方）が1本ある（柱と外周の間は狭いが、柱は短いので出入口にしない）。
-				constexpr int Width = 60;
-				constexpr int Depth = 40;
-				constexpr float Cell = 5.0f;
-				std::vector<unsigned char> walkable(static_cast<std::size_t>(Width * Depth), 1);
-				const auto block = [&](int minX, int maxX, int minZ, int maxZ) {
-					for (int z = minZ; z < maxZ; ++z) {
-						for (int x = minX; x < maxX; ++x) {
-							walkable[static_cast<std::size_t>(z * Width + x)] = 0;
-						}
-					}
-				};
-				block(0, Width, 0, 1);
-				block(0, Width, Depth - 1, Depth);
-				block(0, 1, 0, Depth);
-				block(Width - 1, Width, 0, Depth);
-				block(30, 34, 0, 16);		// 壁（扉の南）
-				block(30, 34, 24, Depth);	// 壁（扉の北）
-				block(10, 14, 10, 14);		// 柱
+			case CaseKind::TacticsChoice: {
+				using namespace Game::Component::EnemyTactics;
 				Engine::Navigation::NavMesh mesh;
-				const bool built = Engine::Navigation::NavMeshBuilder::BuildFromGrid(
-					walkable, Width, Depth, Engine::Vector2::Zero, Cell, 0.0f, 30, mesh);
 				Engine::Navigation::NavMeshRegions regions;
-				regions.Build(mesh, Engine::Navigation::NavMeshRegionSettings{});
+				const bool built = BuildTwoRoomGrid(mesh, regions);
+				// この床は狭いので、開けた所で回り込む点は推定の中心から60にする。
+				Settings settings;
+				settings.FlankRadius = 60.0f;
+				// 1. 主人公は左の部屋の奥、自分は扉のすぐ右：扉を押さえる（部屋の外＝右側で、左の部屋の奥を向く）。
+				Input exitInput;
+				exitInput.SelfId = 3;
+				exitInput.SelfPosition = Engine::Vector3(200.0f, 0.0f, 100.0f);
+				exitInput.TargetCenter = Engine::Vector3(60.0f, 0.0f, 150.0f);
+				exitInput.Now = 5.0f;
+				const Decision holds = Decide(exitInput, settings, &mesh, &regions);
+				const bool holdOk = holds.DecidedRole == Role::HoldExit && holds.Destination.x > 170.0f &&
+					std::abs(holds.Destination.z - 100.0f) <= TwoRoomCell && holds.FacePoint.x < 150.0f;
+				// 2. 先に決めた仲間（番号2・時刻1）がその出口を押さえていれば譲る（ほかに先に向かう仲間も無いので、まっすぐ追う）。
+				Input yieldInput = exitInput;
+				yieldInput.Allies.push_back({ 2, Role::HoldExit, holds.Destination, Engine::Vector3::Zero, 1.0f });
+				const Decision yields = Decide(yieldInput, settings, &mesh, &regions);
+				const bool yieldOk = yields.DecidedRole == Role::Chase;
+				// 3. 後から決めた仲間（時刻5・番号4）の宣言には譲らない（自分は時刻2から押さえている）。
+				Input keepInput = exitInput;
+				keepInput.Current = { true, Role::HoldExit, holds.Destination, 2.0f };
+				keepInput.Allies.push_back({ 4, Role::HoldExit, holds.Destination, Engine::Vector3::Zero, 5.0f });
+				const bool keepOk = Decide(keepInput, settings, &mesh, &regions).DecidedRole == Role::HoldExit;
+				// 4. 主人公は右の部屋（開けた所）。先に決めた仲間が西から（+Xへ進んで）入るなら、違う向きから回り込む。
+				Input flankInput;
+				flankInput.SelfId = 3;
+				flankInput.SelfPosition = Engine::Vector3(280.0f, 0.0f, 30.0f);
+				flankInput.TargetCenter = Engine::Vector3(230.0f, 0.0f, 100.0f);
+				flankInput.Now = 5.0f;
+				flankInput.Allies.push_back({ 1, Role::Chase, Engine::Vector3(230.0f, 0.0f, 100.0f), Engine::Vector3(1.0f, 0.0f, 0.0f), 1.0f });
+				flankInput.Allies.push_back({ 2, Role::Flank, Engine::Vector3(230.0f, 0.0f, 170.0f), Engine::Vector3(0.0f, 0.0f, -1.0f), 2.0f });
+				const Decision flanks = Decide(flankInput, settings, &mesh, &regions);
+				const bool flankOk = flanks.DecidedRole == Role::Flank &&
+					flanks.EntryDirection.Dot(Engine::Vector3(1.0f, 0.0f, 0.0f)) <= 1.0e-3f &&
+					flanks.EntryDirection.Dot(Engine::Vector3(0.0f, 0.0f, -1.0f)) <= 1.0e-3f;
+				// 5. 仲間の宣言の順を入れ替えても、もう一度決めても、同じ答え。
+				Input reversed = flankInput;
+				std::swap(reversed.Allies[0], reversed.Allies[1]);
+				const Decision again = Decide(reversed, settings, &mesh, &regions);
+				const bool sameOk = again.DecidedRole == flanks.DecidedRole &&
+					Engine::Vector3::DistanceSquared(again.Destination, flanks.Destination) <= 1.0e-6f &&
+					Engine::Vector3::DistanceSquared(Decide(flankInput, settings, &mesh, &regions).Destination, flanks.Destination) <= 1.0e-6f;
+				FinishCase(built && holdOk && yieldOk && keepOk && flankOk && sameOk,
+					std::string("出口：") + GetRoleName(holds.DecidedRole) + Format("（行き先 (%.0f, %.0f)）", holds.Destination.x, holds.Destination.z) +
+					"、先の仲間が押さえると「" + GetRoleName(yields.DecidedRole) + "」" +
+					(keepOk ? "、後から来た仲間には譲らない" : "、後から来た仲間に譲ってしまう") +
+					"、回り込み：" + GetRoleName(flanks.DecidedRole) +
+					Format("（入る向き (%.2f, %.2f)）", flanks.EntryDirection.x, flanks.EntryDirection.z) +
+					(sameOk ? "、宣言の順を変えても同じ" : "、宣言の順で答えが変わる"));
+				break;
+			}
+			case CaseKind::NavRegions: {
+				// 決まった形の床（BuildTwoRoomGrid）。柱と外周の間は狭いが、柱は短いので出入口にしない。
+				constexpr float Cell = TwoRoomCell;
+				Engine::Navigation::NavMesh mesh;
+				Engine::Navigation::NavMeshRegions regions;
+				const bool built = BuildTwoRoomGrid(mesh, regions);
 				const auto& doorways = regions.GetDoorways();
 				const int leftRoom = regions.FindRoom(Engine::Vector3(60.0f, 0.0f, 150.0f));
 				const int rightRoom = regions.FindRoom(Engine::Vector3(250.0f, 0.0f, 100.0f));
