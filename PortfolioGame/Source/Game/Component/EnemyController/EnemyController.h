@@ -195,6 +195,8 @@ namespace Game {
 			float GetUncertaintyRadius() const noexcept;
 			// 出口を押さえる・回り込むを使うか（自己検証で、使わない時と比べる）。
 			void SetTacticsEnabled(bool useHoldExit, bool useFlank) noexcept;
+			// 見失った後に、仲間と探す所を分けるか（自己検証で、使わない時と比べる）。
+			void SetSplitSearchEnabled(bool enabled) noexcept { m_tactics.UseSplitSearch = enabled; }
 			// 戦闘態勢で見えていない間の役と行き先（宣言している物）。宣言していなければHasTacticIntentがfalse。
 			bool HasTacticIntent() const noexcept { return m_intent.HasValue; }
 			EnemyTactics::Role GetTacticRole() const noexcept { return m_intent.IntentRole; }
@@ -280,6 +282,11 @@ namespace Game {
 			// 回り込む点へ走り、着いたら役を「追う」に替えてFailure（次の枝で推定の中心へ入る）。
 			Engine::AI::NodeStatus ActFlank(float deltaTime);
 			void DrawTacticsGizmos() const;
+			// 聞いた宣言を忘れ、宣言を念押しする（戦闘態勢・追跡の間、毎フレーム）。
+			void UpdateIntentUpkeep(float deltaTime) noexcept;
+			// 見失った後、仲間と分けて探す地点を選び、歩いて行って見回す。選べる地点が無ければFailure（周りを見て回る）。
+			bool IsSplitSearchEnabled() const;
+			Engine::AI::NodeStatus ActSplitSearch(float deltaTime);
 			// 着いた所で見回し、visitPointsなら捜索の地点も歩いて回る（地点が尽きたら、その場で見回し続ける）。
 			void UpdateLookAround(float deltaTime, bool visitPoints) noexcept;
 			// 見回しの途中の時刻から、頭を向ける先と、そこへ寄せる秒数を決める（片側→止まる→反対側→止まる→正面）。
@@ -381,6 +388,8 @@ namespace Game {
 			float m_intentRepeatTimer = 0.0f;
 			bool m_tacticArrived = false;
 			Engine::Vector3 m_decisionCenter = Engine::Vector3::Zero;
+			// 見失った後に、もう見た所（追跡を始めた時に空にする）。
+			std::vector<Engine::Vector3> m_searchedPoints;
 			// 状態ごとの緩急（企画書「視認係数の上がり方と下がり方（初版の値）」）。上がる倍率と、見えていない間に1秒で下がる量。
 			float m_cautionRiseMultiplier = 1.0f;
 			float m_searchRiseMultiplier = 1.0f;

@@ -248,9 +248,71 @@ namespace Game {
 				return chase;
 			}
 
+			bool ChooseSearchPoint(const SearchInput& input, const Settings& settings,
+				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions, Engine::Vector3& outPoint)
+			{
+				if (!mesh || mesh->IsEmpty() || !regions) {
+					return false;
+				}
+				Engine::Navigation::NavMesh::DistanceField selfField;
+				Engine::Navigation::NavMesh::DistanceField centerField;
+				const float range = (std::max)(settings.SearchMinRadius, input.TargetRadius);
+				if (!mesh->ComputeDistanceField(input.SelfPosition, settings.SearchMaxDistance, selfField) ||
+					!mesh->ComputeDistanceField(input.TargetCenter, range, centerField)) {
+					return false;
+				}
+				float bestScore = Infinite;
+				for (const auto& room : regions->GetRooms()) {
+					for (const Engine::Vector3& point : room.SearchPoints) {
+						const float fromCenter = mesh->GetFieldDistance(centerField, point);
+						if (fromCenter == Infinite || fromCenter > range) {
+							continue;
+						}
+						bool isVisited = false;
+						for (const Engine::Vector3& visited : input.Visited) {
+							if (HorizontalDistance(visited, point) <= settings.ClaimRadius) {
+								isVisited = true;
+								break;
+							}
+						}
+						if (isVisited) {
+							continue;
+						}
+						// 今の自分の宣言と同じ地点なら、その決めた時刻で比べる（後から来た仲間に譲らない）。
+						float myTime = input.Now;
+						if (input.Current.HasValue && input.Current.IntentRole == Role::Search &&
+							HorizontalDistance(input.Current.Destination, point) <= settings.ClaimRadius) {
+							myTime = input.Current.DecidedTime;
+						}
+						bool isClaimed = false;
+						for (const AllyIntent& ally : input.Allies) {
+							if (ally.IntentRole == Role::Search && HorizontalDistance(ally.Destination, point) <= settings.ClaimRadius &&
+								HasPriority(ally, myTime, input.SelfId)) {
+								isClaimed = true;
+								break;
+							}
+						}
+						if (isClaimed) {
+							continue;
+						}
+						const float fromSelf = mesh->GetFieldDistance(selfField, point);
+						if (fromSelf == Infinite) {
+							continue;
+						}
+						const float score = fromSelf + fromCenter;
+						if (score < bestScore) {
+							bestScore = score;
+							outPoint = point;
+						}
+					}
+				}
+				return bestScore < Infinite;
+			}
+
 			const char* GetRoleName(Role role) noexcept
 			{
 				switch (role) {
+				case Role::Search: return "探す";
 				case Role::HoldExit: return "出口を押さえる";
 				case Role::Flank: return "回り込む";
 				case Role::Chase:

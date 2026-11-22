@@ -1072,6 +1072,7 @@ namespace Game {
 			m_state = State::Pursuit;
 			m_combatTree.Reset(*this);
 			ClearTactics();
+			m_searchedPoints.clear();
 			m_isLooking = false;
 			m_searchPoints.clear();
 			m_mover.ResetProgress();
@@ -1084,8 +1085,9 @@ namespace Game {
 
 		void EnemyController::EnterSearchAfterCombat() noexcept
 		{
-			// 見て回っている途中（地点・見回し）はそのまま続け、歩く速さと緩急だけが変わる。
+			// 見て回っている途中（地点・見回し）はそのまま続け、歩く速さと緩急だけが変わる。探す地点の宣言はやめる。
 			m_state = State::Search;
+			ClearTactics();
 			m_isAfterCombat = true;
 			m_returnToNearest = true;
 			m_reactTimer = 0.0f;
@@ -1297,6 +1299,7 @@ namespace Game {
 				// 立ち位置（見えていない間の役）。
 				visitor.Bool("useHoldExit", "出口を押さえる", m_tactics.UseHoldExit);
 				visitor.Bool("useFlank", "回り込む", m_tactics.UseFlank);
+				visitor.Bool("useSplitSearch", "見失った後、仲間と探す所を分ける", m_tactics.UseSplitSearch);
 				const auto positive = [](float& target) {
 					return [&target](float value) {
 						if (std::isfinite(value) && value >= 0.0f) {
@@ -1315,6 +1318,7 @@ namespace Game {
 				ReflectFloat(visitor, "flankMinAngle", "回り込む時、仲間と違えるべき入る向きの角度（度）", m_tactics.FlankMinAngleDegrees, { 0.0f, 180.0f, "%.0f" }, positive(m_tactics.FlankMinAngleDegrees));
 				ReflectFloat(visitor, "flankMaxAge", "回り込むのをやめる推定の古さ（秒）", m_tactics.FlankMaxAge, { 0.0f, 30.0f, "%.1f" }, positive(m_tactics.FlankMaxAge));
 				ReflectFloat(visitor, "flankRadius", "開けた所で回り込む点の、推定の中心からの距離", m_tactics.FlankRadius, { 0.0f, 600.0f, "%.0f" }, positive(m_tactics.FlankRadius));
+				ReflectFloat(visitor, "searchMinRadius", "見失った後に探す地点を選ぶ範囲（推定の中心からの道のり）", m_tactics.SearchMinRadius, { 0.0f, 2000.0f, "%.0f" }, positive(m_tactics.SearchMinRadius));
 				visitor.EndGroup();
 			}
 

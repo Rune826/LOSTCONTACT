@@ -23,6 +23,7 @@ namespace Game {
 				Chase = 0,		// 推定の中心へまっすぐ向かう
 				HoldExit = 1,	// 主人公より先に着ける出口を押さえ、部屋の方を向いて構えて待つ
 				Flank = 2,		// 仲間と違う入口・向きから推定の中心へ回り込む
+				Search = 3,		// 見失った後、推定の範囲の中の探す地点を、仲間と分けて見て回る
 			};
 
 			// 仲間が声で宣言した行き先。
@@ -55,6 +56,7 @@ namespace Game {
 				float FlankRadius = 150.0f;				// 開けた所で回り込む点を、推定の中心からこれだけ離す（推定の半径の方が大きければそちら）
 				float ClaimRadius = 80.0f;				// 仲間の宣言した行き先とこれより近い所は、仲間の受け持ちとみなす
 				float SearchMaxDistance = 4000.0f;		// 距離を求める打ち切り
+				float SearchMinRadius = 150.0f;			// 探す地点を選ぶ範囲（推定の中心からの道のり）。推定の半径の方が大きければそちら
 				// 回り込む点を比べる時、先に決めた仲間が推定の中心へ入ってくる道筋（中心から仲間の側へ、Near〜Farの区間の
 				// 幅Widthの帯）に掛かる長方形の長さに掛ける倍率。同じ通路を通って、最後だけ違う向きから入る点を選ばないため。
 				float AllyRouteScale = 3.0f;
@@ -81,6 +83,24 @@ namespace Game {
 				Engine::Vector3 EntryDirection = Engine::Vector3::Zero;
 				int Doorway = -1;										// 押さえる・通る出入口の番号（無ければ-1）
 			};
+
+			// 見失った後に探す地点を選ぶ時の材料。Visitedは自分がもう見た所。
+			struct SearchInput {
+				std::uint32_t SelfId = 0;
+				Engine::Vector3 SelfPosition = Engine::Vector3::Zero;
+				Engine::Vector3 TargetCenter = Engine::Vector3::Zero;
+				float TargetRadius = 0.0f;
+				float Now = 0.0f;
+				CurrentIntent Current;
+				std::vector<AllyIntent> Allies;
+				std::vector<Engine::Vector3> Visited;
+			};
+
+			// 部屋ごとの探す地点のうち、推定の中心から決めた道のり以内で、自分がまだ見ておらず、先に決めた仲間が探すと
+			// 宣言していない物から、自分から近く中心にも近い物（道のり＋中心からの道のり が最小。同じなら並びの先）を選ぶ。
+			// 無ければfalse。
+			bool ChooseSearchPoint(const SearchInput& input, const Settings& settings,
+				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions, Engine::Vector3& outPoint);
 
 			// 役と行き先を決める。メッシュ・部屋が無い時は、推定の中心へ向かう（Chase）。
 			Decision Decide(const Input& input, const Settings& settings,

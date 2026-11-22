@@ -17,6 +17,9 @@ namespace Game {
 			// 立ち位置（見えていない間の役と行き先）。出口を押さえる・回り込むを使うか（難易度の段階と、検証で使わない時と比べるため）。
 			bool UseHoldExit = true;
 			bool UseFlank = true;
+			// 見失った後（追跡）に、仲間と探す所を分けるか。探す地点を選ぶ範囲（推定の中心からの道のり。推定の半径の方が大きければそちら）。
+			bool UseSplitSearch = true;
+			float SearchMinRadius = 150.0f;
 			// 決め直す間隔（警備兵ごとに始まりをずらす）・一度決めたら続ける秒数・推定がこれより大きく動いたらすぐ決め直す距離・
 			// 自分の目で見てからこの秒数の間は、まっすぐ追う。
 			float DecideInterval = 0.5f;

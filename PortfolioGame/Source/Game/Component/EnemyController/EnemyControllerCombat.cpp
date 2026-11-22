@@ -40,6 +40,10 @@ namespace Game {
 					tree.MakeSequence("最後に知った所へ", {
 						tree.MakeCondition("まだ着いていないか", &EnemyController::IsNotArrived),
 						tree.MakeAction("走って向かう", &EnemyController::ActRunToKnownInPursuit) }),
+					// 着いたら、推定の範囲の中を仲間と分けて探す（選べる地点が無ければ、周りを見て回る）。
+					tree.MakeSequence("手分けして探す", {
+						tree.MakeCondition("手分けするか", &EnemyController::IsSplitSearchEnabled),
+						tree.MakeAction("探す地点へ歩いて見回す", &EnemyController::ActSplitSearch) }),
 					tree.MakeAction("周りを見て回る", &EnemyController::ActSearchAround) }) });
 			tree.SetRoot(tree.MakeSelector("戦闘", { combat, pursuit }));
 		}
@@ -61,6 +65,9 @@ namespace Game {
 
 		void EnemyController::UpdatePursuit(float deltaTime) noexcept
 		{
+			// 探す地点の宣言を念押しし、古い仲間の宣言を忘れる。選び直しを待つ時間も進める。
+			UpdateIntentUpkeep(deltaTime);
+			m_decideTimer -= deltaTime;
 			m_combatTree.Tick(*this, deltaTime);
 		}
 

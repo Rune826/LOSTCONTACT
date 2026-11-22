@@ -30,6 +30,7 @@ namespace Game {
 			constexpr ImU32 ChaseColor = IM_COL32(255, 90, 90, 200);
 			constexpr ImU32 HoldExitColor = IM_COL32(255, 120, 220, 230);
 			constexpr ImU32 FlankColor = IM_COL32(110, 200, 255, 230);
+			constexpr ImU32 SearchColor = IM_COL32(170, 140, 255, 230);
 			constexpr float RoleTextHeight = 40.0f;
 
 			float Now() noexcept
@@ -96,7 +97,8 @@ namespace Game {
 				if (!hasPriority) {
 					continue;
 				}
-				if (m_intent.IntentRole == EnemyTactics::Role::HoldExit && ally.IntentRole == EnemyTactics::Role::HoldExit &&
+				if ((m_intent.IntentRole == EnemyTactics::Role::HoldExit || m_intent.IntentRole == EnemyTactics::Role::Search) &&
+					ally.IntentRole == m_intent.IntentRole &&
 					HorizontalDistance(ally.Destination, m_intent.Destination) <= ClaimRadius) {
 					return true;
 				}
@@ -203,13 +205,26 @@ namespace Game {
 			AdoptDecision(decision, now);
 		}
 
-		void EnemyController::UpdateTactics(float deltaTime) noexcept
+		void EnemyController::UpdateIntentUpkeep(float deltaTime) noexcept
 		{
 			const float now = Now();
 			// 古い宣言は忘れる（眠った・戦いをやめた仲間の受け持ちを、いつまでも避けない）。
 			m_heardIntents.erase(std::remove_if(m_heardIntents.begin(), m_heardIntents.end(), [&](const HeardIntent& heard) {
 				return now - heard.HeardTime > m_tactics.IntentForgetSeconds;
 			}), m_heardIntents.end());
+			// 宣言の念押し。
+			if (m_intent.HasValue) {
+				m_intentRepeatTimer -= deltaTime;
+				if (m_intentRepeatTimer <= 0.0f) {
+					EmitIntent();
+					m_intentRepeatTimer = m_tactics.IntentRepeatSeconds;
+				}
+			}
+		}
+
+		void EnemyController::UpdateTactics(float deltaTime) noexcept
+		{
+			const float now = Now();
 
 			if (m_vision->CanSeeTarget()) {
 				// 見えている間は、まっすぐ「追う」と宣言する（回り込む仲間が、自分と違う向きを選べるように）。
@@ -239,14 +254,77 @@ namespace Game {
 					m_decideTimer = m_tactics.DecideInterval;
 				}
 			}
-			// 宣言の念押し。
-			if (m_intent.HasValue) {
-				m_intentRepeatTimer -= deltaTime;
-				if (m_intentRepeatTimer <= 0.0f) {
-					EmitIntent();
-					m_intentRepeatTimer = m_tactics.IntentRepeatSeconds;
+			UpdateIntentUpkeep(deltaTime);
+		}
+
+		bool EnemyController::IsSplitSearchEnabled() const
+		{
+			// 選べる地点が無かった後は、決め直す間隔だけ周りを見て回ってから、もう一度選ぶ。
+			return m_tactics.UseSplitSearch && m_decideTimer <= 0.0f;
+		}
+
+		NodeStatus EnemyController::ActSplitSearch(float deltaTime)
+		{
+			// 着いた所で見回している間は、見回しを続ける。
+			if (m_isLooking) {
+				m_lookTimer += deltaTime;
+				UpdateLookSweep();
+				if (m_lookTimer >= m_searchLookSeconds) {
+					m_isLooking = false;
 				}
+				return NodeStatus::Running;
 			}
+			const bool hasTarget = m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Search;
+			// 先に決めた仲間が同じ地点を探すと宣言していれば譲って、選び直す。
+			if (!hasTarget || IsYieldingIntent()) {
+				EnemyTactics::SearchInput input;
+				input.SelfId = m_calloutId;
+				input.SelfPosition = m_transform->GetPosition();
+				input.TargetCenter = m_memory.Center;
+				input.TargetRadius = GetUncertaintyRadius();
+				input.Now = Now();
+				input.Current = hasTarget ? m_intent : EnemyTactics::CurrentIntent{};
+				for (const HeardIntent& heard : m_heardIntents) {
+					if (heard.Intent.SpeakerId != m_calloutId) {
+						input.Allies.push_back(heard.Intent);
+					}
+				}
+				std::sort(input.Allies.begin(), input.Allies.end(), [](const EnemyTactics::AllyIntent& a, const EnemyTactics::AllyIntent& b) {
+					return a.SpeakerId < b.SpeakerId;
+				});
+				input.Visited = m_searchedPoints;
+				// 最後に知った所は、着いた時に見回し済み。
+				input.Visited.push_back(m_memory.Center);
+				if (hasTarget) {
+					// 譲る地点は、もう選ばない。
+					input.Visited.push_back(m_intent.Destination);
+				}
+				EnemyTactics::Settings settings;
+				settings.ClaimRadius = ClaimRadius;
+				settings.SearchMinRadius = m_tactics.SearchMinRadius;
+				const auto& navigation = Game::Manager::NavigationManager::Instance();
+				Engine::Vector3 point;
+				if (!EnemyTactics::ChooseSearchPoint(input, settings,
+					navigation.HasMesh() ? &navigation.GetMesh() : nullptr, &navigation.GetRegions(), point)) {
+					m_intent = EnemyTactics::CurrentIntent{};
+					m_decideTimer = m_tactics.DecideInterval;
+					return NodeStatus::Failure;
+				}
+				EnemyTactics::Decision decision;
+				decision.DecidedRole = EnemyTactics::Role::Search;
+				decision.Destination = point;
+				decision.FacePoint = point;
+				AdoptDecision(decision, Now());
+			}
+			// 探す地点まで歩き、着く（阻まれる）と、もう見た所に足して見回す。
+			const MoveResult result = m_mover.MoveTowards(
+				m_intent.Destination, m_patrolSpeed, WaypointArriveDistance, true, true, false, deltaTime);
+			if (result != MoveResult::Moving) {
+				m_searchedPoints.push_back(m_intent.Destination);
+				m_intent = EnemyTactics::CurrentIntent{};
+				StartLook();
+			}
+			return NodeStatus::Running;
 		}
 
 		bool EnemyController::IsHoldingExitRole() const
@@ -309,7 +387,7 @@ namespace Game {
 
 		std::string EnemyController::GetTacticText() const
 		{
-			if (m_state != State::Combat || !m_intent.HasValue) {
+			if ((m_state != State::Combat && m_state != State::Pursuit) || !m_intent.HasValue) {
 				return {};
 			}
 			char text[96];
@@ -320,11 +398,12 @@ namespace Game {
 
 		void EnemyController::DrawTacticsGizmos() const
 		{
-			if (m_state != State::Combat || !m_intent.HasValue || !m_transform) {
+			if ((m_state != State::Combat && m_state != State::Pursuit) || !m_intent.HasValue || !m_transform) {
 				return;
 			}
 			const ImU32 color = m_intent.IntentRole == EnemyTactics::Role::HoldExit ? HoldExitColor
 				: m_intent.IntentRole == EnemyTactics::Role::Flank ? FlankColor
+				: m_intent.IntentRole == EnemyTactics::Role::Search ? SearchColor
 				: ChaseColor;
 			const Engine::Vector3 lift(0.0f, 4.0f, 0.0f);
 			Engine::Editor::Gizmos::Line(m_transform->GetPosition() + lift, m_intent.Destination + lift, color);
