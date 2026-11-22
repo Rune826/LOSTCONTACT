@@ -400,6 +400,15 @@ namespace Game {
 			constexpr float NavDetourMinOffset = 75.0f;
 			// 床の無い所（部屋の東の外壁のさらに外。通れる所へ寄せてよい距離75より遠い）と、そこの物音を聞く鬼の位置。
 			const Engine::Vector3 NavOffFloorPoint(900.0f, 0.0f, 300.0f);
+			// 回り込みの項目。壁（x 375〜525、z 375）の南の、西寄りに2体を置き、北の西寄りの主人公を知らせる。
+			// 何もしなければ2体とも近い西の端から回る。連携していれば、1体は東の端から回る。
+			const Engine::Vector3 FlankEnemyAPosition(400.0f, 0.0f, 250.0f);
+			const Engine::Vector3 FlankEnemyBPosition(420.0f, 0.0f, 290.0f);
+			const Engine::Vector3 FlankPlayerPosition(430.0f, 0.0f, 480.0f);
+			constexpr float FlankWallZ = 375.0f;
+			constexpr float FlankWallWest = 375.0f;
+			constexpr float FlankWallEast = 525.0f;
+			constexpr float FlankTimeout = 10.0f;
 			// 1点からの長さの項目。経路より長く出てよい割合と、壁の北へ届かない打ち切りの長さ（直線150より短い）。
 			constexpr float NavFieldMaxRatio = 1.15f;
 			constexpr float NavFieldCutoff = 120.0f;
@@ -1176,6 +1185,9 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 200.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
+			m_cases.push_back({ "連携：壁の向こうの主人公を知った2体は、壁の両端に分かれて回り込む（連携を切ると同じ側から回る）", CaseKind::TacticsFlank, [this]() {
+				PlaceFlankers(true);
+			} });
 			m_cases.push_back({ "見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に戻る（7秒・10秒・10秒・2秒）", CaseKind::EnemyCoolDown, [this]() {
 				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
 				PlacePlayer(AlertPlayerPosition, false);
@@ -1336,6 +1348,7 @@ namespace Game {
 					controller->SetPatrolSpeed(m_enemyDefaults[i].PatrolSpeed);
 					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
 					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
+					controller->SetTacticsEnabled(true, true);
 					// 射程は0にして、撃たずに体が触れる手前まで詰める警備兵にする（状態の移り変わり・追い方・経路を見る項目が、
 					// 射撃の距離や狙いに左右されないように）。銃の項目は、配置の中で射程を戻す（UseGun）。
 					controller->SetHoldDistance(0.0f);
@@ -4331,6 +4344,42 @@ namespace Game {
 					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
 				break;
 			}
+			case CaseKind::TacticsFlank: {
+				m_phaseTime += deltaTime;
+				// 壁の線（z 375）を南から越えた時のXを記録する（壁の両端のどちらを回ったか）。
+				for (std::size_t index = 0; index < 2; ++index) {
+					const Engine::Vector3 position = m_targets.Enemies[index].Body->GetPosition();
+					if (!m_flankCrossed[index] && m_flankPreviousZ[index] < FlankWallZ && position.z >= FlankWallZ) {
+						m_flankCrossed[index] = true;
+						m_flankCrossX[index] = position.x;
+					}
+					m_flankPreviousZ[index] = position.z;
+				}
+				const auto sideOf = [](float x) { return x < FlankWallWest ? -1 : (x > FlankWallEast ? 1 : 0); };
+				const bool bothCrossed = m_flankCrossed[0] && m_flankCrossed[1];
+				if (!bothCrossed && m_phaseTime < FlankTimeout) {
+					break;
+				}
+				const std::string result = bothCrossed
+					? Format("鬼A は x %.0f・鬼B は x %.0f で壁の線を越えた（%.1f 秒）", m_flankCrossX[0], m_flankCrossX[1], m_phaseTime)
+					: Format("%.0f 秒たっても壁の線を越えない（鬼A %.0f・鬼B %.0f）", FlankTimeout,
+						m_flankCrossed[0] ? 1.0 : 0.0, m_flankCrossed[1] ? 1.0 : 0.0);
+				const bool split = bothCrossed && sideOf(m_flankCrossX[0]) * sideOf(m_flankCrossX[1]) == -1;
+				const bool same = bothCrossed && sideOf(m_flankCrossX[0]) == sideOf(m_flankCrossX[1]) && sideOf(m_flankCrossX[0]) != 0;
+				if (m_phase == 0) {
+					m_flankSplit = split;
+					m_note = "連携あり：" + result + (split ? "、両端に分かれた" : "、分かれなかった");
+					// 連携を切って、同じ置き方からもう一度。
+					PlaceFlankers(false);
+					m_phase = 1;
+					break;
+				}
+				for (const EnemyRefs& each : m_targets.Enemies) {
+					each.Controller->SetTacticsEnabled(true, true);
+				}
+				FinishCase(m_flankSplit && same, m_note + "。連携なし：" + result + (same ? "、同じ側から回った" : "、同じ側にならない"));
+				break;
+			}
 			case CaseKind::TacticsChoice: {
 				using namespace Game::Component::EnemyTactics;
 				Engine::Navigation::NavMesh mesh;
@@ -4949,6 +4998,28 @@ namespace Game {
 				m_shotTime = -1.0f;
 			}
 			return false;
+		}
+
+		void SelfTest::PlaceFlankers(bool useTactics)
+		{
+			// 2体を壁の南に置き、主人公は北で動かず、2体からは見えない所から始める（声を経ずにすぐ知らせる）。
+			for (const EnemyRefs& each : m_targets.Enemies) {
+				each.Controller->ResetState();
+				each.Vision->ResetVisibility();
+				each.Controller->SetTacticsEnabled(useTactics, useTactics);
+			}
+			Game::Manager::CalloutManager::Instance().Clear();
+			PlaceEnemy(EnemyA, FlankEnemyAPosition, FaceForward, false);
+			PlaceEnemy(EnemyB, FlankEnemyBPosition, FaceForward, false);
+			PlacePlayer(FlankPlayerPosition, false);
+			m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			for (std::size_t index = 0; index < 2; ++index) {
+				m_targets.Enemies[index].Controller->ReceiveAlert(FlankPlayerPosition);
+				m_flankCrossed[index] = false;
+				m_flankCrossX[index] = 0.0f;
+				m_flankPreviousZ[index] = m_targets.Enemies[index].Body->GetPosition().z;
+			}
+			m_phaseTime = 0.0f;
 		}
 
 		void SelfTest::PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted)

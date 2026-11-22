@@ -119,6 +119,7 @@ namespace Game {
 									// 条件が崩れると元の枝へ戻り、木を最初からにすると走っている行動を中断することを確かめる（計算だけ）。
 				NavRegions,			// 決めたマス目（壁に扉が1つ・部屋の中に柱）から、部屋を2つ・出入口を1つと見分け、柱のそばの隙間を
 									// 出入口にしない事を確かめる（計算だけ。当たり判定は使わない）。
+				TacticsFlank,		// 壁の向こうの主人公を知った2体が、壁の両端に分かれて回り込み、連携を切ると同じ側から回る事を確かめる。
 				TacticsChoice,		// 立ち位置の計算が、主人公より先に着ける出口を押さえ、先に決めた仲間の出口は譲り、
 									// 仲間と違う向きから回り込み、同じ入力なら仲間の宣言の順に関わらず同じ答えを返す事を確かめる（計算だけ）。
 				NavDistanceField,	// 1点からの長さ（ダイクストラ）が、引いた経路の長さと合い、打ち切り・床の外は届かない事を確かめる（計算だけ）。
@@ -201,6 +202,8 @@ namespace Game {
 			bool AimAndFire(float deltaTime);
 
 			// 配置の補助。yawは+Zを0とした向き（ラジアン）。
+			// 回り込みの項目の置き方（2体を壁の南に置き、北の主人公をすぐ知らせる）。useTacticsで連携を使うか決める。
+			void PlaceFlankers(bool useTactics);
 			void PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted);
 			void ParkEnemies();
 			// 鬼の射程を、最初に読んだ値へ戻す（項目の始めは0＝撃たない。銃の項目が配置の中で呼ぶ）。
@@ -312,6 +315,11 @@ namespace Game {
 			std::vector<EnemyDefaults> m_enemyDefaults;
 			// 経路探索の項目。壁を回り込んだ時に、壁の真ん中の線から横へ離れた最大と、戦闘態勢で主人公が見えていたか。
 			float m_navMaxDetour = 0.0f;
+			// 回り込みの項目。2体それぞれが壁の線（z 375）を越えた時のX、越えたか、前のフレームのZ、連携ありの結果。
+			float m_flankCrossX[2] = {};
+			bool m_flankCrossed[2] = {};
+			float m_flankPreviousZ[2] = {};
+			bool m_flankSplit = false;
 			bool m_navSawTarget = false;
 			bool m_navStaticOk = false;
 			std::uint32_t m_navStartPlanCount = 0;	// 項目を始めた時の、鬼Bが経路を引いた回数
