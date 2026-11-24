@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 #include <cstdint>
+#include "DisplayMode.h"
 #include "IApplicationClient.h"
 
 namespace Engine {
@@ -27,6 +28,15 @@ namespace Engine {
 		static bool ConsumeResize(uint32_t& width, uint32_t& height) noexcept;
 		// 最小化されているか（描画を飛ばす）。
 		static bool IsMinimized() noexcept { return m_isMinimized; }
+
+		// 窓の形を、画面への出し方に合わせる。窓：枠ありの窓（前に窓だった時の位置と大きさへ戻す）。
+		// 仮想フルスクリーンとフルスクリーン：枠の無い窓で、乗っている画面全体を覆う（フルスクリーンの画面の独占は Renderer が行う）。
+		// 大きさが変わればWM_SIZEが届き、次のフレームでBackBufferが作り直される。
+		static void SetDisplayMode(DisplayMode mode);
+		static DisplayMode GetDisplayMode() noexcept { return m_displayMode; }
+		// 窓の大きさを、表示倍率に合わせて広げるか（既定はtrue）。自己検証・ステージの検査・性能の計測は、
+		// 前の結果と比べられるよう false にして、倍率に関係なく基準の大きさ（1280×720）で描く。窓の時は、すぐその大きさへ変える。
+		static void SetWindowedSizeScaledByDpi(bool scaled);
 		static HINSTANCE GetInstanceHandle() { return m_hInstance; }	// インスタンスハンドル取得
 	private:
 		// デフォルトコンストラクタ
@@ -47,6 +57,15 @@ namespace Engine {
 		static uint32_t m_pendingHeight;
 		static bool m_hasPendingResize;
 		static bool m_isMinimized;
+		static DisplayMode m_displayMode;			// 今の窓の形
+		static bool m_scalesWindowedSizeByDpi;
+		static WINDOWPLACEMENT m_windowedPlacement;	// 窓をやめる直前の、位置・大きさ・最大化の状態（窓へ戻す時に使う）
+		static bool m_hasWindowedPlacement;
+
+		// 枠の無い窓で、乗っている画面全体を覆う（仮想フルスクリーンとフルスクリーン）。
+		static void FitToMonitor();
+		// 枠ありの窓を、基準の大きさで画面の真ん中へ置く。
+		static void PlaceDefaultWindow();
 
 		// Win32 Window Classの登録・Window生成と、対応する登録解除を行う。
 		static bool InitApp();

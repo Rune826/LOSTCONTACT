@@ -23,6 +23,10 @@ namespace Engine {
     uint32_t   Application::m_pendingHeight = 0;
     bool       Application::m_hasPendingResize = false;
     bool       Application::m_isMinimized = false;
+    DisplayMode Application::m_displayMode = DisplayMode::Windowed;
+    bool       Application::m_scalesWindowedSizeByDpi = true;
+    WINDOWPLACEMENT Application::m_windowedPlacement{};
+    bool       Application::m_hasWindowedPlacement = false;
 
     namespace {
 		// これより小さくはできない（エディタの窓が並ぶ最低限の大きさ）。
@@ -33,9 +37,9 @@ namespace Engine {
 		// 表示倍率100%の時のDPI。
         constexpr UINT DefaultDpi = USER_DEFAULT_SCREEN_DPI;
 
-		// 窓で表示する時の外形（画面の座標）。クライアント領域を「基準の大きさ × 表示倍率」にし、作業領域（タスクバーを除く所）の
-		// 真ん中へ置く。作業領域に入らない時は、縦横比を保って縮める。
-        RECT ComputeWindowedRect(HMONITOR monitor, UINT dpi, uint32_t baseWidth, uint32_t baseHeight) noexcept
+		// 窓で表示する時の外形（画面の座標）。クライアント領域を「基準の大きさ × sizeDpi の倍率」にし、作業領域（タスクバーを除く所）の
+		// 真ん中へ置く。作業領域に入らない時は、縦横比を保って縮める。枠の太さは、その画面の倍率（frameDpi）で求める。
+        RECT ComputeWindowedRect(HMONITOR monitor, UINT sizeDpi, UINT frameDpi, uint32_t baseWidth, uint32_t baseHeight) noexcept
         {
             MONITORINFO monitorInfo{};
             monitorInfo.cbSize = sizeof(monitorInfo);
@@ -43,11 +47,11 @@ namespace Engine {
             if (monitor && GetMonitorInfoW(monitor, &monitorInfo)) {
                 workArea = monitorInfo.rcWork;
             }
-            LONG clientWidth = MulDiv(static_cast<int>(baseWidth), static_cast<int>(dpi), static_cast<int>(DefaultDpi));
-            LONG clientHeight = MulDiv(static_cast<int>(baseHeight), static_cast<int>(dpi), static_cast<int>(DefaultDpi));
+            LONG clientWidth = MulDiv(static_cast<int>(baseWidth), static_cast<int>(sizeDpi), static_cast<int>(DefaultDpi));
+            LONG clientHeight = MulDiv(static_cast<int>(baseHeight), static_cast<int>(sizeDpi), static_cast<int>(DefaultDpi));
 			// 枠とタイトルバーの太さ（この画面の倍率での）。
             RECT frame{ 0, 0, 0, 0 };
-            AdjustWindowRectExForDpi(&frame, WindowStyle, FALSE, 0, dpi);
+            AdjustWindowRectExForDpi(&frame, WindowStyle, FALSE, 0, frameDpi);
             const LONG frameWidth = frame.right - frame.left;
             const LONG frameHeight = frame.bottom - frame.top;
             const LONG maxClientWidth = (workArea.right - workArea.left) - frameWidth;
@@ -65,6 +69,75 @@ namespace Engine {
             const LONG top = workArea.top + (std::max)(0L, ((workArea.bottom - workArea.top) - windowHeight) / 2);
             return RECT{ left, top, left + windowWidth, top + windowHeight };
         }
+    }
+
+    void Application::SetDisplayMode(DisplayMode mode)
+    {
+        if (!m_hWnd || mode == m_displayMode) {
+            return;
+        }
+		// 窓をやめる時は、窓の位置・大きさ・最大化の状態を覚えておき、窓へ戻す時にそのまま戻す。
+        if (m_displayMode == DisplayMode::Windowed) {
+            m_windowedPlacement = {};
+            m_windowedPlacement.length = sizeof(m_windowedPlacement);
+            m_hasWindowedPlacement = GetWindowPlacement(m_hWnd, &m_windowedPlacement) != FALSE;
+        }
+        m_displayMode = mode;
+        if (mode == DisplayMode::Windowed) {
+            SetWindowLongPtrW(m_hWnd, GWL_STYLE, static_cast<LONG_PTR>(WindowStyle | WS_VISIBLE));
+            if (m_hasWindowedPlacement) {
+				// 枠が付いた事を先に知らせてから、覚えた位置・大きさへ戻す。
+                SetWindowPos(m_hWnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+                SetWindowPlacement(m_hWnd, &m_windowedPlacement);
+            }
+            else {
+                PlaceDefaultWindow();
+            }
+            return;
+        }
+		// 最大化・最小化のままだと、枠を外しても「最大化」の扱いが残るので、先に元へ戻す。
+        if (IsZoomed(m_hWnd) || IsIconic(m_hWnd)) {
+            ShowWindow(m_hWnd, SW_RESTORE);
+        }
+        SetWindowLongPtrW(m_hWnd, GWL_STYLE, static_cast<LONG_PTR>(WS_POPUP | WS_VISIBLE));
+        FitToMonitor();
+    }
+
+    void Application::SetWindowedSizeScaledByDpi(bool scaled)
+    {
+        m_scalesWindowedSizeByDpi = scaled;
+        m_hasWindowedPlacement = false;
+        if (m_hWnd && m_displayMode == DisplayMode::Windowed) {
+            if (IsZoomed(m_hWnd) || IsIconic(m_hWnd)) {
+                ShowWindow(m_hWnd, SW_RESTORE);
+            }
+            PlaceDefaultWindow();
+        }
+    }
+
+    void Application::FitToMonitor()
+    {
+        MONITORINFO monitorInfo{};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        const HMONITOR monitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
+        if (!monitor || !GetMonitorInfoW(monitor, &monitorInfo)) {
+            return;
+        }
+		// 作業領域ではなく、タスクバーも含めた画面全体（rcMonitor）。画面全体を覆う枠の無い窓が前にある間、Windowsはタスクバーを隠す。
+        const RECT& area = monitorInfo.rcMonitor;
+        SetWindowPos(m_hWnd, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
+            SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
+
+    void Application::PlaceDefaultWindow()
+    {
+        const HMONITOR monitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
+        const UINT windowDpi = GetDpiForWindow(m_hWnd);
+        const UINT frameDpi = windowDpi > 0 ? windowDpi : DefaultDpi;
+        const RECT rc = ComputeWindowedRect(monitor, m_scalesWindowedSizeByDpi ? frameDpi : DefaultDpi, frameDpi,
+            m_baseWidth, m_baseHeight);
+        SetWindowPos(m_hWnd, nullptr, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
+            SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     }
 
     bool Application::ConsumeResize(uint32_t& width, uint32_t& height) noexcept
@@ -174,7 +247,8 @@ namespace Engine {
         // ウィンドウの位置と大きさ。主な画面の表示倍率で、基準の大きさを広げる（125%なら1280×720が1600×900）。
 		// 外形は、Captionと枠の分だけクライアント領域より広い。
         const HMONITOR primaryMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-        const RECT rc = ComputeWindowedRect(primaryMonitor, GetDpiForSystem(), m_baseWidth, m_baseHeight);
+        const UINT systemDpi = GetDpiForSystem();
+        const RECT rc = ComputeWindowedRect(primaryMonitor, systemDpi, systemDpi, m_baseWidth, m_baseHeight);
         const DWORD style = WindowStyle;
 
         // ウィンドウを生成.
@@ -270,6 +344,14 @@ namespace Engine {
         {
 			// 表示倍率の違う画面へ窓を動かした（または倍率を変えた）。Windowsが勧める位置と大きさへ合わせ、見た目の大きさを保つ。
 			// 大きさが変わればWM_SIZEが届き、BackBufferも作り直される。
+			// 枠の無い窓は、勧められる大きさにしない。仮想フルスクリーンは画面全体を覆い直す
+			// （フルスクリーンで画面を独占している間は、DXGIが窓の大きさを決めるので触らない）。
+            if (m_displayMode != DisplayMode::Windowed) {
+                if (m_displayMode == DisplayMode::Borderless) {
+                    FitToMonitor();
+                }
+                return 0;
+            }
             const RECT* suggested = reinterpret_cast<const RECT*>(lp);
             if (suggested) {
                 SetWindowPos(hWnd, nullptr, suggested->left, suggested->top,
@@ -278,6 +360,16 @@ namespace Engine {
             }
             return 0;
         }
+
+        case WM_DISPLAYCHANGE:
+        {
+			// 画面の解像度が変わった。仮想フルスクリーンは、新しい画面全体を覆い直す
+			// （フルスクリーンで画面を独占している間は、DXGIが窓の大きさを決めるので触らない）。
+            if (m_displayMode == DisplayMode::Borderless && !IsIconic(hWnd)) {
+                FitToMonitor();
+            }
+        }
+        break;
 
         case WM_CLOSE:
         {

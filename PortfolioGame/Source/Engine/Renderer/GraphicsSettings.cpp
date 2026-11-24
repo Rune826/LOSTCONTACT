@@ -52,6 +52,15 @@ namespace Engine {
 			}
 		}
 
+		const char* DisplayModeKey(DisplayMode mode) noexcept
+		{
+			switch (mode) {
+			case DisplayMode::Windowed: return "windowed";
+			case DisplayMode::Fullscreen: return "fullscreen";
+			default: return "borderless";
+			}
+		}
+
 		// MSAAの標本の数は、2・4・8のうち、指定を超えない一番大きい物へ収める（2より小さければ2）。
 		std::uint32_t SnapMsaaSamples(std::uint32_t value) noexcept
 		{
@@ -132,6 +141,22 @@ namespace Engine {
 		case AntiAliasingMode::Fxaa: return "FXAA";
 		case AntiAliasingMode::Msaa: return "MSAA";
 		default: return "なし";
+		}
+	}
+
+	void GraphicsSettings::SetDisplayMode(DisplayMode mode) noexcept
+	{
+		if (mode == DisplayMode::Windowed || mode == DisplayMode::Borderless || mode == DisplayMode::Fullscreen) {
+			m_displayMode = mode;
+		}
+	}
+
+	const char* GraphicsSettings::GetDisplayModeLabel(DisplayMode mode) noexcept
+	{
+		switch (mode) {
+		case DisplayMode::Windowed: return "窓";
+		case DisplayMode::Fullscreen: return "フルスクリーン";
+		default: return "仮想フルスクリーン";
 		}
 	}
 
@@ -226,6 +251,18 @@ namespace Engine {
 			}
 		}
 		GraphicsSettingsData data = MakePreset(quality);
+		// 画面への出し方。書いていない・知らない文字列なら、初期値（仮想フルスクリーン）。
+		DisplayMode displayMode = DisplayMode::Borderless;
+		const auto displayValue = root.find("displayMode");
+		if (displayValue != root.end() && displayValue->is_string()) {
+			const std::string text = displayValue->get<std::string>();
+			for (const DisplayMode mode : { DisplayMode::Windowed, DisplayMode::Borderless, DisplayMode::Fullscreen }) {
+				if (text == DisplayModeKey(mode)) {
+					displayMode = mode;
+				}
+			}
+		}
+		m_displayMode = displayMode;
 		const auto values = root.find("values");
 		if (values != root.end() && values->is_object()) {
 			const auto readUnsigned = [&](const char* key, std::uint32_t& target) {
@@ -307,6 +344,7 @@ namespace Engine {
 		values["msaaSamples"] = m_data.MsaaSamples;
 		nlohmann::ordered_json root;
 		root["version"] = 1;
+		root["displayMode"] = DisplayModeKey(m_displayMode);
 		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
 		root["quality"] = m_quality == GraphicsQuality::Custom ? "standard" : QualityKey(m_quality);
 		root["values"] = values;

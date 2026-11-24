@@ -78,6 +78,10 @@ namespace Game {
 			m_lines.push_back("場所: 企画書のステージ。鬼3体は巡回（主人公は見えない扱い。足音は聞く）、消音、手で触った入力は読まない");
 			m_lines.push_back(Engine::GraphicsSettings::Instance().Describe());
 			m_lines.push_back("GPU: " + Engine::Renderer::GetAdapterName());
+			// 描く大きさと画面への出し方（既定は 1280×720 の窓。--display= を付けると、その出し方と画面の大きさで測る）。
+			m_lines.push_back(Format("描く大きさ: %.0f x %.0f 画素",
+				static_cast<double>(Engine::Application::GetScreenWidth()), static_cast<double>(Engine::Application::GetScreenHeight())) +
+				"（" + Engine::GraphicsSettings::GetDisplayModeLabel(Engine::Application::GetDisplayMode()) + "）");
 			{
 				int atlasWidth = 0;
 				int atlasHeight = 0;

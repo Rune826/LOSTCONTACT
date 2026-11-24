@@ -527,6 +527,49 @@ namespace Game {
 			return value >= FrameRateLimit::MinimumFps && value <= FrameRateLimit::MaximumFps ? static_cast<int>(value) : 0;
 		}
 
+		// 起動引数 --display=windowed / borderless / fullscreen で選んだ画面への出し方。無ければ false。
+		bool ReadRequestedDisplayMode(DisplayMode& mode) noexcept
+		{
+			if (HasCommandLineOption(L"--display=windowed")) {
+				mode = DisplayMode::Windowed;
+				return true;
+			}
+			if (HasCommandLineOption(L"--display=borderless")) {
+				mode = DisplayMode::Borderless;
+				return true;
+			}
+			if (HasCommandLineOption(L"--display=fullscreen")) {
+				mode = DisplayMode::Fullscreen;
+				return true;
+			}
+			return false;
+		}
+
+		// 画面への出し方を、描画設定の値に合わせる（毎フレーム、BackBufferの作り直しより前に呼ぶ）。
+		// 変わった時：画面を独占していればやめてから、窓の形を変える。大きさの変更はWM_SIZEで届き、同じフレームで作り直される。
+		// フルスクリーンの時：独占していなければ（切り替えた直後・ほかのアプリから戻った時）、窓が前にある間に独占し直す。
+		// 独占できなかった時は、枠の無い窓のまま描き、1秒ほど置いてもう一度試す。
+		void ApplyDisplayMode()
+		{
+			static int s_fullscreenRetryCountdown = 0;
+			constexpr int FullscreenRetryFrames = 60;
+			const DisplayMode wanted = GraphicsSettings::Instance().GetDisplayMode();
+			if (wanted != Application::GetDisplayMode()) {
+				if (Renderer::IsExclusiveFullscreen()) {
+					Renderer::SetExclusiveFullscreen(false);
+				}
+				Application::SetDisplayMode(wanted);
+				s_fullscreenRetryCountdown = 0;
+			}
+			if (wanted != DisplayMode::Fullscreen || Application::IsMinimized() ||
+				GetForegroundWindow() != Application::GetWindowHandle() || Renderer::IsExclusiveFullscreen()) {
+				return;
+			}
+			if (--s_fullscreenRetryCountdown <= 0 && !Renderer::SetExclusiveFullscreen(true)) {
+				s_fullscreenRetryCountdown = FullscreenRetryFrames;
+			}
+		}
+
 		// このコマを始めた時刻と、このコマで画面へ出す前までに働いた時間（秒）。出す間隔を決めるのに使う（Engine::DisplayPacer）。
 		std::chrono::steady_clock::time_point s_frameBegin{};
 		double s_frameWorkSeconds = 0.0;
@@ -569,6 +612,23 @@ namespace Game {
 		else if (HasCommandLineOption(L"--quality=low")) {
 			GraphicsSettings::Instance().SetQuality(GraphicsQuality::Low);
 		}
+		// 画面への出し方。初期値は仮想フルスクリーン（設定ファイルに書いてあればその値）。
+		// 自己検証・ステージの検査・性能の計測は、前の結果と比べられるよう、表示倍率に関係なく 1280×720 の窓で描く。
+		// 起動引数 --display=windowed / borderless / fullscreen があれば、その出し方にする（診断でも優先）。
+		{
+			DisplayMode displayMode = GraphicsSettings::Instance().GetDisplayMode();
+			if (HasCommandLineOption(L"--selftest") || HasCommandLineOption(L"--stagecheck") || HasCommandLineOption(L"--perf")) {
+				Application::SetWindowedSizeScaledByDpi(false);
+				displayMode = DisplayMode::Windowed;
+			}
+			ReadRequestedDisplayMode(displayMode);
+			GraphicsSettings::Instance().SetDisplayMode(displayMode);
+			// 窓の形は、Rendererを作る前に変える（BackBufferを初めから画面の大きさで作るため）。画面の独占は、作った後で行う。
+			Application::SetDisplayMode(displayMode);
+			uint32_t width = 0;
+			uint32_t height = 0;
+			Application::ConsumeResize(width, height);
+		}
 		// レンダラーの初期化。作れなければ描けないので、知らせて閉じる（理由はコンソールへ出ている）。
 		const bool isRendererReady = [] {
 			ScopedStartupTimer startupTimer("Rendererの初期化");
@@ -580,6 +640,7 @@ namespace Game {
 			PostMessage(Application::GetWindowHandle(), WM_CLOSE, 0, 0);
 			return;
 		}
+		ApplyDisplayMode();
 
 		// DirectInputの初期化。作れなかった入力は、押されていない扱いで続ける。
 		if (!DirectInput::Instance().Init(Application::GetInstanceHandle(),
@@ -814,9 +875,11 @@ namespace Game {
 		// 絵の替わる時まで待つのは、Present の中ではなく、コマの終わりで自分で行う（Renderer::WaitForDisplayRefresh）。
 		// Present に待たせると、戻って来る時刻が絵の替わる時からずれて、コマの始まりがそろわなかった。待てなかったら、Present に待たせる方式へ戻す。
 		// 毎秒 N コマで待つ時も、Present には待たせない（待たせると、画面のリフレッシュレートより多いコマの数にできない）。
+		// フルスクリーンで画面を独占している間は、窓の合成（DWM）を通らないので、合成を待つ方法は使えない。Present に待たせる。
 		static bool s_canWaitForRefresh = true;
 		const bool isPacedByDisplay = Renderer::IsVSyncEnabled() && requestedFps <= 0;
-		Renderer::SetWaitInPresent(isPacedByDisplay && !s_canWaitForRefresh);
+		const bool waitsForComposition = s_canWaitForRefresh && !Renderer::IsExclusiveFullscreen();
+		Renderer::SetWaitInPresent(isPacedByDisplay && !waitsForComposition);
 
 		// FpsControllerのマイクロ秒を、ゲーム内で扱いやすい秒へ一度だけ変換する。
 		// 画面に合わせて進めている時は、絵が替わる間隔の整数倍へそろえる。
@@ -851,6 +914,8 @@ namespace Game {
 		}
 
 		FrameProfiler::Instance().BeginFrame();
+		// 画面への出し方（エディタの描画設定で変えた時・フルスクリーンでほかのアプリから戻った時）を合わせる。
+		ApplyDisplayMode();
 		// ウィンドウの大きさが変わっていれば、更新の前にBackBufferを同じ大きさへ作り直す
 		// （カメラの投影がUpdateの中で新しい縦横比を使えるように）。作り直しに失敗したら、次のフレームで再試行する。
 		static uint32_t s_pendingWidth = 0;
@@ -899,7 +964,7 @@ namespace Game {
 		if (requestedFps > 0) {
 			fpsrate.EndFrame();
 		}
-		else if (isPacedByDisplay && s_canWaitForRefresh) {
+		else if (isPacedByDisplay && waitsForComposition) {
 			// 絵を出した後、絵が替わる時まで待ってから次のコマを始める（始まりがそろうので、どのコマも同じ回数ぶん映る）。
 			// 1コマの処理が間に合わない時は、全部のコマを「絵が替わる間隔の n 回ぶん」にそろえる（n は s_pacer が決める）。
 			const double wantedMicroseconds = (static_cast<double>(s_pacer.GetSyncInterval()) - 0.5) * 1'000'000.0 / s_refreshRate;

@@ -435,6 +435,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Core\Game.h" />
     <ClInclude Include="Source\Game\Core\FrameTime.h" />
     <ClInclude Include="Source\Engine\Application\Application.h" />
+    <ClInclude Include="Source\Engine\Application\DisplayMode.h" />
     <ClInclude Include="Source\Engine\Application\IApplicationClient.h" />
     <ClInclude Include="Source\Library\Imgui\imconfig.h" />
     <ClInclude Include="Source\Library\Imgui\imgui.h" />

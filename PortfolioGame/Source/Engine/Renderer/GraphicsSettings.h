@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "../Application/DisplayMode.h"
+
 namespace Engine {
 	// 描画の質の段階。「高」は省かない（今後の強化もまずここへ入る）。「標準」は目に付く所を変えずに、
 	// ほとんど視界に入らない所だけ省く。「低」は弱いPC向けで、見て分かる差が出る代わりに軽い。
@@ -85,6 +87,13 @@ namespace Engine {
 		// アンチエイリアスの方式の表示名（「なし」「FXAA」「MSAA」）。
 		static const char* GetAntiAliasingLabel(AntiAliasingMode mode) noexcept;
 
+		// 画面への出し方（窓・仮想フルスクリーン・フルスクリーン）。描画の質の段階とは別に持つ（段階を変えても変わらない）。
+		// 初期値は仮想フルスクリーン。変えると、次のフレームの初めに Game が窓と画面の独占を合わせる。
+		DisplayMode GetDisplayMode() const noexcept { return m_displayMode; }
+		void SetDisplayMode(DisplayMode mode) noexcept;
+		// 画面への出し方の表示名（「窓」「仮想フルスクリーン」「フルスクリーン」）。
+		static const char* GetDisplayModeLabel(DisplayMode mode) noexcept;
+
 		// 設定ファイル（実行フォルダの Settings/Graphics.json）。素材（Assets）とは分ける（遊ぶ人ごとの設定なので）。
 		// 読めない・無い時は「標準」のままfalse。知らない項目は読み飛ばし、無い項目は段階の値を使う。
 		bool Load();
@@ -102,5 +111,6 @@ namespace Engine {
 		GraphicsQuality m_quality = GraphicsQuality::Standard;
 		GraphicsSettingsData m_data;
 		std::uint32_t m_version = 1;
+		DisplayMode m_displayMode = DisplayMode::Borderless;
 	};
 } // namespace Engine

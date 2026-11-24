@@ -510,6 +510,13 @@ namespace Engine {
             return false;
         }
         LogInfo("描くGPU: " + GetAdapterName());
+        // Alt+Enter で DXGI が勝手にフルスクリーンを切り替えないようにする（画面への出し方は描画設定で決め、Game が合わせる）。
+        {
+            ComPtr<IDXGIFactory> factory;
+            if (SUCCEEDED(m_SwapChain->GetParent(__uuidof(IDXGIFactory), reinterpret_cast<void**>(factory.GetAddressOf())))) {
+                factory->MakeWindowAssociation(Application::GetWindowHandle(), DXGI_MWA_NO_ALT_ENTER);
+            }
+        }
 
 		// BackBufferの描画先と、同じ大きさの深度Bufferを作り、描画先とビューポートに設定する。
         if (!CreateBackBufferViews(swapChainDesc.BufferDesc.Width, swapChainDesc.BufferDesc.Height)) {
@@ -705,6 +712,10 @@ namespace Engine {
      */
     void Renderer::Dispose()
     {
+        // 画面を独占したままスワップチェーンを解放してはいけない（DXGIの決まり）。先に窓へ戻す。
+        if (m_SwapChain) {
+            m_SwapChain->SetFullscreenState(FALSE, nullptr);
+        }
 		// Resource ManagerとComponentがGPU参照を手放した後に、Renderer所有分を逆順で解放する。
         ReflectionProbeRenderer::Dispose();
         for (auto& bs : m_BlendState) {
@@ -1327,6 +1338,35 @@ namespace Engine {
         }
         BindBackBuffer();
         return true;
+    }
+
+    bool Renderer::SetExclusiveFullscreen(bool fullscreen)
+    {
+        if (!m_SwapChain) {
+            return false;
+        }
+        if (IsExclusiveFullscreen() == fullscreen) {
+            return true;
+        }
+        // 窓が乗っている画面を独占する（解像度とリフレッシュレートは今のまま）。
+        const HRESULT result = m_SwapChain->SetFullscreenState(fullscreen ? TRUE : FALSE, nullptr);
+        if (FAILED(result)) {
+            char text[128];
+            std::snprintf(text, sizeof(text), fullscreen
+                ? "フルスクリーン（画面の独占）にできませんでした（0x%08X）。枠の無い窓のまま描きます。"
+                : "フルスクリーン（画面の独占）をやめられませんでした（0x%08X）。",
+                static_cast<unsigned int>(result));
+            LogWarning(text);
+            return false;
+        }
+        LogInfo(fullscreen ? "フルスクリーン（画面の独占）にしました。" : "フルスクリーン（画面の独占）をやめました。");
+        return true;
+    }
+
+    bool Renderer::IsExclusiveFullscreen()
+    {
+        BOOL fullscreen = FALSE;
+        return m_SwapChain && SUCCEEDED(m_SwapChain->GetFullscreenState(&fullscreen, nullptr)) && fullscreen;
     }
 
     /**

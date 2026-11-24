@@ -371,6 +371,9 @@
     <ClInclude Include="Source\Engine\Application\Application.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Application\DisplayMode.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Application\IApplicationClient.h">
       <Filter>Engine</Filter>
     </ClInclude>

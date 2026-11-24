@@ -341,6 +341,12 @@ namespace Engine {
         static bool ResizeBackBuffer(uint32_t width, uint32_t height);
         // BackBufferへ描けるか（作り直しに失敗している間はfalse。描画を飛ばして作り直しを再試行する）。
         static bool IsBackBufferReady() noexcept { return m_RenderTargetView && m_DepthStencilView; }
+        // フルスクリーン（画面の独占）を始める・やめる。窓は先に Application::SetDisplayMode で、画面全体を覆う枠の無い窓にしておく。
+        // 画面の解像度とリフレッシュレートは変えない（今の画面の設定のまま独占する）。独占できなければfalse（窓のまま描き続ける）。
+        // 大きさが変わればWM_SIZEが届き、次のフレームでBackBufferが作り直される。
+        static bool SetExclusiveFullscreen(bool fullscreen);
+        // 画面を独占しているか。ほかのアプリへ切り替えると、DXGIが独占をやめる（最小化する）ので、毎回スワップチェーンに聞く。
+        static bool IsExclusiveFullscreen();
         static uint32_t GetBackBufferWidth() noexcept { return m_BackBufferWidth; }
         static uint32_t GetBackBufferHeight() noexcept { return m_BackBufferHeight; }
 		// 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。描画先が空ならfalse。
