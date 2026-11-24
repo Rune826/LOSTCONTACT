@@ -160,6 +160,9 @@ namespace Game {
 			// 直前のLateUpdateで再生していた全身のモーションが、足を滑らせずに進む速さ（ワールド単位/秒）。
 			// 進まないモーション（待機など）は0。自己検証が、実際の速さと合っているかを確かめる。
 			float GetMotionGroundSpeed() const noexcept { return m_motionGroundSpeed; }
+			// 直前のLateUpdateで再生していた全身のモーション（構えて歩く間は混ぜた2本）が、足を滑らせずに進む向き（ワールド。長さ1）。
+			// 進まないモーションはゼロ。自己検証が、実際に動いた向きと合っているかを確かめる（横・後ろへ歩く、壁に背を付けて横歩きする）。
+			const Engine::Vector3& GetMotionGroundDirection() const noexcept { return m_motionGroundDirection; }
 			// 全身のモーションの再生の速さ（負なら逆再生。伏せたまま足から下がる間など）。自己検証用。
 			float GetPlaybackSpeed() const noexcept;
 			// カバーで落ち着いた姿勢（止まっていて構えていない）の見た目の体が、Transformの位置から
@@ -368,6 +371,7 @@ namespace Game {
 			bool m_isSleeping = false;
 			float m_headTopHeight = 0.0f;
 			float m_motionGroundSpeed = 0.0f;
+			Engine::Vector3 m_motionGroundDirection = Engine::Vector3::Zero;
 			// 待機・しゃがみ待機の姿勢の広がり。背中を付けるモーションが無い時のカバーの広がりに使う。
 			CoverExtent m_standExtent;
 			CoverExtent m_crouchExtent;

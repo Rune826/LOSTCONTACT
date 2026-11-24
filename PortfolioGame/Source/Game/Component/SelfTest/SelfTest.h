@@ -96,6 +96,7 @@ namespace Game {
 				HideSeenShot,	// 隠れる瞬間を見られると、隠れ場所の中でも撃たれて体力が減ることを確かめる。
 				HealthRegenDelay,	// 撃たれると体力が減って撃たれた向きが残り、決めた秒数は戻らず、その後に戻り始め、無敵の間は減らないことを確かめる。
 				FigureHeight,	// 見た目の人型の背丈（立ち・しゃがみ）と、歩き・走りでモーションの進む速さが実際の速さと合う（足が滑らない）ことを確かめる。
+				AimWalkFeet,	// 構えたまま後ろ・左・左前・右へ歩くと、その向きへ進むモーションを使い、進む距離と向きが実際と合う（足が滑らない）ことを確かめる。
 				CoverEnter,		// 壁へ押し続けるとカバーに入り、肩を壁に付けて壁に沿った向きを向くことを確かめる。
 				CoverEnterNearEdge,	// 壁の端の近くで押しても、体が全部壁の陰に入る所まで寄ってカバーに入ることを確かめる。
 				CoverSlide,		// カバー中は壁に沿って動いて進む向きを向き（足音なし）、体が全部壁の陰に入る所で止まることを確かめる。
@@ -105,6 +106,7 @@ namespace Game {
 				CoverTurn,		// カバー中に向きを変える時、壁の側を向かずに壁と反対側を回ることを確かめる。
 				CoverTurnCamera,	// カバー中に向きを変えると、視点の寄せる側が、Fキーの切り替えよりゆっくり、折り返さずに反対へ移ることを確かめる。
 				CoverTurnBody,	// カバーで止まった所から反対へ短く入力しても、見た目の体が壁の外を向いたままで、向きが飛ばないことを確かめる。
+				CoverSneakBody,	// 高い壁のカバーで壁に沿って動く間も、見た目の体が壁の外を向いたまま横歩きし、モーションの進む距離と向きが実際と合うことを確かめる。
 				CoverEdgeHidden,	// 壁の端でカバーしている間は壁の向こうの鬼に見つからず、体を出すと見つかることを確かめる。
 				CoverLowExit,	// 低い物陰ではしゃがんでカバーし、構えると立ち上がり、離すとしゃがみに戻り、離れる方へ入力すると抜けることを確かめる。
 				CoverCornerInner,	// 内側の角でさらに押すと、前の壁へ移って向きを変えることを確かめる。
@@ -298,6 +300,13 @@ namespace Game {
 			float m_turnEarlySide = 0.0f;
 			bool m_hasTurnEarlySide = false;
 			bool m_isTurnMonotonic = true;
+			// モーションの進み方を実際の動きと比べる項目（構えて歩く・カバーで横歩きする）。測っているか、モーションの進んだ距離、
+			// 1フレームごとの実際に動いた向きとモーションの進む向きのずれの最大（ラジアン）、直前のフレームの位置、ここまで全部合っているか。
+			bool m_isMotionMeasuring = false;
+			float m_motionTravelled = 0.0f;
+			float m_motionMaxAngle = 0.0f;
+			Engine::Vector3 m_motionPrevious = Engine::Vector3::Zero;
+			bool m_isMotionOk = true;
 			// 匍匐の操作の項目。段階ごとの確認が全部通っているか、伏せる・起きる途中の位置、途中で動いた距離の最大。
 			bool m_isProneOk = true;
 			Engine::Vector3 m_pronePosition = Engine::Vector3::Zero;

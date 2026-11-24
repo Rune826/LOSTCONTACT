@@ -374,13 +374,15 @@ namespace Game {
 				m_wakeBlendRemaining -= deltaTime;
 			}
 			float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
+			// モーションが1周で進む量（モデルの座標）。足を滑らせない向きを、自己検証が確かめるのに使う。
+			Engine::Vector3 motionTravel = isLocomotion && baseClip ? baseClip->GetRootTravel() : Engine::Vector3::Zero;
 			if (blendsAimWalk && baseClip->GetDuration() > 0.0f) {
 				// 2本目は1本目と同じ周期で再生するので、1周で進む量は、2本の進む量を重みで混ぜた物になる
 				// （前と横を半分ずつ混ぜると、斜めへ、それぞれより短く進む）。
-				Engine::Vector3 travel = baseClip->GetRootTravel() * (1.0f - aimWalk.SecondWeight) +
+				motionTravel = baseClip->GetRootTravel() * (1.0f - aimWalk.SecondWeight) +
 					(*aimWalk.Second)->GetRootTravel() * aimWalk.SecondWeight;
-				travel.y = 0.0f;
-				naturalSpeed = travel.Length() * m_scale / baseClip->GetDuration();
+				motionTravel.y = 0.0f;
+				naturalSpeed = motionTravel.Length() * m_scale / baseClip->GetDuration();
 			}
 			if (naturalSpeed > 0.0f) {
 				// 再生の速さは、実際に動いた速さと、入力どおりに進めた時の速さの大きい方で決める
@@ -444,6 +446,19 @@ namespace Game {
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
 			UpdateCoverYaw(isCoverPose, turnSeconds, deltaTime);
+			// モーションが足を滑らせずに進む向き（ワールド）。見た目の体の向き（モデルの追加行列の回転）とTransformの向きで回す。
+			// 逆に再生している間（伏せたまま足から下がる）は、反対を向く。
+			motionTravel.y = 0.0f;
+			if (m_motionGroundSpeed > 0.0f && motionTravel.LengthSquared() > DirectionEpsilon) {
+				motionTravel.Normalize();
+				const Engine::Vector3 local = Engine::Vector3::TransformNormal(
+					motionTravel, Engine::Matrix4x4::CreateRotationY(Engine::PI + m_coverYaw));
+				m_motionGroundDirection = Engine::Vector3::Transform(local, m_transform->GetRotation()) *
+					(options.Speed < 0.0f ? -1.0f : 1.0f);
+			}
+			else {
+				m_motionGroundDirection = Engine::Vector3::Zero;
+			}
 			// 当たり判定の円は壁に付いているが、背中を付けた体の一番後ろは円の縁より内側にあるので、その差だけ壁へ寄せる。
 			// 立ちとしゃがみで差が違うので、姿勢が変わった時は同じ時間をかけて変える。
 			const float backDepth = targets.IsCrouching ? m_coverCrouchBackDepth : m_coverStandBackDepth;

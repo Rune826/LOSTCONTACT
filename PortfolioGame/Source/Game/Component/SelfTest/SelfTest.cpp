@@ -236,6 +236,12 @@ namespace Game {
 			// 向きを変えている間は、短く歩くぶんだけ進む向きへ体が振れる（実測で約25°）。真横（90°）の半分までを上限にする。
 			constexpr float CoverTurnMaxBodyDeviation = DirectX::XMConvertToRadians(45.0f);
 			constexpr float CoverTurnSettledBodyDeviation = DirectX::XMConvertToRadians(5.0f);
+			// モーションの進む向きと、実際に動いた向きのずれの上限（構えて歩く・カバーで横歩きする）。
+			// 構えて歩く向きは入力の向きへ約0.1秒で寄せるので、測り始め（動き出して0.3秒）にはほぼ合っている。
+			constexpr float MotionDirectionTolerance = DirectX::XMConvertToRadians(15.0f);
+			// カバーで横歩きする項目。入ってから止まって背中を付け切るまで待つ秒数と、西へ動く秒数。
+			constexpr float CoverSneakSettleSeconds = 1.0f;
+			constexpr float CoverSneakMoveSeconds = 0.9f;
 			// 壁の向こう（北東）から主人公の止まる所を向いて立つ鬼。端で止まった主人公への視線は壁の端に掛かる。
 			const Engine::Vector3 CoverWatcherPosition(250.0f, 0.0f, 330.0f);
 			constexpr float CoverHiddenWatchSeconds = 1.0f;
@@ -862,6 +868,15 @@ namespace Game {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 			} });
+			// 構えて北を向き、後ろ（南）・左（西）・左前（北西）・右（東）へ1秒ずつ歩く。
+			m_cases.push_back({ "構えたまま後ろ・左・左前・右へ歩くと、その向きへ進むモーションで、進む距離と向きが実際と合い足が滑らない",
+				CaseKind::AimWalkFeet, [this]() {
+				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
+				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
+				m_targets.Player->SetRotation(Engine::Quaternion::Identity);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
 			// カバー。区画の間の壁の南（壁の面まで22.5）から北へ押し続ける。
 			m_cases.push_back({ "壁へ0.2秒押すとカバーに入り、背中を壁に付けて腰を落とし、Transformは壁に沿った向きを向く", CaseKind::CoverEnter, [this]() {
 				PlacePlayer(CoverStartPosition, false);
@@ -912,6 +927,11 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			m_cases.push_back({ "カバーで止まった所から反対へ短く入力しても、体は壁の外を向いたままで、向きが飛ばない", CaseKind::CoverTurnBody, [this]() {
+				PlacePlayer(CoverStartPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "高い壁に沿って動く間も、体は壁の外を向いたまま横歩きし、モーションの進む距離と向きが実際と合う", CaseKind::CoverSneakBody, [this]() {
 				PlacePlayer(CoverStartPosition, false);
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
@@ -1503,6 +1523,10 @@ namespace Game {
 			m_phaseTime = 0.0f;
 			m_isToggleInUpdateRequested = false;
 			m_recordedDistance = 0.0f;
+			m_isMotionMeasuring = false;
+			m_motionTravelled = 0.0f;
+			m_motionMaxAngle = 0.0f;
+			m_isMotionOk = true;
 			m_isCaseStarted = true;
 		}
 
@@ -2326,6 +2350,75 @@ namespace Game {
 				}
 				break;
 			}
+			case CaseKind::AimWalkFeet: {
+				// 段階0: 構えて北を向くまで待つ → 1〜4: 下の向きへ1秒ずつ歩く。動き出して速さと向きが落ち着いた後、
+				// モーションの進む距離（足が滑らない速さ × 時間の合計）と実際に動いた距離、1フレームごとの向きのずれを比べる。
+				struct Step {
+					float Forward;
+					float Right;
+					const char* Name;
+				};
+				static constexpr Step Steps[] = { { -1.0f, 0.0f, "後ろ" }, { 0.0f, -1.0f, "左" }, { 1.0f, -1.0f, "左前" }, { 0.0f, 1.0f, "右" } };
+				constexpr int StepCount = static_cast<int>(sizeof(Steps) / sizeof(Steps[0]));
+				const CharacterFigure* figure = m_targets.PlayerFigure;
+				const Engine::Vector3 position = m_targets.Player->GetPosition();
+				m_phaseTime += deltaTime;
+				const auto beginStep = [this](const Step& step) {
+					m_targets.PlayerControl->SetScriptedInput(step.Forward, step.Right, false, true);
+					m_phase += 1;
+					m_phaseTime = 0.0f;
+					m_isMotionMeasuring = false;
+					m_motionTravelled = 0.0f;
+					m_motionMaxAngle = 0.0f;
+				};
+				if (m_phase == 0) {
+					if (m_phaseTime >= FigureSettleSeconds) {
+						beginStep(Steps[0]);
+					}
+					break;
+				}
+				if (m_phaseTime >= FigureMotionSettleSeconds) {
+					if (!m_isMotionMeasuring) {
+						m_isMotionMeasuring = true;
+						m_startPosition = position;
+						m_motionPrevious = position;
+					}
+					else {
+						m_motionTravelled += figure->GetMotionGroundSpeed() * deltaTime;
+						Engine::Vector3 moved = position - m_motionPrevious;
+						moved.y = 0.0f;
+						if (moved.LengthSquared() > 1.0e-6f) {
+							moved.Normalize();
+							const Engine::Vector3& motion = figure->GetMotionGroundDirection();
+							const float angle = motion.LengthSquared() > 0.5f
+								? std::acos(std::clamp(moved.Dot(motion), -1.0f, 1.0f))
+								: Engine::PI;
+							m_motionMaxAngle = (std::max)(m_motionMaxAngle, angle);
+						}
+						m_motionPrevious = position;
+					}
+				}
+				if (m_phaseTime >= FigureWalkSeconds) {
+					const float actual = HorizontalDistance(position, m_startPosition);
+					const float mismatch = actual > 1.0f ? std::abs(m_motionTravelled - actual) / actual : 1.0f;
+					const bool aiming = m_targets.Tranquilizer->IsAiming();
+					const bool stepOk = aiming && mismatch <= FigureMotionMismatchTolerance && m_motionMaxAngle <= MotionDirectionTolerance;
+					m_isMotionOk = m_isMotionOk && stepOk;
+					m_note += std::string(m_note.empty() ? "" : "、") + Steps[m_phase - 1].Name +
+						Format("：距離の差 %.1f%%", mismatch * 100.0f) +
+						Format("・向きのずれ最大 %.1f°", DirectX::XMConvertToDegrees(m_motionMaxAngle)) +
+						(aiming ? "" : "（構えていない）");
+					if (m_phase < StepCount) {
+						beginStep(Steps[m_phase]);
+					}
+					else {
+						FinishCase(m_isMotionOk, m_note +
+							Format("（距離の差は %.0f%% 以内", FigureMotionMismatchTolerance * 100.0f) +
+							Format("、向きのずれは %.0f° 以内で合格）", DirectX::XMConvertToDegrees(MotionDirectionTolerance)));
+					}
+				}
+				break;
+			}
 			case CaseKind::CoverEnter: {
 				PlayerController* player = m_targets.PlayerControl;
 				if (m_phase == 0 && m_caseTime >= CoverEarlyCheckSeconds) {
@@ -2725,6 +2818,71 @@ namespace Game {
 							Format("、回る速さは最大 毎秒 %.0f°", DirectX::XMConvertToDegrees(m_turnMaxSpeed)) +
 							Format("（上限 %.0f°）", DirectX::XMConvertToDegrees(player->GetTurnSpeed())));
 					}
+				}
+				break;
+			}
+			case CaseKind::CoverSneakBody: {
+				PlayerController* player = m_targets.PlayerControl;
+				// 段階0: 北へ押して入る → 1: 止まって背中を付け切るのを待つ → 2: 西へ動く間、見た目の体の向きと、モーションの進み方を見る。
+				if (m_phase == 0) {
+					if (player->IsInCover()) {
+						player->ClearScriptedInput();
+						m_phase = 1;
+						m_phaseTime = 0.0f;
+					}
+					else if (m_caseTime >= CoverEnteredCheckSeconds) {
+						FinishCase(false, "カバーに入らない");
+					}
+					break;
+				}
+				m_phaseTime += deltaTime;
+				if (m_phase == 1) {
+					if (m_phaseTime >= CoverSneakSettleSeconds) {
+						player->SetScriptedInput(0.0f, -1.0f, false, true);
+						m_turnMaxDeviation = 0.0f;
+						m_phase = 2;
+						m_phaseTime = 0.0f;
+					}
+					break;
+				}
+				// 見た目の体の向き ＝ Transformの向き ＋ 見た目だけ回している角度。壁は北なので、壁の外向きは南。
+				const Engine::Vector3 position = m_targets.Player->GetPosition();
+				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+				const float bodyYaw = std::atan2(forward.x, forward.z) + m_targets.PlayerFigure->GetCoverYaw();
+				m_turnMaxDeviation = (std::max)(m_turnMaxDeviation, std::abs(DirectX::XMScalarModAngle(bodyYaw - FaceBackward)));
+				if (m_phaseTime >= FigureMotionSettleSeconds) {
+					if (!m_isMotionMeasuring) {
+						m_isMotionMeasuring = true;
+						m_startPosition = position;
+						m_motionPrevious = position;
+					}
+					else {
+						m_motionTravelled += m_targets.PlayerFigure->GetMotionGroundSpeed() * deltaTime;
+						Engine::Vector3 moved = position - m_motionPrevious;
+						moved.y = 0.0f;
+						if (moved.LengthSquared() > 1.0e-6f) {
+							moved.Normalize();
+							const Engine::Vector3& motion = m_targets.PlayerFigure->GetMotionGroundDirection();
+							const float angle = motion.LengthSquared() > 0.5f
+								? std::acos(std::clamp(moved.Dot(motion), -1.0f, 1.0f))
+								: Engine::PI;
+							m_motionMaxAngle = (std::max)(m_motionMaxAngle, angle);
+						}
+						m_motionPrevious = position;
+					}
+				}
+				if (m_phaseTime >= CoverSneakMoveSeconds) {
+					const float actual = HorizontalDistance(position, m_startPosition);
+					const float mismatch = actual > 1.0f ? std::abs(m_motionTravelled - actual) / actual : 1.0f;
+					const bool bodyOk = m_turnMaxDeviation <= CoverTurnSettledBodyDeviation;
+					const bool motionOk = mismatch <= FigureMotionMismatchTolerance && m_motionMaxAngle <= MotionDirectionTolerance;
+					FinishCase(player->IsInCover() && forward.x <= -0.98f && bodyOk && motionOk,
+						std::string(player->IsInCover() ? "カバーのまま" : "カバーを抜けた") +
+						Format("、西 %.2f", -forward.x) +
+						Format("、動く間の見た目の体と壁の外向きのずれ 最大 %.1f°", DirectX::XMConvertToDegrees(m_turnMaxDeviation)) +
+						Format("（上限 %.0f°）", DirectX::XMConvertToDegrees(CoverTurnSettledBodyDeviation)) +
+						Format("、モーションの進む距離と実際の距離の差 %.1f%%", mismatch * 100.0f) +
+						Format("・向きのずれ最大 %.1f°", DirectX::XMConvertToDegrees(m_motionMaxAngle)));
 				}
 				break;
 			}
