@@ -98,6 +98,7 @@ namespace Game {
 				// 最初のLateUpdateでは、ColliderManagerが全てのColliderの境界を揃え終えている。
 				CheckGeometry();
 				CheckRegions();
+				CheckCoverPoints();
 				m_step = Step::StartSafety;
 				m_stepTime = 0.0f;
 				m_maximumVisibility = 0.0f;
@@ -348,6 +349,41 @@ namespace Game {
 				Format("部屋 %.0f・出入口 %.0f（候補の行 %.0f）", static_cast<double>(rooms.size()), static_cast<double>(doorways.size()),
 					static_cast<double>(regions.GetCandidateCount())) +
 				Format("、目標地点の部屋の出入口 %.0f", static_cast<double>(goalDoorways)));
+		}
+
+		void StageCheck::CheckCoverPoints()
+		{
+			const auto& navigation = Game::Manager::NavigationManager::Instance();
+			const auto& cover = navigation.GetCoverPoints();
+			const auto& rooms = navigation.GetRegions().GetRooms();
+			using CoverKind = Engine::Navigation::NavMeshCoverPoints::Kind;
+			std::vector<std::size_t> lowPerRoom(rooms.size(), 0);
+			std::vector<std::size_t> highPerRoom(rooms.size(), 0);
+			std::size_t roomsWithCover = 0;
+			for (const auto& point : cover.GetPoints()) {
+				if (point.Room < 0 || static_cast<std::size_t>(point.Room) >= rooms.size()) {
+					continue;
+				}
+				(point.CoverKind == CoverKind::Low ? lowPerRoom : highPerRoom)[static_cast<std::size_t>(point.Room)] += 1;
+			}
+			std::ofstream file(RegionsFileName, std::ios::binary | std::ios::app);
+			for (std::size_t room = 0; room < rooms.size(); ++room) {
+				if (lowPerRoom[room] + highPerRoom[room] > 0) {
+					++roomsWithCover;
+				}
+				if (file) {
+					char line[128];
+					std::snprintf(line, sizeof(line), "物陰 部屋 %zu（%c）: 低い %zu・高い %zu\n", room,
+						static_cast<char>('A' + room % 26), lowPerRoom[room], highPerRoom[room]);
+					file << line;
+				}
+			}
+			// 広い部屋（廊下などのつなぎ目を除く）には、物陰が1つ以上ある作り。
+			Report(cover.CountKind(CoverKind::Low) > 0 && roomsWithCover >= rooms.size() / 2,
+				"経路のメッシュから物陰の候補を作り、半分以上の部屋に物陰がある",
+				Format("低い物陰 %.0f・高い物陰 %.0f", static_cast<double>(cover.CountKind(CoverKind::Low)),
+					static_cast<double>(cover.CountKind(CoverKind::High))) +
+				Format("、物陰のある部屋 %.0f / %.0f", static_cast<double>(roomsWithCover), static_cast<double>(rooms.size())));
 		}
 
 		void StageCheck::Report(bool passed, const std::string& name, const std::string& detail)

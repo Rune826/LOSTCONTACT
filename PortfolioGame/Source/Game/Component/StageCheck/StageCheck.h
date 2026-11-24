@@ -75,6 +75,8 @@ namespace Game {
 			void CheckGeometry();
 			// 経路のメッシュから見分けた部屋と出入口を確かめ、マス目の図をファイルへ書く。
 			void CheckRegions();
+			// 経路のメッシュから作った物陰の候補点を確かめ、部屋ごとの数を書く。
+			void CheckCoverPoints();
 			void UpdateStartSafety(float deltaTime);
 			void BeginPatrolLap();
 			void UpdatePatrolLap(float deltaTime);
