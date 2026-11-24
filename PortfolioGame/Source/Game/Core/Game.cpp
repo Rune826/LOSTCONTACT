@@ -462,7 +462,8 @@ namespace {
 				Renderer::SetStaticShadowMapsOnly(true);
 			}
 			// 明かりが上限より多い時は、このプローブに近い順に選び直す（SetLocalLightsがt2を付け直すので、焼いた地図へ替え直す）。
-			if (hasReselectedLights || s_isLocalLightsReduced) {
+			// 一瞬の明かり（銃口の閃光）が出ている時も、それを抜いて渡し直す（映り込みと環境光に、一瞬の光を残さない）。
+			if (hasReselectedLights || s_isLocalLightsReduced || FlashLightManager::Instance().GetCount() > 0) {
 				hasReselectedLights = true;
 				SendLocalLights(position, false);
 				Renderer::SetStaticShadowMapsOnly(true);
