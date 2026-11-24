@@ -9,7 +9,7 @@ namespace Engine {
 	// 画面サイズとHandleはRenderer・Input・DebugUIが参照できるようstaticで共有する。
 	class Application {
 	public:
-		// Client領域として使うWindow幅・高さを設定する。
+		// 窓で表示する時の、表示倍率100%でのClient領域の幅・高さを設定する（実際は倍率の分だけ広げる）。
 		Application(uint32_t width, uint32_t height);
 		~Application();
 
@@ -37,8 +37,10 @@ namespace Engine {
 		Application& operator=(const Application&) = delete;
 
 		static IApplicationClient* m_client;	// Run の間だけ参照するClient（窓を閉じる前の確認に使う）
-		static uint32_t m_width;		// 画面幅
+		static uint32_t m_width;		// 画面幅（クライアント領域の画素）
 		static uint32_t m_height;		// 画面高さ
+		static uint32_t m_baseWidth;	// 窓で表示する時の、表示倍率100%でのクライアント領域の大きさ
+		static uint32_t m_baseHeight;
 		static HWND m_hWnd;				// ウィンドウハンドル
 		static HINSTANCE m_hInstance;	// インスタンスハンドル
 		static uint32_t m_pendingWidth;		// WM_SIZEで届いた、まだ反映していない大きさ

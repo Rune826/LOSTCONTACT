@@ -1,4 +1,5 @@
 ﻿#include <Windows.h>
+#include <algorithm>
 #include <cstdint>
 #include "Application.h"
 #include "../Utility/DebugUI.h"
@@ -16,6 +17,8 @@ namespace Engine {
     HWND       Application::m_hWnd;				// ウィンドウハンドル
     uint32_t   Application::m_width;			// ウィンドウの横幅
     uint32_t   Application::m_height;			// ウィンドウの縦幅
+    uint32_t   Application::m_baseWidth;
+    uint32_t   Application::m_baseHeight;
     uint32_t   Application::m_pendingWidth = 0;
     uint32_t   Application::m_pendingHeight = 0;
     bool       Application::m_hasPendingResize = false;
@@ -27,6 +30,41 @@ namespace Engine {
         constexpr LONG MinimumClientHeight = 360;
 		// サイズ変更・最大化・最小化ができる、通常のウィンドウ。
         constexpr DWORD WindowStyle = WS_OVERLAPPEDWINDOW;
+		// 表示倍率100%の時のDPI。
+        constexpr UINT DefaultDpi = USER_DEFAULT_SCREEN_DPI;
+
+		// 窓で表示する時の外形（画面の座標）。クライアント領域を「基準の大きさ × 表示倍率」にし、作業領域（タスクバーを除く所）の
+		// 真ん中へ置く。作業領域に入らない時は、縦横比を保って縮める。
+        RECT ComputeWindowedRect(HMONITOR monitor, UINT dpi, uint32_t baseWidth, uint32_t baseHeight) noexcept
+        {
+            MONITORINFO monitorInfo{};
+            monitorInfo.cbSize = sizeof(monitorInfo);
+            RECT workArea{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+            if (monitor && GetMonitorInfoW(monitor, &monitorInfo)) {
+                workArea = monitorInfo.rcWork;
+            }
+            LONG clientWidth = MulDiv(static_cast<int>(baseWidth), static_cast<int>(dpi), static_cast<int>(DefaultDpi));
+            LONG clientHeight = MulDiv(static_cast<int>(baseHeight), static_cast<int>(dpi), static_cast<int>(DefaultDpi));
+			// 枠とタイトルバーの太さ（この画面の倍率での）。
+            RECT frame{ 0, 0, 0, 0 };
+            AdjustWindowRectExForDpi(&frame, WindowStyle, FALSE, 0, dpi);
+            const LONG frameWidth = frame.right - frame.left;
+            const LONG frameHeight = frame.bottom - frame.top;
+            const LONG maxClientWidth = (workArea.right - workArea.left) - frameWidth;
+            const LONG maxClientHeight = (workArea.bottom - workArea.top) - frameHeight;
+            if (maxClientWidth > 0 && maxClientHeight > 0 &&
+                (clientWidth > maxClientWidth || clientHeight > maxClientHeight)) {
+                const double scale = (std::min)(static_cast<double>(maxClientWidth) / clientWidth,
+                    static_cast<double>(maxClientHeight) / clientHeight);
+                clientWidth = static_cast<LONG>(clientWidth * scale);
+                clientHeight = static_cast<LONG>(clientHeight * scale);
+            }
+            const LONG windowWidth = clientWidth + frameWidth;
+            const LONG windowHeight = clientHeight + frameHeight;
+            const LONG left = workArea.left + (std::max)(0L, ((workArea.right - workArea.left) - windowWidth) / 2);
+            const LONG top = workArea.top + (std::max)(0L, ((workArea.bottom - workArea.top) - windowHeight) / 2);
+            return RECT{ left, top, left + windowWidth, top + windowHeight };
+        }
     }
 
     bool Application::ConsumeResize(uint32_t& width, uint32_t& height) noexcept
@@ -47,7 +85,9 @@ namespace Engine {
 
     Application::Application(uint32_t width, uint32_t height)
     {
-        // ウィンドウサイズを設定
+        // 窓で表示する時の基準の大きさ（表示倍率100%の時）。実際の大きさは、窓を作る時に倍率を掛けて決める。
+        m_baseWidth = width;
+        m_baseHeight = height;
         m_width = width;
         m_height = height;
     }
@@ -131,14 +171,11 @@ namespace Engine {
         // インスタンスハンドル設定.
         m_hInstance = hInst;
 
-        // ウィンドウのサイズを設定.
-        RECT rc = {};
-        rc.right = static_cast<LONG>(m_width);
-        rc.bottom = static_cast<LONG>(m_height);
-
-		// 指定値をClient領域の大きさにするため、Captionと枠の分だけ外形を広げる。
+        // ウィンドウの位置と大きさ。主な画面の表示倍率で、基準の大きさを広げる（125%なら1280×720が1600×900）。
+		// 外形は、Captionと枠の分だけクライアント領域より広い。
+        const HMONITOR primaryMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        const RECT rc = ComputeWindowedRect(primaryMonitor, GetDpiForSystem(), m_baseWidth, m_baseHeight);
         const DWORD style = WindowStyle;
-        AdjustWindowRect(&rc, style, FALSE);
 
         // ウィンドウを生成.
         m_hWnd = CreateWindowEx(
@@ -146,8 +183,8 @@ namespace Engine {
             ClassName,
             WindowName,
             style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            rc.left,
+            rc.top,
             rc.right - rc.left,
             rc.bottom - rc.top,
             nullptr,
@@ -159,6 +196,14 @@ namespace Engine {
         {
             return false;
         }
+
+		// 実際のクライアント領域の大きさを、画面の大きさとして使う（Rendererはこの大きさでBackBufferを作る）。
+        RECT clientRect{};
+        if (GetClientRect(m_hWnd, &clientRect) && clientRect.right > 0 && clientRect.bottom > 0) {
+            m_width = static_cast<uint32_t>(clientRect.right);
+            m_height = static_cast<uint32_t>(clientRect.bottom);
+        }
+        m_hasPendingResize = false;
 
         // ウィンドウを表示.
         ShowWindow(m_hWnd, SW_SHOWNORMAL);
@@ -214,12 +259,25 @@ namespace Engine {
         {
 			// クライアント領域が最低限の大きさを下回らないよう、窓の外形の最小値を決める。
             RECT rect = { 0, 0, MinimumClientWidth, MinimumClientHeight };
-            AdjustWindowRect(&rect, WindowStyle, FALSE);
+            AdjustWindowRectExForDpi(&rect, WindowStyle, FALSE, 0, GetDpiForWindow(hWnd));
             auto* info = reinterpret_cast<MINMAXINFO*>(lp);
             info->ptMinTrackSize.x = rect.right - rect.left;
             info->ptMinTrackSize.y = rect.bottom - rect.top;
         }
         break;
+
+        case WM_DPICHANGED:
+        {
+			// 表示倍率の違う画面へ窓を動かした（または倍率を変えた）。Windowsが勧める位置と大きさへ合わせ、見た目の大きさを保つ。
+			// 大きさが変わればWM_SIZEが届き、BackBufferも作り直される。
+            const RECT* suggested = reinterpret_cast<const RECT*>(lp);
+            if (suggested) {
+                SetWindowPos(hWnd, nullptr, suggested->left, suggested->top,
+                    suggested->right - suggested->left, suggested->bottom - suggested->top,
+                    SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            return 0;
+        }
 
         case WM_CLOSE:
         {

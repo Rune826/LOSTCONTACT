@@ -16,6 +16,13 @@ int main(void)
 	// コンソールの文字コードをUTF-8に設定
 	SetConsoleOutputCP(CP_UTF8);
 
+	// 表示倍率（125%など）に対応すると、Windowsに伝える。伝えないと、Windowsは窓の中身を倍率どおりに引き伸ばして映すので、
+	// 描いた絵の画素が画面の画素とずれて、全体がぼやける。対応すると、窓の大きさは画面の画素で決まり、描いた絵がそのまま映る。
+	// 画面ごとに倍率が違う時（ノートPCと外付けの画面）も、窓が乗っている画面の倍率を使う（Windows 10 1703 から）。
+	if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+		SetProcessDPIAware();
+	}
+
 	// PNG・JPGなどの読み込みに使うWindowsの画像機能（WIC）を初期化する。
 	const HRESULT comInitializationResult =
 		CoInitializeEx(nullptr, COINIT_MULTITHREADED);
