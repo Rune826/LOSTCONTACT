@@ -296,7 +296,9 @@ namespace Game {
 			constexpr float FireBlockedCheckSeconds = 0.5f;
 			constexpr float SecondFireDelay = 1.05f;
 			// 発射の間隔（1秒）の、この秒数だけ手前では撃てないことを確かめる（直後の SecondFireDelay では撃てる）。
-			constexpr float CooldownMargin = 0.05f;
+			// 要求は次のフレームに処理されるので、余裕は、1フレームで進める時間の上限（0.05秒）より大きくする。同じにしていた頃は、
+			// 要求を出すフレームが1回引っ掛かっただけで、処理される時にちょうど間隔が明けて「撃ててしまった」になった（銃の間隔は合っている）。
+			constexpr float CooldownMargin = 0.15f;
 			// 隠れ場所の使える距離（60）の、この距離だけ内側では入れ、外側では入れないことを確かめる。
 			constexpr float HideDistanceMargin = 5.0f;
 			constexpr float EmptyFireDelay = 2.3f;
