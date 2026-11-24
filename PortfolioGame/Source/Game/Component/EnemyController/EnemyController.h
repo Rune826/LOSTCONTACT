@@ -20,6 +20,12 @@ namespace Engine {
 	}
 }
 
+namespace Engine {
+	namespace Component {
+		class CapsuleCollider;
+	}
+}
+
 namespace Game {
 	namespace Component {
 		class EnemyVision;
@@ -193,6 +199,10 @@ namespace Game {
 			const EnemyTacticsTuning& GetTacticsTuning() const noexcept { return m_tactics; }
 			// 今の「たぶんこの辺り」の半径（知らなければ0）。ギズモと自己検証で使う。
 			float GetUncertaintyRadius() const noexcept;
+			// 姿勢。しゃがむと目の高さ（EnemyVision）と体の当たり判定の高さを低くし、立つと元へ戻す。
+			// 物陰で撃ち合う間に使う。眠る・状態をやり直す時は立つ。
+			void SetCrouched(bool crouched) noexcept;
+			bool IsCrouched() const noexcept { return m_isCrouched; }
 			// 出口を押さえる・回り込むを使うか（自己検証で、使わない時と比べる）。
 			void SetTacticsEnabled(bool useHoldExit, bool useFlank) noexcept;
 			// 見失った後に、仲間と探す所を分けるか（自己検証で、使わない時と比べる）。
@@ -338,6 +348,13 @@ namespace Game {
 
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			EnemyVision* m_vision = nullptr;						// 同じGameObjectが所有する。
+			Engine::Component::CapsuleCollider* m_body = nullptr;	// 同じGameObjectが所有する。しゃがむと高さを変える。
+			// 姿勢。しゃがんでいるか、しゃがむ前の目と体の高さ（立つ時に戻す）、しゃがんだ時の目と体の高さ。
+			bool m_isCrouched = false;
+			float m_standEyeHeight = 0.0f;
+			float m_standBodyHeight = 0.0f;
+			float m_crouchEyeHeight = 50.0f;
+			float m_crouchBodyHeight = 55.0f;
 			std::vector<Engine::Vector3> m_waypoints;
 			std::size_t m_targetIndex = 1;	// 次に向かう巡回地点。
 			bool m_hasStarted = false;		// 1回でも動いたか（Updateで進んだか）。動き出した後は、巡回路を変えても最初の地点へ飛ばさない。

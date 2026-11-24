@@ -14,6 +14,7 @@
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
+#include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/Gizmos.h"
 #include "../../../Engine/Editor/PropertyVisitor.h"
@@ -411,6 +412,7 @@ namespace Game {
 			}
 			// 発見の反応中に眠れば、戦闘態勢にならない（周りへも伝わらない）。
 			m_state = State::Sleep;
+			SetCrouched(false);
 			m_wakeUpTimer = 0.0f;
 			m_isAiming = false;
 			m_isReadyToFire = false;
@@ -452,6 +454,7 @@ namespace Game {
 			EnterPatrol(false);
 			m_memory.Forget();
 			ClearTactics();
+			SetCrouched(false);
 			m_heardIntents.clear();
 			m_reactTimer = 0.0f;
 			m_lostTimer = 0.0f;
@@ -513,6 +516,38 @@ namespace Game {
 				m_tactics.AssumedTargetSpeed = assumedSpeed;
 				m_tactics.MaxUncertainty = maxRadius;
 			}
+		}
+
+		void EnemyController::SetCrouched(bool crouched) noexcept
+		{
+			if (crouched == m_isCrouched) {
+				return;
+			}
+			if (!m_vision || !m_body) {
+				ResolveComponents();
+			}
+			if (crouched) {
+				// しゃがむ前の高さを覚えておき、目と体を低くする（体の当たり判定は、足元から上へ縮める）。
+				if (m_vision) {
+					m_standEyeHeight = m_vision->GetEyeHeight();
+					m_vision->SetEyeHeight(m_crouchEyeHeight);
+				}
+				if (m_body) {
+					m_standBodyHeight = m_body->GetHeight();
+					m_body->SetHeight(m_crouchBodyHeight);
+					m_body->SetCenter(Engine::Vector3(0.0f, m_crouchBodyHeight * 0.5f, 0.0f));
+				}
+			}
+			else {
+				if (m_vision && m_standEyeHeight > 0.0f) {
+					m_vision->SetEyeHeight(m_standEyeHeight);
+				}
+				if (m_body && m_standBodyHeight > 0.0f) {
+					m_body->SetHeight(m_standBodyHeight);
+					m_body->SetCenter(Engine::Vector3(0.0f, m_standBodyHeight * 0.5f, 0.0f));
+				}
+			}
+			m_isCrouched = crouched;
 		}
 
 		void EnemyController::SetTacticsEnabled(bool useHoldExit, bool useFlank) noexcept
@@ -661,6 +696,9 @@ namespace Game {
 				: nullptr;
 			m_vision = owner
 				? owner->GetComponent<EnemyVision>()
+				: nullptr;
+			m_body = owner
+				? owner->GetComponent<Engine::Component::CapsuleCollider>()
 				: nullptr;
 			m_mover.Bind(m_transform, &m_allies, &m_lookTarget, &m_lookSmoothSeconds);
 		}
