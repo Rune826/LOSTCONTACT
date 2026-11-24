@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -93,6 +94,24 @@ namespace Engine {
 					}
 				}
 				return true;
+			}
+
+			// ゲームが読む時に、「元のファイルは、変換した時のままか」を比べる。
+			// 大きさが同じで、更新日時の違いが2秒以内なら、同じ物とみなす。zipや、FATのUSBメモリは、更新日時を2秒刻みでしか
+			// 残さない。配った先で元のファイルの日時が少しずれただけで、変換後のファイルを「古い」と見ないようにする。
+			// 変換ツールは、これを使わずに完全一致で比べる（少しでも違えば、作り直す）。
+			inline bool IsSameSourceForLoading(
+				const SourceStamp& current, std::uint64_t writtenSize, std::int64_t writtenWriteTime) noexcept
+			{
+				if (current.Size != writtenSize) {
+					return false;
+				}
+				constexpr std::int64_t Tolerance = static_cast<std::int64_t>(
+					std::chrono::duration_cast<std::filesystem::file_time_type::duration>(std::chrono::seconds(2)).count());
+				const std::int64_t difference = current.WriteTime > writtenWriteTime
+					? current.WriteTime - writtenWriteTime
+					: writtenWriteTime - current.WriteTime;
+				return difference <= Tolerance;
 			}
 
 			// ---------------------------------------------------------------------------------

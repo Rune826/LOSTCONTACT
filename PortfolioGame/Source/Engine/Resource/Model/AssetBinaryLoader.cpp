@@ -62,7 +62,7 @@ namespace Engine {
 			AssetBinary::SourceStamp stamp;
 			if (AssetBinary::GetSourceStamp(candidate, stamp)) {
 				const AssetBinary::FileHeader& header = reader.GetHeader();
-				if (stamp.Size != header.SourceSize || stamp.WriteTime != header.SourceWriteTime) {
+				if (!AssetBinary::IsSameSourceForLoading(stamp, header.SourceSize, header.SourceWriteTime)) {
 					LogWarning("元のファイルが、変換した後で変わっています。古い内容を読みます（ソリューションをビルドして、変換し直してください）: " +
 						candidate.string());
 				}

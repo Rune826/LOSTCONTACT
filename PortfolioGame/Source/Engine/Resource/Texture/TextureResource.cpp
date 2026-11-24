@@ -65,7 +65,7 @@ namespace Engine {
 				if (!AssetBinary::GetSourceStamp(filePath, source)) {
 					return true;
 				}
-				if (source.Size != written.SourceSize || source.WriteTime != written.SourceWriteTime) {
+				if (!AssetBinary::IsSameSourceForLoading(source, written.SourceSize, written.SourceWriteTime)) {
 					LogWarning("元の画像が、圧縮した後で変わっています。元の画像を読みます（ソリューションをビルドして、圧縮し直してください）: " +
 						filePath.string());
 					return false;
