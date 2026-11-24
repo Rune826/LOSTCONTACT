@@ -28,7 +28,7 @@
 				"crouchAimLookAtHeight": 65.0,
 				"crouchHeightSeconds": 0.3,
 				"crouchAimMoveLookAtHeight": 75.0,
-				"crouchMoveHeightSeconds": 0.1,
+				"crouchMoveHeightSeconds": 0.25,
 				"crouchMoveLowerDelaySeconds": 0.0
 			}
 		},
@@ -56,6 +56,7 @@
 			"CharacterFigure": {
 				"blendSeconds": 0.1,
 				"coverBlendSeconds": 0.25,
+				"crouchAimMoveBlendSeconds": 0.25,
 				"coverTurnSeconds": 0.2,
 				"speedSmoothingSeconds": 0.08,
 				"deathSpeed": 1.3,
