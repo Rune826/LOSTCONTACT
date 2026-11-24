@@ -1161,7 +1161,7 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			// 体力が尽きた時の決着。確かめた後は決着を取り消し、残りの項目を続ける。
-			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「やられた」とリトライの案内が出る", CaseKind::Down, [this]() {
+			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「GAME OVER」が出て、間を置いてリトライの案内が出る", CaseKind::Down, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 				m_targets.Health->SetInvulnerable(false);
 			} });
@@ -2178,7 +2178,7 @@ namespace Game {
 					FinishCase(touchOk && stopped && fadeComplete,
 						Format("Z=%.1f で触れてクリア（期待 Z=%.1f）", m_recordedDistance, SpecGoalTouchZ) +
 						(stopped ? "、操作は止まった" : "、操作が止まっていない") +
-						(fadeComplete ? "、結果とリトライの案内が出た" : "、結果の表示が出ていない"));
+						(fadeComplete ? "、結果が出た" : "、結果の表示が出ていない"));
 					// 目標地点に立ったまま決着を取り消すと、次のフレームにまたクリアになるので、先に離れた所へ移す。
 					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 					m_targets.Stage->ResetResult();
@@ -2227,15 +2227,28 @@ namespace Game {
 					}
 					break;
 				}
-				if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait) {
-					const bool fadeComplete = overlay->IsFadeComplete();
+				if (m_phase == 3) {
+					// 暗転し終わった直後：結果は出ているが、リトライの案内はまだ出ていない（間を置く）。
+					if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait) {
+						if (!overlay->IsFadeComplete()) {
+							m_note += "結果の表示が出ていない。";
+						}
+						if (overlay->IsInstructionShown()) {
+							m_note += "暗転し終わってすぐに案内が出た。";
+						}
+						m_phase = 4;
+					}
+					break;
+				}
+				if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait + overlay->GetInstructionDelaySeconds()) {
+					const bool instructionShown = overlay->IsInstructionShown();
 					const bool lying = m_recordedDistance <= DownMaxHeadHeight;
 					const bool screenFaded = m_healthMark >= DownMinScreenFade;
-					FinishCase(m_note.empty() && fadeComplete && lying && screenFaded,
+					FinishCase(m_note.empty() && instructionShown && lying && screenFaded,
 						Format("倒れて %.2f 秒後の頭の高さ %.1f（%.0f 以下で合格）", overlay->GetDownDelaySeconds() - DownCheckMargin,
 							m_recordedDistance, DownMaxHeadHeight) +
 						Format("、画面の暗い赤 %.2f（%.2f 以上で合格）", m_healthMark, DownMinScreenFade) + m_note +
-						(fadeComplete ? "、待ってから結果とリトライの案内が出た" : "、結果の表示が出ていない"));
+						(instructionShown ? "、待ってから結果が出て、間を置いてリトライの案内が出た" : "、リトライの案内が出ていない"));
 					m_targets.Stage->ResetResult();
 				}
 				break;
@@ -5283,13 +5296,19 @@ namespace Game {
 				const ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
 				const int missingTitle = Engine::DebugUI::CountMissingGlyphs(titleFont, StageResultOverlay::GetTitleText());
 				const int missingInstruction = Engine::DebugUI::CountMissingGlyphs(instructionFont, StageResultOverlay::GetInstructionText());
+				// 倒れた時の見出しのホラー調の字体（Assets/Fonts/Nosifer-Regular.ttf）が読めていて、「GAME OVER」の字を全部持つ事。
+				const ImFont* horrorFont = Engine::DebugUI::GetOverlayHorrorFont();
+				const int missingHorror = horrorFont
+					? Engine::DebugUI::CountMissingGlyphs(horrorFont, StageResultOverlay::GetDownTitleText())
+					: -1;
 				// 見出しに使っていない漢字（3字）。見出しのFontには無く、案内のFontにはある。
 				constexpr const char* UnusedKanji = "\xE9\xBA\xBB\xE9\x85\x94\xE9\x8A\x83";	// 麻酔銃
 				const int unusedInTitle = 3 - Engine::DebugUI::CountMissingGlyphs(titleFont, UnusedKanji);
 				const int missingKanjiInInstruction = Engine::DebugUI::CountMissingGlyphs(instructionFont, UnusedKanji);
 				FinishCase(titleFont && instructionFont && titleFont != instructionFont &&
-					missingTitle == 0 && missingInstruction == 0 && unusedInTitle == 0 && missingKanjiInInstruction == 0,
+					missingTitle == 0 && missingInstruction == 0 && unusedInTitle == 0 && missingKanjiInInstruction == 0 && missingHorror == 0,
 					Format("見出しに足りない字 %.0f・案内に足りない字 %.0f", static_cast<double>(missingTitle), static_cast<double>(missingInstruction)) +
+					Format("・倒れた時の見出しの字体に足りない字 %.0f（-1 は字体を読めていない）", static_cast<double>(missingHorror)) +
 					Format("。見出しのFontが持つ「使わない漢字」 %.0f / 3（0 なら絞れている）、案内のFontに無い漢字 %.0f / 3",
 						static_cast<double>(unusedInTitle), static_cast<double>(missingKanjiInInstruction)));
 				break;
