@@ -25,6 +25,8 @@ namespace Engine {
     bool       Application::m_isMinimized = false;
     DisplayMode Application::m_displayMode = DisplayMode::Windowed;
     bool       Application::m_scalesWindowedSizeByDpi = true;
+    uint32_t   Application::m_windowedClientWidth = 0;
+    uint32_t   Application::m_windowedClientHeight = 0;
     WINDOWPLACEMENT Application::m_windowedPlacement{};
     bool       Application::m_hasWindowedPlacement = false;
 
@@ -37,18 +39,22 @@ namespace Engine {
 		// 表示倍率100%の時のDPI。
         constexpr UINT DefaultDpi = USER_DEFAULT_SCREEN_DPI;
 
-		// 窓で表示する時の外形（画面の座標）。クライアント領域を「基準の大きさ × sizeDpi の倍率」にし、作業領域（タスクバーを除く所）の
-		// 真ん中へ置く。作業領域に入らない時は、縦横比を保って縮める。枠の太さは、その画面の倍率（frameDpi）で求める。
-        RECT ComputeWindowedRect(HMONITOR monitor, UINT sizeDpi, UINT frameDpi, uint32_t baseWidth, uint32_t baseHeight) noexcept
+		// 画面の作業領域（タスクバーを除く所）。分からなければ主な画面全体。
+        RECT GetWorkArea(HMONITOR monitor) noexcept
         {
             MONITORINFO monitorInfo{};
             monitorInfo.cbSize = sizeof(monitorInfo);
-            RECT workArea{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
             if (monitor && GetMonitorInfoW(monitor, &monitorInfo)) {
-                workArea = monitorInfo.rcWork;
+                return monitorInfo.rcWork;
             }
-            LONG clientWidth = MulDiv(static_cast<int>(baseWidth), static_cast<int>(sizeDpi), static_cast<int>(DefaultDpi));
-            LONG clientHeight = MulDiv(static_cast<int>(baseHeight), static_cast<int>(sizeDpi), static_cast<int>(DefaultDpi));
+            return RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+        }
+
+		// 窓で表示する時の外形（画面の座標）。クライアント領域を指定の大きさにし、作業領域の真ん中へ置く。
+		// 作業領域に入らない時は、縦横比を保って縮める。枠の太さは、その画面の倍率（frameDpi）で求める。
+        RECT ComputeWindowedRect(HMONITOR monitor, LONG clientWidth, LONG clientHeight, UINT frameDpi) noexcept
+        {
+            const RECT workArea = GetWorkArea(monitor);
 			// 枠とタイトルバーの太さ（この画面の倍率での）。
             RECT frame{ 0, 0, 0, 0 };
             AdjustWindowRectExForDpi(&frame, WindowStyle, FALSE, 0, frameDpi);
@@ -115,6 +121,46 @@ namespace Engine {
         }
     }
 
+    void Application::SetWindowedClientSize(uint32_t width, uint32_t height)
+    {
+        if (width == 0 || height == 0) {
+            width = 0;
+            height = 0;
+        }
+        if (width == m_windowedClientWidth && height == m_windowedClientHeight) {
+            return;
+        }
+        m_windowedClientWidth = width;
+        m_windowedClientHeight = height;
+		// 覚えていた窓の位置・大きさは使わず、選んだ大きさで置き直す。
+        m_hasWindowedPlacement = false;
+        if (m_hWnd && m_displayMode == DisplayMode::Windowed) {
+            if (IsZoomed(m_hWnd) || IsIconic(m_hWnd)) {
+                ShowWindow(m_hWnd, SW_RESTORE);
+            }
+            PlaceDefaultWindow();
+        }
+    }
+
+    bool Application::GetMaxWindowedClientSize(uint32_t& width, uint32_t& height)
+    {
+        if (!m_hWnd) {
+            return false;
+        }
+        const RECT workArea = GetWorkArea(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST));
+        const UINT windowDpi = GetDpiForWindow(m_hWnd);
+        RECT frame{ 0, 0, 0, 0 };
+        AdjustWindowRectExForDpi(&frame, WindowStyle, FALSE, 0, windowDpi > 0 ? windowDpi : DefaultDpi);
+        const LONG maxWidth = (workArea.right - workArea.left) - (frame.right - frame.left);
+        const LONG maxHeight = (workArea.bottom - workArea.top) - (frame.bottom - frame.top);
+        if (maxWidth <= 0 || maxHeight <= 0) {
+            return false;
+        }
+        width = static_cast<uint32_t>(maxWidth);
+        height = static_cast<uint32_t>(maxHeight);
+        return true;
+    }
+
     void Application::FitToMonitor()
     {
         MONITORINFO monitorInfo{};
@@ -134,8 +180,15 @@ namespace Engine {
         const HMONITOR monitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
         const UINT windowDpi = GetDpiForWindow(m_hWnd);
         const UINT frameDpi = windowDpi > 0 ? windowDpi : DefaultDpi;
-        const RECT rc = ComputeWindowedRect(monitor, m_scalesWindowedSizeByDpi ? frameDpi : DefaultDpi, frameDpi,
-            m_baseWidth, m_baseHeight);
+		// 大きさを選んでいればその大きさ。自動なら、基準の大きさ × 表示倍率（診断の時は倍率を掛けない）。
+        LONG clientWidth = static_cast<LONG>(m_windowedClientWidth);
+        LONG clientHeight = static_cast<LONG>(m_windowedClientHeight);
+        if (clientWidth <= 0 || clientHeight <= 0) {
+            const UINT sizeDpi = m_scalesWindowedSizeByDpi ? frameDpi : DefaultDpi;
+            clientWidth = MulDiv(static_cast<int>(m_baseWidth), static_cast<int>(sizeDpi), static_cast<int>(DefaultDpi));
+            clientHeight = MulDiv(static_cast<int>(m_baseHeight), static_cast<int>(sizeDpi), static_cast<int>(DefaultDpi));
+        }
+        const RECT rc = ComputeWindowedRect(monitor, clientWidth, clientHeight, frameDpi);
         SetWindowPos(m_hWnd, nullptr, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
             SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     }
@@ -248,7 +301,9 @@ namespace Engine {
 		// 外形は、Captionと枠の分だけクライアント領域より広い。
         const HMONITOR primaryMonitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
         const UINT systemDpi = GetDpiForSystem();
-        const RECT rc = ComputeWindowedRect(primaryMonitor, systemDpi, systemDpi, m_baseWidth, m_baseHeight);
+        const RECT rc = ComputeWindowedRect(primaryMonitor,
+            MulDiv(static_cast<int>(m_baseWidth), static_cast<int>(systemDpi), static_cast<int>(DefaultDpi)),
+            MulDiv(static_cast<int>(m_baseHeight), static_cast<int>(systemDpi), static_cast<int>(DefaultDpi)), systemDpi);
         const DWORD style = WindowStyle;
 
         // ウィンドウを生成.

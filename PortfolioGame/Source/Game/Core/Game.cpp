@@ -553,7 +553,10 @@ namespace Game {
 		{
 			static int s_fullscreenRetryCountdown = 0;
 			constexpr int FullscreenRetryFrames = 60;
-			const DisplayMode wanted = GraphicsSettings::Instance().GetDisplayMode();
+			const GraphicsSettings& settings = GraphicsSettings::Instance();
+			// 窓の大きさ（窓の時はすぐ置き直す。窓でない時は、次に窓へ戻した時に使う）。出し方を変えるより先に合わせる。
+			Application::SetWindowedClientSize(settings.GetWindowWidth(), settings.GetWindowHeight());
+			const DisplayMode wanted = settings.GetDisplayMode();
 			if (wanted != Application::GetDisplayMode()) {
 				if (Renderer::IsExclusiveFullscreen()) {
 					Renderer::SetExclusiveFullscreen(false);
@@ -620,9 +623,11 @@ namespace Game {
 			if (HasCommandLineOption(L"--selftest") || HasCommandLineOption(L"--stagecheck") || HasCommandLineOption(L"--perf")) {
 				Application::SetWindowedSizeScaledByDpi(false);
 				displayMode = DisplayMode::Windowed;
+				GraphicsSettings::Instance().SetWindowSize(0, 0);
 			}
 			ReadRequestedDisplayMode(displayMode);
 			GraphicsSettings::Instance().SetDisplayMode(displayMode);
+			Application::SetWindowedClientSize(GraphicsSettings::Instance().GetWindowWidth(), GraphicsSettings::Instance().GetWindowHeight());
 			// 窓の形は、Rendererを作る前に変える（BackBufferを初めから画面の大きさで作るため）。画面の独占は、作った後で行う。
 			Application::SetDisplayMode(displayMode);
 			uint32_t width = 0;

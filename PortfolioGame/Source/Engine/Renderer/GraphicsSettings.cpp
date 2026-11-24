@@ -151,6 +151,20 @@ namespace Engine {
 		}
 	}
 
+	void GraphicsSettings::SetWindowSize(std::uint32_t width, std::uint32_t height) noexcept
+	{
+		// 0（自動）か、窓の最小（640×360）から 8K までの大きさ。範囲の外なら自動にする。
+		constexpr std::uint32_t MinimumWidth = 640;
+		constexpr std::uint32_t MinimumHeight = 360;
+		constexpr std::uint32_t MaximumSize = 7680;
+		if (width < MinimumWidth || height < MinimumHeight || width > MaximumSize || height > MaximumSize) {
+			width = 0;
+			height = 0;
+		}
+		m_windowWidth = width;
+		m_windowHeight = height;
+	}
+
 	const char* GraphicsSettings::GetDisplayModeLabel(DisplayMode mode) noexcept
 	{
 		switch (mode) {
@@ -263,6 +277,19 @@ namespace Engine {
 			}
 		}
 		m_displayMode = displayMode;
+		// 窓の大きさ。"1600x900" の形。書いていない・"auto"・読めない値なら自動。
+		std::uint32_t windowWidth = 0;
+		std::uint32_t windowHeight = 0;
+		const auto windowSize = root.find("windowSize");
+		if (windowSize != root.end() && windowSize->is_string()) {
+			unsigned int width = 0;
+			unsigned int height = 0;
+			if (sscanf_s(windowSize->get<std::string>().c_str(), "%ux%u", &width, &height) == 2) {
+				windowWidth = width;
+				windowHeight = height;
+			}
+		}
+		SetWindowSize(windowWidth, windowHeight);
 		const auto values = root.find("values");
 		if (values != root.end() && values->is_object()) {
 			const auto readUnsigned = [&](const char* key, std::uint32_t& target) {
@@ -345,6 +372,8 @@ namespace Engine {
 		nlohmann::ordered_json root;
 		root["version"] = 1;
 		root["displayMode"] = DisplayModeKey(m_displayMode);
+		root["windowSize"] = m_windowWidth > 0 && m_windowHeight > 0
+			? std::to_string(m_windowWidth) + "x" + std::to_string(m_windowHeight) : std::string("auto");
 		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
 		root["quality"] = m_quality == GraphicsQuality::Custom ? "standard" : QualityKey(m_quality);
 		root["values"] = values;

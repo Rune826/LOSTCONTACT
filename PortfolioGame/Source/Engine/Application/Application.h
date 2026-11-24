@@ -37,6 +37,11 @@ namespace Engine {
 		// 窓の大きさを、表示倍率に合わせて広げるか（既定はtrue）。自己検証・ステージの検査・性能の計測は、
 		// 前の結果と比べられるよう false にして、倍率に関係なく基準の大きさ（1280×720）で描く。窓の時は、すぐその大きさへ変える。
 		static void SetWindowedSizeScaledByDpi(bool scaled);
+		// 窓の時のクライアント領域の大きさ（画面の画素）。0×0なら自動（基準の大きさ × 表示倍率）。
+		// 窓の時は、すぐその大きさで画面の真ん中へ置く（作業領域に入らなければ、縦横比を保って縮める）。窓でない時は、次に窓へ戻した時に使う。
+		static void SetWindowedClientSize(uint32_t width, uint32_t height);
+		// 窓が乗っている画面で、窓のクライアント領域にできる一番大きな大きさ（作業領域から、その画面の倍率での枠の太さを除いた分）。
+		static bool GetMaxWindowedClientSize(uint32_t& width, uint32_t& height);
 		static HINSTANCE GetInstanceHandle() { return m_hInstance; }	// インスタンスハンドル取得
 	private:
 		// デフォルトコンストラクタ
@@ -59,6 +64,8 @@ namespace Engine {
 		static bool m_isMinimized;
 		static DisplayMode m_displayMode;			// 今の窓の形
 		static bool m_scalesWindowedSizeByDpi;
+		static uint32_t m_windowedClientWidth;		// 窓の時のクライアント領域の大きさ（0なら自動）
+		static uint32_t m_windowedClientHeight;
 		static WINDOWPLACEMENT m_windowedPlacement;	// 窓をやめる直前の、位置・大きさ・最大化の状態（窓へ戻す時に使う）
 		static bool m_hasWindowedPlacement;
 

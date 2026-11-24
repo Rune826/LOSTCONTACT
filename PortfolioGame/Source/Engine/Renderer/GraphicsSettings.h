@@ -93,6 +93,10 @@ namespace Engine {
 		void SetDisplayMode(DisplayMode mode) noexcept;
 		// 画面への出し方の表示名（「窓」「仮想フルスクリーン」「フルスクリーン」）。
 		static const char* GetDisplayModeLabel(DisplayMode mode) noexcept;
+		// 窓の時のクライアント領域の大きさ（画面の画素）。0×0なら自動（1280×720 × 表示倍率）。出し方と同じく、段階とは別に持つ。
+		std::uint32_t GetWindowWidth() const noexcept { return m_windowWidth; }
+		std::uint32_t GetWindowHeight() const noexcept { return m_windowHeight; }
+		void SetWindowSize(std::uint32_t width, std::uint32_t height) noexcept;
 
 		// 設定ファイル（実行フォルダの Settings/Graphics.json）。素材（Assets）とは分ける（遊ぶ人ごとの設定なので）。
 		// 読めない・無い時は「標準」のままfalse。知らない項目は読み飛ばし、無い項目は段階の値を使う。
@@ -112,5 +116,7 @@ namespace Engine {
 		GraphicsSettingsData m_data;
 		std::uint32_t m_version = 1;
 		DisplayMode m_displayMode = DisplayMode::Borderless;
+		std::uint32_t m_windowWidth = 0;
+		std::uint32_t m_windowHeight = 0;
 	};
 } // namespace Engine
