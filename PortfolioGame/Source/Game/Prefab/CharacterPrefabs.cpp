@@ -203,7 +203,8 @@ namespace Game {
 						Engine::LogError("人型のモーションを読み込めませんでした: " + reason);
 					}
 					else {
-						Engine::LogInfo(std::string("人型のモーションがまだ無いので、近いモーションで代用します: ") + path);
+						// 理由も出す（「ファイルが無い」のか「壊れている・版が違う」のかを、ログで見分けられるように）。
+						Engine::LogInfo(std::string("人型のモーションを読めないので、近いモーションで代用します: ") + path + "（" + reason + "）");
 					}
 				}
 				return clip;
