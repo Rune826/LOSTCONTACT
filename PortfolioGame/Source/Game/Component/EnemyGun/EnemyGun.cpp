@@ -12,7 +12,6 @@
 #include "../PlayerHealth/PlayerHealth.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Prefab/PrefabSettings.h"
-#include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -22,7 +21,8 @@
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Manager/EffectManager/EffectManager.h"
+#include "../../Manager/FlashLightManager/FlashLightManager.h"
 
 namespace Game {
 	namespace Component {
@@ -59,13 +59,13 @@ namespace Game {
 			constexpr float FallbackMuzzleForward = 30.0f;
 			// 撃つモーションを続ける長さ（1発ごとの間隔に対する倍率）と、弾の線・銃口の光を出す秒数。
 			constexpr float FireVisualRatio = 1.6f;
-			constexpr float TracerSeconds = 0.05f;
+			// 弾の見た目の粒子の定義。
+			constexpr const char* TrailEffectPath = "Assets/Effects/BulletTrail.json";
+			constexpr const char* MuzzleEffectPath = "Assets/Effects/MuzzleFlash.json";
+			constexpr const char* SparkEffectPath = "Assets/Effects/BulletSparks.json";
+			// 銃口の明かりを置く所（銃口から、撃つ向きへ少し前。銃や手の中で光らないように）。
+			constexpr float FlashForward = 6.0f;
 			// 弾の線・銃口の光の見た目（画面高720pxでの大きさ）。
-			constexpr float TracerThickness = 1.6f;
-			constexpr float MuzzleFlashRadius = 7.0f;
-			constexpr ImU32 TracerColor = IM_COL32(255, 236, 170, 210);
-			constexpr ImU32 MuzzleFlashColor = IM_COL32(255, 214, 120, 230);
-			constexpr ImU32 MuzzleFlashCoreColor = IM_COL32(255, 250, 225, 255);
 
 			float Fraction(float value) noexcept
 			{
@@ -122,16 +122,18 @@ namespace Game {
 			const Engine::Vector3 position = m_transform->GetPosition();
 			m_seed = Fraction(std::abs(position.x) * 0.0137f + std::abs(position.z) * 0.0291f);
 			ResetState();
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
-				[this]() {
-					DrawOverlay();
-				});
+			// 弾の見た目は、定義が無ければ出さない（撃つ事は変わらない）。
+			auto& effects = Engine::Manager::EffectManager::Instance();
+			m_trailEffect = effects.Load(TrailEffectPath);
+			m_muzzleEffect = effects.Load(MuzzleEffectPath);
+			m_sparkEffect = effects.Load(SparkEffectPath);
 		}
 
 		void EnemyGun::Uninit()
 		{
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			m_trailEffect.reset();
+			m_muzzleEffect.reset();
+			m_sparkEffect.reset();
 			m_controller = nullptr;
 			m_vision = nullptr;
 			m_figure = nullptr;
@@ -142,7 +144,6 @@ namespace Game {
 			m_shotSound.reset();
 			m_magazineOutSound.reset();
 			m_magazineInSound.reset();
-			m_tracerTimer = 0.0f;
 			m_fireVisualTimer = 0.0f;
 		}
 
@@ -162,7 +163,6 @@ namespace Game {
 			m_shotSoundCount = 0;
 			m_lastShot = ShotResult{};
 			m_fireVisualTimer = 0.0f;
-			m_tracerTimer = 0.0f;
 		}
 
 		float EnemyGun::GetReloadProgress() const noexcept
@@ -179,7 +179,6 @@ namespace Game {
 				return;
 			}
 			m_fireVisualTimer = (std::max)(0.0f, m_fireVisualTimer - deltaTime);
-			m_tracerTimer = (std::max)(0.0f, m_tracerTimer - deltaTime);
 
 			// 止められている（決着した）・眠っている間は、何もしない。弾倉の交換も進めない。
 			const bool canAct = !m_controller->IsHalted() && !m_controller->IsSleeping();
@@ -441,9 +440,14 @@ namespace Game {
 				Engine::Vector3 missDirection = aimPoint + side * (sideSign * sideAmount) + Engine::Vector3(0.0f, upAmount, 0.0f) - muzzle;
 				missDirection.Normalize();
 				Engine::Collision::RaycastHit hit;
-				m_lastShot.To = Engine::Manager::ColliderManager::Instance().Raycast(muzzle, missDirection, MissRange, MissQueryMask, hit)
-					? hit.Point
-					: muzzle + missDirection * MissRange;
+				if (Engine::Manager::ColliderManager::Instance().Raycast(muzzle, missDirection, MissRange, MissQueryMask, hit)) {
+					m_lastShot.To = hit.Point;
+					m_lastShot.HitSurface = true;
+					m_lastShot.SurfaceNormal = hit.Normal;
+				}
+				else {
+					m_lastShot.To = muzzle + missDirection * MissRange;
+				}
 			}
 
 			// 銃声は、撃った警備兵の足元から広がる（離れた仲間が、物音として調べに来る）。
@@ -451,32 +455,25 @@ namespace Game {
 			++m_shotSoundCount;
 			Engine::Manager::AudioManager::Instance().Play(m_shotSound, m_shotVolume);
 			m_fireVisualTimer = m_shotInterval * FireVisualRatio;
-			m_tracerTimer = TracerSeconds;
+			Engine::Vector3 shotDirection = m_lastShot.To - m_lastShot.From;
+			shotDirection.Normalize();
+			SpawnShotEffects(shotDirection);
 			return true;
 		}
 
-		void EnemyGun::DrawOverlay()
+		void EnemyGun::SpawnShotEffects(const Engine::Vector3& direction)
 		{
-			if (!IsActive() || m_tracerTimer <= 0.0f || !ImGui::GetCurrentContext()) {
-				return;
-			}
-			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
-			if (!drawList) {
-				return;
-			}
-			const float scale = Utility::GetUiScale();
-			ImVec2 from;
-			ImVec2 to;
-			const bool hasFrom = Utility::ProjectToScreen(m_lastShot.From, from);
-			const bool hasTo = Utility::ProjectToScreen(m_lastShot.To, to);
-			// 弾の線：銃口から、当たった所・外れた先まで。どちらかがカメラの後ろなら、線は出さない。
-			if (hasFrom && hasTo) {
-				drawList->AddLine(from, to, TracerColor, TracerThickness * scale);
-			}
-			// 銃口の光。
-			if (hasFrom) {
-				drawList->AddCircleFilled(from, MuzzleFlashRadius * scale, MuzzleFlashColor, 12);
-				drawList->AddCircleFilled(from, MuzzleFlashRadius * 0.45f * scale, MuzzleFlashCoreColor, 10);
+			// 消音や自己検証でも出す（見た目だけで、撃つ・当たる結果には関わらない）。
+			auto& effects = Engine::Manager::EffectManager::Instance();
+			// 弾の通り道に、ごく薄い筋を一瞬だけ残す。
+			effects.SpawnStreak(m_trailEffect, m_lastShot.From, m_lastShot.To);
+			// 銃口の小さな光（撃つ向きへ）と、周りを一瞬照らす明かり。
+			effects.SpawnBurst(m_muzzleEffect, m_lastShot.From, direction);
+			Game::Manager::FlashLightManager::Instance().Add(m_lastShot.From + direction * FlashForward,
+				Engine::Vector3(m_flashColor.x, m_flashColor.y, m_flashColor.z), m_flashIntensity, m_flashRange, m_flashSeconds);
+			// 外れた弾が壁・床に当たった所に、面から跳ね返る向きへ火花を散らす（主人公に当たった時は出さない）。
+			if (m_lastShot.HitSurface) {
+				effects.SpawnBurst(m_sparkEffect, m_lastShot.To + m_lastShot.SurfaceNormal * 1.0f, m_lastShot.SurfaceNormal);
 			}
 		}
 
@@ -533,6 +530,14 @@ namespace Game {
 			}
 			ReflectFloat(visitor, "gunshotNoiseRadius", "銃声が届く半径", m_gunshotNoiseRadius, { 0.0f, 2000.0f, "%.0f" }, positive(m_gunshotNoiseRadius));
 			visitor.Float("shotVolume", "銃声の大きさ", m_shotVolume, { 0.0f, 1.0f, "%.2f" });
+			// 弾の見た目のうち、銃口の明かり（筋・銃口の光・火花の粒は Assets/Effects の JSON）。
+			if (visitor.BeginGroup("弾の見た目")) {
+				visitor.ColorValue("muzzleFlashColor", "銃口の明かりの色", m_flashColor);
+				ReflectFloat(visitor, "muzzleFlashIntensity", "銃口の明かりの明るさ", m_flashIntensity, { 0.0f, 50.0f, "%.1f" }, positive(m_flashIntensity));
+				ReflectFloat(visitor, "muzzleFlashRange", "銃口の明かりの届く距離", m_flashRange, { 0.0f, 1000.0f, "%.0f" }, positive(m_flashRange));
+				ReflectFloat(visitor, "muzzleFlashSeconds", "銃口の明かりの秒数", m_flashSeconds, { 0.01f, 1.0f, "%.3f" }, positive(m_flashSeconds));
+				visitor.EndGroup();
+			}
 		}
 	} // namespace Component
 } // namespace Game

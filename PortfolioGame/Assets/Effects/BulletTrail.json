@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "texture": "Textures/SoftDot.png",
+  "blend": "alpha",
+  "emission": {
+    "mode": "burst",
+    "maxParticles": 32,
+    "burstCount": 1,
+    "intervalSeconds": 0.05
+  },
+  "particle": {
+    "lifetimeSeconds": { "min": 0.12, "max": 0.16 },
+    "velocity": { "min": [0.0, 0.0, 0.0], "max": [0.0, 0.0, 0.0] },
+    "startSize": { "min": 1.2, "max": 1.4 },
+    "endSize": { "min": 3.0, "max": 3.5 },
+    "startColor": { "min": [0.86, 0.88, 0.9, 0.14], "max": [0.9, 0.92, 0.94, 0.16] },
+    "endColor": { "min": [0.86, 0.88, 0.9, 0.0], "max": [0.9, 0.92, 0.94, 0.0] }
+  }
+}

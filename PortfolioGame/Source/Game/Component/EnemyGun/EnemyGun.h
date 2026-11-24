@@ -12,6 +12,7 @@ namespace Engine {
 		class Transform;
 	}
 	namespace Resource {
+		class EffectResource;
 		class SoundResource;
 	}
 }
@@ -43,6 +44,8 @@ namespace Game {
 				float Damage = 0.0f;			// 与えたダメージ（外れは0）
 				Engine::Vector3 From = Engine::Vector3::Zero;	// 銃口
 				Engine::Vector3 To = Engine::Vector3::Zero;		// 弾の行き先（当たった所か、外れた先）
+				bool HitSurface = false;						// 外れた弾が壁・床に当たった（火花を出す）
+				Engine::Vector3 SurfaceNormal = Engine::Vector3::Zero;	// その面の向き
 			};
 
 			// 音のファイル（無ければ鳴らさない）。
@@ -116,7 +119,8 @@ namespace Game {
 			// 外れた弾は横へそれるので、真ん中と左右のそれる幅の3本で調べる（挟み撃ちの時に、向こうの仲間を撃たない）。
 			bool IsAllyBeyondTarget(const Engine::Vector3& muzzle, const Engine::Vector3& aimPoint) const;
 			void StartReload();
-			void DrawOverlay();
+			// 撃った1発の見た目（弾の通り道のかすかな筋・銃口の小さな光と明かり・壁や床に当たった所の火花）を出す。
+			void SpawnShotEffects(const Engine::Vector3& direction);
 
 			const EnemyController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			EnemyVision* m_vision = nullptr;							// 同じGameObjectが所有する。
@@ -185,8 +189,14 @@ namespace Game {
 			ShotResult m_lastShot;
 			// 見た目：撃つモーションを続ける残り秒数、弾の線と銃口の光を出す残り秒数。
 			float m_fireVisualTimer = 0.0f;
-			float m_tracerTimer = 0.0f;
-			std::uint64_t m_overlayFunctionId = 0;
+			// 弾の見た目の粒子の定義（Initで読む。無ければ出さない）と、銃口の明かりの色・明るさ・届く距離・秒数。
+			std::shared_ptr<Engine::Resource::EffectResource> m_trailEffect;
+			std::shared_ptr<Engine::Resource::EffectResource> m_muzzleEffect;
+			std::shared_ptr<Engine::Resource::EffectResource> m_sparkEffect;
+			Engine::Color m_flashColor = Engine::Color(1.0f, 0.78f, 0.5f, 1.0f);
+			float m_flashIntensity = 4.0f;
+			float m_flashRange = 180.0f;
+			float m_flashSeconds = 0.06f;
 		};
 	} // namespace Component
 } // namespace Game
