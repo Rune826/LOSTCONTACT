@@ -143,14 +143,18 @@ namespace Game {
 				// 2. 回り込む：自分より先に決めた仲間が推定の中心へ向かっている時だけ、その仲間の入る向きと大きく違う向きから入る。
 				if (settings.UseFlank && input.TargetAge <= settings.FlankMaxAge) {
 					std::vector<Engine::Vector3> takenDirections;
+					// 自分が推定の中心へ向かう（追う・回り込む）と決めた時刻。どちらもまだ宣言していなければ、今。
+					// 先に「追う」と決めた警備兵は、後から決めた仲間の宣言には譲らない（今の時刻で比べると、どの仲間の宣言も
+					// 「先に決めた物」になり、2体が「追う」と「回り込む」を交互に替え続ける）。
+					const bool isHeading = input.Current.HasValue &&
+						(input.Current.IntentRole == Role::Chase || input.Current.IntentRole == Role::Flank);
+					const float myTime = isHeading ? input.Current.DecidedTime : input.Now;
 					for (const AllyIntent& ally : input.Allies) {
 						if ((ally.IntentRole != Role::Chase && ally.IntentRole != Role::Flank) ||
 							ally.EntryDirection.LengthSquared() <= DirectionEpsilon) {
 							continue;
 						}
-						const float myTime = DecidedTimeFor(input, settings, Role::Flank, ally.Destination);
-						if (HasPriority(ally, input.Current.HasValue && input.Current.IntentRole == Role::Flank
-							? input.Current.DecidedTime : myTime, input.SelfId)) {
+						if (HasPriority(ally, myTime, input.SelfId)) {
 							takenDirections.push_back(ally.EntryDirection);
 						}
 					}

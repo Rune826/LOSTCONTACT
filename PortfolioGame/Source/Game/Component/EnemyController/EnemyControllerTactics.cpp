@@ -46,6 +46,7 @@ namespace Game {
 			m_intent = EnemyTactics::CurrentIntent{};
 			m_decision = EnemyTactics::Decision{};
 			m_tacticArrived = false;
+			m_hasFlanked = false;
 			m_intentRepeatTimer = 0.0f;
 			// 最初の決め直しまでの時間を、警備兵ごとにずらす（同じ瞬間に戦闘態勢になった仲間が、同じ瞬間に決めない）。
 			const float phase = static_cast<float>(m_calloutId) * DecidePhaseStep;
@@ -177,10 +178,20 @@ namespace Game {
 				decision = EnemyTactics::Decide(input, settings,
 					navigation.HasMesh() ? &navigation.GetMesh() : nullptr, &navigation.GetRegions());
 			}
-			// 回り込む点にもう着いているなら、そこから推定の中心へ入る（追う。入る向きはそのまま）。
+			// この推定に対して、もう回り込み終えたか（推定が大きく動いたら、また回り込んでよい）。
+			if (m_hasFlanked && HorizontalDistance(m_memory.Center, m_flankedCenter) > m_tactics.RedecideJumpDistance) {
+				m_hasFlanked = false;
+			}
+			// 回り込む点にもう着いている・回り込み終えているなら、そこから推定の中心へ入る（追う。入る向きはそのまま）。
+			// 回り込み終えた後も「回り込む」を採り直すと、中心へ入りかけては点へ引き戻される（点は、推定の半径と一緒に外へ動く）。
 			if (decision.DecidedRole == EnemyTactics::Role::Flank &&
-				HorizontalDistance(m_transform->GetPosition(), decision.Destination) <= ClaimRadius) {
-				const Engine::Vector3 entry = decision.EntryDirection;
+				(m_hasFlanked || HorizontalDistance(m_transform->GetPosition(), decision.Destination) <= ClaimRadius)) {
+				if (!m_hasFlanked) {
+					m_hasFlanked = true;
+					m_flankedCenter = m_memory.Center;
+					m_flankedEntry = decision.EntryDirection;
+				}
+				const Engine::Vector3 entry = m_flankedEntry;
 				decision = EnemyTactics::Decision{};
 				decision.DecidedRole = EnemyTactics::Role::Chase;
 				decision.Destination = m_memory.Center;
@@ -230,6 +241,8 @@ namespace Game {
 
 			if (m_vision->CanSeeTarget()) {
 				// 見えている間は、まっすぐ「追う」と宣言する（回り込む仲間が、自分と違う向きを選べるように）。
+				// 見えたら、次に見失った時は、また回り込んでよい。
+				m_hasFlanked = false;
 				EnemyTactics::Decision decision;
 				decision.DecidedRole = EnemyTactics::Role::Chase;
 				decision.Destination = m_memory.Center;
@@ -376,6 +389,9 @@ namespace Game {
 			chase.Destination = m_memory.Center;
 			chase.FacePoint = m_memory.Center;
 			chase.EntryDirection = m_decision.EntryDirection;
+			m_hasFlanked = true;
+			m_flankedCenter = m_memory.Center;
+			m_flankedEntry = m_decision.EntryDirection;
 			m_hasArrived = false;
 			AdoptDecision(chase, Now());
 			m_hasArrived = HorizontalDistance(m_transform->GetPosition(), m_memory.Center) <= LostPositionArriveDistance;

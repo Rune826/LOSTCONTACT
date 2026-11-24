@@ -430,6 +430,11 @@ namespace Game {
 			float m_intentRepeatTimer = 0.0f;
 			bool m_tacticArrived = false;
 			Engine::Vector3 m_decisionCenter = Engine::Vector3::Zero;
+			// 回り込む点に着いて、推定の中心へ入り始めたか。その時の推定の中心と、入る向き。
+			// 推定が大きく動く・主人公が見えるまでは、同じ推定に対して回り込みへ戻らない（点と中心の間を行き来しない）。
+			bool m_hasFlanked = false;
+			Engine::Vector3 m_flankedCenter = Engine::Vector3::Zero;
+			Engine::Vector3 m_flankedEntry = Engine::Vector3::Zero;
 			// 見失った後に、もう見た所（追跡を始めた時に空にする）。
 			std::vector<Engine::Vector3> m_searchedPoints;
 			// 物陰で撃ち合う。選んだ物陰・段階・段階の秒数・見えないまま身を出している秒数・身を出した時の撃った回数、
