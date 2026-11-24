@@ -157,13 +157,15 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Cover Sneak Left.fbx",
 				"Assets/Characters/AlienSoldier/Cover Sneak Right.fbx",
 				// Mixamo の Pistol Idle（上半身の構えと同じ物を全身で）・Pistol Kneeling Idle（片膝を突いて構える）・
-				// Pistol Walk / Pistol Walk Backward / Pistol Strafe（左右は Mirror で作る）。
+				// Pistol Walk / Pistol Walk Backward。
+				// 左右へ歩く Pistol Strafe（置いてある）は使わない。足を交差させて素早く横へ跳ぶ運びで、構えて歩く速さに合わせると約0.6倍の遅回しになり、
+				// 不自然に見えた。左右・斜めへは、前へ歩く脚に上半身の構えを重ねる（企画書「見た目（初版の値）」の「麻酔銃」）。
 				"Assets/Characters/AlienSoldier/Pistol Idle.fbx",
 				"Assets/Characters/AlienSoldier/Pistol Kneeling Idle.fbx",
 				"Assets/Characters/AlienSoldier/Pistol Walk.fbx",
 				"Assets/Characters/AlienSoldier/Pistol Walk Backward.fbx",
-				"Assets/Characters/AlienSoldier/Pistol Strafe Left.fbx",
-				"Assets/Characters/AlienSoldier/Pistol Strafe Right.fbx" };
+				nullptr,
+				nullptr };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
