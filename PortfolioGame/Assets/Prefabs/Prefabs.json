@@ -28,8 +28,8 @@
 				"crouchAimLookAtHeight": 65.0,
 				"crouchHeightSeconds": 0.15,
 				"crouchAimMoveLookAtHeight": 75.0,
-				"crouchMoveHeightSeconds": 0.4,
-				"crouchMoveLowerDelaySeconds": 0.3
+				"crouchMoveHeightSeconds": 0.1,
+				"crouchMoveLowerDelaySeconds": 0.0
 			}
 		},
 		"Player": {
