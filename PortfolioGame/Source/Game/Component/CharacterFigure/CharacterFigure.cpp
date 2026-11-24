@@ -273,7 +273,8 @@ namespace Game {
 			// 立ち⇔しゃがみを切り替えた時は、PlayerControllerのしゃがむ・立つ秒数で混ぜる（カメラの高さは、PlayerCameraが別の秒数で移す）。
 			// その秒数の間に歩き出しても同じ秒数で混ぜ、腕の上書きも同じ速さで移す。
 			// 伏せる・起きる移り変わりと、カバー中（腰を落とす・立ち上がるのはカバーの秒数）は除く。
-			const float crouchSeconds = m_player ? m_player->GetCrouchChangeSeconds() : m_tuning.BlendSeconds;
+			// 警備兵（物陰で隠れる・身を出す）は、カバーの切り替えと同じ秒数で混ぜる（しゃがむ・立つのつなぎのモーションは使わない）。
+			const float crouchSeconds = m_player ? m_player->GetCrouchChangeSeconds() : m_tuning.CoverBlendSeconds;
 			const bool isStandCrouchChange = targets.IsCrouching != m_wasCrouching && !targets.IsProne && !m_wasProne &&
 				!isTransition && !targets.IsInCover && !m_wasInCover;
 			if (isStandCrouchChange) {

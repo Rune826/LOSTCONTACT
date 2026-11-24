@@ -140,7 +140,9 @@ namespace Game {
 				"Assets/Characters/GasMask/Rifle Idle.fbx",
 				"Assets/Characters/GasMask/Walk With Rifle.fbx",
 				"Assets/Characters/GasMask/Rifle Run Slow.fbx",
-				nullptr,
+				// しゃがみ待機：Mixamo の Idle Crouching（ライフルを持ってしゃがむ）。物陰に隠れている間に使う。
+				// 同じく置いてある Crouch Idle に替えてもよい（どちらが自然かは遊ぶ画面で決める）。
+				"Assets/Characters/GasMask/Idle Crouching.fbx",
 				nullptr,
 				// 構え：Mixamo の Rifle Aiming Idle（ライフルを肩に付けて狙う）。上半身へ重ねる。
 				"Assets/Characters/GasMask/Rifle Aiming Idle.fbx",
