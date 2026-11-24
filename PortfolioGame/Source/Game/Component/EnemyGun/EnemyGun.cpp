@@ -502,8 +502,10 @@ namespace Game {
 				ReflectFloat(visitor, "burstPause", "連射と連射の間の小休止（秒）", m_burstPause, { 0.0f, 5.0f, "%.2f" }, positive(m_burstPause));
 				int magazineSize = m_magazineSize;
 				if (visitor.Int("magazineSize", "弾倉の発数", magazineSize, 1, 200)) {
+					// 満タンだった弾倉は、発数を変えても満タンのまま（保存データの発数が初期値より多い時も、最初の弾倉から効く）。
+					const bool wasFull = m_magazine >= m_magazineSize;
 					m_magazineSize = (std::max)(magazineSize, 1);
-					m_magazine = (std::min)(m_magazine, m_magazineSize);
+					m_magazine = wasFull ? m_magazineSize : (std::min)(m_magazine, m_magazineSize);
 				}
 				ReflectFloat(visitor, "reloadSeconds", "弾倉を替える秒数", m_reloadSeconds, { 0.1f, 8.0f, "%.2f" }, positive(m_reloadSeconds));
 				visitor.EndGroup();
