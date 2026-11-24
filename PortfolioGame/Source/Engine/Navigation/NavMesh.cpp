@@ -64,6 +64,7 @@ namespace Engine {
 			m_height = 0.0f;
 			m_walkableCellCount = 0;
 			m_cellPolygons.clear();
+			m_cellBlockHeights.clear();
 			m_polygons.clear();
 			m_portals.clear();
 			m_searchNodes.clear();

@@ -234,23 +234,29 @@ namespace Engine {
 			stats.FloorCellCount = static_cast<std::size_t>(std::count(walkable.begin(), walkable.end(), 1));
 
 			// 2. 障害物を体の半径＋余裕だけ太らせて塗る。床から背丈までの高さに掛かる物だけ。
+			//    床のあるマスごとに、塗った物のうち一番高い上面（床から）も残す（物陰の高さを見分けるため）。
 			const float inflate = settings.AgentRadius + settings.AgentMargin;
+			const std::vector<unsigned char> floorCells = walkable;
+			std::vector<float> blockHeights(cellCount, 0.0f);
 			for (const Footprint& obstacle : CollectFootprints(settings.ObstacleMask)) {
 				if (obstacle.MaxY <= floorHeight + settings.MinObstacleHeight ||
 					obstacle.MinY >= floorHeight + settings.AgentHeight) {
 					continue;
 				}
 				++stats.ObstacleCount;
+				const float obstacleTop = obstacle.MaxY - floorHeight;
 				forEachCell(obstacle, inflate, [&](int x, int z) {
-					unsigned char& cell = walkable[static_cast<std::size_t>(z * width + x)];
-					if (cell && DistanceToHull(obstacle.Hull, cellCenter(x, z)) <= inflate) {
-						cell = 0;
+					const std::size_t index = static_cast<std::size_t>(z * width + x);
+					if (floorCells[index] && DistanceToHull(obstacle.Hull, cellCenter(x, z)) <= inflate) {
+						walkable[index] = 0;
+						blockHeights[index] = (std::max)(blockHeights[index], obstacleTop);
 					}
 				});
 			}
 			stats.WalkableCellCount = static_cast<std::size_t>(std::count(walkable.begin(), walkable.end(), 1));
 
 			BuildPolygons(walkable, width, depth, minimum, cellSize, floorHeight, settings.MaxPolygonCells, outMesh, stats);
+			outMesh.m_cellBlockHeights = std::move(blockHeights);
 			return finish(true);
 		}
 
@@ -383,7 +389,8 @@ namespace Engine {
 		}
 
 		bool NavMeshBuilder::BuildFromGrid(const std::vector<unsigned char>& walkable, int width, int depth,
-			const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh)
+			const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh,
+			const std::vector<float>* blockHeights)
 		{
 			outMesh.Clear();
 			if (width <= 0 || depth <= 0 || !(cellSize > 0.0f) ||
@@ -396,6 +403,9 @@ namespace Engine {
 			stats.FloorCellCount = walkable.size();
 			stats.WalkableCellCount = static_cast<std::size_t>(std::count_if(walkable.begin(), walkable.end(), [](unsigned char cell) { return cell != 0; }));
 			BuildPolygons(walkable, width, depth, origin, cellSize, height, maxPolygonCells, outMesh, stats);
+			if (blockHeights && blockHeights->size() == walkable.size()) {
+				outMesh.m_cellBlockHeights = *blockHeights;
+			}
 			return true;
 		}
 

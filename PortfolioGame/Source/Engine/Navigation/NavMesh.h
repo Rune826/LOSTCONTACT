@@ -100,6 +100,15 @@ namespace Engine {
 				return x >= 0 && z >= 0 && x < m_width && z < m_depth &&
 					m_cellPolygons[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(x)] >= 0;
 			}
+			// マス(x, z)を塞いだ物のうち一番高い上面の、床からの高さ。障害物で塞がれていない・床が無い・範囲の外は0。
+			// 物陰の高さ（しゃがめば隠れるか、立っても隠れるか）を見分けるのに使う。
+			float GetCellBlockHeight(int x, int z) const noexcept
+			{
+				if (x < 0 || z < 0 || x >= m_width || z >= m_depth || m_cellBlockHeights.empty()) {
+					return 0.0f;
+				}
+				return m_cellBlockHeights[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(x)];
+			}
 
 		private:
 			friend class NavMeshBuilder;
@@ -119,6 +128,7 @@ namespace Engine {
 			float m_maxSnapDistance = 75.0f;
 			std::size_t m_walkableCellCount = 0;
 			std::vector<int> m_cellPolygons;	// マスごとの長方形の番号。通れないマスは-1
+			std::vector<float> m_cellBlockHeights;	// マスごとの塞いだ物の高さ（床から）。塞がれていなければ0
 			std::vector<Polygon> m_polygons;
 			std::vector<Portal> m_portals;
 

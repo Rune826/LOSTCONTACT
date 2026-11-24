@@ -52,8 +52,10 @@ namespace Engine {
 
 			// 通れるマスの並び（walkable[z * width + x]が0でなければ通れる）から、手順3・4だけで組み立てる。
 			// 当たり判定を使わずに、決まった形のメッシュで計算を確かめる（自己検証）ために使う。
+			// blockHeightsを渡すと、塞がれたマスの塞いだ物の高さ（床から）として持たせる（並びはwalkableと同じ）。
 			static bool BuildFromGrid(const std::vector<unsigned char>& walkable, int width, int depth,
-				const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh);
+				const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh,
+				const std::vector<float>* blockHeights = nullptr);
 
 		private:
 			// 手順3・4：通れるマスを長方形へまとめ、隣り合う長方形を出入口でつなぐ。
