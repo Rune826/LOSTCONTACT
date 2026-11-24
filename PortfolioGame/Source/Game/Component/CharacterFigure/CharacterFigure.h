@@ -118,7 +118,14 @@ namespace Game {
 
 			// 動きを決める元。どちらか片方を渡す。Sceneが所有し、このComponentより長く生存させる。
 			void SetPlayerSource(const PlayerController* player) noexcept { m_player = player; }
-			void SetEnemySource(const EnemyController* enemy) noexcept { m_enemy = enemy; }
+			// 警備兵として読む。警備兵はいつもライフルを両手で持つので、しゃがみで腕を素手の待機で上書きしない（初期値を0にする）。
+			void SetEnemySource(const EnemyController* enemy) noexcept
+			{
+				m_enemy = enemy;
+				if (enemy) {
+					m_tuning.CrouchBareArms = 0.0f;
+				}
+			}
 			// プレイヤーの体力。倒れた後（PlayerHealth::IsDown）は、倒れるモーションを再生する。渡さなければ、倒れる見た目は出さない。
 			void SetHealthSource(const PlayerHealth* health) noexcept { m_health = health; }
 			// 警備兵の銃。撃っている間・弾倉を替えている間の上半身のモーションを決めるのに読む。渡さなければ、構えだけ。

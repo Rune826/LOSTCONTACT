@@ -570,6 +570,8 @@ namespace Game {
 			else if (m_enemy) {
 				targets.IsSleeping = m_enemy->IsSleeping();
 				targets.IsRunning = m_enemy->IsRunningPace();
+				// 物陰でしゃがんでいる間（しゃがみのモーションが無ければ、立ちのまま見せる）。
+				targets.IsCrouching = !targets.IsSleeping && m_enemy->IsCrouched();
 				targets.IsMoving = moving && !targets.IsSleeping;
 				// 止まって銃を構えている間と、弾倉を替えている間は、上半身へ構え（撃つ・替えるモーション）を重ねる。
 				const bool isReloading = m_gun && m_gun->IsReloading();
