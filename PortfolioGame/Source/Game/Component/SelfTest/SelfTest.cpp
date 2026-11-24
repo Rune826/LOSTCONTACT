@@ -868,8 +868,8 @@ namespace Game {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 			} });
-			// 構えて北を向き、後ろ（南）・左（西）・左前（北西）・右（東）へ1秒ずつ歩く。
-			m_cases.push_back({ "構えたまま後ろ・左・左前・右へ歩くと、その向きへ進むモーションで、進む距離と向きが実際と合い足が滑らない",
+			// 構えて北を向き、後ろ（南）・前（北）へ1秒ずつ歩く（左右は横歩きのモーションを使わず、前へ歩く脚に上半身の構えを重ねるので見ない）。
+			m_cases.push_back({ "構えたまま後ろ・前へ歩くと、その向きへ進むモーションで、進む距離と向きが実際と合い足が滑らない",
 				CaseKind::AimWalkFeet, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
@@ -2352,14 +2352,14 @@ namespace Game {
 				break;
 			}
 			case CaseKind::AimWalkFeet: {
-				// 段階0: 構えて北を向くまで待つ → 1〜4: 下の向きへ1秒ずつ歩く。動き出して速さと向きが落ち着いた後、
+				// 段階0: 構えて北を向くまで待つ → 1〜2: 下の向きへ1秒ずつ歩く。動き出して速さと向きが落ち着いた後、
 				// モーションの進む距離（足が滑らない速さ × 時間の合計）と実際に動いた距離、1フレームごとの向きのずれを比べる。
 				struct Step {
 					float Forward;
 					float Right;
 					const char* Name;
 				};
-				static constexpr Step Steps[] = { { -1.0f, 0.0f, "後ろ" }, { 0.0f, -1.0f, "左" }, { 1.0f, -1.0f, "左前" }, { 0.0f, 1.0f, "右" } };
+				static constexpr Step Steps[] = { { -1.0f, 0.0f, "後ろ" }, { 1.0f, 0.0f, "前" } };
 				constexpr int StepCount = static_cast<int>(sizeof(Steps) / sizeof(Steps[0]));
 				const CharacterFigure* figure = m_targets.PlayerFigure;
 				const Engine::Vector3 position = m_targets.Player->GetPosition();
