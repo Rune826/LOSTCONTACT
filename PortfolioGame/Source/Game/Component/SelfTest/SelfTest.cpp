@@ -1123,7 +1123,7 @@ namespace Game {
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
-			m_cases.push_back({ "見る高さは立ち・しゃがみ・匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さ、しゃがんで歩くと少し高くなり、歩きながら構えても構えの高さは同じ",
+			m_cases.push_back({ "見る高さは立ち・しゃがみ・匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さ、しゃがんで歩いてもしゃがみの高さのまま、構えたまま歩くと少し高くなる",
 				CaseKind::CameraPosture, [this]() {
 				PlacePlayer(ShooterPosition, false);
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
@@ -3819,8 +3819,8 @@ namespace Game {
 				const float expected[] = {
 					camera->GetLookAtOffset().y, camera->GetCrouchLookAtHeight(),
 					camera->GetProneLookAtHeight(), camera->GetCrouchAimLookAtHeight(),
-					camera->GetCrouchMoveLookAtHeight(), camera->GetCrouchAimLookAtHeight() };
-				const char* names[] = { "立ち", "しゃがみ", "匍匐", "しゃがんで構え", "しゃがんで歩く", "しゃがんで歩きながら構え" };
+					camera->GetCrouchLookAtHeight(), camera->GetCrouchAimMoveLookAtHeight() };
+				const char* names[] = { "立ち", "しゃがみ", "匍匐", "しゃがんで構え", "しゃがんで歩く", "しゃがんで構えたまま歩く" };
 				const bool ok = std::abs(height - expected[m_phase]) <= HeightTolerance;
 				m_isProneOk = m_isProneOk && ok;
 				m_note += std::string(m_note.empty() ? "" : "、") + names[m_phase] +
@@ -3843,13 +3843,13 @@ namespace Game {
 					player->SetScriptedInput(1.0f, 0.0f, false, true);
 				}
 				else if (m_phase == 5) {
-					// しゃがんで歩きながら構える（照準の高さは、止まってしゃがんで構えた時と同じ）。
+					// しゃがんで歩きながら構える（止まってしゃがんで構えた時より、少し高い）。
 					m_targets.Tranquilizer->SetScriptedAim(true);
 				}
 				else {
-					// 高さの順（立ち＞しゃがんで歩く＞しゃがみ＞匍匐、立って構えた高さ＞しゃがんで構えた高さ）も確かめる。
-					const bool ordered = expected[0] > expected[4] && expected[4] > expected[1] && expected[1] > expected[2] &&
-						camera->GetAimLookAtHeight() > expected[3];
+					// 高さの順（立ち＞しゃがみ＞匍匐、立って構えた高さ＞しゃがんで構えたまま歩く高さ＞しゃがんで構えた高さ）も確かめる。
+					const bool ordered = expected[0] > expected[1] && expected[1] > expected[2] &&
+						camera->GetAimLookAtHeight() > expected[5] && expected[5] > expected[3];
 					FinishCase(m_isProneOk && ordered, m_note + (ordered ? "" : "、高さの順が違う"));
 				}
 				break;
