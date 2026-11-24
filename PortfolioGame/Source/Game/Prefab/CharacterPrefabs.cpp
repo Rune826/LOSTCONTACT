@@ -115,8 +115,9 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Idle.fbx",
 				"Assets/Characters/AlienSoldier/Walking.fbx",
 				"Assets/Characters/AlienSoldier/Running.fbx",
-				"Assets/Characters/AlienSoldier/Crouch Idle.fbx",
-				"Assets/Characters/AlienSoldier/Crouch Walking.fbx",
+				// しゃがみは素手のモーション（麻酔銃は構えている間だけ持つので、ふだんは手が空いている）。
+				"Assets/Characters/AlienSoldier/Crouch Idle Unarmed.fbx",
+				"Assets/Characters/AlienSoldier/Crouch Walking Unarmed.fbx",
 				"Assets/Characters/AlienSoldier/Pistol Idle.fbx",
 				nullptr,
 				"Assets/Characters/AlienSoldier/Cover Stand Look Left.fbx",
