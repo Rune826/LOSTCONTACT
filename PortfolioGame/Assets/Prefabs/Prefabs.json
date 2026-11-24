@@ -120,7 +120,7 @@
 		},
 		"Enemy": {
 			"EnemyVision": {
-				"viewDistance": 600.0,
+				"viewDistance": 800.0,
 				"halfAngle": 45.0,
 				"eyeHeight": 80.0,
 				"targetHeadHeight": 80.0,
