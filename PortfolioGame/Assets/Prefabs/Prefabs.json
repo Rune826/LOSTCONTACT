@@ -27,7 +27,7 @@
 				"proneLookAtHeight": 25.0,
 				"crouchAimLookAtHeight": 65.0,
 				"crouchHeightSeconds": 0.15,
-				"crouchMoveLookAtHeight": 58.0,
+				"crouchAimMoveLookAtHeight": 75.0,
 				"crouchMoveHeightSeconds": 0.4,
 				"crouchMoveLowerDelaySeconds": 0.3
 			}
