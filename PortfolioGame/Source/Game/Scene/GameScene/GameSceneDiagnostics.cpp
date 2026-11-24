@@ -179,6 +179,8 @@ namespace Game {
 					Engine::Vector3(20.0f, 110.0f, 115.0f), Engine::Vector3(20.0f, 110.0f, 115.0f) }) {
 					targets.RoomWalls.push_back(Own(Prefab::CreateSelfTestWallPiece(size))->GetComponent<Transform>());
 				}
+				// 物陰で撃ち合う確認用の低い箱。
+				targets.CoverCrate = Own(Prefab::CreateSelfTestWallPiece(Engine::Vector3(80.0f, 60.0f, 40.0f)))->GetComponent<Transform>();
 				targets.BarrelA = barrels[0];
 				targets.BarrelB = barrels[1];
 				auto selfTest = std::make_unique<GameObject>();

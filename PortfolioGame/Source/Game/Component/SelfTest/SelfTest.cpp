@@ -425,6 +425,16 @@ namespace Game {
 			constexpr float ExitDoorZ = 530.0f;
 			constexpr float ExitHoldWatchSeconds = 2.0f;
 			constexpr float ExitTimeout = 5.0f;
+			// 物陰の項目。鬼Bを南に置き、北の主人公との間に低い箱を置く。主人公を回り込ませる所。
+			const Engine::Vector3 CoverGuardPosition(300.0f, 0.0f, 120.0f);
+			const Engine::Vector3 CoverCratePosition(300.0f, 0.0f, 250.0f);
+			const Engine::Vector3 CoverPlayerPosition(300.0f, 0.0f, 450.0f);
+			// 回り込ませる所は、鬼Bの物陰（箱の南）との間に、箱も TestRoom の壁も入らない西。鬼Bは物陰で前を向いているので
+			// 自分では気づかない。西の鬼Aが見つけて居場所を叫び、その声で鬼Bが知る。
+			const Engine::Vector3 CoverFlankPosition(150.0f, 0.0f, 200.0f);
+			const Engine::Vector3 CoverSpotterPosition(100.0f, 0.0f, 120.0f);
+			constexpr float CoverTimeout = 30.0f;
+			constexpr float CoverFlankWatchSeconds = 6.0f;
 			// 1点からの長さの項目。経路より長く出てよい割合と、壁の北へ届かない打ち切りの長さ（直線150より短い）。
 			constexpr float NavFieldMaxRatio = 1.15f;
 			constexpr float NavFieldCutoff = 120.0f;
@@ -1200,6 +1210,12 @@ namespace Game {
 				m_targets.Enemies[EnemyA].Controller->SetChaseSpeed(0.0f);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 200.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			} });
+			m_cases.push_back({ "物陰：見つけると主人公との間に箱を挟む所へ移り、しゃがんで隠れては立って撃ち、弾倉は隠れて替える", CaseKind::CoverFight, [this]() {
+				PlaceCoverFight();
+			} });
+			m_cases.push_back({ "物陰：回り込んだ主人公を仲間の声で知ると、役に立たなくなった物陰から移るか出る", CaseKind::CoverFlanked, [this]() {
+				PlaceCoverFight();
 			} });
 			m_cases.push_back({ "連携：出口が1つの部屋の主人公を知ると、先に着ける扉の外に立ち、部屋の中を向いて構えて待つ", CaseKind::TacticsHoldExit, [this]() {
 				PlaceExitRoom();
@@ -4390,6 +4406,91 @@ namespace Game {
 					"・壁の上" + (wallBlocked ? "は通れない" : "が通れる") + "・南北" + (connected ? "はつながっている" : "がつながっていない"));
 				break;
 			}
+			case CaseKind::CoverFight:
+			case CaseKind::CoverFlanked: {
+				const EnemyRefs& guard = m_targets.Enemies[EnemyB];
+				// 物陰の使い方を見る項目なので、見つけるまでの時間は待たず、最初のフレームで戦闘態勢にする（主人公は見えている）。
+				if (m_caseFrames == 1) {
+					guard.Controller->ReceiveAlert(CoverPlayerPosition);
+				}
+				const EnemyController& controller = *guard.Controller;
+				const std::uint32_t shots = guard.Gun->GetShotCount();
+				const int phase = controller.IsInCoverFight() ? static_cast<int>(controller.GetCoverPhase()) : -1;
+				const bool hiding = phase == static_cast<int>(EnemyController::CoverPhase::Hiding);
+				const bool exposing = phase == static_cast<int>(EnemyController::CoverPhase::Exposing);
+				if (phase != m_coverLastPhase) {
+					m_coverHides += hiding ? 1 : 0;
+					m_coverExposes += exposing ? 1 : 0;
+				}
+				if (hiding && m_coverLastPhase == phase) {
+					// 隠れている間：撃たない、主人公の目から頭（しゃがんだ目の高さ）が見えない。
+					m_coverHiddenShots += shots - m_coverLastShots;
+					++m_coverHiddenFrames;
+					const Engine::Vector3 eye = m_targets.Player->GetPosition() + Engine::Vector3(0.0f, 80.0f, 0.0f);
+					const Engine::Vector3 head = guard.Body->GetPosition() + Engine::Vector3(0.0f, 45.0f, 0.0f);
+					Engine::Vector3 direction = head - eye;
+					const float distance = direction.Length();
+					direction /= distance;
+					Engine::Collision::RaycastHit hit;
+					const bool blocked = controller.IsCrouched() && Engine::Manager::ColliderManager::Instance().Raycast(eye, direction, distance,
+						Engine::LayerMask::FromLayers({ Engine::CollisionLayer::Wall, Engine::CollisionLayer::Ground }), hit);
+					m_coverHeadSeenFrames += blocked ? 0 : 1;
+					m_coverReloadHidden = m_coverReloadHidden || guard.Gun->IsReloading();
+				}
+				// 選んだ物陰が変わった回数と、最初に選んだ物陰。
+				if (controller.IsInCoverFight()) {
+					if (m_coverFirstChoice.x < -9999.0f) {
+						m_coverFirstChoice = controller.GetCoverPosition();
+					}
+					if (HorizontalDistance(controller.GetCoverPosition(), m_coverLastChoice) > 1.0f) {
+						++m_coverChoices;
+						m_coverLastChoice = controller.GetCoverPosition();
+					}
+				}
+				m_coverLastPhase = phase;
+				m_coverLastShots = shots;
+				if (current.Kind == CaseKind::CoverFight) {
+					const bool enough = m_coverHides >= 2 && m_coverExposes >= 2 && m_coverReloadHidden;
+					if (enough || m_caseTime >= CoverTimeout) {
+						const float coverZ = controller.IsInCoverFight() ? controller.GetCoverPosition().z : 0.0f;
+						FinishCase(enough && m_coverHiddenShots == 0 && m_coverHeadSeenFrames == 0 && coverZ < CoverCratePosition.z,
+							Format("隠れた %.0f 回・身を出した %.0f 回、撃った弾 %.0f", m_coverHides, m_coverExposes, shots) +
+							Format("（隠れている間 %.0f）、隠れている間に頭が見えたフレーム %.0f", m_coverHiddenShots, m_coverHeadSeenFrames) +
+							Format(" / %.0f、", m_coverHiddenFrames) +
+							(m_coverReloadHidden ? "隠れている間に弾倉を替えた" : "隠れている間に弾倉を替えない") +
+							Format("（%.1f 秒）、物陰 (%.0f, %.0f)", m_caseTime, controller.GetCoverPosition().x, controller.GetCoverPosition().z) +
+							Format("（最初 (%.0f, %.0f)・選んだ回数 %.0f）", m_coverFirstChoice.x, m_coverFirstChoice.z, m_coverChoices) +
+							(controller.IsCrouched() ? "・しゃがんでいる" : "・立っている"));
+					}
+					break;
+				}
+				// 回り込まれる項目：2回目に隠れたら、主人公を箱の東へ動かす。
+				if (m_coverFlankTime < 0.0f) {
+					if (m_coverHides >= 2 && hiding) {
+						m_coverOldPosition = controller.GetCoverPosition();
+						PlacePlayer(CoverFlankPosition, false);
+						PlaceEnemy(EnemyA, CoverSpotterPosition, FaceForward, false);
+						m_coverFlankTime = m_caseTime;
+					}
+					else if (m_caseTime >= CoverTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても、物陰で2回隠れない", m_caseTime));
+					}
+					break;
+				}
+				if (m_caseTime - m_coverFlankTime >= CoverFlankWatchSeconds) {
+					// 仲間の声で回り込まれたと知り、同じ物陰に留まらず、別の物陰へ移るか、物陰を出る。
+					const bool stillThere = controller.IsInCoverFight() &&
+						HorizontalDistance(controller.GetCoverPosition(), m_coverOldPosition) < 1.0f;
+					FinishCase(!stillThere,
+						Format("回り込まれて %.1f 秒後、", m_caseTime - m_coverFlankTime) +
+						(controller.IsInCoverFight()
+							? (HorizontalDistance(controller.GetCoverPosition(), m_coverOldPosition) < 1.0f
+								? std::string("同じ物陰に") + (hiding ? "隠れ続けている" : "いる（身を出している）")
+								: Format("別の物陰 (%.0f, %.0f) へ移った", controller.GetCoverPosition().x, controller.GetCoverPosition().z))
+							: std::string("物陰を出た")));
+				}
+				break;
+			}
 			case CaseKind::TacticsHoldExit: {
 				const EnemyRefs& guard = m_targets.Enemies[EnemyA];
 				// 部屋の作り直しは項目の始めに済んでいるので、最初のフレームで知らせる。
@@ -5297,6 +5398,34 @@ namespace Game {
 			return false;
 		}
 
+		void SelfTest::PlaceCoverFight()
+		{
+			m_targets.CoverCrate->SetPosition(CoverCratePosition);
+			// 鬼Bは見つけるまで巡回路を歩かない（歩くと TestRoom の壁の向こうへ出て、箱の南が遠くなる）。
+			PlaceEnemy(EnemyB, CoverGuardPosition, FaceForward, false);
+			m_targets.Enemies[EnemyB].Controller->SetPatrolSpeed(0.0f);
+			UseGun(EnemyB);
+			m_targets.Enemies[EnemyB].Controller->SetCoverEnabled(true);
+			// 鬼Aは西で動かず、初めは南を向いて主人公を見ない（回り込んだ時に北を向かせる）。
+			PlaceEnemy(EnemyA, CoverSpotterPosition, FaceBackward, false);
+			m_targets.Enemies[EnemyA].Controller->SetPatrolSpeed(0.0f);
+			m_targets.Enemies[EnemyA].Controller->SetChaseSpeed(0.0f);
+			PlacePlayer(CoverPlayerPosition, false);
+			m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			m_coverHides = 0;
+			m_coverExposes = 0;
+			m_coverHiddenShots = 0;
+			m_coverHeadSeenFrames = 0;
+			m_coverHiddenFrames = 0;
+			m_coverReloadHidden = false;
+			m_coverLastPhase = -1;
+			m_coverLastShots = 0;
+			m_coverFlankTime = -1.0f;
+			m_coverFirstChoice = Engine::Vector3(-10000.0f, 0.0f, 0.0f);
+			m_coverLastChoice = Engine::Vector3(-10000.0f, 0.0f, 0.0f);
+			m_coverChoices = 0;
+		}
+
 		void SelfTest::PlaceExitRoom()
 		{
 			// 部屋の中は x 450〜665（東は部屋の外周の壁）・z 450〜610。西の壁の z 495〜565 が扉。
@@ -5393,6 +5522,7 @@ namespace Game {
 			for (Engine::Component::Transform* wall : m_targets.RoomWalls) {
 				wall->SetPosition(HiddenCoverPosition);
 			}
+			m_targets.CoverCrate->SetPosition(HiddenCoverPosition);
 			// 細い物の項目が縮めた大きさを、途中で終わった時も元へ戻す。
 			m_targets.CornerBox->SetScale(Engine::Vector3::One);
 		}

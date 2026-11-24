@@ -64,6 +64,8 @@ namespace Game {
 				Engine::Component::Transform* BarrelB = nullptr;	// 2本目の樽
 				// 出口を押さえる確認用の小部屋の仮の壁（南・北・西の扉の南・西の扉の北の順）。使わない間は床の下へ退かす。
 				std::vector<Engine::Component::Transform*> RoomWalls;
+				// 物陰で撃ち合う確認用の低い箱（幅80・高さ60・厚さ40）。使わない間は床の下へ退かす。
+				Engine::Component::Transform* CoverCrate = nullptr;
 			};
 
 			// 起動引数に --selftest が付いているか。
@@ -121,6 +123,9 @@ namespace Game {
 									// 条件が崩れると元の枝へ戻り、木を最初からにすると走っている行動を中断することを確かめる（計算だけ）。
 				NavRegions,			// 決めたマス目（壁に扉が1つ・部屋の中に柱）から、部屋を2つ・出入口を1つと見分け、柱のそばの隙間を
 									// 出入口にしない事を確かめる（計算だけ。当たり判定は使わない）。
+				CoverFight,			// 見えている主人公との間に低い箱を挟む所へ移り、しゃがんで隠れては立って撃ち、隠れている間は撃たず、
+									// 主人公から頭が見えず、弾倉を隠れている間に替える事を確かめる（実際の警備兵）。
+				CoverFlanked,		// 撃ち合っている物陰が、主人公に回り込まれて役に立たなくなると、そこに隠れ続けない事を確かめる。
 				TacticsHoldExit,	// 出口が1つの小部屋の中の主人公を知った警備兵が、主人公より先に着ける扉の外に立ち、部屋の中を向いて
 									// 構えて待ち続ける事を確かめる（見えない設定にして、立ち位置だけを見る）。
 				TacticsSplitSearch,	// 同じ所で見失った2体が、追跡で探す地点を、同じ時に同じ所にしない（手分けする）事を確かめる。
@@ -213,6 +218,8 @@ namespace Game {
 			// 配置の補助。yawは+Zを0とした向き（ラジアン）。
 			// 回り込みの項目の置き方（2体を壁の南に置き、北の主人公をすぐ知らせる）。useTacticsで連携を使うか決める。
 			void PlaceFlankers(bool useTactics);
+			// 物陰の項目の置き方（鬼Bと主人公の間に低い箱。鬼Bは物陰を使い、撃つ）。
+			void PlaceCoverFight();
 			void PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted);
 			void ParkEnemies();
 			// 鬼の射程を、最初に読んだ値へ戻す（項目の始めは0＝撃たない。銃の項目が配置の中で呼ぶ）。
@@ -335,6 +342,21 @@ namespace Game {
 			// 出口を押さえる項目。押さえ始めた時刻（まだなら負）と、押さえている間の向きの内積の最小。
 			float m_exitHoldStart = -1.0f;
 			float m_exitMinFacing = 1.0f;
+			// 物陰の項目。段階の移り変わりの数、隠れている間に撃った数、隠れている間に主人公から頭が見えたフレーム、
+			// 隠れている間に弾倉を替えたか・身を出している間に替え始めたか、前のフレームの段階と撃った回数、回り込んだ時刻。
+			int m_coverHides = 0;
+			int m_coverExposes = 0;
+			std::uint32_t m_coverHiddenShots = 0;
+			int m_coverHeadSeenFrames = 0;
+			int m_coverHiddenFrames = 0;
+			bool m_coverReloadHidden = false;
+			int m_coverLastPhase = -1;
+			std::uint32_t m_coverLastShots = 0;
+			float m_coverFlankTime = -1.0f;
+			Engine::Vector3 m_coverOldPosition = Engine::Vector3::Zero;
+			Engine::Vector3 m_coverFirstChoice = Engine::Vector3::Zero;
+			Engine::Vector3 m_coverLastChoice = Engine::Vector3::Zero;
+			int m_coverChoices = 0;
 			// 手分けして探す項目。2体が同時に探す地点を宣言していた間の、地点どうしの距離の最小と、その時間・
 			// それぞれが選んだ地点の数と、最後に選んだ地点。
 			float m_splitMinDistance = 0.0f;
