@@ -26,6 +26,7 @@
 #include "../../../Engine/Navigation/NavMeshBuilder.h"
 #include "../../../Engine/Navigation/NavMeshCoverPoints.h"
 #include "../../../Engine/Navigation/NavMeshRegions.h"
+#include "../EnemyController/EnemyCover.h"
 #include "../EnemyController/EnemyTactics.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/CalloutManager/CalloutManager.h"
@@ -1271,6 +1272,7 @@ namespace Game {
 			m_cases.push_back({ "経路：1点からの長さが、引いた経路の長さと合い、打ち切った先と床の外は届かない", CaseKind::NavDistanceField, nullptr });
 			m_cases.push_back({ "経路：壁の扉を出入口と見分けて部屋を2つに分け、柱のそばの隙間は出入口にしない", CaseKind::NavRegions, nullptr });
 			m_cases.push_back({ "経路：箱の周りに低い物陰、壁の端に身を出せる高い物陰の候補を作り、柱の脇には作らない", CaseKind::NavCoverPoints, nullptr });
+			m_cases.push_back({ "物陰：主人公との間に箱を挟む面を選び、先に決めた仲間の物陰と仲間の射線は避け、宣言の順に左右されない", CaseKind::CoverChoice, nullptr });
 			m_cases.push_back({ "連携：先に着ける出口を押さえ、先に決めた仲間には譲り、違う向きから回り込み、宣言の順に左右されない", CaseKind::TacticsChoice, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
 			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
@@ -4556,6 +4558,100 @@ namespace Game {
 					"、回り込み：" + GetRoleName(flanks.DecidedRole) +
 					Format("（入る向き (%.2f, %.2f)）", flanks.EntryDirection.x, flanks.EntryDirection.z) +
 					(sameOk ? "、宣言の順を変えても同じ" : "、宣言の順で答えが変わる"));
+				break;
+			}
+			case CaseKind::CoverChoice: {
+				// 300×200の床（マス5）。外周は高い壁。真ん中に横長の低い箱（x 90〜170・z 60〜80・高さ60）。
+				// 主人公は北 (130, 185)、自分は南東 (200, 20)。光線は、この箱だけを遮る物として計算で確かめる。
+				constexpr int Width = 60;
+				constexpr int Depth = 40;
+				std::vector<unsigned char> walkable(static_cast<std::size_t>(Width * Depth), 1);
+				std::vector<float> heights(walkable.size(), 0.0f);
+				const auto block = [&](int minX, int maxX, int minZ, int maxZ, float height) {
+					for (int z = minZ; z < maxZ; ++z) {
+						for (int x = minX; x < maxX; ++x) {
+							walkable[static_cast<std::size_t>(z * Width + x)] = 0;
+							heights[static_cast<std::size_t>(z * Width + x)] = height;
+						}
+					}
+				};
+				block(0, Width, 0, 1, 180.0f);
+				block(0, Width, Depth - 1, Depth, 180.0f);
+				block(0, 1, 0, Depth, 180.0f);
+				block(Width - 1, Width, 0, Depth, 180.0f);
+				block(15, 38, 9, 19, 60.0f);	// 箱を体の半径の分だけ太らせた形（x 75〜190・z 45〜95）
+				Engine::Navigation::NavMesh mesh;
+				Engine::Navigation::NavMeshBuilder::BuildFromGrid(walkable, Width, Depth, Engine::Vector2::Zero, 5.0f, 0.0f, 30, mesh, &heights);
+				Engine::Navigation::NavMeshCoverPoints cover;
+				cover.Build(mesh, nullptr, Engine::Navigation::NavMeshCoverSettings{});
+				// 箱（x 90〜170・y 0〜60・z 60〜80）を線分が通るか（スラブ法）。
+				const auto isLineClear = [](const Engine::Vector3& from, const Engine::Vector3& to) {
+					const float minimum[3] = { 90.0f, 0.0f, 60.0f };
+					const float maximum[3] = { 170.0f, 60.0f, 80.0f };
+					const float start[3] = { from.x, from.y, from.z };
+					const float delta[3] = { to.x - from.x, to.y - from.y, to.z - from.z };
+					float enter = 0.0f;
+					float leave = 1.0f;
+					for (int axis = 0; axis < 3; ++axis) {
+						if (std::abs(delta[axis]) < 1.0e-6f) {
+							if (start[axis] < minimum[axis] || start[axis] > maximum[axis]) {
+								return true;
+							}
+							continue;
+						}
+						float t0 = (minimum[axis] - start[axis]) / delta[axis];
+						float t1 = (maximum[axis] - start[axis]) / delta[axis];
+						if (t0 > t1) {
+							std::swap(t0, t1);
+						}
+						enter = (std::max)(enter, t0);
+						leave = (std::min)(leave, t1);
+						if (enter > leave) {
+							return true;
+						}
+					}
+					return false;
+				};
+				using namespace Game::Component;
+				const EnemyCover::Settings settings;
+				EnemyCover::Input input;
+				input.SelfId = 3;
+				input.SelfPosition = Engine::Vector3(200.0f, 0.0f, 20.0f);
+				input.TargetPosition = Engine::Vector3(130.0f, 0.0f, 185.0f);
+				input.Now = 5.0f;
+				// 主人公から見て別の向きにいる仲間の宣言（2つ。順を入れ替えても同じ答えか見る）。
+				input.Allies.push_back({ 1, EnemyTactics::Role::Cover, Engine::Vector3(30.0f, 0.0f, 120.0f), Engine::Vector3::Zero, 1.0f });
+				input.Allies.push_back({ 2, EnemyTactics::Role::Chase, Engine::Vector3(260.0f, 0.0f, 150.0f), Engine::Vector3::Zero, 2.0f });
+				const EnemyCover::Choice first = EnemyCover::Choose(input, settings, &mesh, &cover, isLineClear);
+				const bool southFace = first.Found && first.Position.z < 60.0f &&
+					cover.GetPoints()[static_cast<std::size_t>(first.Point)].Normal.z < -0.5f &&
+					Engine::Vector3::DistanceSquared(first.ExposePosition, first.Position) < 1.0e-6f;
+				EnemyCover::Input reversed = input;
+				std::swap(reversed.Allies[0], reversed.Allies[1]);
+				const EnemyCover::Choice again = EnemyCover::Choose(reversed, settings, &mesh, &cover, isLineClear);
+				const bool sameOk = again.Found == first.Found && again.Point == first.Point;
+				// 先に決めた仲間（時刻1）が同じ物陰を宣言していれば、そこ（とその近く）は選ばない。
+				EnemyCover::Input claimed = input;
+				claimed.Allies.push_back({ 4, EnemyTactics::Role::Cover, first.Position, Engine::Vector3::Zero, 1.0f });
+				const EnemyCover::Choice yielded = EnemyCover::Choose(claimed, settings, &mesh, &cover, isLineClear);
+				const bool yieldOk = !yielded.Found ||
+					std::sqrt(Engine::Vector3::DistanceSquared(yielded.Position, first.Position)) > settings.ClaimRadius;
+				// 自分の射線（物陰→主人公）の上に仲間が立っていれば、その物陰は選ばない。
+				EnemyCover::Input lined = input;
+				lined.AllyPositions.push_back((first.Position + input.TargetPosition) * 0.5f);
+				const EnemyCover::Choice avoided = EnemyCover::Choose(lined, settings, &mesh, &cover, isLineClear);
+				const bool lineOk = !avoided.Found || avoided.Point != first.Point;
+				// 今の物陰は、主人公が東へ回り込むと役に立たなくなる。
+				const bool goodNow = EnemyCover::IsStillGood(first, input.TargetPosition, settings, &cover, isLineClear);
+				const bool flankedOut = !EnemyCover::IsStillGood(first, Engine::Vector3(260.0f, 0.0f, 40.0f), settings, &cover, isLineClear);
+				FinishCase(southFace && sameOk && yieldOk && lineOk && goodNow && flankedOut,
+					(first.Found ? Format("選んだ物陰 (%.0f, %.0f)", first.Position.x, first.Position.z) + Format("・光線で確かめた候補 %.0f", first.RayChecks)
+						: std::string("物陰を選べない")) +
+					(southFace ? "、主人公との間に箱を挟む南の面" : "、南の面でない") +
+					(sameOk ? "、宣言の順を変えても同じ" : "、宣言の順で答えが変わる") +
+					(yieldOk ? "、先の仲間の物陰は避ける" : "、先の仲間の物陰を選んでしまう") +
+					(lineOk ? "、射線に仲間がいる物陰は避ける" : "、射線に仲間がいる物陰を選ぶ") +
+					(goodNow && flankedOut ? "、回り込まれると役に立たないと分かる" : "、役に立つかの見直しが合わない"));
 				break;
 			}
 			case CaseKind::NavCoverPoints: {

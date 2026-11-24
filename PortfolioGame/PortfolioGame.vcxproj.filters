@@ -75,6 +75,9 @@
     <ClCompile Include="Source\Game\Component\EnemyController\EnemyTactics.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemyController\EnemyCover.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\EnemyGun\EnemyGun.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -420,6 +423,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\EnemyController\EnemyTactics.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemyController\EnemyCover.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\EnemyGun\EnemyGun.h">

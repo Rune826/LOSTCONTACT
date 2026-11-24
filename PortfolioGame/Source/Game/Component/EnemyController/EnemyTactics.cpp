@@ -313,6 +313,7 @@ namespace Game {
 			{
 				switch (role) {
 				case Role::Search: return "探す";
+				case Role::Cover: return "物陰";
 				case Role::HoldExit: return "出口を押さえる";
 				case Role::Flank: return "回り込む";
 				case Role::Chase:
