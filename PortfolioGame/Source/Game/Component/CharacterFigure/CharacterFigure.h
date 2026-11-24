@@ -51,7 +51,7 @@ namespace Game {
 				Clip AimIdle;
 				Clip AimCrouchIdle;
 				// 構えたまま歩く時の、全身のモーション（前・後ろ・左・右へ歩く。体は構えた向きのまま）。
-				// 動く向きに近い2本を、向きの角度で混ぜる。動く向きに近い物が無ければ、歩きの脚に上半身の構えを重ねる。
+				// 動く向きの両側にある2本を、混ぜた姿勢の進む向きが動く向きに合う割合で混ぜる。近い物が無ければ、歩きの脚に上半身の構えを重ねる。
 				Clip AimWalkForward;
 				Clip AimWalkBackward;
 				Clip AimStrafeLeft;

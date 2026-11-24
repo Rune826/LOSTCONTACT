@@ -755,12 +755,26 @@ namespace Game {
 				}
 				return result;
 			}
-			// 動く向きに近い方を多く混ぜる。重みが半分を超える方を1本目（全身）にする
-			// （半分の所で入れ替わる時は、両方のレイヤーが慣性補間で入れ替わるので、見た目は混ぜた姿勢のまま続く）。
-			const float otherWeight = std::abs(nearest.Angle) / (std::abs(nearest.Angle) + std::abs(other.Angle));
-			result.First = nearest.ClipRef;
-			result.Second = other.ClipRef;
-			result.SecondWeight = otherWeight;
+			// 2本を混ぜた姿勢が1周で進む量（それぞれの進む量を重みで混ぜた物）が、ちょうど動く向きを向く重みにする。
+			// 角度の比で混ぜると、前へ歩く物と横へ歩く物で1周に進む量が違うので、進む量の多い方へ寄った向きに歩いて見え、足が横へ滑る。
+			// 「(1 - w)・A + w・B が動く向きと平行」から、w = (A×d) / (A×d − B×d)（×は上向きの軸まわりの外積）。
+			// 2本は動く向きの両側にあるので、A×dとB×dは符号が逆になり、wは0〜1に収まる。
+			const auto crossWithDirection = [&direction](const Clip& clip) {
+				const Engine::Vector3 travel = clip->GetRootTravel();
+				return travel.x * direction.z - travel.z * direction.x;
+			};
+			const float nearestCross = crossWithDirection(*nearest.ClipRef);
+			const float otherCross = crossWithDirection(*other.ClipRef);
+			const float denominator = nearestCross - otherCross;
+			const float otherWeight = std::abs(denominator) > DirectionEpsilon
+				? std::clamp(nearestCross / denominator, 0.0f, 1.0f)
+				: std::abs(nearest.Angle) / (std::abs(nearest.Angle) + std::abs(other.Angle));
+			// 重みが半分を超える方を1本目（全身）にする（半分の所で入れ替わる時は、両方のレイヤーが慣性補間で入れ替わるので、
+			// 見た目は混ぜた姿勢のまま続く）。
+			const bool swaps = otherWeight > 0.5f;
+			result.First = swaps ? other.ClipRef : nearest.ClipRef;
+			result.Second = swaps ? nearest.ClipRef : other.ClipRef;
+			result.SecondWeight = swaps ? 1.0f - otherWeight : otherWeight;
 			return result;
 		}
 
