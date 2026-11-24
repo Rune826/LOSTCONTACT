@@ -29,7 +29,7 @@
 				"crouchHeightSeconds": 0.3,
 				"crouchAimMoveLookAtHeight": 75.0,
 				"crouchMoveHeightSeconds": 0.3,
-				"crouchMoveLowerDelaySeconds": 0.0
+				"crouchMoveLowerDelaySeconds": 0.1
 			}
 		},
 		"Player": {
@@ -240,7 +240,11 @@
 				"criticalDamageScale": 1.15,
 				"damageSpread": 0.15,
 				"gunshotNoiseRadius": 700.0,
-				"shotVolume": 0.8
+				"shotVolume": 0.8,
+				"muzzleFlashColor": [1.0, 0.78, 0.5, 1.0],
+				"muzzleFlashIntensity": 4.0,
+				"muzzleFlashRange": 180.0,
+				"muzzleFlashSeconds": 0.06
 			}
 		},
 		"StageFlow": { "StageResultOverlay": { "fadeDuration": 0.5, "downDelaySeconds": 2.2, "instructionDelaySeconds": 1.0 } },
