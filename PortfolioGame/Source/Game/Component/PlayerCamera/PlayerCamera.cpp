@@ -420,14 +420,27 @@ namespace Game {
 			}
 		}
 
+		void PlayerCamera::SetCrouchMoveLookAt(float height, float seconds, float lowerDelaySeconds) noexcept
+		{
+			if (std::isfinite(height) && std::isfinite(seconds) && seconds >= 0.0f &&
+				std::isfinite(lowerDelaySeconds) && lowerDelaySeconds >= 0.0f) {
+				m_crouchMoveLookAtHeight = height;
+				m_crouchMoveHeightSeconds = seconds;
+				m_crouchMoveLowerDelaySeconds = lowerDelaySeconds;
+			}
+		}
+
 		void PlayerCamera::AdvancePostureLevel(float deltaTime) noexcept
 		{
 			if (!m_posture) {
 				m_postureLevel = 0.0f;
+				m_crouchMoveLevel = 0.0f;
+				m_crouchMoveVelocity = 0.0f;
 				m_hasPostureLevel = true;
 				return;
 			}
 			const bool hasTime = std::isfinite(deltaTime) && deltaTime > 0.0f;
+			AdvanceCrouchMoveLevel(hasTime ? deltaTime : 0.0f);
 			using Transition = PlayerController::PostureTransition;
 			const Transition transition = m_posture->GetPostureTransition();
 			const int kind = static_cast<int>(transition);
@@ -476,13 +489,46 @@ namespace Game {
 			m_hasPostureLevel = true;
 		}
 
+		void PlayerCamera::AdvanceCrouchMoveLevel(float deltaTime) noexcept
+		{
+			// しゃがんで歩いている間（伏せる・起きる途中を除く）は上げる。止まっても、少し待ってから下げ始める。
+			using Transition = PlayerController::PostureTransition;
+			const bool canRaise = m_posture->IsCrouching() && !m_posture->IsProne() &&
+				m_posture->GetPostureTransition() == Transition::None;
+			if (canRaise && m_posture->IsMoving()) {
+				m_crouchMoveHold = m_crouchMoveLowerDelaySeconds;
+			}
+			else if (!canRaise) {
+				m_crouchMoveHold = 0.0f;
+			}
+			else {
+				m_crouchMoveHold = (std::max)(0.0f, m_crouchMoveHold - deltaTime);
+			}
+			const float target = canRaise && m_crouchMoveHold > 0.0f ? 1.0f : 0.0f;
+			if (!m_hasPostureLevel || !(deltaTime > 0.0f)) {
+				if (!m_hasPostureLevel) {
+					m_crouchMoveLevel = target;
+					m_crouchMoveVelocity = 0.0f;
+				}
+				return;
+			}
+			// ばねで移す（速さが途中で跳ばないので、上げ始め・下げ始め・向かう先が変わった時も、視点が急に動かない）。
+			// ばねは秒数の約2倍で9割がた着くので、半分の秒数を渡す。
+			m_crouchMoveLevel = std::clamp(Engine::Easing::SmoothDamp(
+				m_crouchMoveLevel, target, m_crouchMoveVelocity, m_crouchMoveHeightSeconds * 0.5f, deltaTime), 0.0f, 1.0f);
+		}
+
 		float PlayerCamera::CalculateLookAtHeight(float aimEase) const noexcept
 		{
 			// 段階の間は、隣り合う姿勢の高さを直線でつなぐ（立ち0〜しゃがみ1〜匍匐2）。
 			const float level = std::clamp(m_postureLevel, 0.0f, 2.0f);
-			const float normal = level <= 1.0f
+			float normal = level <= 1.0f
 				? m_lookAtOffset.y + (m_crouchLookAtHeight - m_lookAtOffset.y) * level
 				: m_crouchLookAtHeight + (m_proneLookAtHeight - m_crouchLookAtHeight) * (level - 1.0f);
+			// しゃがんで歩く間は、しゃがみの高さを、しゃがんで歩く時の高さへ上げる（しゃがみ具合が深いほど効かせる。立ち・伏せた所では効かない）。
+			// 構えの高さ（照準）は変えない。
+			const float crouchWeight = level <= 1.0f ? level : (std::max)(0.0f, 2.0f - level);
+			normal += (m_crouchMoveLookAtHeight - m_crouchLookAtHeight) * m_crouchMoveLevel * crouchWeight;
 			// 構えの高さは立ちとしゃがみの間だけで変わる（伏せている間は構えられない）。
 			const float aim = m_aimLookAtHeight + (m_crouchAimLookAtHeight - m_aimLookAtHeight) * (std::min)(level, 1.0f);
 			return normal + (aim - normal) * aimEase;
@@ -881,6 +927,16 @@ namespace Game {
 			// しゃがむ・立つ時に視点が上下する秒数（見た目のモーションの秒数とは別。伏せる・起きる時は、体の動きに合わせる）。
 			Engine::Editor::ReflectFloat(visitor, "crouchHeightSeconds", "しゃがむ・立つ時に視点が上下する秒数", m_crouchHeightSeconds,
 				{ 0.0f, 1.0f, "%.2f" }, [this](float value) { SetCrouchHeightSeconds(value); });
+			// しゃがんで歩く間の見る高さと、上げ下げの秒数・止まってから下げ始めるまでの秒数。
+			float crouchMoveHeight = m_crouchMoveLookAtHeight;
+			float crouchMoveSeconds = m_crouchMoveHeightSeconds;
+			float crouchMoveDelay = m_crouchMoveLowerDelaySeconds;
+			bool crouchMoveChanged = visitor.Float("crouchMoveLookAtHeight", "しゃがんで歩く時の見る高さ", crouchMoveHeight, { 0.0f, 150.0f, "%.1f" });
+			crouchMoveChanged |= visitor.Float("crouchMoveHeightSeconds", "しゃがんで歩く時に視点を上げ下げする秒数", crouchMoveSeconds, { 0.0f, 2.0f, "%.2f" });
+			crouchMoveChanged |= visitor.Float("crouchMoveLowerDelaySeconds", "止まってから視点を下げ始めるまでの秒数", crouchMoveDelay, { 0.0f, 2.0f, "%.2f" });
+			if (crouchMoveChanged) {
+				SetCrouchMoveLookAt(crouchMoveHeight, crouchMoveSeconds, crouchMoveDelay);
+			}
 		}
 	} // namespace Component
 } // namespace Game
