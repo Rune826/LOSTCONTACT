@@ -115,6 +115,13 @@ namespace Game {
 				// 高い壁のカバーで、背中を壁に付けたまま横歩きする（プレイヤー）。Left・Rightは体から見て進む向き。
 				const char* CoverSneakLeft = nullptr;
 				const char* CoverSneakRight = nullptr;
+				// 構えたまま止まる（立ち・しゃがみ）・歩く（前・後ろ・左・右）時の、全身のモーション（プレイヤー）。
+				const char* AimIdle = nullptr;
+				const char* AimCrouchIdle = nullptr;
+				const char* AimWalkForward = nullptr;
+				const char* AimWalkBackward = nullptr;
+				const char* AimStrafeLeft = nullptr;
+				const char* AimStrafeRight = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -148,7 +155,15 @@ namespace Game {
 				"Assets/Characters/AlienSoldier/Crouch To Stand.fbx",
 				// Mixamo の Left / Right Cover Sneak（背中を壁に付けたまま横へ歩く）。
 				"Assets/Characters/AlienSoldier/Cover Sneak Left.fbx",
-				"Assets/Characters/AlienSoldier/Cover Sneak Right.fbx" };
+				"Assets/Characters/AlienSoldier/Cover Sneak Right.fbx",
+				// Mixamo の Pistol Idle（上半身の構えと同じ物を全身で）・Pistol Kneeling Idle（片膝を突いて構える）・
+				// Pistol Walk / Pistol Walk Backward / Pistol Strafe（左右は Mirror で作る）。
+				"Assets/Characters/AlienSoldier/Pistol Idle.fbx",
+				"Assets/Characters/AlienSoldier/Pistol Kneeling Idle.fbx",
+				"Assets/Characters/AlienSoldier/Pistol Walk.fbx",
+				"Assets/Characters/AlienSoldier/Pistol Walk Backward.fbx",
+				"Assets/Characters/AlienSoldier/Pistol Strafe Left.fbx",
+				"Assets/Characters/AlienSoldier/Pistol Strafe Right.fbx" };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
@@ -265,6 +280,12 @@ namespace Game {
 				clips.CrouchToStand = LoadMotion(assets.CrouchToStand, false);
 				clips.CoverSneakLeft = LoadMotion(assets.CoverSneakLeft, false);
 				clips.CoverSneakRight = LoadMotion(assets.CoverSneakRight, false);
+				clips.AimIdle = LoadMotion(assets.AimIdle, false);
+				clips.AimCrouchIdle = LoadMotion(assets.AimCrouchIdle, false);
+				clips.AimWalkForward = LoadMotion(assets.AimWalkForward, false);
+				clips.AimWalkBackward = LoadMotion(assets.AimWalkBackward, false);
+				clips.AimStrafeLeft = LoadMotion(assets.AimStrafeLeft, false);
+				clips.AimStrafeRight = LoadMotion(assets.AimStrafeRight, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。

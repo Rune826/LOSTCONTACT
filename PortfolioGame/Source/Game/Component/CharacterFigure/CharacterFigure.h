@@ -46,7 +46,16 @@ namespace Game {
 				Clip Run;
 				Clip CrouchIdle;
 				Clip CrouchWalk;
-				Clip Aim;	// 上半身だけに重ねる
+				Clip Aim;	// 上半身だけに重ねる（全身の構えのモーションが無い姿勢・警備兵で使う）
+				// 構えたまま止まっている（立ち・しゃがみ）時の、全身の構えのモーション。無ければ、待機の脚に上半身の構えを重ねる。
+				Clip AimIdle;
+				Clip AimCrouchIdle;
+				// 構えたまま歩く時の、全身のモーション（前・後ろ・左・右へ歩く。体は構えた向きのまま）。
+				// 動く向きに近い2本を、向きの角度で混ぜる。動く向きに近い物が無ければ、歩きの脚に上半身の構えを重ねる。
+				Clip AimWalkForward;
+				Clip AimWalkBackward;
+				Clip AimStrafeLeft;
+				Clip AimStrafeRight;
 				Clip Sleep;
 				// カバーで止まっている時の、背中を壁に付けた姿勢（高い壁で立った姿勢と、低い物陰でしゃがんだ姿勢）。
 				// Left・Rightは顔を向ける（覗く）向き。壁が体の右にある時はRight、左にある時はLeftを使う。
@@ -217,13 +226,29 @@ namespace Game {
 				float Aim = 0.0f;
 				float IntendedSpeed = 0.0f;
 				bool IsCrawlingBackward = false;	// 伏せたまま足から下がっている（這う動きを逆に再生する）
+				// 体から見た、動こうとしている向き（モデルの座標。長さ1。入力が無ければゼロ）。構えたまま歩くモーションを選ぶのに使う。
+				Engine::Vector3 MoveDirection = Engine::Vector3::Zero;
 				float WallSide = 0.0f;	// 壁が体の右（+1）か左（-1）か。向きを変える途中は間の値
 			};
 
 			MotionTargets ReadTargets(float horizontalSpeed) const noexcept;
+			// 構えたまま歩く時に混ぜる2本のモーション。Firstを全身に、Secondをその上にSecondWeightで重ねる（Secondは無い事もある）。
+			// 合うモーションが無ければ、Firstがnullptr。
+			struct AimWalk {
+				const Clip* First = nullptr;
+				const Clip* Second = nullptr;
+				float SecondWeight = 0.0f;
+			};
+			// 体から見た動く向き（モデルの座標。長さ1）に合う、構えたまま歩くモーションを選ぶ。
+			// 各モーションが進む向き（取り込みで取り除いた、1周で進む向き）と比べるので、名前と中身の向きが違っても、合う物だけを使う。
+			AimWalk SelectAimWalk(const Engine::Vector3& direction) const noexcept;
 			// 状態に合った全身のモーションを選ぶ（無い物は代用する）。outIsLocomotionは、歩き・走りのように進むモーションか。
 			// outIsCoverPoseは、背中を壁に付けた姿勢のモーションを選んだか（体を壁と反対へ向ける）。
-			const Clip& SelectBaseClip(const MotionTargets& targets, bool& outIsLocomotion, bool& outIsCoverPose) const noexcept;
+			// aimWalkは、構えたまま歩く時に使うモーション（SelectAimWalk）。outIsAimPoseは、全身の構えのモーションを選んだか
+			// （その間は上半身の構えを重ねない）。
+			const Clip& SelectBaseClip(
+				const MotionTargets& targets, const AimWalk& aimWalk,
+				bool& outIsLocomotion, bool& outIsCoverPose, bool& outIsAimPose) const noexcept;
 			// カバーで止まっている時の、背中を壁に付けた姿勢のモーション。無ければ空。
 			const Clip& SelectCoverClip(bool crouching, bool wallOnRight) const noexcept;
 			// 警備兵がその場で大きく向きを変えている間の、足を踏み替えて回るモーションと、その再生位置（秒）。
@@ -274,12 +299,21 @@ namespace Game {
 			// 警備兵の頭の向きを配分して回す骨（背骨3本・首・頭。根の側から順）。
 			static constexpr int LookBoneCount = 5;
 			int m_lookBones[LookBoneCount] = { -1, -1, -1, -1, -1 };
+			int m_aimBlendLayer = -1;		// 構えたまま歩く時、2本目のモーションを全身に重ねるレイヤー
 			int m_upperLayer = -1;			// 上半身に構えを重ねるレイヤー
 			// 直前のフレームの、伏せる・起きる移り変わりの種類（0は無し）。変わった時に、移り変わりのモーションを頭から再生する。
 			int m_lastTransitionKind = 0;
 
 			// 重ねる度合い（0〜1）。目標へ一定の速さで近づけて、切り替えを滑らかにする。
 			float m_aim = 0.0f;
+			// 上半身の構えのレイヤーの重み。全身の構えのモーションを使う間は0へ、使わない間は構えの度合いへ近づける。
+			float m_upperWeight = 0.0f;
+			// 構えたまま歩く時の、2本目のモーションの重み。使わなくなったら、ふだんの混ぜる秒数で0へ近づける。
+			float m_aimBlendWeight = 0.0f;
+			// 構えたまま歩く向き（体から見た、モデルの座標での向きの角度。ラジアン）。入力の向きへ、ふだんの混ぜる秒数で寄せる
+			// （向きを急に変えても、混ぜる2本と重みが跳ばない）。止まると持たず、次に歩き出した時は入力の向きから始める。
+			float m_aimMoveAngle = 0.0f;
+			bool m_hasAimMoveAngle = false;
 			// 見た目の体をTransformの向きから回している角度（ラジアン）。背中を壁に付ける時に、壁と反対を向ける。
 			// 「背中を付けている度合い × Transformの向きから壁の外向きまでの角度」で毎フレーム決める。
 			float m_coverYaw = 0.0f;

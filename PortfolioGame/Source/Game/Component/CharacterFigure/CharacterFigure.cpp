@@ -76,6 +76,13 @@ namespace Game {
 			constexpr int ProneExtentSamples = 32;
 			// 向きのベクトルを、長さ0とみなす長さの2乗。
 			constexpr float DirectionEpsilon = 1.0e-8f;
+			// 構えたまま歩く時、動く向きの両側にあるモーション2本を混ぜるのは、2本の向きの間がこれ以内の時だけ（ラジアン。前と横の間の90°を少し超える所まで）。
+			constexpr float AimWalkPairAngle = Engine::PI * 100.0f / 180.0f;
+			// 片側にしか近いモーションが無い時、そのモーション1本で歩くのは、動く向きとの差がこれ以内の時だけ（ラジアン）。
+			// これより離れていれば、歩きの脚に上半身の構えを重ねる（横へ動くのに前へ歩く脚は、足が滑って見えるが、向きの違う全身の構えよりよい）。
+			constexpr float AimWalkSingleAngle = Engine::PI * 30.0f / 180.0f;
+			// 動く向きと同じとみなす角度の差（ラジアン）。
+			constexpr float AimWalkAngleEpsilon = 1.0e-4f;
 
 			float Approach(float current, float target, float step) noexcept
 			{
@@ -136,6 +143,14 @@ namespace Game {
 			m_scale = idleHeadTop > 0.0f ? m_height / idleHeadTop : 1.0f;
 			m_model->SetModelOffset(MakeModelOffset());
 
+			// 構えたまま歩くモーションが2本以上あれば、動く向きに合わせて2本を混ぜる全身のレイヤーを足す（上半身の構えより下）。
+			int aimWalkCount = 0;
+			for (const Clip* clip : { &m_clips.AimWalkForward, &m_clips.AimWalkBackward, &m_clips.AimStrafeLeft, &m_clips.AimStrafeRight }) {
+				aimWalkCount += *clip ? 1 : 0;
+			}
+			if (aimWalkCount >= 2) {
+				m_aimBlendLayer = m_animator->AddLayer(m_model->GetModel()->GetBones().front().Name);
+			}
 			if (m_clips.Aim) {
 				// 上半身は、構えのモーションを単独で再生した時の向きを保つ。しゃがんだ脚の上でも、腰の傾きにつられず、
 				// 立って構えた時と同じ向きで前を狙う（腰から見た角度のまま重ねると、しゃがんだ時に体が後ろへ反って腕が上を向く）。
@@ -146,7 +161,8 @@ namespace Game {
 			}
 
 			MeasureCoverExtents();
-			for (const Clip* clip : { &m_clips.Walk, &m_clips.Run, &m_clips.CrouchWalk, &m_clips.CoverSneakLeft, &m_clips.CoverSneakRight }) {
+			for (const Clip* clip : { &m_clips.Walk, &m_clips.Run, &m_clips.CrouchWalk, &m_clips.CoverSneakLeft, &m_clips.CoverSneakRight,
+				&m_clips.AimWalkForward, &m_clips.AimWalkBackward, &m_clips.AimStrafeLeft, &m_clips.AimStrafeRight }) {
 				MeasureStridePhase(*clip);
 			}
 
@@ -270,10 +286,33 @@ namespace Game {
 				m_postureChangeRemaining = crouchSeconds;
 				isPostureChangeStart = true;
 			}
+			// 構えたまま立って歩く間は、動く向きに合うモーション（前・後ろ・横へ歩く）を選ぶ。向きは入力の向きへ、ふだんの混ぜる秒数で寄せる。
+			AimWalk aimWalk;
+			if (targets.Aim > 0.0f && targets.IsMoving && !targets.IsCrouching && !targets.IsProne &&
+				targets.MoveDirection.LengthSquared() > DirectionEpsilon) {
+				const float targetAngle = std::atan2(targets.MoveDirection.x, targets.MoveDirection.z);
+				if (!m_hasAimMoveAngle) {
+					m_aimMoveAngle = targetAngle;
+					m_hasAimMoveAngle = true;
+				}
+				else {
+					m_aimMoveAngle = DirectX::XMScalarModAngle(m_aimMoveAngle +
+						DirectX::XMScalarModAngle(targetAngle - m_aimMoveAngle) *
+						(1.0f - std::exp(-deltaTime / (std::max)(m_tuning.BlendSeconds, 0.001f))));
+				}
+				aimWalk = SelectAimWalk(Engine::Vector3(std::sin(m_aimMoveAngle), 0.0f, std::cos(m_aimMoveAngle)));
+			}
+			else {
+				m_hasAimMoveAngle = false;
+			}
+			bool isAimPose = false;
 			const Clip& baseClip = isTransition ? *targets.TransitionClip
 				: turnClip ? *turnClip
 				: m_postureChangeClip ? *m_postureChangeClip
-				: SelectBaseClip(targets, isLocomotion, isCoverPose);
+				: SelectBaseClip(targets, aimWalk, isLocomotion, isCoverPose, isAimPose);
+			// 構えたまま歩く2本を混ぜるか（全身のモーションに、構えたまま歩くモーションの1本目を選んだ時だけ）。
+			const bool usesAimWalk = isAimPose && isLocomotion && aimWalk.First && baseClip == *aimWalk.First;
+			const bool blendsAimWalk = usesAimWalk && aimWalk.Second && m_aimBlendLayer >= 0;
 			Animator::PlayOptions options;
 			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
 			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
@@ -334,7 +373,15 @@ namespace Game {
 				options.FadeSeconds = WakeBlendSeconds;
 				m_wakeBlendRemaining -= deltaTime;
 			}
-			const float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
+			float naturalSpeed = isLocomotion ? GetNaturalSpeed(baseClip) : 0.0f;
+			if (blendsAimWalk && baseClip->GetDuration() > 0.0f) {
+				// 2本目は1本目と同じ周期で再生するので、1周で進む量は、2本の進む量を重みで混ぜた物になる
+				// （前と横を半分ずつ混ぜると、斜めへ、それぞれより短く進む）。
+				Engine::Vector3 travel = baseClip->GetRootTravel() * (1.0f - aimWalk.SecondWeight) +
+					(*aimWalk.Second)->GetRootTravel() * aimWalk.SecondWeight;
+				travel.y = 0.0f;
+				naturalSpeed = travel.Length() * m_scale / baseClip->GetDuration();
+			}
 			if (naturalSpeed > 0.0f) {
 				// 再生の速さは、実際に動いた速さと、入力どおりに進めた時の速さの大きい方で決める
 				// （進めている間は2つが同じなので足は滑らない。阻まれている間は、いつもの調子でその場で動く）。
@@ -366,6 +413,33 @@ namespace Game {
 			if (turnClip) {
 				m_animator->SetTime(turnClipTime);
 			}
+			if (m_aimBlendLayer >= 0) {
+				if (blendsAimWalk) {
+					// 2本目は、1本目と足の運びがそろう位置で、同じ周期になる速さで再生する（左足が一番前の時刻を合わせる）。
+					const Clip& secondClip = *aimWalk.Second;
+					const float firstDuration = baseClip->GetDuration();
+					const float secondDuration = secondClip->GetDuration();
+					Animator::PlayOptions secondOptions;
+					secondOptions.FadeSeconds = options.FadeSeconds;
+					secondOptions.Speed = firstDuration > 0.0f ? options.Speed * secondDuration / firstDuration : options.Speed;
+					m_animator->Play(secondClip, secondOptions, m_aimBlendLayer);
+					float firstPhase = 0.0f;
+					float secondPhase = 0.0f;
+					float phase = m_animator->GetNormalizedTime(0);
+					if (FindStridePhase(baseClip, firstPhase) && FindStridePhase(secondClip, secondPhase)) {
+						phase += secondPhase - firstPhase;
+					}
+					phase -= std::floor(phase);
+					m_animator->SetTime(phase * secondDuration, m_aimBlendLayer);
+					m_aimBlendWeight = aimWalk.SecondWeight;
+				}
+				else {
+					// 混ぜるのをやめた時は、2本目をそのまま再生しながら、ふだんの混ぜる秒数で消す（1本目の切り替えと同じ速さ）。
+					m_aimBlendWeight = Approach(m_aimBlendWeight, 0.0f, step);
+				}
+			}
+			// 上半身の構えは、全身の構えのモーションを使う間は重ねない。使わない姿勢（しゃがんで歩く・合う向きのモーションが無い）では重ねる。
+			m_upperWeight = Approach(m_upperWeight, isAimPose ? 0.0f : targets.Aim, step);
 
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
@@ -463,9 +537,12 @@ namespace Game {
 		void CharacterFigure::ApplyBlendState()
 		{
 			m_model->SetModelOffset(MakeModelOffset());
-			// 重ねるモーションの強さ。構え中は上半身を構えのモーションにする。
+			// 重ねるモーションの強さ。構えたまま歩く間は2本目のモーションを、全身の構えのモーションが無い姿勢では上半身の構えを重ねる。
+			if (m_aimBlendLayer >= 0) {
+				m_animator->SetLayerWeight(m_aimBlendLayer, m_aimBlendWeight);
+			}
 			if (m_upperLayer >= 0) {
-				m_animator->SetLayerWeight(m_upperLayer, m_aim);
+				m_animator->SetLayerWeight(m_upperLayer, m_upperWeight);
 			}
 			// エディタでモーションを確かめる時も、同じ秒数で混ぜる。
 			m_animator->SetPreviewFadeSeconds(m_tuning.BlendSeconds);
@@ -542,6 +619,18 @@ namespace Game {
 				targets.IsMoving = moving || targets.IntendedSpeed > 0.0f;
 				targets.IsCrawlingBackward = m_player->IsCrawlingBackward();
 				targets.Aim = m_player->IsAiming() ? 1.0f : 0.0f;
+				// 動こうとしている向き（ワールド）を、体（Transform）から見た向きにし、モデルの座標（前が-Z、右が-X）へ直す。
+				Engine::Vector3 move = m_player->GetMoveInputDirection();
+				move.y = 0.0f;
+				if (move.LengthSquared() > DirectionEpsilon && m_transform) {
+					const Engine::Vector3 forward =
+						Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
+					const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
+					targets.MoveDirection = Engine::Vector3(-move.Dot(right), 0.0f, -move.Dot(forward));
+					if (targets.MoveDirection.LengthSquared() > DirectionEpsilon) {
+						targets.MoveDirection.Normalize();
+					}
+				}
 				// 構え中はカバーの姿勢をやめ、立って（または低い物陰から立ち上がって）狙う。
 				targets.IsInCover = m_player->IsInCover() && !m_player->IsAiming();
 				if (targets.IsInCover && m_transform) {
@@ -611,11 +700,77 @@ namespace Game {
 			return &clip;
 		}
 
+		CharacterFigure::AimWalk CharacterFigure::SelectAimWalk(const Engine::Vector3& direction) const noexcept
+		{
+			// 各モーションの進む向きと、動く向きの間の角度（符号付き。どちら側にあるか）を求め、一番近い物と、反対側で一番近い物を選ぶ。
+			struct Candidate {
+				const Clip* ClipRef = nullptr;
+				float Angle = 0.0f;
+			};
+			Candidate nearest;
+			bool hasNearest = false;
+			Candidate candidates[4];
+			int count = 0;
+			for (const Clip* clip : { &m_clips.AimWalkForward, &m_clips.AimWalkBackward, &m_clips.AimStrafeLeft, &m_clips.AimStrafeRight }) {
+				if (!*clip) {
+					continue;
+				}
+				Engine::Vector3 travel = (*clip)->GetRootTravel();
+				travel.y = 0.0f;
+				if (travel.LengthSquared() <= DirectionEpsilon) {
+					continue;
+				}
+				travel.Normalize();
+				const float angle = std::atan2(direction.z * travel.x - direction.x * travel.z, direction.Dot(travel));
+				candidates[count++] = { clip, angle };
+				if (!hasNearest || std::abs(angle) < std::abs(nearest.Angle)) {
+					nearest = { clip, angle };
+					hasNearest = true;
+				}
+			}
+			AimWalk result;
+			if (!hasNearest) {
+				return result;
+			}
+			if (std::abs(nearest.Angle) <= AimWalkAngleEpsilon) {
+				result.First = nearest.ClipRef;
+				return result;
+			}
+			Candidate other;
+			bool hasOther = false;
+			for (int i = 0; i < count; ++i) {
+				const Candidate& candidate = candidates[i];
+				if (candidate.Angle * nearest.Angle >= 0.0f ||
+					std::abs(candidate.Angle) + std::abs(nearest.Angle) > AimWalkPairAngle) {
+					continue;
+				}
+				if (!hasOther || std::abs(candidate.Angle) < std::abs(other.Angle)) {
+					other = candidate;
+					hasOther = true;
+				}
+			}
+			if (!hasOther) {
+				if (std::abs(nearest.Angle) <= AimWalkSingleAngle) {
+					result.First = nearest.ClipRef;
+				}
+				return result;
+			}
+			// 動く向きに近い方を多く混ぜる。重みが半分を超える方を1本目（全身）にする
+			// （半分の所で入れ替わる時は、両方のレイヤーが慣性補間で入れ替わるので、見た目は混ぜた姿勢のまま続く）。
+			const float otherWeight = std::abs(nearest.Angle) / (std::abs(nearest.Angle) + std::abs(other.Angle));
+			result.First = nearest.ClipRef;
+			result.Second = other.ClipRef;
+			result.SecondWeight = otherWeight;
+			return result;
+		}
+
 		const CharacterFigure::Clip& CharacterFigure::SelectBaseClip(
-			const MotionTargets& targets, bool& outIsLocomotion, bool& outIsCoverPose) const noexcept
+			const MotionTargets& targets, const AimWalk& aimWalk,
+			bool& outIsLocomotion, bool& outIsCoverPose, bool& outIsAimPose) const noexcept
 		{
 			outIsLocomotion = false;
 			outIsCoverPose = false;
+			outIsAimPose = false;
 			if (targets.IsSleeping) {
 				return m_clips.Sleep ? m_clips.Sleep : m_clips.Idle;
 			}
@@ -649,6 +804,22 @@ namespace Game {
 				}
 				if (m_clips.ProneIdle) {
 					return m_clips.ProneIdle;
+				}
+			}
+			// 構えている間は、全身の構えのモーションがあれば、それを使う（企画書「見た目（初版の値）」の「麻酔銃」）。
+			// 止まっていれば立った・しゃがんだ構え、立って歩いていれば動く向きに合う構えた歩き。無い姿勢は、下の選び方に上半身の構えを重ねる。
+			if (targets.Aim > 0.0f && !targets.IsProne) {
+				if (!targets.IsMoving) {
+					const Clip& aimIdle = targets.IsCrouching ? m_clips.AimCrouchIdle : m_clips.AimIdle;
+					if (aimIdle) {
+						outIsAimPose = true;
+						return aimIdle;
+					}
+				}
+				else if (!targets.IsCrouching && aimWalk.First) {
+					outIsAimPose = true;
+					outIsLocomotion = true;
+					return *aimWalk.First;
 				}
 			}
 			if (targets.IsCrouching || targets.IsProne) {
