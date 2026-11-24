@@ -32,6 +32,11 @@ namespace Game {
 			constexpr const char* LeftForeArmBone = "mixamorig:LeftForeArm";
 			constexpr const char* LeftHandBone = "mixamorig:LeftHand";
 			constexpr const char* UpperBodyBone = "mixamorig:Spine";
+			// 足の運びを測る足。
+			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";
+			constexpr const char* RightFootBone = "mixamorig:RightFoot";
+			// 足の運びを測る時に、1周を何か所で見るか。
+			constexpr int StridePhaseSamples = 64;
 			// 警備兵の頭の向きを回す骨と、それぞれが受け持つ割合（根の側から順。背骨で4割、首と頭で6割。合わせて1）。
 			constexpr const char* LookBoneNames[] = {
 				"mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2", "mixamorig:Neck", "mixamorig:Head" };
@@ -141,6 +146,9 @@ namespace Game {
 			}
 
 			MeasureCoverExtents();
+			for (const Clip* clip : { &m_clips.Walk, &m_clips.Run, &m_clips.CrouchWalk, &m_clips.CoverSneakLeft, &m_clips.CoverSneakRight }) {
+				MeasureStridePhase(*clip);
+			}
 
 			// 生成直後の1フレーム目から、立って待機している姿勢で描く。
 			m_animator->Play(m_clips.Idle, immediate);
@@ -341,7 +349,20 @@ namespace Game {
 			else {
 				m_motionGroundSpeed = 0.0f;
 			}
+			// 進むモーションの間を切り替える時（歩き⇔走り、立ち⇔しゃがみで歩きながら、など）は、出ている足の左右がそろう位置から
+			// 新しいモーションを始める（切り替えで足が入れ替わって見えないように）。どちらも、左足が一番前の時刻を測ってある時だけ。
+			const Clip previousClip = m_animator->GetClip(0);
+			float previousStridePhase = 0.0f;
+			float nextStridePhase = 0.0f;
+			const bool alignsStride = isLocomotion && previousClip && previousClip != baseClip &&
+				FindStridePhase(previousClip, previousStridePhase) && FindStridePhase(baseClip, nextStridePhase);
+			const float previousTime = alignsStride ? m_animator->GetNormalizedTime(0) : 0.0f;
 			m_animator->Play(baseClip, options);
+			if (alignsStride) {
+				float phase = previousTime - previousStridePhase + nextStridePhase;
+				phase -= std::floor(phase);
+				m_animator->SetTime(phase * baseClip->GetDuration());
+			}
 			if (turnClip) {
 				m_animator->SetTime(turnClipTime);
 			}
@@ -798,6 +819,52 @@ namespace Game {
 			if (m_hasCoverCrouchExtent) {
 				m_coverCrouchBackDepth = measureBackDepth();
 			}
+		}
+
+		void CharacterFigure::MeasureStridePhase(const Clip& clip)
+		{
+			const int leftFoot = m_animator->FindBone(LeftFootBone);
+			const int rightFoot = m_animator->FindBone(RightFootBone);
+			if (!clip || clip->GetDuration() <= 0.0f || leftFoot < 0 || rightFoot < 0) {
+				return;
+			}
+			// 進む向き（取り込みで取り除いた、1周で進む向き。モデルの座標）。進まないクリップは測らない。
+			Engine::Vector3 travel = clip->GetRootTravel();
+			travel.y = 0.0f;
+			if (travel.LengthSquared() <= DirectionEpsilon) {
+				return;
+			}
+			travel.Normalize();
+			// 確かめ用の再生で、クリップの姿勢だけを作り、左足が右足より進む向きへどれだけ出ているかを1周ぶん見る。
+			// 横歩き・後ろ歩きも、進む向きで測るので、前へ歩くモーションと同じ「踏み出した足」の時刻がそろう。
+			const float duration = clip->GetDuration();
+			m_animator->BeginPreview(clip);
+			float bestLead = -1.0e30f;
+			float bestPhase = 0.0f;
+			for (int sample = 0; sample < StridePhaseSamples; ++sample) {
+				const float phase = static_cast<float>(sample) / static_cast<float>(StridePhaseSamples);
+				m_animator->SetPreviewTime(phase * duration);
+				const Engine::Vector3 left = m_animator->GetBoneModelMatrix(leftFoot).Translation();
+				const Engine::Vector3 right = m_animator->GetBoneModelMatrix(rightFoot).Translation();
+				const float lead = (left - right).Dot(travel);
+				if (lead > bestLead) {
+					bestLead = lead;
+					bestPhase = phase;
+				}
+			}
+			m_animator->EndPreview();
+			m_stridePhases.emplace_back(clip.get(), bestPhase);
+		}
+
+		bool CharacterFigure::FindStridePhase(const Clip& clip, float& outPhase) const noexcept
+		{
+			for (const auto& [measured, phase] : m_stridePhases) {
+				if (measured == clip.get()) {
+					outPhase = phase;
+					return true;
+				}
+			}
+			return false;
 		}
 
 		CharacterFigure::CoverExtent CharacterFigure::GetCoverExtent(bool wallOnRight, bool crouching) const noexcept

@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
@@ -244,6 +246,11 @@ namespace Game {
 			bool IsPreviewingAim() const noexcept;
 			// 待機・しゃがみ待機の姿勢の、体の前後の広がりを測る（Initで1回。モーションを即座に切り替えるので、再生中には呼ばない）。
 			void MeasureCoverExtents();
+			// 進むクリップ（歩き・走り・横歩きなど）で、左足が右足より進む向きへ一番出る時刻（再生位置の割合 0〜1）を測って覚える（Initで1回）。
+			// 進まないクリップ・足の骨が無い時は覚えない。
+			void MeasureStridePhase(const Clip& clip);
+			// 覚えた、左足が一番前へ出る時刻。覚えていなければfalse。
+			bool FindStridePhase(const Clip& clip, float& outPhase) const noexcept;
 			Engine::Matrix4x4 MakeModelOffset() const noexcept;
 
 			Engine::Component::SkinnedModelRenderer* m_model = nullptr;	// 同じGameObjectが所有する。
@@ -341,6 +348,8 @@ namespace Game {
 			// 伏せた待機の体の前後の長さと、見た目の体を前後へずらしている量（ワールド単位。前が正）。
 			CoverExtent m_proneExtent;
 			bool m_hasProneExtent = false;
+			// 進むクリップごとの、左足が一番前へ出る時刻（再生位置の割合）。進むクリップの間を切り替える時に、出ている足の左右をそろえる。
+			std::vector<std::pair<const Engine::Resource::AnimationClipResource*, float>> m_stridePhases;
 			float m_proneShift = 0.0f;
 		};
 	} // namespace Component
