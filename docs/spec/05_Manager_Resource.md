@@ -3,6 +3,7 @@
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
+`760ef4a..45d149e`（2026-11-24。5 回目の全体デバッグの修正）に合わせて直した所: `TextureResource` の節（画像を探す側も圧縮画像だけで「ある」とする `Engine::ExistsAsTexture`、元のファイルの更新日時は 2 秒以内の違いなら同じとみなす `IsSameSourceForLoading`）と、`EffectResource`・`AssetBinaryFormat.h` の行数。
 
 Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -482,7 +483,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 | `MaterialResource` | **なし（CPU のみ）** | 変換後のファイルの材質から `ModelResource` が構築 | どの Manager も持たない | **可能** |
 | `SoundResource` | **なし（CPU のみ。XAudio2 は再生中に波形を直接読む）** | **自前の RIFF / WAV（PCM）パーサ** | `AudioManager` | 可能（既定） |
 
-## EffectResource（`Source/Engine/Resource/Effect/` — 113 / 251 行）
+## EffectResource（`Source/Engine/Resource/Effect/` — 113 / 274 行）
 
 - **役割**: 1つのEmitter定義を読み込み、発生方式・粒子数・間隔・粒子属性範囲と共有Textureを保持する。
 - **JSON**: `version: 1`を受け付け、`texture`、`blend`、`emission`、`particle`を検証する。
@@ -538,7 +539,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 428 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,531 行）
+## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 447 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,531 行）
 
 モデル・骨で動かすモデル・モーションは、**ゲームが Assimp を呼ばずに読める形へ、先に変換しておく**。
 画像（PNG・JPG）も、**縮小画像付きの圧縮画像（DDS）へ先に変換しておく**（→ 下の「圧縮した画像」）。
@@ -865,7 +866,9 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
   圧縮画像の決まり（名前・どの元の画像から作ったかの印）は → 「自前形式のファイルと変換ツール」の「圧縮した画像」。
   元の画像が変換の後で変わっていたら（大きさか更新日時が印と違う）、警告を出して元の画像を読む。圧縮画像を読めなかった時も、警告を出して元の画像を読む。
+  更新日時は、違いが 2 秒以内なら同じとみなす（`AssetBinary::IsSameSourceForLoading`。大きさは一致が要る。5 回目の全体デバッグで直した）。zip や FAT の USB メモリは更新日時を 2 秒刻みでしか残さないので、完全一致で比べていた頃は、PNG と DDS を一緒に配ると、配った先で全部の画像が PNG へ戻った（警告も画像の数だけ出る）。モデル・モーションの変換後のファイル（`AssetBinaryLoader.cpp`。こちらは違っていても警告だけで変換後を読む）も、同じ比べ方にした。変換ツールは、今までどおり完全一致で比べる（少しでも違えば作り直す）。
   元の画像が無く、圧縮画像だけがある時も読める（`ResolveTexturePath` は、どちらかがあれば見つかった事にする。配る時に PNG を入れなくてもよい）。
+  画像を**探す側**も、圧縮画像だけで「ある」とする（`Engine::ExistsAsTexture`、`Utility/ResourcePath`。モデルの材質の `FindTextureFile`・添える画像の `FindCompanionTexture`・粒子の定義の画像（`EffectResource.cpp` の `ResolveTexturePath`）が使う。5 回目の全体デバッグで直した）。それまでは、探す側が元の PNG そのものの有無だけを見ていたので、PNG を外すと、`TextureManager::Load` まで届かずに、モデルの材質の画像（色・法線・ORM・発光）と粒子が出なかった。
   **読み方は `TextureColorSpace` で選ぶ**: `Srgb`（既定。色の画像・発光。sRGB の形式で作り、シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）/
   `Linear`（法線・ORM。WIC は `WIC_LOADER_IGNORE_SRGB`、DDS は `forceSRGB = false` で、値をそのまま読む）。
   `TextureManager::Load(path, colorSpace)` は、`Linear` の時は管理キーの終わりに `|linear` を付けて、同じファイルを色として読んだ物と分ける。
