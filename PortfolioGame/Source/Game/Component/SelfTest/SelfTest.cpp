@@ -139,6 +139,8 @@ namespace Game {
 			const Engine::Vector3 GunTargetNear(300.0f, 0.0f, 150.0f);
 			const Engine::Vector3 GunTargetFar(300.0f, 0.0f, 350.0f);
 			const Engine::Vector3 GunAllyBetween(300.0f, 0.0f, 75.0f);
+			// 主人公のすぐ向こう（外れた弾が、床に当たる前に届く所）。
+			const Engine::Vector3 GunAllyBeyond(300.0f, 0.0f, 220.0f);
 			const Engine::Vector3 GunListenerPosition(500.0f, 0.0f, 250.0f);
 			// 銃の項目の打ち切りの秒数、連射の時間・弾倉を替える秒数の許す誤差、当たった数と「狙いの良さ」の合計の許す差。
 			constexpr float GunTimeout = 16.0f;
@@ -783,6 +785,15 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, false);
 				PlaceEnemy(EnemyA, GunAllyBetween, FaceForward, true);
+				UseGun(EnemyB);
+				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
+			} });
+			// 鬼Aを、主人公の向こうに立たせる（止めたまま。挟み撃ちで、外れた弾が仲間へ飛ぶ形）。
+			m_cases.push_back({ "銃：主人公の向こうに仲間がいる間は撃たず、どくと撃つ", CaseKind::GunAllyBeyond, [this]() {
+				PlacePlayer(GunTargetNear, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, false);
+				PlaceEnemy(EnemyA, GunAllyBeyond, FaceBackward, true);
 				UseGun(EnemyB);
 				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
 			} });
@@ -1700,7 +1711,8 @@ namespace Game {
 				}
 				break;
 			}
-			case CaseKind::GunAllyInLine: {
+			case CaseKind::GunAllyInLine:
+			case CaseKind::GunAllyBeyond: {
 				EnemyGun* gun = m_targets.Enemies[EnemyB].Gun;
 				if (m_phase == 0) {
 					if (gun->GetShotCount() > 0) {
