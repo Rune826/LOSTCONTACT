@@ -948,7 +948,7 @@ namespace Engine {
 				// 窓でない時に選ぶと、次に窓へ戻した時にその大きさになる。
 				struct WindowSizeChoice { std::uint32_t Width; std::uint32_t Height; };
 				static constexpr WindowSizeChoice sizeCandidates[] = {
-					{ 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3200, 1800 }, { 3840, 2160 },
+					{ 1280, 720 }, { 1440, 810 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3200, 1800 }, { 3840, 2160 },
 				};
 				std::uint32_t maxWidth = 0;
 				std::uint32_t maxHeight = 0;
