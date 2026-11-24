@@ -110,6 +110,14 @@ namespace Game {
 
 			// 新しく撃たれていれば、赤く光らせて、撃たれた向きを覚える。
 			const PlayerHealth::Damage& damage = m_health->GetLastDamage();
+			// クリアした後（StageFlowが体力を満タン・無敵にする）は、結果の画面に赤い光を残さない。
+			// クリアと同じフレームに届いた弾は、光らせず、音も鳴らさない。残っていた光と向きは、縁の広がりと同じ速さで消す。
+			const bool isCleared = m_health->IsInvulnerable();
+			if (isCleared) {
+				m_seenDamageCount = damage.Count;
+			}
+			const float flashSeconds = isCleared ? (std::min)(m_flashSeconds, m_smoothSeconds) : m_flashSeconds;
+			const float directionSeconds = isCleared ? (std::min)(m_directionSeconds, m_smoothSeconds) : m_directionSeconds;
 			if (damage.Count != m_seenDamageCount) {
 				m_seenDamageCount = damage.Count;
 				const float damageRatio = m_health->GetMaxHealth() > 0.0f ? damage.Amount / m_health->GetMaxHealth() : 0.0f;
@@ -135,8 +143,8 @@ namespace Game {
 				Engine::Manager::AudioManager::Instance().Play(m_hitSound, volume);
 			}
 			else {
-				m_flash = (std::max)(0.0f, m_flash - deltaTime / (std::max)(m_flashSeconds, 0.001f));
-				m_directionStrength = (std::max)(0.0f, m_directionStrength - deltaTime / (std::max)(m_directionSeconds, 0.001f));
+				m_flash = (std::max)(0.0f, m_flash - deltaTime / (std::max)(flashSeconds, 0.001f));
+				m_directionStrength = (std::max)(0.0f, m_directionStrength - deltaTime / (std::max)(directionSeconds, 0.001f));
 			}
 
 			// 鼓動。体力が減るほど速く・強くなる。1拍は「ドッ・クン」の2つの山にする。
