@@ -1,10 +1,10 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 
-Manager は 13 本（Engine 9 本 + Game 4 本）、Resource は 6 種。
+Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
 
 ## Manager 一覧
@@ -12,7 +12,7 @@ Manager は 13 本（Engine 9 本 + Game 4 本）、Resource は 6 種。
 | Manager | 名前空間 | シングルトン | 責務 | 所有 Resource | コンテナとキー | 更新呼び出し元 | 解放 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ColliderManager` | `Engine::Manager` | `Instance()` / `final : NonCopyable` | 衝突判定・押し戻し・レイキャストの駆動 | **なし** | `std::vector<Collider*>`（非所有） | `Game::Update`（`Game.cpp:60`） | `Game::Uninit`（`Game.cpp:92`）で `Clear()` |
-| `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:95`）で `Clear()` |
+| `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、持ち主の居ない一度だけの粒子、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` / 持ち主の居ない粒子: 定義ごとの `vector<LooseState>` | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:95`）で `Clear()` |
 | `GameObjectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 全 `GameObject` の一括 Update / LateUpdate / Draw | **なし** | `std::vector<GameObject*>`（非所有） | `DocumentScene::Update` / `Draw`、`LateUpdate` は `Game::Update` から直接 | `DocumentScene::Uninit` で `ClearGameObjects()` |
 | `InputManager` | `Engine::Manager` | `Instance()` / 自前 `= delete` | 生入力を Pressed / Triggered / Released + 保持時間へ変換、端で中央へ戻すカーソル捕捉と ImGui 入力切替 | **なし** | `KeyInfo m_keys[256]` / `m_mouseButtons[8]`（固定長配列） | `Game::Update` 冒頭（`Game.cpp:51`） | 解放処理なし（`SetMouseLocked(false)` のみ） |
 | `AnimationManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 骨で動かすモデルとアニメーションクリップのロードとキャッシュ | **`SkinnedModelResource`** / **`AnimationClipResource`** | `unordered_map<wstring, shared_ptr<...>>` を 2 つ / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit` で `Clear()`（`ModelManager` の前） |
@@ -23,6 +23,7 @@ Manager は 13 本（Engine 9 本 + Game 4 本）、Resource は 6 種。
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く。メッシュから見分けた部屋と出入口も持つ（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、見分けた部屋と出入口（`NavMeshRegions`）、物陰の候補点（`NavMeshCoverPoints`）、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
 | `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。警備兵の発見・居場所の叫びが使う | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
+| `FlashLightManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 一瞬だけ光る明かり（銃口の閃光）を置き、描く前に場所ごとの明かりより先に `Renderer` へ渡す | **なし** | `vector<Flash>`（同時に 4 つまで） | `GameScene::Update` の冒頭で `Update(deltaTime)`。`Game.cpp` の `SendLocalLights` が `AppendLightData` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -126,12 +127,12 @@ flowchart LR
 
 ---
 
-## EffectManager（`Source/Engine/Manager/EffectManager/` — 116 / 545 行）
+## EffectManager（`Source/Engine/Manager/EffectManager/` — 142 / 668 行）
 
 - **役割**: JSON定義から`EffectResource`をロードして共有し、実行中Emitterの状態・CPU粒子・描画用GPU資源も集約する。
 - **公開 API**: `Instance()` / `Load(path)` / `Get(path)` / `Contains(path)` /
   `Unload(path)` / `Clear()` / `GetCount()` / `GetLastError()`に加え、Emitter向けの
-  `RegisterEmitter` / `ReleaseEmitter` / `Play` / `Stop` / `SetOverrides` / `Update` / `DrawEmitter`。
+  `RegisterEmitter` / `ReleaseEmitter` / `Play` / `Stop` / `SetOverrides` / `Update` / `DrawEmitter`、持ち主の居ない粒子の `SpawnBurst` / `SpawnStreak` / `DrawLoose` / `ClearLoose` / `GetLooseParticleCount`（`e0b6b62`）。
 - **キャッシュ**: `std::unordered_map<std::wstring, std::shared_ptr<EffectResource>>`。
   既存ファイルは実パスへ解決し、キーは小文字化する。
 - **依存**: `EffectResource::Load()` が`TextureManager`経由でTextureを共有する。
@@ -149,7 +150,12 @@ flowchart LR
 - **描画**: `EffectEmitter`のTransparentパスから`DrawEmitter()`を呼ぶ。
   共有動的頂点バッファ、両面ビルボード用RasterizerState、ShaderManager経由の内蔵Shaderを使う。
   同一Emitter内ではビュー空間の奥から手前へ粒子を描く。
-- `Clear()`は登録、動的VB、RasterizerState、Shader/Textureへの共有参照を解放し、Rendererより先に呼ぶ。
+- **持ち主の居ない粒子**（`e0b6b62`）: 発生口の Component を置かずに、ある所へ一度だけ出す粒子（警備兵の銃の火花・銃口の光・弾の筋）。定義（`EffectResource`）ごとに `LooseState`（粒子の並びと乱数器）を持つ。
+  - `SpawnBurst(resource, position, up)`: 定義の `burstCount` だけ（定義の上限まで）、`position` から出す。発生箱と速さは、+Y を `up` へ回した向き（`MakeUpBasis`）で抽選する（面から跳ね返る向き・撃つ向き）。
+  - `SpawnStreak(resource, from, to)`: `from` と `to` を結ぶ 1 枚の帯（真ん中に置き、伸ばす向きと長さの半分を持たせる）。動かない。太さ・色・寿命は定義の値。
+  - `Update` が発生口の粒子と一緒に動かし（帯は動かさない）、寿命の切れた物を消す。`DrawLoose()` は、Scene が置く描くだけの Component（`Engine::Component::LooseEffectLayer`。半透明の段）から呼ばれ、反射のプローブを撮る時と影を描く時は描かない（一瞬の光を写し込まない）。`ClearLoose()` は `GameScene::OnBuild` / `OnDestroyed` と `Clear()` が呼ぶ。
+  - 描く時は、発生口の粒子と同じ `DrawParticles`（カメラから遠い順に並べ替え、選んだ合成で描く）を使う。粒子ごとに伸ばす向き（帯は出した時に決め、`stretch` のある粒子は毎回「速さ × stretch」）と明るさ（`intensity`）を頂点へ載せる（→ [08](08_描画とシェーダー.md)）。
+- `Clear()`は登録、持ち主の居ない粒子、動的VB、RasterizerState、Shader/Textureへの共有参照を解放し、Rendererより先に呼ぶ。
 
 ---
 
@@ -345,7 +351,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む。`TextureRenderer` は使わない）。
     以前の `Assets/BuildingKit/FBX/Textures/colormap.png` は読まなくなった
   - 未使用: `Ground.png` / `BuildingKit/Textures/variation-a.png` /
-    `Effects/Textures/SoftDot.png`（未使用の `SampleBurst.json` だけが参照）
+    `Effects/Textures/SoftDot.png`（警備兵の銃の粒子 `BulletTrail.json` / `MuzzleFlash.json` / `BulletSparks.json` と、未使用の `SampleBurst.json` が参照）
 
 ---
 
@@ -455,6 +461,14 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **時刻**: このManagerがゲームの時間を数える（`BeginFrame` で進む。`Clear()` では戻さない）。警備兵の記憶（`EnemyMemory`）の「いつ知ったか」と、そこから広げる推定の半径もこの時刻で測る（`142b6ad`・`8c7085d`）。声は、送った側が見た時刻（`ObservedTime`）を運ぶ。
 - `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` し、届く途中の声と届いた声を持ち越さない。
 
+## FlashLightManager（`Source/Game/Manager/FlashLightManager/` — 45 / 63 行。`6b0e0c1`）
+
+- **役割**: 一瞬だけ光る明かり（銃口の閃光など）の置き場所。点光源で、影は落とさない。警備兵の銃が撃つたびに置く（`EnemyGun::SpawnShotEffects`）。
+- **公開 API**: `Add(position, color, intensity, range, seconds)`（色は sRGB の 0〜1 を受けてリニアへ直し、明るさを掛けて持つ。明るさ・距離・秒数が 0 以下・非有限なら置かない）/ `Update(deltaTime)` / `Clear()` / `AppendLightData(outLights)` / `GetCount()`
+- **数**: 同時に 4 つまで（`MaxFlashes`。撃ち合いで重なっても、場所ごとの明かりの枠を食い尽くさない）。超える時はいちばん古い（もう暗くなった）物を捨てる。
+- **時間**: `GameScene::Update` の冒頭の `Update(deltaTime)` で年を取らせ、決めた秒数を過ぎた物を消す。`GameScene::OnBuild` / `OnDestroyed` で `Clear()`。
+- **渡し方**: `AppendLightData` が、明るさを残り時間の 2 乗（光った瞬間がいちばん明るく、素早く落ちる）で落とした `Engine::LocalLightData`（点光源。向き・縁は使わない。影なし）を足す。`Game.cpp` の `SendLocalLights` が、場所ごとの明かり（`LocalLight`）より先に入れ（上限で切られない）、その分だけ遠い明かりから外す。反射のプローブを撮る時は入れない（`SendLocalLights(position, false)`。一瞬の光を写し込まない）。
+
 ## Resource 一覧
 
 | Resource | ラップする DX11 オブジェクト | ローダ | 管理する Manager | コピー |
@@ -468,13 +482,14 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 | `MaterialResource` | **なし（CPU のみ）** | 変換後のファイルの材質から `ModelResource` が構築 | どの Manager も持たない | **可能** |
 | `SoundResource` | **なし（CPU のみ。XAudio2 は再生中に波形を直接読む）** | **自前の RIFF / WAV（PCM）パーサ** | `AudioManager` | 可能（既定） |
 
-## EffectResource（`Source/Engine/Resource/Effect/` — 109 / 239 行）
+## EffectResource（`Source/Engine/Resource/Effect/` — 113 / 251 行）
 
 - **役割**: 1つのEmitter定義を読み込み、発生方式・粒子数・間隔・粒子属性範囲と共有Textureを保持する。
 - **JSON**: `version: 1`を受け付け、`texture`、`blend`、`emission`、`particle`を検証する。
   寿命は正、サイズは非負、色はRGBA各成分0〜1、粒子上限は1〜4096。
   `particle.spawnBox`（`{min:[x,y,z], max:[x,y,z]}`、Ownerローカル）と
   `particle.acceleration`（`[x,y,z]`、ワールド）は**省略可能**。省略時はどちらも0で、versionは1のまま。
+  `particle.stretch`（速さの向きに板を伸ばす秒数。板の長さは「速さ × この秒数」。0 以上。省略時 0 で伸ばさない）と `particle.intensity`（色に掛ける明るさ。0 以上。1 を超えると HDR の画像で光って見える。省略時 1）も**省略可能**（`e0b6b62`）。
 - **上書き**: `EffectEmitterOverrides`は`BurstCount` / `EmissionInterval` / `Lifetime` / `SpawnBox` /
   `Velocity` / `StartSize` / `EndSize` / `StartColor` / `EndColor`を任意指定できる。
 - **Texture**: 定義JSONからの相対パスを優先し、`TextureManager::Load()`で共有する。

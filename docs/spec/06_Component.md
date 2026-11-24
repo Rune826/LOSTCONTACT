@@ -1,6 +1,6 @@
 # 06. Component（Engine 側）
 
-対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `ea929dd`、2026-11-17）
+対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `ea929dd`、2026-11-17。一覧の `LooseEffectLayer` の行と、`EffectEmitter` の節の持ち主の居ない粒子は `e0b6b62`、2026-11-24）
 
 `Source/Engine/Component` のうち、Collider 系は → [07 衝突判定](07_衝突判定.md)。
 Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
@@ -18,6 +18,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `Animator` | 225 / 716 | アニメーションクリップの再生・切り替え（慣性補間）・レイヤーの重ね合わせ、腕を曲げて手を届かせる（2 ボーン IK） | −（`LateUpdate` で姿勢を作る） |
 | `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
+| `LooseEffectLayer` | 16 / 12 | 持ち主の居ない粒子（`EffectManager::SpawnBurst` / `SpawnStreak` で出した火花・弾の筋）を描くだけ（`EffectManager::DrawLoose`）。Scene が 1 つ置く（名前と種類を付けないので、保存もヒエラルキーへの表示もしない）。`e0b6b62` | `Transparent` |
 | `CameraController` | 85 / 212 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
 | `LocalLight` | 77 / 187 | 場所ごとの明かり（点光源・スポットライト）。位置は `Transform`、値は `Reflect` | − |
 | `ReflectionProbe` | 57 / 112 | 反射のプローブ（IBL）。位置から周りを撮り、箱の中の物の環境光と映り込みに使う | − |
@@ -450,6 +451,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **終了**: `Uninit()`でEmitter handleを解除し、Resource参照を手放す。
   Componentを非アクティブにすると粒子更新・描画を一時停止する。
 - **制限**: JSON 1つはEmitter 1つ。複合演出は複数のEffectEmitter Componentで組み合わせる。
+- **持ち主の居ない粒子**: 発生口の Component を置かずに、ある所へ一度だけ出す時は `EffectManager::SpawnBurst` / `SpawnStreak` を直接呼び、描くのは Scene が置く `LooseEffectLayer`（`Source/Engine/Component/EffectEmitter/LooseEffectLayer.h` / `.cpp`）に任せる（警備兵の銃が使う。→ [05](05_Manager_Resource.md)）。
 
 ---
 
