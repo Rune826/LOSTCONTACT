@@ -279,6 +279,9 @@
     <ClCompile Include="Source\Engine\Navigation\NavMeshRegions.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Navigation\NavMeshCoverPoints.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Manager\ModelManager\ModelManager.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -702,6 +705,9 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Navigation\NavMeshRegions.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Navigation\NavMeshCoverPoints.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Manager\ModelManager\ModelManager.h">

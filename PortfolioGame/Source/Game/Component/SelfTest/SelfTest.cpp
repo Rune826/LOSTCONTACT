@@ -24,6 +24,7 @@
 #include "../PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../../Engine/Navigation/NavMeshBuilder.h"
+#include "../../../Engine/Navigation/NavMeshCoverPoints.h"
 #include "../../../Engine/Navigation/NavMeshRegions.h"
 #include "../EnemyController/EnemyTactics.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
@@ -1269,6 +1270,7 @@ namespace Game {
 			m_cases.push_back({ "経路探索のメッシュが作られ、区画の間の壁の両側がつながり、壁の上は通れない", CaseKind::NavMeshBuilt, nullptr });
 			m_cases.push_back({ "経路：1点からの長さが、引いた経路の長さと合い、打ち切った先と床の外は届かない", CaseKind::NavDistanceField, nullptr });
 			m_cases.push_back({ "経路：壁の扉を出入口と見分けて部屋を2つに分け、柱のそばの隙間は出入口にしない", CaseKind::NavRegions, nullptr });
+			m_cases.push_back({ "経路：箱の周りに低い物陰、壁の端に身を出せる高い物陰の候補を作り、柱の脇には作らない", CaseKind::NavCoverPoints, nullptr });
 			m_cases.push_back({ "連携：先に着ける出口を押さえ、先に決めた仲間には譲り、違う向きから回り込み、宣言の順に左右されない", CaseKind::TacticsChoice, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
 			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
@@ -4554,6 +4556,82 @@ namespace Game {
 					"、回り込み：" + GetRoleName(flanks.DecidedRole) +
 					Format("（入る向き (%.2f, %.2f)）", flanks.EntryDirection.x, flanks.EntryDirection.z) +
 					(sameOk ? "、宣言の順を変えても同じ" : "、宣言の順で答えが変わる"));
+				break;
+			}
+			case CaseKind::NavCoverPoints: {
+				// 300×200の床（マス5）。外周は高い壁。真ん中の西寄りに箱（高さ60）、東に柱（高さ180・細い）、
+				// 北の外周から南へ突き出た高い壁（南の端が空いている）。塞いだマスは、体の半径の分だけ太らせた形で置く。
+				constexpr int Width = 60;
+				constexpr int Depth = 40;
+				constexpr float Cell = 5.0f;
+				std::vector<unsigned char> walkable(static_cast<std::size_t>(Width * Depth), 1);
+				std::vector<float> heights(walkable.size(), 0.0f);
+				const auto block = [&](int minX, int maxX, int minZ, int maxZ, float height) {
+					for (int z = minZ; z < maxZ; ++z) {
+						for (int x = minX; x < maxX; ++x) {
+							walkable[static_cast<std::size_t>(z * Width + x)] = 0;
+							heights[static_cast<std::size_t>(z * Width + x)] = height;
+						}
+					}
+				};
+				block(0, Width, 0, 1, 180.0f);
+				block(0, Width, Depth - 1, Depth, 180.0f);
+				block(0, 1, 0, Depth, 180.0f);
+				block(Width - 1, Width, 0, Depth, 180.0f);
+				block(18, 34, 6, 22, 60.0f);		// 箱 x 90〜170・z 30〜110
+				block(45, 54, 10, 19, 180.0f);		// 柱 x 225〜270・z 50〜95（体の分を太らせても細い）
+				block(8, 14, 20, Depth, 180.0f);	// 壁 x 40〜70・z 100〜200（南の端 z 100 が空いている）
+				Engine::Navigation::NavMesh mesh;
+				const bool built = Engine::Navigation::NavMeshBuilder::BuildFromGrid(
+					walkable, Width, Depth, Engine::Vector2::Zero, Cell, 0.0f, 30, mesh, &heights);
+				Engine::Navigation::NavMeshCoverPoints cover;
+				cover.Build(mesh, nullptr, Engine::Navigation::NavMeshCoverSettings{});
+				using CoverKind = Engine::Navigation::NavMeshCoverPoints::Kind;
+				// 長方形までの水平距離。
+				const auto distanceToRect = [](const Engine::Vector3& point, float minX, float maxX, float minZ, float maxZ) {
+					const float dx = (std::max)((std::max)(minX - point.x, 0.0f), point.x - maxX);
+					const float dz = (std::max)((std::max)(minZ - point.z, 0.0f), point.z - maxZ);
+					return std::sqrt(dx * dx + dz * dz);
+				};
+				int lowCount = 0;
+				int lowSides = 0;
+				int lowWrong = 0;
+				int highCount = 0;
+				int highWrong = 0;
+				int nearPillar = 0;
+				bool sides[4] = {};
+				for (const auto& point : cover.GetPoints()) {
+					if (distanceToRect(point.Position, 225.0f, 270.0f, 50.0f, 95.0f) <= 2.0f * Cell) {
+						++nearPillar;
+					}
+					if (point.CoverKind == CoverKind::Low) {
+						++lowCount;
+						// 箱のすぐ脇で、守る向きが箱から離れる向きか。
+						const Engine::Vector3 fromCrate = point.Position - Engine::Vector3(130.0f, 0.0f, 70.0f);
+						if (distanceToRect(point.Position, 90.0f, 170.0f, 30.0f, 110.0f) > Cell || point.Normal.Dot(fromCrate) <= 0.0f) {
+							++lowWrong;
+						}
+						sides[point.Normal.x < -0.5f ? 0 : point.Normal.x > 0.5f ? 1 : point.Normal.z < -0.5f ? 2 : 3] = true;
+					}
+					else {
+						++highCount;
+						// 壁の南の端の近くで、身を出す点が端より南にあるか。
+						bool peekOk = !point.PeekPoints.empty();
+						for (const Engine::Vector3& peek : point.PeekPoints) {
+							peekOk = peekOk && peek.z < 100.0f;
+						}
+						if (point.Position.z > 100.0f + 45.0f + Cell || !peekOk) {
+							++highWrong;
+						}
+					}
+				}
+				for (const bool side : sides) {
+					lowSides += side ? 1 : 0;
+				}
+				FinishCase(built && lowSides == 4 && lowWrong == 0 && highCount >= 1 && highWrong == 0 && nearPillar == 0,
+					Format("低い物陰 %.0f 点（箱の4面のうち %.0f 面、違う所・向き %.0f）", lowCount, lowSides, lowWrong) +
+					Format("、高い物陰 %.0f 点（身を出す点が合わない %.0f）", highCount, highWrong) +
+					Format("、柱の脇 %.0f 点（期待 0）", nearPillar));
 				break;
 			}
 			case CaseKind::NavRegions: {

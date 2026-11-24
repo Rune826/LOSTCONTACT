@@ -17,6 +17,11 @@ namespace Game {
 			constexpr ImU32 DoorwayColor = IM_COL32(255, 120, 220, 230);
 			constexpr ImU32 RoomPointColor = IM_COL32(170, 140, 255, 200);
 			constexpr float DoorwayThickOffset = 2.0f;
+			// 物陰の候補点（低い物陰は黄緑・高い物陰は青）と、守る向きの線の長さ・身を出す点の色。
+			constexpr ImU32 LowCoverColor = IM_COL32(170, 230, 80, 220);
+			constexpr ImU32 HighCoverColor = IM_COL32(80, 150, 255, 220);
+			constexpr ImU32 PeekColor = IM_COL32(80, 150, 255, 140);
+			constexpr float CoverNormalLength = 18.0f;
 		}
 
 		NavigationManager::NavigationManager()
@@ -32,12 +37,13 @@ namespace Game {
 			m_hasMesh = Engine::Navigation::NavMeshBuilder::Build(m_settings, m_mesh, &m_stats);
 			++m_buildCount;
 			m_regions.Build(m_mesh, m_regionSettings);
+			m_coverPoints.Build(m_mesh, &m_regions, m_coverSettings);
 			char text[320];
 			std::snprintf(text, sizeof(text),
-				"経路探索のメッシュを組み立てました：長方形 %zu・出入口 %zu・マス %d×%d（通れる %zu / 床 %zu）・障害物 %zu・%.2f ms。部屋 %zu・部屋の出入口 %zu",
+				"経路探索のメッシュを組み立てました：長方形 %zu・出入口 %zu・マス %d×%d（通れる %zu / 床 %zu）・障害物 %zu・%.2f ms。部屋 %zu・部屋の出入口 %zu・物陰の候補 %zu",
 				m_stats.PolygonCount, m_stats.PortalCount, m_stats.Width, m_stats.Depth,
 				m_stats.WalkableCellCount, m_stats.FloorCellCount, m_stats.ObstacleCount, m_stats.Milliseconds,
-				m_regions.GetRooms().size(), m_regions.GetDoorways().size());
+				m_regions.GetRooms().size(), m_regions.GetDoorways().size(), m_coverPoints.GetPoints().size());
 			Engine::LogInfo(std::string(text));
 		}
 
@@ -57,6 +63,7 @@ namespace Game {
 		{
 			m_mesh.Clear();
 			m_regions.Clear();
+			m_coverPoints.Clear();
 			m_stats = {};
 			m_signature = 0;
 			m_hasMesh = false;
@@ -102,6 +109,17 @@ namespace Game {
 			for (const Engine::Navigation::NavMeshRegions::Room& room : m_regions.GetRooms()) {
 				for (const Engine::Vector3& point : room.SearchPoints) {
 					Engine::Editor::Gizmos::Marker(point + Engine::Vector3(0.0f, GizmoLift, 0.0f), RoomPointColor, 4.0f);
+				}
+			}
+			// 物陰の候補点と、守る向き（障害物から離れる向き）。高い物陰は身を出す点へも線を引く。
+			for (const Engine::Navigation::NavMeshCoverPoints::Point& point : m_coverPoints.GetPoints()) {
+				const bool isLow = point.CoverKind == Engine::Navigation::NavMeshCoverPoints::Kind::Low;
+				const ImU32 color = isLow ? LowCoverColor : HighCoverColor;
+				const Engine::Vector3 base = point.Position + Engine::Vector3(0.0f, GizmoLift, 0.0f);
+				Engine::Editor::Gizmos::Marker(base, color, 3.0f);
+				Engine::Editor::Gizmos::Line(base, base + point.Normal * CoverNormalLength, color);
+				for (const Engine::Vector3& peek : point.PeekPoints) {
+					Engine::Editor::Gizmos::Line(base, peek + Engine::Vector3(0.0f, GizmoLift, 0.0f), PeekColor);
 				}
 			}
 		}
