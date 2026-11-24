@@ -122,11 +122,18 @@ namespace Game {
 			const Engine::Vector3 position = m_transform->GetPosition();
 			m_seed = Fraction(std::abs(position.x) * 0.0137f + std::abs(position.z) * 0.0291f);
 			ResetState();
-			// 弾の見た目は、定義が無ければ出さない（撃つ事は変わらない）。
+			// 弾の見た目は、定義が無い・読めない時は出さない（撃つ事は変わらない）。黙って出なくなると気づけないので、警告は出す。
 			auto& effects = Engine::Manager::EffectManager::Instance();
-			m_trailEffect = effects.Load(TrailEffectPath);
-			m_muzzleEffect = effects.Load(MuzzleEffectPath);
-			m_sparkEffect = effects.Load(SparkEffectPath);
+			const auto loadEffect = [&effects](const char* path) {
+				auto effect = effects.Load(path);
+				if (!effect) {
+					Engine::LogWarning("弾の見た目の定義を読めないので、出さずに続けます: " + effects.GetLastError());
+				}
+				return effect;
+			};
+			m_trailEffect = loadEffect(TrailEffectPath);
+			m_muzzleEffect = loadEffect(MuzzleEffectPath);
+			m_sparkEffect = loadEffect(SparkEffectPath);
 		}
 
 		void EnemyGun::Uninit()
