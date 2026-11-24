@@ -29,6 +29,7 @@
 #include "../../Engine/Utility/DebugUI.h"
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
+#include "../../Engine/Utility/FrameRateLimit.h"
 #include "../Manager/NavigationManager/NavigationManager.h"
 #include "../Manager/SceneManager/SceneManager.h"
 #include "../Component/StageResultOverlay/StageResultOverlay.h"
@@ -496,6 +497,7 @@ namespace Game {
 
 		// 起動引数 --fps=N（1〜1000）の N。無い・範囲の外なら0。
 		// 付けると、画面のリフレッシュレートに合わせるのをやめ、毎秒 N コマになるよう待つ（コマの数で動きが変わらない事を確かめる時に使う）。
+		// 起動した後は、シーンエディタのツールバーでも変えられる（→ Engine::FrameRateLimit）。
 		int ReadRequestedFps() noexcept
 		{
 			constexpr const wchar_t* Option = L"--fps=";
@@ -505,7 +507,7 @@ namespace Game {
 				return 0;
 			}
 			const long value = std::wcstol(found + std::wcslen(Option), nullptr, 10);
-			return value >= 1 && value <= 1000 ? static_cast<int>(value) : 0;
+			return value >= FrameRateLimit::MinimumFps && value <= FrameRateLimit::MaximumFps ? static_cast<int>(value) : 0;
 		}
 
 		// このコマを始めた時刻と、このコマで画面へ出す前までに働いた時間（秒）。出す間隔を決めるのに使う（Engine::DisplayPacer）。
@@ -532,9 +534,15 @@ namespace Game {
 		if (HasCommandLineOption(L"--igpu")) {
 			Renderer::SetHighPerformanceGpuPreferred(false);
 		}
+		// コマを進める速さの決め方（→ FrameRateLimit.h）。垂直同期を待つかは、RunFrame が毎コマこの決め方に合わせ直す。
+		// ここでも合わせておくのは、最初の RunFrame より前（Sceneを作る時）に、性能の計測が垂直同期の有無を読むため。
 		if (HasCommandLineOption(L"--perf") && HasCommandLineOption(L"--uncapped")) {
-			Renderer::SetVSyncEnabled(false);
+			FrameRateLimit::SetUnlimited();
 		}
+		if (const int requestedFps = ReadRequestedFps(); requestedFps > 0) {
+			FrameRateLimit::SetFixed(requestedFps);
+		}
+		Renderer::SetVSyncEnabled(FrameRateLimit::GetMode() != FrameRateLimit::Mode::Unlimited);
 		if (HasCommandLineOption(L"--quality=high")) {
 			GraphicsSettings::Instance().SetQuality(GraphicsQuality::High);
 		}
@@ -766,24 +774,31 @@ namespace Game {
 	{
 		// コマを進める速さは、画面のリフレッシュレートに合わせる（垂直同期の Present が、絵の替わる時まで待つ）。
 		// 以前は、これに加えて60FPSになるよう待っていた。144Hzの画面では、60コマが「2回ぶん・3回ぶん」と不ぞろいに映って、動きがカクついていた。
-		// 起動引数 --fps=N を付けた時だけ、毎秒 N コマになるよう待つ（試験用）。
+		// 決め方を変えた時（起動引数 --fps=N・--perf --uncapped、シーンエディタのツールバー。→ FrameRateLimit.h）だけ、
+		// 毎秒 N コマになるよう待つ・どれも待たない（試験用）。決め方は途中で変わるので、毎コマ読む。
 		static FpsController fpsrate(60);
-		static const int s_requestedFps = ReadRequestedFps();
+		const FrameRateLimit::Mode limitMode = FrameRateLimit::GetMode();
+		const int requestedFps = limitMode == FrameRateLimit::Mode::Fixed ? FrameRateLimit::GetFixedFps() : 0;
+		Renderer::SetVSyncEnabled(limitMode != FrameRateLimit::Mode::Unlimited);
 		// 画面のリフレッシュレート。ウィンドウを別の画面へ動かす事があるので、時々聞き直す（OSへ問い合わせるので、毎フレームは聞かない）。
+		// 待つ長さは、コマの数を変えた時にも合わせ直す。
 		static double s_refreshRate = 60.0;
 		static int s_refreshCheckCountdown = 0;
+		static int s_appliedFps = -1;
 		constexpr int RefreshCheckFrames = 240;
-		if (--s_refreshCheckCountdown <= 0) {
+		if (--s_refreshCheckCountdown <= 0 || requestedFps != s_appliedFps) {
 			s_refreshCheckCountdown = RefreshCheckFrames;
+			s_appliedFps = requestedFps;
 			s_refreshRate = Renderer::GetDisplayRefreshRate();
 			fpsrate.SetFrameMicroseconds(static_cast<uint64_t>(
-				1'000'000.0 / (s_requestedFps > 0 ? static_cast<double>(s_requestedFps) : s_refreshRate)));
+				1'000'000.0 / (requestedFps > 0 ? static_cast<double>(requestedFps) : s_refreshRate)));
 		}
 		// 絵の替わる時まで待つのは、Present の中ではなく、コマの終わりで自分で行う（Renderer::WaitForDisplayRefresh）。
 		// Present に待たせると、戻って来る時刻が絵の替わる時からずれて、コマの始まりがそろわなかった。待てなかったら、Present に待たせる方式へ戻す。
+		// 毎秒 N コマで待つ時も、Present には待たせない（待たせると、画面のリフレッシュレートより多いコマの数にできない）。
 		static bool s_canWaitForRefresh = true;
-		const bool isPacedByDisplay = Renderer::IsVSyncEnabled() && s_requestedFps <= 0;
-		Renderer::SetWaitInPresent(!(isPacedByDisplay && s_canWaitForRefresh));
+		const bool isPacedByDisplay = Renderer::IsVSyncEnabled() && requestedFps <= 0;
+		Renderer::SetWaitInPresent(isPacedByDisplay && !s_canWaitForRefresh);
 
 		// FpsControllerのマイクロ秒を、ゲーム内で扱いやすい秒へ一度だけ変換する。
 		// 画面に合わせて進めている時は、絵が替わる間隔の整数倍へそろえる。
@@ -859,11 +874,11 @@ namespace Game {
 			LogInfo(text);
 		}
 
-		// 待つのは、次の時だけ。垂直同期を切って測っている時（--perf --uncapped）は待たない。
-		//  - --fps=N を付けた時：毎秒 N コマになるまで待つ。
+		// 待つのは、次の時だけ。垂直同期を切っている時（--perf --uncapped・エディタの「上限なし」）は待たない。
+		//  - 毎秒 N コマと決めた時（--fps=N・エディタ）：毎秒 N コマになるまで待つ。
 		//  - 垂直同期が待ってくれなかった時（最小化して描いていない・ドライバーの設定で切られている）：
 		//    絵が替わる間隔の半分も掛からずに1コマが終わったら、その間隔まで待つ（全力で回り続けないように）。
-		if (s_requestedFps > 0) {
+		if (requestedFps > 0) {
 			fpsrate.EndFrame();
 		}
 		else if (isPacedByDisplay && s_canWaitForRefresh) {

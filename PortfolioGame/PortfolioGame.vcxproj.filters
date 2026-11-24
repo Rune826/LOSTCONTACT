@@ -539,6 +539,9 @@
     <ClInclude Include="Source\Engine\Utility\FrameProfiler.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\FrameRateLimit.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Utility\DirectInput.h">
       <Filter>Engine</Filter>
     </ClInclude>

@@ -332,6 +332,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Utility\Easing.h" />
     <ClInclude Include="Source\Engine\Utility\FpsController.h" />
     <ClInclude Include="Source\Engine\Utility\FrameProfiler.h" />
+    <ClInclude Include="Source\Engine\Utility\FrameRateLimit.h" />
     <ClInclude Include="Source\Engine\Utility\DirectInput.h" />
     <ClInclude Include="Source\Engine\Manager\InputManager\InputManager.h" />
     <ClInclude Include="Source\Engine\Manager\ColliderManager\ColliderManager.h" />
