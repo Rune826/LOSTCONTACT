@@ -4,6 +4,8 @@
 #include <cwctype>
 #include <system_error>
 
+#include "../Resource/Model/AssetBinaryFormat.h"
+
 namespace Engine {
 	namespace {
 		std::filesystem::path ResolvePathForKey(const std::filesystem::path& filePath)
@@ -40,6 +42,20 @@ namespace Engine {
 		return key;
 	}
 
+	bool ExistsAsTexture(const std::filesystem::path& filePath)
+	{
+		if (filePath.empty()) {
+			return false;
+		}
+		std::error_code error;
+		if (std::filesystem::exists(filePath, error)) {
+			return true;
+		}
+		std::filesystem::path compressedPath = filePath;
+		compressedPath += Resource::AssetBinary::CompressedTextureExtension;
+		return std::filesystem::exists(compressedPath, error);
+	}
+
 	std::filesystem::path FindTextureFile(
 		const std::filesystem::path& modelDirectory,
 		std::string texturePath)
@@ -50,13 +66,12 @@ namespace Engine {
 			return {};
 		}
 
-		std::error_code error;
 		const std::filesystem::path inTextures = modelDirectory / "Textures" / fileName;
-		if (std::filesystem::exists(inTextures, error)) {
+		if (ExistsAsTexture(inTextures)) {
 			return inTextures;
 		}
 		const std::filesystem::path beside = modelDirectory / fileName;
-		if (std::filesystem::exists(beside, error)) {
+		if (ExistsAsTexture(beside)) {
 			return beside;
 		}
 		return {};
@@ -77,7 +92,6 @@ namespace Engine {
 		}
 		const std::filesystem::path candidate =
 			colorTextureFile.parent_path() / (stem.substr(0, position) + L"_" + kind + colorTextureFile.extension().wstring());
-		std::error_code error;
-		return std::filesystem::exists(candidate, error) ? candidate : std::filesystem::path{};
+		return ExistsAsTexture(candidate) ? candidate : std::filesystem::path{};
 	}
 } // namespace Engine

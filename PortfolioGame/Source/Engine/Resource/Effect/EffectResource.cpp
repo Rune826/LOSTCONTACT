@@ -10,6 +10,7 @@
 
 #include "../Texture/TextureResource.h"
 #include "../../Manager/TextureManager/TextureManager.h"
+#include "../../Utility/ResourcePath.h"
 
 namespace Engine {
 	namespace Resource {
@@ -33,6 +34,29 @@ namespace Engine {
 					const std::filesystem::path projectPath =
 						std::filesystem::current_path() / "PortfolioGame" / path;
 					if (std::filesystem::exists(projectPath, error)) {
+						return std::filesystem::weakly_canonical(projectPath, error);
+					}
+				}
+
+				return {};
+			}
+
+			// 粒子の画像を探す。元の画像が無くても、圧縮画像があればよい（配る時に、元の画像を入れなくても読めるように）。
+			std::filesystem::path ResolveTexturePath(const std::filesystem::path& path)
+			{
+				if (path.empty()) {
+					return {};
+				}
+
+				std::error_code error;
+				if (ExistsAsTexture(path)) {
+					return std::filesystem::weakly_canonical(path, error);
+				}
+
+				if (path.is_relative()) {
+					const std::filesystem::path projectPath =
+						std::filesystem::current_path(error) / "PortfolioGame" / path;
+					if (ExistsAsTexture(projectPath)) {
 						return std::filesystem::weakly_canonical(projectPath, error);
 					}
 				}
@@ -207,9 +231,8 @@ namespace Engine {
 				const std::filesystem::path textureRelativePath =
 					std::filesystem::path(definition.at("texture").get<std::string>());
 				std::filesystem::path texturePath = m_filePath.parent_path() / textureRelativePath;
-				std::error_code fileError;
-				if (!std::filesystem::exists(texturePath, fileError)) {
-					texturePath = ResolvePath(textureRelativePath);
+				if (!ExistsAsTexture(texturePath)) {
+					texturePath = ResolveTexturePath(textureRelativePath);
 				}
 				if (texturePath.empty()) {
 					m_lastError = "エフェクト用Textureが見つかりません: " + textureRelativePath.string();
