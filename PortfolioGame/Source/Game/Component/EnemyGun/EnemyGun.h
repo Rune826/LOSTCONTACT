@@ -89,6 +89,8 @@ namespace Game {
 			// 狙いの良さqualityで当たった時の、距離distanceでのダメージ（ばらつきを掛ける前）。
 			float ComputeDamage(float distance, float quality) const noexcept;
 
+			// まだ弾が残っていても、弾倉を替え始める（物陰に隠れている間に替える）。替えている途中・満タンなら何もしない。
+			void RequestReload();
 			// 撃った回数・狙い・弾倉を、作った直後の状態へ戻す（自己検証で条件をそろえる時に使う）。
 			void ResetState() noexcept;
 

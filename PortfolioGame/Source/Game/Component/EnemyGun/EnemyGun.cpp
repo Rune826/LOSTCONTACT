@@ -253,6 +253,14 @@ namespace Game {
 			}
 		}
 
+		void EnemyGun::RequestReload()
+		{
+			if (m_reloadTimer > 0.0f || m_magazine >= m_magazineSize) {
+				return;
+			}
+			StartReload();
+		}
+
 		void EnemyGun::StartReload()
 		{
 			m_burstShots = 0;

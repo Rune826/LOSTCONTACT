@@ -36,6 +36,20 @@ namespace Game {
 			float FlankMinAngleDegrees = 90.0f;
 			float FlankMaxAge = 6.0f;
 			float FlankRadius = 150.0f;
+			// 物陰で撃ち合う（見えている間）。使うか・物陰までの道のりの上限・主人公との距離の下限・好む距離・
+			// 見失ってから物陰に留まる秒数・隠れる秒数とその揺れ幅・身を出している秒数の上限・1回身を出して撃つ連射の数・
+			// 物陰を見直す間隔・隠れている間に弾倉を替える残りの弾数（これより少なければ替える）。
+			bool UseCover = true;
+			float CoverMaxTravel = 350.0f;
+			float CoverMinRange = 120.0f;
+			float CoverPreferredRange = 280.0f;
+			float CoverKeepSeconds = 4.0f;
+			float CoverHideSeconds = 1.6f;
+			float CoverHideSpread = 0.6f;
+			float CoverExposeMaxSeconds = 3.0f;
+			int CoverBurstsPerExpose = 1;
+			float CoverRecheckInterval = 0.5f;
+			int CoverReloadBelow = 8;
 		};
 	} // namespace Component
 } // namespace Game

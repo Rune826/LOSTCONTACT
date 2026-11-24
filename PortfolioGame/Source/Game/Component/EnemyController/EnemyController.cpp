@@ -1252,6 +1252,7 @@ namespace Game {
 			}
 			m_mover.DrawGizmos();
 			DrawTacticsGizmos();
+			DrawCoverGizmos();
 			const Engine::Vector3 lift(0.0f, 2.0f, 0.0f);
 			// 戦闘態勢・追跡の間は、今の行動（ビヘイビアツリーの走っている枝）を頭の上に出す。
 			const std::string activity = GetActivityText();
@@ -1359,6 +1360,28 @@ namespace Game {
 				ReflectFloat(visitor, "searchMinRadius", "見失った後に探す地点を選ぶ範囲（推定の中心からの道のり）", m_tactics.SearchMinRadius, { 0.0f, 2000.0f, "%.0f" }, positive(m_tactics.SearchMinRadius));
 				visitor.EndGroup();
 			}
+			// 物陰で撃ち合う（見えている間）。後で難易度の段階として束ごと差し替える。
+			if (visitor.BeginGroup("物陰")) {
+				const auto positive = [](float& target) {
+					return [&target](float value) {
+						if (std::isfinite(value) && value >= 0.0f) {
+							target = value;
+						}
+					};
+				};
+				visitor.Bool("useCover", "物陰に隠れて撃ち合う", m_tactics.UseCover);
+				ReflectFloat(visitor, "coverMaxTravel", "物陰までの道のりの上限", m_tactics.CoverMaxTravel, { 0.0f, 2000.0f, "%.0f" }, positive(m_tactics.CoverMaxTravel));
+				ReflectFloat(visitor, "coverMinRange", "主人公にこれより近い物陰は使わない", m_tactics.CoverMinRange, { 0.0f, 1000.0f, "%.0f" }, positive(m_tactics.CoverMinRange));
+				ReflectFloat(visitor, "coverPreferredRange", "物陰を選ぶ時に好む主人公との距離", m_tactics.CoverPreferredRange, { 0.0f, 1000.0f, "%.0f" }, positive(m_tactics.CoverPreferredRange));
+				ReflectFloat(visitor, "coverKeepSeconds", "見失ってから物陰に留まる秒数", m_tactics.CoverKeepSeconds, { 0.0f, 30.0f, "%.1f" }, positive(m_tactics.CoverKeepSeconds));
+				ReflectFloat(visitor, "coverHideSeconds", "隠れる秒数", m_tactics.CoverHideSeconds, { 0.0f, 10.0f, "%.2f" }, positive(m_tactics.CoverHideSeconds));
+				ReflectFloat(visitor, "coverHideSpread", "隠れる秒数の揺れ幅（±）", m_tactics.CoverHideSpread, { 0.0f, 5.0f, "%.2f" }, positive(m_tactics.CoverHideSpread));
+				ReflectFloat(visitor, "coverExposeMaxSeconds", "身を出している秒数の上限", m_tactics.CoverExposeMaxSeconds, { 0.1f, 10.0f, "%.2f" }, positive(m_tactics.CoverExposeMaxSeconds));
+				visitor.Int("coverBurstsPerExpose", "1回身を出して撃つ連射の数", m_tactics.CoverBurstsPerExpose, 1, 10);
+				ReflectFloat(visitor, "coverRecheckInterval", "物陰を見直す間隔（秒）", m_tactics.CoverRecheckInterval, { 0.05f, 5.0f, "%.2f" }, positive(m_tactics.CoverRecheckInterval));
+				visitor.Int("coverReloadBelow", "隠れている間に弾倉を替える残りの弾数", m_tactics.CoverReloadBelow, 0, 100);
+				visitor.EndGroup();
+			}
 
 			// 状態ごとの緩急。上がる倍率と、見えていない間に1秒で下がる量。
 			visitor.Float("cautionRiseMultiplier", "上がる倍率（巡回・警戒）", m_cautionRiseMultiplier, { 0.0f, 5.0f, "%.2f" });
@@ -1377,6 +1400,9 @@ namespace Game {
 			}
 			if (const std::string tactic = GetTacticText(); !tactic.empty()) {
 				visitor.Text("立ち位置の役", tactic);
+			}
+			if (const std::string cover = GetCoverText(); !cover.empty()) {
+				visitor.Text("物陰", cover);
 			}
 			if (m_memory.HasValue) {
 				char memoryText[96];

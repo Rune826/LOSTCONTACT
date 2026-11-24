@@ -19,6 +19,10 @@ namespace Game {
 			auto* combat = tree.MakeSequence("戦闘態勢", {
 				tree.MakeCondition("戦闘態勢か", &EnemyController::IsCombatState),
 				tree.MakeSelector("動き", {
+					// 物陰を決めていれば、隠れては身を出して撃つ（EnemyControllerCover.cpp）。
+					tree.MakeSequence("物陰で撃ち合う", {
+						tree.MakeCondition("物陰を決めているか", &EnemyController::IsCoverFighting),
+						tree.MakeAction("隠れては身を出して撃つ", &EnemyController::ActCoverFight) }),
 					tree.MakeSequence("見えている", {
 						tree.MakeCondition("見えているか", &EnemyController::IsTargetVisible),
 						tree.MakeAction("構える・詰める", &EnemyController::ActEngage) }),
@@ -58,8 +62,14 @@ namespace Game {
 				m_isHolding = false;
 				m_lostTimer += deltaTime;
 			}
-			// 見えていない間の役と行き先を決め直す（見えている間は「追う」と宣言する）。
-			UpdateTactics(deltaTime);
+			// 見えている間は物陰を選び、撃ち合う間は見直す。撃ち合っていなければ、見えていない間の役と行き先を決め直す。
+			UpdateCover(deltaTime);
+			if (m_cover.IsActive) {
+				UpdateIntentUpkeep(deltaTime);
+			}
+			else {
+				UpdateTactics(deltaTime);
+			}
 			m_combatTree.Tick(*this, deltaTime);
 		}
 

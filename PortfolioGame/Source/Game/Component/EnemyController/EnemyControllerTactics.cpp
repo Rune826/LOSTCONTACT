@@ -41,6 +41,8 @@ namespace Game {
 
 		void EnemyController::ClearTactics() noexcept
 		{
+			m_cover = CoverFight{};
+			SetCrouched(false);
 			m_intent = EnemyTactics::CurrentIntent{};
 			m_decision = EnemyTactics::Decision{};
 			m_tacticArrived = false;

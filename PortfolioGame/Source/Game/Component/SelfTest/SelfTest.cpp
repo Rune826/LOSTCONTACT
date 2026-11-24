@@ -1393,6 +1393,8 @@ namespace Game {
 					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
 					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
 					controller->SetTacticsEnabled(true, true);
+					// 物陰で撃ち合うのは、物陰の項目だけ（ほかの項目は、止まって撃つ前提で作ってある）。
+					controller->SetCoverEnabled(false);
 					// 射程は0にして、撃たずに体が触れる手前まで詰める警備兵にする（状態の移り変わり・追い方・経路を見る項目が、
 					// 射撃の距離や狙いに左右されないように）。銃の項目は、配置の中で射程を戻す（UseGun）。
 					controller->SetHoldDistance(0.0f);

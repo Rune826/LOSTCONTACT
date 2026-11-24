@@ -9,6 +9,7 @@
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
+#include "EnemyCover.h"
 #include "EnemyMemory.h"
 #include "EnemyMover.h"
 #include "EnemyTactics.h"
@@ -199,6 +200,20 @@ namespace Game {
 			const EnemyTacticsTuning& GetTacticsTuning() const noexcept { return m_tactics; }
 			// 今の「たぶんこの辺り」の半径（知らなければ0）。ギズモと自己検証で使う。
 			float GetUncertaintyRadius() const noexcept;
+			// 物陰で撃ち合う段階。
+			enum class CoverPhase : std::uint8_t {
+				Moving,		// 物陰へ向かう
+				Hiding,		// 隠れる（低い物陰ではしゃがむ）
+				Exposing,	// 身を出して撃つ
+			};
+			// 見えている主人公と、物陰から撃ち合うか（自己検証で、止まって撃つ前提の項目では使わない）。
+			void SetCoverEnabled(bool enabled) noexcept;
+			// 物陰で撃ち合っているか、その段階と隠れる所。
+			bool IsInCoverFight() const noexcept { return m_cover.IsActive; }
+			CoverPhase GetCoverPhase() const noexcept { return m_cover.Phase; }
+			const Engine::Vector3& GetCoverPosition() const noexcept { return m_cover.Choice.Position; }
+			// 段階の名前（物陰で撃ち合っている間だけ。インスペクター用）。
+			std::string GetCoverText() const;
 			// 姿勢。しゃがむと目の高さ（EnemyVision）と体の当たり判定の高さを低くし、立つと元へ戻す。
 			// 物陰で撃ち合う間に使う。眠る・状態をやり直す時は立つ。
 			void SetCrouched(bool crouched) noexcept;
@@ -292,6 +307,16 @@ namespace Game {
 			// 回り込む点へ走り、着いたら役を「追う」に替えてFailure（次の枝で推定の中心へ入る）。
 			Engine::AI::NodeStatus ActFlank(float deltaTime);
 			void DrawTacticsGizmos() const;
+			// 物陰で撃ち合う（EnemyControllerCover.cpp）。見えている間に物陰を選び、隠れては身を出して撃つ。
+			void UpdateCover(float deltaTime) noexcept;
+			bool ChooseCover(float now, int excluded) noexcept;
+			void LeaveCover() noexcept;
+			EnemyCover::Settings MakeCoverSettings() const noexcept;
+			void EnterCoverHide() noexcept;
+			void EnterCoverExpose() noexcept;
+			bool IsCoverFighting() const;
+			Engine::AI::NodeStatus ActCoverFight(float deltaTime);
+			void DrawCoverGizmos() const;
 			// 聞いた宣言を忘れ、宣言を念押しする（戦闘態勢・追跡の間、毎フレーム）。
 			void UpdateIntentUpkeep(float deltaTime) noexcept;
 			// 見失った後、仲間と分けて探す地点を選び、歩いて行って見回す。選べる地点が無ければFailure（周りを見て回る）。
@@ -407,6 +432,19 @@ namespace Game {
 			Engine::Vector3 m_decisionCenter = Engine::Vector3::Zero;
 			// 見失った後に、もう見た所（追跡を始めた時に空にする）。
 			std::vector<Engine::Vector3> m_searchedPoints;
+			// 物陰で撃ち合う。選んだ物陰・段階・段階の秒数・見えないまま身を出している秒数・身を出した時の撃った回数、
+			// 物陰を次に選ぶ（見直す）までの秒数と、隠れた回数（隠れる秒数の揺れに使う）。
+			struct CoverFight {
+				bool IsActive = false;
+				EnemyCover::Choice Choice;
+				CoverPhase Phase = CoverPhase::Moving;
+				float PhaseTimer = 0.0f;
+				float BlindTimer = 0.0f;
+				std::uint32_t ShotsAtExpose = 0;
+			};
+			CoverFight m_cover;
+			float m_coverTimer = 0.0f;
+			std::uint32_t m_coverCount = 0;
 			// 状態ごとの緩急（企画書「視認係数の上がり方と下がり方（初版の値）」）。上がる倍率と、見えていない間に1秒で下がる量。
 			float m_cautionRiseMultiplier = 1.0f;
 			float m_searchRiseMultiplier = 1.0f;
