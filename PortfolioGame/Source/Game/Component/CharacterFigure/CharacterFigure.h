@@ -59,6 +59,9 @@ namespace Game {
 				Clip CrouchToProne;
 				Clip ProneToCrouch;
 				Clip ProneToStand;
+				// 止まったまま立つ・しゃがむ時のつなぎ（立ち→しゃがみ、しゃがみ→立ち）。無ければ、行き先の姿勢へ混ぜるだけにする。
+				Clip StandToCrouch;
+				Clip CrouchToStand;
 				// 警備兵が、その場で左・右へ足を踏み替えて向きを変える（旋回）。腰の回りは取り込みで取り除いてある（GetRootTurn）。
 				// 無ければ、待機のまま体を回す。
 				Clip TurnLeft;
@@ -299,6 +302,9 @@ namespace Game {
 			// 直前のフレームで倒れていたか。倒れたフレームに、倒れるモーションを頭から再生する。
 			bool m_wasDown = false;
 			float m_crouchBlendRemaining = 0.0f;
+			// 再生している、立つ・しゃがむつなぎのモーション（m_clipsの中を指す。再生していなければnullptr）と、再生し終えるまでの秒数。
+			const Clip* m_postureChangeClip = nullptr;
+			float m_postureChangeRemaining = 0.0f;
 			float m_bodyRadius = 0.0f;
 			float m_smoothedSpeed = 0.0f;	// 再生の速さを決める、均した速さ
 			Engine::Matrix4x4 m_weaponShape = Engine::Matrix4x4::Identity;

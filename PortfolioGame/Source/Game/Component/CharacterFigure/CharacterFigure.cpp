@@ -167,6 +167,7 @@ namespace Game {
 			m_health = nullptr;
 			m_gun = nullptr;
 			m_clips = {};
+			m_postureChangeClip = nullptr;
 		}
 
 		Engine::Matrix4x4 CharacterFigure::MakeModelOffset() const noexcept
@@ -244,20 +245,41 @@ namespace Game {
 			// 警備兵がその場で大きく向きを変えている間は、足を踏み替えて回るモーションを、体が回った角度に合う位置で見せる。
 			float turnClipTime = 0.0f;
 			const Clip* turnClip = isTransition ? nullptr : SelectTurnClip(targets, turnClipTime);
+			// 立ち⇔しゃがみを切り替えた時は、PlayerControllerのしゃがむ・立つ秒数で移す（カメラの高さは、PlayerCameraが別の秒数で移す）。
+			// 伏せる・起きる移り変わりと、カバー中（腰を落とす・立ち上がるのはカバーの秒数）は除く。
+			// 警備兵（物陰で隠れる・身を出す）は、カバーの切り替えと同じ秒数で混ぜる（しゃがむ・立つのつなぎのモーションは持たない）。
+			const float crouchSeconds = m_player ? m_player->GetCrouchChangeSeconds() : m_tuning.CoverBlendSeconds;
+			const bool isStandCrouchChange = targets.IsCrouching != m_wasCrouching && !targets.IsProne && !m_wasProne &&
+				!isTransition && !targets.IsInCover && !m_wasInCover;
+			// 止まったまま立つ・しゃがむ時は、つなぎのモーション（膝を曲げて腰を落とす・腰を上げて立つ）を、その秒数で1回だけ再生する
+			// （企画書「見た目（初版の値）」の「切り替え」）。つなぎの最初と最後の姿勢は、立った待機・しゃがみ待機と同じ。
+			// 歩いている間・構えている間は使わず、行き先の姿勢へ混ぜる（脚を止めると足が滑り、構えた腕が素手へ戻るため）。
+			// 途中で歩き出す・構える・しゃがむ向きを戻した時は、そこでやめて、残りの秒数で行き先の姿勢へ混ぜる。
+			if (m_postureChangeClip) {
+				m_postureChangeRemaining -= deltaTime;
+				const bool wantsCrouch = m_postureChangeClip == &m_clips.StandToCrouch;
+				if (m_postureChangeRemaining <= 0.0f || targets.IsMoving || targets.Aim > 0.0f || targets.IsProne || isTransition ||
+					targets.IsInCover || targets.IsDown || targets.IsCrouching != wantsCrouch) {
+					m_postureChangeClip = nullptr;
+				}
+			}
+			bool isPostureChangeStart = false;
+			const Clip& postureChangeClip = targets.IsCrouching ? m_clips.StandToCrouch : m_clips.CrouchToStand;
+			if (isStandCrouchChange && postureChangeClip && crouchSeconds > 0.0f &&
+				!targets.IsMoving && targets.Aim <= 0.0f && !targets.IsDown) {
+				m_postureChangeClip = &postureChangeClip;
+				m_postureChangeRemaining = crouchSeconds;
+				isPostureChangeStart = true;
+			}
 			const Clip& baseClip = isTransition ? *targets.TransitionClip
 				: turnClip ? *turnClip
+				: m_postureChangeClip ? *m_postureChangeClip
 				: SelectBaseClip(targets, isLocomotion, isCoverPose);
 			Animator::PlayOptions options;
 			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
 			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
 			options.FadeSeconds = (targets.IsInCover || m_wasInCover) ? m_tuning.CoverBlendSeconds : m_tuning.BlendSeconds;
-			// 立ち⇔しゃがみを切り替えた時は、PlayerControllerのしゃがむ・立つ秒数で混ぜる（カメラの高さは、PlayerCameraが別の秒数で移す）。
-			// その秒数の間に歩き出しても同じ秒数で混ぜ、腕の上書きも同じ速さで移す。
-			// 伏せる・起きる移り変わりと、カバー中（腰を落とす・立ち上がるのはカバーの秒数）は除く。
-			// 警備兵（物陰で隠れる・身を出す）は、カバーの切り替えと同じ秒数で混ぜる（しゃがむ・立つのつなぎのモーションは使わない）。
-			const float crouchSeconds = m_player ? m_player->GetCrouchChangeSeconds() : m_tuning.CoverBlendSeconds;
-			const bool isStandCrouchChange = targets.IsCrouching != m_wasCrouching && !targets.IsProne && !m_wasProne &&
-				!isTransition && !targets.IsInCover && !m_wasInCover;
+			// 立ち⇔しゃがみを切り替えた時は、その秒数の間に歩き出しても、同じ秒数で混ぜる（つなぎのモーションを再生している間を除く）。
 			if (isStandCrouchChange) {
 				m_crouchBlendRemaining = crouchSeconds;
 			}
@@ -268,6 +290,13 @@ namespace Game {
 				// 0秒（すぐ切り替える）は、混ぜずに切り替える。
 				options.FadeSeconds = crouchSeconds;
 				m_crouchBlendRemaining -= deltaTime;
+			}
+			if (m_postureChangeClip) {
+				// つなぎは今の姿勢（立った待機・しゃがみ待機）から始まるので、ふだんの秒数で入り、しゃがむ・立つ秒数で再生し終える。
+				options.FadeSeconds = m_tuning.BlendSeconds;
+				options.Loop = false;
+				options.Speed = baseClip->GetDuration() / crouchSeconds;
+				options.Restart = isPostureChangeStart;
 			}
 			m_wasCrouching = targets.IsCrouching;
 			m_wasProne = targets.IsProne;

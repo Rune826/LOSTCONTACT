@@ -109,6 +109,9 @@ namespace Game {
 				// 撃つ間（反動）と、弾倉を替える間に、上半身へ重ねる（警備兵）。
 				const char* Fire = nullptr;
 				const char* Reload = nullptr;
+				// 止まったまま立つ・しゃがむ時のつなぎ（プレイヤー）。
+				const char* StandToCrouch = nullptr;
+				const char* CrouchToStand = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -134,7 +137,12 @@ namespace Game {
 				nullptr,
 				nullptr,
 				// Mixamo の Dying（後ろへ倒れて仰向けになる。4.4秒）。
-				"Assets/Characters/AlienSoldier/PlayerDying.fbx" };
+				"Assets/Characters/AlienSoldier/PlayerDying.fbx",
+				nullptr,
+				nullptr,
+				// Mixamo の Standing To Crouched / Crouched To Standing（素手。約0.6秒。しゃがむ・立つ秒数に合わせて速めて再生する）。
+				"Assets/Characters/AlienSoldier/Stand To Crouch.fbx",
+				"Assets/Characters/AlienSoldier/Crouch To Stand.fbx" };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
@@ -247,6 +255,8 @@ namespace Game {
 				clips.Death = LoadMotion(assets.Death, false);
 				clips.Fire = LoadMotion(assets.Fire, false);
 				clips.Reload = LoadMotion(assets.Reload, false);
+				clips.StandToCrouch = LoadMotion(assets.StandToCrouch, false);
+				clips.CrouchToStand = LoadMotion(assets.CrouchToStand, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。
