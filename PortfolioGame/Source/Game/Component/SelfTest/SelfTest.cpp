@@ -414,6 +414,8 @@ namespace Game {
 			constexpr float FlankWallEast = 525.0f;
 			constexpr float FlankTimeout = 10.0f;
 			constexpr float FlankRepeatTolerance = 5.0f;
+			// 役を行き来しない項目で見る秒数（回り込みを選ぶのは、推定が6秒より新しい間。戦闘態勢は7秒で追跡へ移る）。
+			constexpr float FlankSteadySeconds = 6.5f;
 			// 手分けして探す項目。2体を並べ、北の同じ所を知らせて見失わせる。探す地点が重なったとみなす距離と、見る時間。
 			const Engine::Vector3 SplitEnemyAPosition(250.0f, 0.0f, 150.0f);
 			const Engine::Vector3 SplitEnemyBPosition(350.0f, 0.0f, 150.0f);
@@ -1260,6 +1262,15 @@ namespace Game {
 			} });
 			m_cases.push_back({ "連携：壁の向こうの主人公を知った2体は、壁の両端に分かれて回り込み、何度でも同じ道を選ぶ（連携を切ると同じ側から回る）", CaseKind::TacticsFlank, [this]() {
 				PlaceFlankers(true);
+			} });
+			m_cases.push_back({ "連携：見えないままの主人公を囲む2体は、追うと回り込むを行き来しない", CaseKind::TacticsFlankSteady, [this]() {
+				PlaceFlankers(true);
+				for (std::size_t index = 0; index < 2; ++index) {
+					// 壁を回った後も主人公が見えないままにして、立ち位置の決め直しだけを見る。
+					m_targets.Enemies[index].Vision->SetTarget(nullptr);
+					m_steadyRoleChanges[index] = 0;
+					m_steadyLastRole[index] = -1;
+				}
 			} });
 			m_cases.push_back({ "見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に戻る（7秒・10秒・10秒・2秒）", CaseKind::EnemyCoolDown, [this]() {
 				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
@@ -4642,6 +4653,35 @@ namespace Game {
 					each.Controller->SetTacticsEnabled(true, true);
 				}
 				FinishCase(m_flankSplit && same, m_note + "。連携なし：" + result + (same ? "、同じ側から回った" : "、同じ側にならない"));
+				break;
+			}
+			case CaseKind::TacticsFlankSteady: {
+				m_phaseTime += deltaTime;
+				// 戦闘態勢で「追う」「回り込む」を宣言している間の、役が替わった回数を数える。
+				for (std::size_t index = 0; index < 2; ++index) {
+					const EnemyController& controller = *m_targets.Enemies[index].Controller;
+					if (controller.GetState() != EnemyController::State::Combat || !controller.HasTacticIntent()) {
+						continue;
+					}
+					const Game::Component::EnemyTactics::Role role = controller.GetTacticRole();
+					if (role != Game::Component::EnemyTactics::Role::Chase && role != Game::Component::EnemyTactics::Role::Flank) {
+						continue;
+					}
+					const int roleNumber = static_cast<int>(role);
+					if (m_steadyLastRole[index] >= 0 && m_steadyLastRole[index] != roleNumber) {
+						++m_steadyRoleChanges[index];
+					}
+					m_steadyLastRole[index] = roleNumber;
+				}
+				if (m_phaseTime < FlankSteadySeconds) {
+					break;
+				}
+				// 多くても「追う → 回り込む → 追う（回り込む点に着いて、中心へ入る）」の2回。どちらか1体は回り込む。
+				const bool steady = m_steadyRoleChanges[0] <= 2 && m_steadyRoleChanges[1] <= 2;
+				const bool flanked = m_steadyRoleChanges[0] + m_steadyRoleChanges[1] >= 1;
+				FinishCase(steady && flanked, Format("%.1f 秒の間に役が替わった回数 鬼A %.0f・鬼B %.0f",
+					FlankSteadySeconds, m_steadyRoleChanges[0], m_steadyRoleChanges[1]) +
+					"（どちらも2回まで・合わせて1回以上なら合格）");
 				break;
 			}
 			case CaseKind::TacticsChoice: {
