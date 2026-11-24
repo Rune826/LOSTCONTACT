@@ -420,11 +420,11 @@ namespace Game {
 			}
 		}
 
-		void PlayerCamera::SetCrouchMoveLookAt(float height, float seconds, float lowerDelaySeconds) noexcept
+		void PlayerCamera::SetCrouchAimMoveLookAt(float height, float seconds, float lowerDelaySeconds) noexcept
 		{
 			if (std::isfinite(height) && std::isfinite(seconds) && seconds >= 0.0f &&
 				std::isfinite(lowerDelaySeconds) && lowerDelaySeconds >= 0.0f) {
-				m_crouchMoveLookAtHeight = height;
+				m_crouchAimMoveLookAtHeight = height;
 				m_crouchMoveHeightSeconds = seconds;
 				m_crouchMoveLowerDelaySeconds = lowerDelaySeconds;
 			}
@@ -522,15 +522,14 @@ namespace Game {
 		{
 			// 段階の間は、隣り合う姿勢の高さを直線でつなぐ（立ち0〜しゃがみ1〜匍匐2）。
 			const float level = std::clamp(m_postureLevel, 0.0f, 2.0f);
-			float normal = level <= 1.0f
+			const float normal = level <= 1.0f
 				? m_lookAtOffset.y + (m_crouchLookAtHeight - m_lookAtOffset.y) * level
 				: m_crouchLookAtHeight + (m_proneLookAtHeight - m_crouchLookAtHeight) * (level - 1.0f);
-			// しゃがんで歩く間は、しゃがみの高さを、しゃがんで歩く時の高さへ上げる（しゃがみ具合が深いほど効かせる。立ち・伏せた所では効かない）。
-			// 構えの高さ（照準）は変えない。
-			const float crouchWeight = level <= 1.0f ? level : (std::max)(0.0f, 2.0f - level);
-			normal += (m_crouchMoveLookAtHeight - m_crouchLookAtHeight) * m_crouchMoveLevel * crouchWeight;
 			// 構えの高さは立ちとしゃがみの間だけで変わる（伏せている間は構えられない）。
-			const float aim = m_aimLookAtHeight + (m_crouchAimLookAtHeight - m_aimLookAtHeight) * (std::min)(level, 1.0f);
+			// しゃがんで構えたまま歩く間は、しゃがんで構えた高さを、歩く時の高さへ上げる（しゃがみ具合が深いほど効かせる。立って構えた時は効かない）。
+			const float crouchWeight = (std::min)(level, 1.0f);
+			const float aim = m_aimLookAtHeight + (m_crouchAimLookAtHeight - m_aimLookAtHeight) * crouchWeight +
+				(m_crouchAimMoveLookAtHeight - m_crouchAimLookAtHeight) * m_crouchMoveLevel * crouchWeight;
 			return normal + (aim - normal) * aimEase;
 		}
 
@@ -927,15 +926,15 @@ namespace Game {
 			// しゃがむ・立つ時に視点が上下する秒数（見た目のモーションの秒数とは別。伏せる・起きる時は、体の動きに合わせる）。
 			Engine::Editor::ReflectFloat(visitor, "crouchHeightSeconds", "しゃがむ・立つ時に視点が上下する秒数", m_crouchHeightSeconds,
 				{ 0.0f, 1.0f, "%.2f" }, [this](float value) { SetCrouchHeightSeconds(value); });
-			// しゃがんで歩く間の見る高さと、上げ下げの秒数・止まってから下げ始めるまでの秒数。
-			float crouchMoveHeight = m_crouchMoveLookAtHeight;
+			// しゃがんで構えたまま歩く間の見る高さと、上げ下げの秒数・止まってから下げ始めるまでの秒数。
+			float crouchMoveHeight = m_crouchAimMoveLookAtHeight;
 			float crouchMoveSeconds = m_crouchMoveHeightSeconds;
 			float crouchMoveDelay = m_crouchMoveLowerDelaySeconds;
-			bool crouchMoveChanged = visitor.Float("crouchMoveLookAtHeight", "しゃがんで歩く時の見る高さ", crouchMoveHeight, { 0.0f, 150.0f, "%.1f" });
+			bool crouchMoveChanged = visitor.Float("crouchAimMoveLookAtHeight", "しゃがんで構えたまま歩く時の見る高さ", crouchMoveHeight, { 0.0f, 150.0f, "%.1f" });
 			crouchMoveChanged |= visitor.Float("crouchMoveHeightSeconds", "しゃがんで歩く時に視点を上げ下げする秒数", crouchMoveSeconds, { 0.0f, 2.0f, "%.2f" });
 			crouchMoveChanged |= visitor.Float("crouchMoveLowerDelaySeconds", "止まってから視点を下げ始めるまでの秒数", crouchMoveDelay, { 0.0f, 2.0f, "%.2f" });
 			if (crouchMoveChanged) {
-				SetCrouchMoveLookAt(crouchMoveHeight, crouchMoveSeconds, crouchMoveDelay);
+				SetCrouchAimMoveLookAt(crouchMoveHeight, crouchMoveSeconds, crouchMoveDelay);
 			}
 		}
 	} // namespace Component

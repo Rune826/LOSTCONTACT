@@ -138,12 +138,12 @@ namespace Game {
 			// 伏せる・起きる途中は、体の動き（PlayerControllerの秒数）に合わせて移る。
 			void SetCrouchHeightSeconds(float seconds) noexcept;
 			float GetCrouchHeightSeconds() const noexcept { return m_crouchHeightSeconds; }
-			// しゃがんで歩く間の見る高さ（企画書「走る・しゃがむ（初版の値）」の「視点」）。しゃがみ歩きのモーションは、しゃがみ待機より頭が高いので、
-			// 歩く間だけ、しゃがみの高さからこの高さへ上げる。構えた時の高さ（照準）は変えない。
+			// しゃがんで構えたまま歩く間の見る高さ（企画書「走る・しゃがむ（初版の値）」の「視点」）。しゃがんで構えた時の高さから、歩く間だけこの高さへ上げる。
+			// 構えていない時のしゃがみ歩きの高さは変えない（しゃがみの高さのまま）。照準は画面の真ん中のまま。
 			// secondsは上げ下げにかける秒数（だいたい着くまで。ばねで移すので、動き始めと止まり際が緩やか）、
 			// lowerDelaySecondsは止まってから下げ始めるまでの秒数（歩く・止まるを細かく繰り返しても、視点が上下に揺れないように）。
-			void SetCrouchMoveLookAt(float height, float seconds, float lowerDelaySeconds) noexcept;
-			float GetCrouchMoveLookAtHeight() const noexcept { return m_crouchMoveLookAtHeight; }
+			void SetCrouchAimMoveLookAt(float height, float seconds, float lowerDelaySeconds) noexcept;
+			float GetCrouchAimMoveLookAtHeight() const noexcept { return m_crouchAimMoveLookAtHeight; }
 			// 世界空間の軌道角を直接決める。yawはカメラの向き（+Zを0、+Xへ回すと正）、pitchは見下ろす角度。
 			// 自己検証で向きをそろえる時に使う。pitchは上下角の可動範囲に収める。
 			void SetViewAngles(float yaw, float pitch) noexcept;
@@ -177,7 +177,7 @@ namespace Game {
 			// 伏せる・起きる途中は、移り始めた時の段階から行き先の段階へ、その進み具合で移す（体の動きに合わせる）。
 			// deltaTimeが0以下（作った直後）なら、今の姿勢へすぐ合わせる。
 			void AdvancePostureLevel(float deltaTime) noexcept;
-			// しゃがんで歩く間に視点を上げる具合を、1フレームぶん進める（AdvancePostureLevelから呼ぶ）。deltaTimeが0なら進めない。
+			// しゃがんで歩く間に、構えの視点を上げる具合を、1フレームぶん進める（AdvancePostureLevelから呼ぶ）。deltaTimeが0なら進めない。
 			void AdvanceCrouchMoveLevel(float deltaTime) noexcept;
 			// 今の姿勢の段階と構えの寄り具合から、見る高さ（足元から）を求める。
 			float CalculateLookAtHeight(float aimEase) const noexcept;
@@ -262,11 +262,12 @@ namespace Game {
 			float m_crouchLevelFrom = 0.0f;
 			float m_crouchLevelTarget = 0.0f;
 			float m_crouchLevelElapsed = 0.0f;
-			// しゃがんで歩く間の見る高さと、上げ下げの秒数・止まってから下げ始めるまでの秒数。
-			float m_crouchMoveLookAtHeight = 58.0f;
+			// しゃがんで構えたまま歩く間の見る高さと、上げ下げの秒数・止まってから下げ始めるまでの秒数。
+			float m_crouchAimMoveLookAtHeight = 62.0f;
 			float m_crouchMoveHeightSeconds = 0.4f;
 			float m_crouchMoveLowerDelaySeconds = 0.3f;
 			// しゃがんで歩く間の上げ具合（0〜1）と、その変わる速さ（ばねで移す）。止まってから下げ始めるまでの残りの秒数。
+			// 構えていない間も進めておき、構えの高さにだけ効かせる（歩きながら構えた時、構えた瞬間から歩いている高さになる）。
 			float m_crouchMoveLevel = 0.0f;
 			float m_crouchMoveVelocity = 0.0f;
 			float m_crouchMoveHold = 0.0f;
