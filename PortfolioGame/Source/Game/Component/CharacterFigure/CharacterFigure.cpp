@@ -454,10 +454,17 @@ namespace Game {
 				}
 			}
 			// 上半身の構えは、全身の構えのモーションを使う間は重ねない。使わない姿勢（しゃがんで歩く・合う向きのモーションが無い）では重ねる。
-			const float upperStep = isCrouchAimMoveChange
+			// ただし、全身の構えが上半身の構えと同じモーション（立って止まった Pistol Idle）なら、重ねたままにする（見た目は同じ）。
+			// 全身のモーションは慣性補間で移り、始めのうちは前の姿勢（歩きの、腕を下ろした姿勢）が多く残るので、
+			// その間に上半身の構えを抜くと、銃が一瞬下がって見える（構えて横へ歩く所から止まる・キーを替えると、手が約9下がっていた）。
+			// 別の全身の構えへ移る時も、全身のモーションが移り終わってから抜く。重ねる時は、抜く時の倍の速さで重ねる。
+			const bool dropsUpper = isAimPose && baseClip != m_clips.Aim;
+			m_aimPoseElapsed = dropsUpper ? m_aimPoseElapsed + deltaTime : 0.0f;
+			const float upperTarget = dropsUpper && m_aimPoseElapsed >= options.FadeSeconds ? 0.0f : targets.Aim;
+			const float upperStep = (isCrouchAimMoveChange
 				? deltaTime / (std::max)(m_tuning.CrouchAimMoveBlendSeconds, 0.001f)
-				: step;
-			m_upperWeight = Approach(m_upperWeight, isAimPose ? 0.0f : targets.Aim, upperStep);
+				: step) * (upperTarget > m_upperWeight ? 2.0f : 1.0f);
+			m_upperWeight = Approach(m_upperWeight, upperTarget, upperStep);
 
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
