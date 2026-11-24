@@ -1123,7 +1123,8 @@ namespace Game {
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
-			m_cases.push_back({ "見る高さは立ち・しゃがみ・匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さになる", CaseKind::CameraPosture, [this]() {
+			m_cases.push_back({ "見る高さは立ち・しゃがみ・匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さ、しゃがんで歩くと少し高くなり、歩きながら構えても構えの高さは同じ",
+				CaseKind::CameraPosture, [this]() {
 				PlacePlayer(ShooterPosition, false);
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_isProneOk = true;
@@ -3817,8 +3818,9 @@ namespace Game {
 				// 段階ごとの姿勢と、その時に期待する見る高さ。
 				const float expected[] = {
 					camera->GetLookAtOffset().y, camera->GetCrouchLookAtHeight(),
-					camera->GetProneLookAtHeight(), camera->GetCrouchAimLookAtHeight() };
-				const char* names[] = { "立ち", "しゃがみ", "匍匐", "しゃがんで構え" };
+					camera->GetProneLookAtHeight(), camera->GetCrouchAimLookAtHeight(),
+					camera->GetCrouchMoveLookAtHeight(), camera->GetCrouchAimLookAtHeight() };
+				const char* names[] = { "立ち", "しゃがみ", "匍匐", "しゃがんで構え", "しゃがんで歩く", "しゃがんで歩きながら構え" };
 				const bool ok = std::abs(height - expected[m_phase]) <= HeightTolerance;
 				m_isProneOk = m_isProneOk && ok;
 				m_note += std::string(m_note.empty() ? "" : "、") + names[m_phase] +
@@ -3835,9 +3837,18 @@ namespace Game {
 					player->SetCrouching(true);
 					m_targets.Tranquilizer->SetScriptedAim(true);
 				}
+				else if (m_phase == 4) {
+					// しゃがんだまま、構えを解いて北へ歩く。
+					m_targets.Tranquilizer->ClearScriptedAim();
+					player->SetScriptedInput(1.0f, 0.0f, false, true);
+				}
+				else if (m_phase == 5) {
+					// しゃがんで歩きながら構える（照準の高さは、止まってしゃがんで構えた時と同じ）。
+					m_targets.Tranquilizer->SetScriptedAim(true);
+				}
 				else {
-					// 高さの順（立ち＞しゃがみ＞匍匐、立って構えた高さ＞しゃがんで構えた高さ）も確かめる。
-					const bool ordered = expected[0] > expected[1] && expected[1] > expected[2] &&
+					// 高さの順（立ち＞しゃがんで歩く＞しゃがみ＞匍匐、立って構えた高さ＞しゃがんで構えた高さ）も確かめる。
+					const bool ordered = expected[0] > expected[4] && expected[4] > expected[1] && expected[1] > expected[2] &&
 						camera->GetAimLookAtHeight() > expected[3];
 					FinishCase(m_isProneOk && ordered, m_note + (ordered ? "" : "、高さの順が違う"));
 				}
