@@ -71,7 +71,7 @@ namespace Game {
 				m_stageFlow &&
 				m_stageFlow->IsFinished() &&
 				m_resultOverlay &&
-				m_resultOverlay->IsFadeComplete() &&
+				m_resultOverlay->IsInstructionShown() &&
 				!m_retryRequested;
 		}
 	} // namespace Component

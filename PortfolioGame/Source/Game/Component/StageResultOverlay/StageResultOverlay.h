@@ -10,7 +10,7 @@ namespace Game {
 
 		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「GAME OVER」、クリアした時は「クリア」）を出す製品表示。
 		// 「GAME OVER」は血の垂れるホラー調の字体で、叩きつけるように縮んで止まり、後ろに血が飛び散り、字から血が垂れていく。
-		// 暗転し終わると「PRESS R TO RETRY」を、ゆっくり明滅させて添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
+		// 暗転し終わって少し間を置いてから「PRESS R TO RETRY」を、ゆっくり明滅させて添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 同じGameObjectへStageFlowを先に追加しておく。
 		class StageResultOverlay final : public Engine::Component::Component {
 		public:
@@ -29,8 +29,12 @@ namespace Game {
 			// 案内に出す文字（「PRESS R TO RETRY」）。
 			static const char* GetInstructionText() noexcept;
 
-			// 暗転が終わり、リトライの案内を出しているか。RetryControllerの受付条件にも使う。
+			// 暗転が終わったか。
 			bool IsFadeComplete() const noexcept { return m_isVisible && m_opacity >= 1.0f; }
+			// 暗転が終わって間を置き、リトライの案内を出しているか。RetryControllerの受付条件にも使う。
+			bool IsInstructionShown() const noexcept { return IsFadeComplete() && m_afterFadeSeconds >= m_instructionDelaySeconds; }
+			// 暗転が終わってから、案内を出すまでの秒数。
+			float GetInstructionDelaySeconds() const noexcept { return m_instructionDelaySeconds; }
 			// 倒れた時に、結果を出し始めるまで待つ秒数（倒れる動きと、赤く暗くなる画面を先に見せる）。
 			float GetDownDelaySeconds() const noexcept { return m_downDelaySeconds; }
 
@@ -46,6 +50,10 @@ namespace Game {
 			StageFlow* m_stageFlow = nullptr;	// 同じGameObjectが所有する。
 			float m_fadeDuration = 0.5f;
 			float m_downDelaySeconds = 2.6f;
+			// 暗転が終わってから、リトライの案内を出すまで待つ秒数（見出しと垂れる血を先に見せる）。
+			float m_instructionDelaySeconds = 1.5f;
+			// 暗転が終わってからの秒数。
+			float m_afterFadeSeconds = 0.0f;
 			// 倒れてから、結果を出し始めるのを待った秒数。
 			float m_delayElapsed = 0.0f;
 			float m_elapsedTime = 0.0f;

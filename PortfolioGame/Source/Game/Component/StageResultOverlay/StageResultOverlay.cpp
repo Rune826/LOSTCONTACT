@@ -25,6 +25,8 @@ namespace Game {
 			// 案内の字の間（字の大きさに対する割合）と色。色は真っ白にせず、少し暗くして見出しより目立たせない。
 			constexpr float RetryInstructionTrackingRatio = 0.2f;
 			constexpr ImVec4 RetryInstructionColor(0.86f, 0.82f, 0.8f, 1.0f);
+			// 案内がふわっと出るまでの秒数。
+			constexpr float RetryInstructionFadeInSeconds = 0.4f;
 			// 明滅の1回の秒数と、いちばん暗い時の不透明度。
 			constexpr float RetryInstructionPulseSeconds = 1.8f;
 			constexpr float RetryInstructionMinimumOpacity = 0.35f;
@@ -138,6 +140,7 @@ namespace Game {
 				m_elapsedTime = 0.0f;
 				m_delayElapsed = 0.0f;
 				m_shownSeconds = 0.0f;
+				m_afterFadeSeconds = 0.0f;
 				m_opacity = 0.0f;
 				m_isVisible = false;
 				return;
@@ -159,7 +162,12 @@ namespace Game {
 				// 血が垂れ切った後は使わないので、長く出したままでも増え続けないよう止める。
 				m_shownSeconds = (std::min)(m_shownSeconds + deltaTime, 60.0f);
 			}
-			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f || m_opacity >= 1.0f) {
+			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+				return;
+			}
+			if (m_opacity >= 1.0f) {
+				// 暗転し終わった後の秒数（案内を出すまでの間）。案内が出た後は使わないので、増え続けないよう止める。
+				m_afterFadeSeconds = (std::min)(m_afterFadeSeconds + deltaTime, m_instructionDelaySeconds + 60.0f);
 				return;
 			}
 			m_elapsedTime = (std::min)(m_elapsedTime + deltaTime, m_fadeDuration);
@@ -176,6 +184,7 @@ namespace Game {
 			m_elapsedTime = 0.0f;
 			m_delayElapsed = 0.0f;
 			m_shownSeconds = 0.0f;
+			m_afterFadeSeconds = 0.0f;
 			m_opacity = 0.0f;
 			m_isVisible = false;
 		}
@@ -239,9 +248,9 @@ namespace Game {
 					instructionY = DrawDownTitle(viewport->Pos.x, viewport->Pos.y, viewport->Size.x, viewport->Size.y) - viewport->Pos.y;
 				}
 
-				if (IsFadeComplete()) {
-					// 暗転し終わってから案内を出し、途中のR入力を誘わないようにする。
-					// 字の間を広げて並べ、ゆっくり明滅させる（出た瞬間がいちばん明るい）。
+				if (IsInstructionShown()) {
+					// 暗転し終わって間を置いてから案内を出し、途中のR入力を誘わないようにする。
+					// 字の間を広げて並べ、ふわっと出してから、ゆっくり明滅させる。
 					ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
 					if (!instructionFont) {
 						instructionFont = ImGui::GetFont();
@@ -252,10 +261,12 @@ namespace Game {
 					for (const char* c = RetryInstruction; *c; ++c) {
 						instructionWidth += instructionFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, c, c + 1).x + (c[1] ? tracking : 0.0f);
 					}
-					const float pulsePhase = (m_shownSeconds - m_fadeDuration) / RetryInstructionPulseSeconds * 6.2831853f;
-					const float pulse = 0.5f + 0.5f * std::cos((std::max)(0.0f, pulsePhase));
+					const float instructionSeconds = (std::max)(0.0f, m_afterFadeSeconds - m_instructionDelaySeconds);
+					const float fadeIn = std::clamp(instructionSeconds / RetryInstructionFadeInSeconds, 0.0f, 1.0f);
+					const float pulseSeconds = (std::max)(0.0f, instructionSeconds - RetryInstructionFadeInSeconds);
+					const float pulse = 0.5f + 0.5f * std::cos(pulseSeconds / RetryInstructionPulseSeconds * 6.2831853f);
 					ImVec4 instructionColor = RetryInstructionColor;
-					instructionColor.w *= RetryInstructionMinimumOpacity + (1.0f - RetryInstructionMinimumOpacity) * pulse;
+					instructionColor.w *= fadeIn * (RetryInstructionMinimumOpacity + (1.0f - RetryInstructionMinimumOpacity) * pulse);
 					const ImU32 color = ImGui::ColorConvertFloat4ToU32(instructionColor);
 					ImDrawList* drawList = ImGui::GetWindowDrawList();
 					float x = viewport->Pos.x + (std::max)(0.0f, (viewport->Size.x - instructionWidth) * 0.5f);
@@ -425,6 +436,7 @@ namespace Game {
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("fadeDuration", "結果が出るまでの秒数", m_fadeDuration, { 0.05f, 3.0f, "%.2f" });
 			visitor.Float("downDelaySeconds", "倒れてから結果を出し始めるまでの秒数", m_downDelaySeconds, { 0.0f, 6.0f, "%.2f" });
+			visitor.Float("instructionDelaySeconds", "暗くなり終わってからリトライの案内を出すまでの秒数", m_instructionDelaySeconds, { 0.0f, 5.0f, "%.2f" });
 		}
 	} // namespace Component
 } // namespace Game
