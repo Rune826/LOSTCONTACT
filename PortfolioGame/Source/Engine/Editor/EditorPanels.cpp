@@ -26,6 +26,7 @@
 #include "../Resource/Model/SkinnedModelResource.h"
 #include "../Utility/Debug.h"
 #include "../Utility/FrameProfiler.h"
+#include "../Utility/FrameRateLimit.h"
 #include "../../Library/Imgui/imgui_internal.h"
 
 namespace Engine {
@@ -334,8 +335,10 @@ namespace Engine {
 					RestartStopped();
 				}
 
-				// 右：ギズモの表示。
-				ImGui::SameLine(windowWidth - ToolButtonSize - ImGui::GetFrameHeight() - 14.0f);
+				// 右：フレームレートの決め方と、ギズモの表示。
+				const float gizmoX = windowWidth - ToolButtonSize - ImGui::GetFrameHeight() - 14.0f;
+				DrawFrameRateButton(gizmoX - 12.0f);
+				ImGui::SameLine(gizmoX);
 				if (EditorStyle::IconButton("##gizmos", EditorStyle::Icon::Gizmo, m_showSceneGizmos,
 					"ギズモ：鬼の視界・物音の範囲などを床の上に描く", ToolButtonSize)) {
 					m_showSceneGizmos = !m_showSceneGizmos;
@@ -358,6 +361,83 @@ namespace Engine {
 			ImGui::End();
 			ImGui::PopStyleVar(2);
 			ImGui::PopStyleColor();
+		}
+
+		void SceneEditor::DrawFrameRateButton(float rightX)
+		{
+			// 今の決め方をボタンの文字にする。押すと、選ぶ一覧が開く。実際のコマの数は、ステータスバーの右端に出ている。
+			char label[32];
+			switch (FrameRateLimit::GetMode()) {
+			case FrameRateLimit::Mode::Fixed:
+				std::snprintf(label, sizeof(label), "%d FPS", FrameRateLimit::GetFixedFps());
+				break;
+			case FrameRateLimit::Mode::Unlimited:
+				std::snprintf(label, sizeof(label), "上限なし");
+				break;
+			default:
+				std::snprintf(label, sizeof(label), "画面に合わせる");
+				break;
+			}
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 4.0f));
+			const float width = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			ImGui::SameLine(rightX - width);
+			ImGui::PushID("FrameRate");
+			if (ImGui::Button(label)) {
+				// 一覧の入力欄は、今のコマの数から始める（決めていない時は、前に打った値のまま）。
+				if (FrameRateLimit::GetMode() == FrameRateLimit::Mode::Fixed) {
+					m_frameRateInput = FrameRateLimit::GetFixedFps();
+				}
+				ImGui::OpenPopup("##FrameRateOptions");
+			}
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("フレームレート：1秒に進めるコマの数の決め方（保存はしない。起動のたびに「画面に合わせる」へ戻る）");
+			}
+			ImGui::PopStyleVar();
+
+			// ツールバーは余白と間隔を詰めているので、一覧の中はふつうの広さへ戻す。
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 4.0f));
+			if (ImGui::BeginPopup("##FrameRateOptions")) {
+				const FrameRateLimit::Mode mode = FrameRateLimit::GetMode();
+				if (ImGui::MenuItem("画面に合わせる", nullptr, mode == FrameRateLimit::Mode::MatchDisplay)) {
+					FrameRateLimit::SetMatchDisplay();
+					SetStatus("フレームレート：画面のリフレッシュレートに合わせる");
+				}
+				ImGui::SetItemTooltip("ふだんの進め方。絵が替わる時にコマの始まりをそろえる（間に合わなければ、2〜4回に1回へ自動で落とす）。");
+				ImGui::Separator();
+				static constexpr int Choices[] = { 30, 60, 120, 144, 240 };
+				for (const int fps : Choices) {
+					char name[32];
+					std::snprintf(name, sizeof(name), "%d FPS", fps);
+					if (ImGui::MenuItem(name, nullptr, mode == FrameRateLimit::Mode::Fixed && FrameRateLimit::GetFixedFps() == fps)) {
+						FrameRateLimit::SetFixed(fps);
+						SetStatus(std::string("フレームレート：毎秒 ") + std::to_string(fps) + " コマ");
+					}
+				}
+				// 好きな数。打っている途中の数（「144」の「1」）へ変わらないよう、確定した時（Enter・欄の外を押す）に変える。
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextUnformatted("指定");
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(70.0f);
+				ImGui::InputInt("FPS##custom", &m_frameRateInput, 0, 0);
+				if (ImGui::IsItemDeactivatedAfterEdit()) {
+					m_frameRateInput = (std::clamp)(m_frameRateInput, FrameRateLimit::MinimumFps, FrameRateLimit::MaximumFps);
+					FrameRateLimit::SetFixed(m_frameRateInput);
+					SetStatus(std::string("フレームレート：毎秒 ") + std::to_string(m_frameRateInput) + " コマ");
+				}
+				// 1コマで進める時間には上限（0.05秒。Game/Core/FrameTime.h）があるので、それより長いコマでは、ゲームの進みが遅くなる。
+				ImGui::SetItemTooltip("%d〜%d。毎秒 20 コマより少なくすると、ゲームの進みが遅くなる\n（1コマで進める時間に、上限があるため）。",
+					FrameRateLimit::MinimumFps, FrameRateLimit::MaximumFps);
+				ImGui::Separator();
+				if (ImGui::MenuItem("上限なし", nullptr, mode == FrameRateLimit::Mode::Unlimited)) {
+					FrameRateLimit::SetUnlimited();
+					SetStatus("フレームレート：上限なし（待たない）");
+				}
+				ImGui::SetItemTooltip("垂直同期も待たずに回す。1フレームに掛かる本当の時間を見る時に使う（CPUとGPUを使い切る）。");
+				ImGui::EndPopup();
+			}
+			ImGui::PopStyleVar(2);
+			ImGui::PopID();
 		}
 
 		void SceneEditor::DrawStatusBar()

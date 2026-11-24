@@ -195,6 +195,8 @@ namespace Engine {
 			// --- 窓（EditorPanels.cpp） ---
 			void DrawMainMenu();
 			void DrawToolbar();
+			// ツールバーの、フレームレートの決め方（画面に合わせる・毎秒 N コマ・上限なし）を選ぶボタン。右端をrightXに合わせて置く。
+			void DrawFrameRateButton(float rightX);
 			void DrawStatusBar();
 			void DrawDockSpace();
 			void BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size);
@@ -242,6 +244,7 @@ namespace Engine {
 			bool m_showSceneGizmos = true;		// シーン窓に、Componentのギズモを描くか
 			bool m_showPlayGizmos = false;		// プレイ中の全画面にも、Componentのギズモを描くか
 			bool m_isGizmoShown = false;		// 最後のHandleGizmoで、操作のギズモ（ImGuizmo）を描いたか
+			int m_frameRateInput = 60;			// ツールバーのフレームレートの一覧で、「指定」の欄に打っている数
 
 			// シーン窓の自由カメラ。向きは+Zを0として+Xへ回すと正のYawと、上向きが正のPitch（ラジアン）。
 			View m_sceneView;
