@@ -243,7 +243,7 @@
 				"shotVolume": 0.8
 			}
 		},
-		"StageFlow": { "StageResultOverlay": { "fadeDuration": 0.5, "downDelaySeconds": 2.6 } },
+		"StageFlow": { "StageResultOverlay": { "fadeDuration": 0.5, "downDelaySeconds": 2.2, "instructionDelaySeconds": 1.0 } },
 		"Lamp": {
 			"ModelRenderer": { "opacity": 1.0, "hasDiffuseColorOverride": false, "diffuseColorOverride": [1.0, 1.0, 1.0, 1.0], "hasSurfaceOverride": false, "metallic": 0.0, "roughness": 0.6 },
 			"LocalLight": { "color": [1.0, 0.95, 0.85, 1.0], "intensity": 6.0, "range": 420.0, "spot": true, "spotAngle": 38.0, "spotSoftness": 1.0, "shadow": true }
