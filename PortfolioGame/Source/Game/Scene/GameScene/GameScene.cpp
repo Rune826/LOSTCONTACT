@@ -19,6 +19,7 @@
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
+#include "../../Manager/FlashLightManager/FlashLightManager.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../../Map/MapList.h"
@@ -57,6 +58,7 @@ namespace Game {
 		{
 			// 前のSceneの物音・警備兵の声・飛んでいる粒子と経路探索のメッシュを持ち越さない。
 			Engine::Manager::EffectManager::Instance().ClearLoose();
+			Game::Manager::FlashLightManager::Instance().Clear();
 			Game::Manager::NoiseManager::Instance().Clear();
 			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
@@ -172,6 +174,8 @@ namespace Game {
 			Game::Manager::NoiseManager::Instance().BeginFrame();
 			// 警備兵の声の時刻を進め、届く時刻になった声を、このフレームに聞ける声へ移す。
 			Game::Manager::CalloutManager::Instance().BeginFrame(deltaTime);
+			// 一瞬の明かり（銃口の閃光）の時間を進め、切れた物を消す。
+			Game::Manager::FlashLightManager::Instance().Update(deltaTime);
 			DocumentScene::Update(deltaTime);
 		}
 
@@ -265,6 +269,7 @@ namespace Game {
 			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
 			Engine::Manager::EffectManager::Instance().ClearLoose();
+			Game::Manager::FlashLightManager::Instance().Clear();
 		}
 	} // namespace Scene
 } // namespace Game

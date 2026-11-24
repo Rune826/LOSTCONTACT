@@ -30,6 +30,7 @@
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
 #include "../../Engine/Utility/FrameRateLimit.h"
+#include "../Manager/FlashLightManager/FlashLightManager.h"
 #include "../Manager/NavigationManager/NavigationManager.h"
 #include "../Manager/SceneManager/SceneManager.h"
 #include "../Component/StageResultOverlay/StageResultOverlay.h"
@@ -254,7 +255,9 @@ namespace {
 
 	// 明かりの値を集めて、Rendererへ渡す。一度に計算する数（描画設定の上限）より多い時は、originに近い順に選ぶ。
 	// 選んで減らした時はtrueを返す（originが変わると、渡す明かりも変わる）。
-	bool SendLocalLights(const Vector3& origin)
+	// includeFlashesなら、一瞬だけ光る明かり（銃口の閃光。FlashLightManager）を先に入れる（上限で切られない）。
+	// 反射のプローブを撮る時は入れない（一瞬の光を写し込まない）。
+	bool SendLocalLights(const Vector3& origin, bool includeFlashes = true)
 	{
 		using Engine::Component::LocalLight;
 		const std::size_t maximumLights = static_cast<std::size_t>((std::min)(
@@ -274,6 +277,19 @@ namespace {
 		}
 		static std::vector<LocalLightData> selected;
 		selected.clear();
+		if (includeFlashes) {
+			FlashLightManager::Instance().AppendLightData(selected);
+		}
+		// 一瞬の明かりの分だけ、場所ごとの明かりの枠を減らす（減らした分は、originから遠い物から外れる）。
+		const std::size_t flashCount = (std::min)(selected.size(), maximumLights);
+		selected.resize(flashCount);
+		const std::size_t room = maximumLights - flashCount;
+		if (entries.size() > room) {
+			if (!isReduced) {
+				std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
+			}
+			entries.resize(room);
+		}
 		for (const auto& entry : entries) {
 			selected.push_back(entry.second);
 		}
@@ -448,7 +464,7 @@ namespace {
 			// 明かりが上限より多い時は、このプローブに近い順に選び直す（SetLocalLightsがt2を付け直すので、焼いた地図へ替え直す）。
 			if (hasReselectedLights || s_isLocalLightsReduced) {
 				hasReselectedLights = true;
-				SendLocalLights(position);
+				SendLocalLights(position, false);
 				Renderer::SetStaticShadowMapsOnly(true);
 			}
 			for (uint32_t face = 0; face < 6; ++face) {

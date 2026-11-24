@@ -105,6 +105,9 @@
     <ClCompile Include="Source\Game\Manager\NoiseManager\NoiseManager.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Manager\FlashLightManager\FlashLightManager.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Manager\CalloutManager\CalloutManager.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -456,6 +459,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Manager\NoiseManager\NoiseManager.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Manager\FlashLightManager\FlashLightManager.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Manager\CalloutManager\CalloutManager.h">
