@@ -317,6 +317,14 @@ namespace Game {
 			// カバー中（と、カバーを出たフレーム）の切り替えは、ふだんより長い秒数で混ぜる。背中を付けた姿勢・歩き・反対向きの姿勢は
 			// 互いに大きく違うので、ふだんの秒数（約0.1秒）では、向きを変えるたびに姿勢がぱっと替わって見える。
 			options.FadeSeconds = (targets.IsInCover || m_wasInCover) ? m_tuning.CoverBlendSeconds : m_tuning.BlendSeconds;
+			// しゃがんで構えたまま止まる・歩き出す時（片膝を突いた構え⇔しゃがみ歩きに上半身の構え）は、その切り替えの秒数で混ぜる。
+			// 上半身の構えの重みも同じ秒数で移す。構え始め・やめる時、立ち⇔しゃがみを切り替えた時は、それぞれの秒数のまま。
+			const bool isCrouchAiming = m_player && targets.Aim > 0.0f && targets.IsCrouching && !targets.IsProne && !isTransition;
+			const bool isCrouchAimMoveChange = isCrouchAiming && m_wasCrouchAiming;
+			m_wasCrouchAiming = isCrouchAiming;
+			if (isCrouchAimMoveChange) {
+				options.FadeSeconds = m_tuning.CrouchAimMoveBlendSeconds;
+			}
 			// 立ち⇔しゃがみを切り替えた時は、その秒数の間に歩き出しても、同じ秒数で混ぜる（つなぎのモーションを再生している間を除く）。
 			if (isStandCrouchChange) {
 				m_crouchBlendRemaining = crouchSeconds;
@@ -441,7 +449,10 @@ namespace Game {
 				}
 			}
 			// 上半身の構えは、全身の構えのモーションを使う間は重ねない。使わない姿勢（しゃがんで歩く・合う向きのモーションが無い）では重ねる。
-			m_upperWeight = Approach(m_upperWeight, isAimPose ? 0.0f : targets.Aim, step);
+			const float upperStep = isCrouchAimMoveChange
+				? deltaTime / (std::max)(m_tuning.CrouchAimMoveBlendSeconds, 0.001f)
+				: step;
+			m_upperWeight = Approach(m_upperWeight, isAimPose ? 0.0f : targets.Aim, upperStep);
 
 			// 背中を壁に付ける姿勢では、体を壁と反対へ向ける（壁が右なら左へ90°）。顔はモーションが進む向きへ向けている。
 			const float turnSeconds = (std::max)(m_tuning.CoverTurnSeconds, 0.001f);
@@ -1087,6 +1098,11 @@ namespace Game {
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
 			visitor.Float("coverBlendSeconds", "カバーでモーションを混ぜる秒数", m_tuning.CoverBlendSeconds, { 0.01f, 1.0f, "%.2f" });
+			// しゃがんで構えるモーションを持つ人型（プレイヤー）だけ出す。
+			if (m_clips.AimCrouchIdle) {
+				visitor.Float("crouchAimMoveBlendSeconds", "しゃがんで構えたまま歩き出す・止まる時に混ぜる秒数",
+					m_tuning.CrouchAimMoveBlendSeconds, { 0.01f, 1.0f, "%.2f" });
+			}
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
 			// 倒れるモーションを持つ人型（プレイヤー）だけ出す。
