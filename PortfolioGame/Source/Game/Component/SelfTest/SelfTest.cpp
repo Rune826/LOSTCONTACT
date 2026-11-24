@@ -1656,11 +1656,13 @@ namespace Game {
 					const bool hitsOk = std::abs(hits - m_gun.QualitySum) <= GunHitTolerance && hits >= 1.0f;
 					const bool damageVaries = m_gun.MaxDamage - m_gun.MinDamage > 0.5f && m_gun.MinDamage > 0.0f;
 					const bool stood = m_recordedDistance <= 0.01f && gun->GetMagazine() >= gun->GetMagazineSize() - burst;
-					FinishCase(m_note.empty() && spanOk && reloadOk && hitsOk && damageVaries && stood,
+					const bool surfaceOk = m_gun.SurfaceHits > 0 && m_gun.BadNormals == 0;
+					FinishCase(m_note.empty() && spanOk && reloadOk && hitsOk && damageVaries && stood && surfaceOk,
 						Format("%.0f 発を %.2f 秒で撃った（期待 %.2f 秒）", static_cast<double>(magazineSize), span, expectedSpan) +
 						Format("、弾倉の交換 %.2f 秒（期待 %.2f 秒）、当たり %.0f 発", m_phaseTime, gun->GetReloadSeconds(), hits) +
 						Format("（狙いの良さの合計 %.2f）、ダメージ %.1f〜%.1f", m_gun.QualitySum, m_gun.MinDamage, m_gun.MaxDamage) + m_note +
-						(stood ? "" : "、止まっていないか弾倉が戻っていない"));
+						(stood ? "" : "、止まっていないか弾倉が戻っていない") +
+						Format("、外れて壁・床に当たった %.0f 発（面の向きがおかしい %.0f）", m_gun.SurfaceHits, m_gun.BadNormals));
 				}
 				else if (m_phaseTime >= gun->GetReloadSeconds() + 2.0f) {
 					FinishCase(false, Format("%.1f 秒たっても弾倉を替え終わらない", m_phaseTime));
@@ -5522,6 +5524,14 @@ namespace Game {
 			if (last.Hit) {
 				m_gun.MinDamage = (std::min)(m_gun.MinDamage, last.Damage);
 				m_gun.MaxDamage = (std::max)(m_gun.MaxDamage, last.Damage);
+			}
+			else if (last.HitSurface) {
+				// 火花を散らす向き（当たった面の向き）は、長さ1で、撃った側を向いている。
+				++m_gun.SurfaceHits;
+				const float length = last.SurfaceNormal.Length();
+				if (std::abs(length - 1.0f) > 0.01f || last.SurfaceNormal.Dot(last.From - last.To) <= 0.0f) {
+					++m_gun.BadNormals;
+				}
 			}
 			m_gun.SeenShots = shots;
 		}

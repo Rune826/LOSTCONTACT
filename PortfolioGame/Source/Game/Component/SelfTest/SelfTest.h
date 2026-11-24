@@ -327,6 +327,9 @@ namespace Game {
 				float LastShotTime = -1.0f;
 				float MinDamage = 1.0e9f;
 				float MaxDamage = 0.0f;
+				// 外れて壁・床に当たった発の数と、そのうち面の向きがおかしい（長さが1でない・撃った側を向いていない）発の数。
+				int SurfaceHits = 0;
+				int BadNormals = 0;
 			};
 			GunRecord m_gun;
 			// 銃の項目で、今の発数までの記録を進める。
