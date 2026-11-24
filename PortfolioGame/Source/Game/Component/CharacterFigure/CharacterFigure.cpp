@@ -81,6 +81,8 @@ namespace Game {
 			// 片側にしか近いモーションが無い時、そのモーション1本で歩くのは、動く向きとの差がこれ以内の時だけ（ラジアン）。
 			// これより離れていれば、歩きの脚に上半身の構えを重ねる（横へ動くのに前へ歩く脚は、足が滑って見えるが、向きの違う全身の構えよりよい）。
 			constexpr float AimWalkSingleAngle = Engine::PI * 30.0f / 180.0f;
+			// 構えたまま歩く向きを、入力の向きへ寄せずに、すぐ合わせる角度の差（ラジアン）。左⇔右・前⇔後ろのように大きく変えた時。
+			constexpr float AimWalkSnapAngle = Engine::PI * 120.0f / 180.0f;
 			// 動く向きと同じとみなす角度の差（ラジアン）。
 			constexpr float AimWalkAngleEpsilon = 1.0e-4f;
 
@@ -291,13 +293,16 @@ namespace Game {
 			if (targets.Aim > 0.0f && targets.IsMoving && !targets.IsCrouching && !targets.IsProne &&
 				targets.MoveDirection.LengthSquared() > DirectionEpsilon) {
 				const float targetAngle = std::atan2(targets.MoveDirection.x, targets.MoveDirection.z);
-				if (!m_hasAimMoveAngle) {
+				const float angleDifference = DirectX::XMScalarModAngle(targetAngle - m_aimMoveAngle);
+				// 大きく向きを変えた時（左⇔右、前⇔後ろ）は、途中の向きを通らずに、行き先の向きへすぐ合わせる。
+				// 寄せて回すと、途中で一瞬だけ別の向きのモーション（左右の間なら前・後ろへ構えて歩くモーション）を選び、腕が上下して見える。
+				// 見た目の切り替えは、全身のモーションの切り替え（慣性補間）で滑らかになる。
+				if (!m_hasAimMoveAngle || std::abs(angleDifference) > AimWalkSnapAngle) {
 					m_aimMoveAngle = targetAngle;
 					m_hasAimMoveAngle = true;
 				}
 				else {
-					m_aimMoveAngle = DirectX::XMScalarModAngle(m_aimMoveAngle +
-						DirectX::XMScalarModAngle(targetAngle - m_aimMoveAngle) *
+					m_aimMoveAngle = DirectX::XMScalarModAngle(m_aimMoveAngle + angleDifference *
 						(1.0f - std::exp(-deltaTime / (std::max)(m_tuning.BlendSeconds, 0.001f))));
 				}
 				aimWalk = SelectAimWalk(Engine::Vector3(std::sin(m_aimMoveAngle), 0.0f, std::cos(m_aimMoveAngle)));
