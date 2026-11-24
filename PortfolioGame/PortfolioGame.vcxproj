@@ -208,6 +208,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Engine\Component\Collider\SphereCollider\SphereCollider.cpp" />
     <ClCompile Include="Source\Engine\Component\DebugRenderer\DebugRenderer.cpp" />
     <ClCompile Include="Source\Engine\Component\EffectEmitter\EffectEmitter.cpp" />
+    <ClCompile Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.cpp" />
     <ClCompile Include="Source\Engine\Component\ModelRenderer\ModelRenderer.cpp" />
     <ClCompile Include="Source\Engine\Component\TextureRenderer\TextureRenderer.cpp" />
     <ClCompile Include="Source\Engine\Component\Transform\Transform.cpp" />
@@ -325,6 +326,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Component\Collider\ObjectType.h" />
     <ClInclude Include="Source\Engine\Component\DebugRenderer\DebugRenderer.h" />
     <ClInclude Include="Source\Engine\Component\EffectEmitter\EffectEmitter.h" />
+    <ClInclude Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.h" />
     <ClInclude Include="Source\Engine\Component\ModelRenderer\ModelRenderer.h" />
     <ClInclude Include="Source\Engine\Component\TextureRenderer\TextureRenderer.h" />
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h" />

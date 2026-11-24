@@ -150,6 +150,18 @@ namespace Engine {
 					!ReadArrayRange(*spawnBox, settings.SpawnBox.Min, settings.SpawnBox.Max)) {
 					return false;
 				}
+				if (const auto stretch = particle.find("stretch"); stretch != particle.end()) {
+					settings.Stretch = stretch->get<float>();
+					if (!IsFinite(settings.Stretch) || settings.Stretch < 0.0f) {
+						return false;
+					}
+				}
+				if (const auto intensity = particle.find("intensity"); intensity != particle.end()) {
+					settings.Intensity = intensity->get<float>();
+					if (!IsFinite(settings.Intensity) || settings.Intensity < 0.0f) {
+						return false;
+					}
+				}
 				if (const auto acceleration = particle.find("acceleration"); acceleration != particle.end()) {
 					settings.Acceleration = acceleration->get<std::array<float, 3>>();
 					if (!std::all_of(settings.Acceleration.begin(), settings.Acceleration.end(), IsFinite)) {

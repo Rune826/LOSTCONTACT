@@ -70,6 +70,18 @@ namespace Engine {
 			void Update(float deltaTime);
 			void DrawEmitter(EmitterHandle handle);
 
+			// 持ち主の居ない粒子（ある所へ一度だけ出す、火花・銃口の光など）。Componentを置かずに出せる。
+			// 定義の発生数（burstCount）だけ、positionから出す。速さ・発生箱は、+Yをupへ回した向きで抽選する（面から跳ね返る向きなど）。
+			void SpawnBurst(const std::shared_ptr<Resource::EffectResource>& resource,
+				const Vector3& position, const Vector3& up = Vector3::UnitY);
+			// fromからtoまでの1枚の帯（弾の通り道の筋など）を出す。太さ・色・寿命は定義の値を使い、動かない。
+			void SpawnStreak(const std::shared_ptr<Resource::EffectResource>& resource,
+				const Vector3& from, const Vector3& to);
+			// 持ち主の居ない粒子を描く（半透明の段で、Sceneが置く描くだけの物から呼ぶ）と、全部消す（Sceneの始めと終わり）。
+			void DrawLoose();
+			void ClearLoose() noexcept;
+			std::size_t GetLooseParticleCount() const noexcept;
+
 		private:
 			struct EmitterState {
 				struct Particle {
@@ -81,6 +93,9 @@ namespace Engine {
 					float EndSize = 0.0f;
 					DirectX::XMFLOAT4 StartColor{ 1, 1, 1, 1 };
 					DirectX::XMFLOAT4 EndColor{ 1, 1, 1, 0 };
+					// 板を伸ばす向きと長さの半分（ワールド）。筋は出した時に決め、伸ばす粒子は毎回 速さ×Stretch から決める。
+					Vector3 Axis = Vector3::Zero;
+					bool IsStreak = false;
 				};
 
 				std::shared_ptr<Resource::EffectResource> Resource;
@@ -96,14 +111,25 @@ namespace Engine {
 				void Spawn(std::size_t requestedCount);
 			};
 
+			// 持ち主の居ない粒子を、定義ごとにまとめた物。
+			struct LooseState {
+				std::shared_ptr<Resource::EffectResource> Resource;
+				std::vector<EmitterState::Particle> Particles;
+				std::mt19937 Random{ std::random_device{}() };
+			};
+
 			EffectManager();
 			static std::wstring CreateKey(const std::filesystem::path& filePath);
+			LooseState& FindLoose(const std::shared_ptr<Resource::EffectResource>& resource);
+			// 粒子の一覧を、カメラから遠い順に、選んだ合成で描く（Componentの発生口と、持ち主の居ない粒子の両方が使う）。
+			void DrawParticles(const Resource::EffectResource& resource, const std::vector<EmitterState::Particle>& particles);
 			bool EnsureShader();
 			bool EnsureRasterizerStates();
 			bool EnsureVertexBuffer(std::size_t vertexCount);
 
 			std::unordered_map<std::wstring, std::shared_ptr<Resource::EffectResource>> m_effects;
 			std::unordered_map<EmitterHandle, std::unique_ptr<EmitterState>> m_emitters;
+			std::vector<LooseState> m_loose;
 			Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertexBuffer;
 			Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_noCullRasterizer;
 			Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_backCullRasterizer;

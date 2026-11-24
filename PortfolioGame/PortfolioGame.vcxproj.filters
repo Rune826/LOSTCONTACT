@@ -273,6 +273,9 @@
     <ClCompile Include="Source\Engine\Component\EffectEmitter\EffectEmitter.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Manager\ColliderManager\ColliderManager.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -705,6 +708,9 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Component\EffectEmitter\EffectEmitter.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Manager\ColliderManager\ColliderManager.h">

@@ -11,6 +11,8 @@
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/NavMeshGizmo/NavMeshGizmo.h"
+#include "../../../Engine/Component/EffectEmitter/LooseEffectLayer.h"
+#include "../../../Engine/Manager/EffectManager/EffectManager.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
@@ -53,7 +55,8 @@ namespace Game {
 
 		void GameScene::OnBuild()
 		{
-			// 前のSceneの物音・警備兵の声と経路探索のメッシュを持ち越さない。
+			// 前のSceneの物音・警備兵の声・飛んでいる粒子と経路探索のメッシュを持ち越さない。
+			Engine::Manager::EffectManager::Instance().ClearLoose();
 			Game::Manager::NoiseManager::Instance().Clear();
 			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
@@ -149,6 +152,12 @@ namespace Game {
 				auto gizmo = std::make_unique<GameObject>();
 				gizmo->AddComponent<Game::Component::NavMeshGizmo>();
 				Own(std::move(gizmo));
+			}
+			// 持ち主の居ない粒子（火花・弾の筋）を描く物。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。
+			{
+				auto effects = std::make_unique<GameObject>();
+				effects->AddComponent<Engine::Component::LooseEffectLayer>();
+				Own(std::move(effects));
 			}
 
 			InstallDiagnostics(stage);
@@ -255,6 +264,7 @@ namespace Game {
 			Game::Manager::NoiseManager::Instance().Clear();
 			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
+			Engine::Manager::EffectManager::Instance().ClearLoose();
 		}
 	} // namespace Scene
 } // namespace Game
