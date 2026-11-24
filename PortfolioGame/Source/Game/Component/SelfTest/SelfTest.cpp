@@ -419,6 +419,9 @@ namespace Game {
 			const Engine::Vector3 SplitEnemyBPosition(350.0f, 0.0f, 150.0f);
 			const Engine::Vector3 SplitKnownPosition(300.0f, 0.0f, 300.0f);
 			constexpr float SplitOverlapDistance = 80.0f;
+			// 同じ地点を宣言していてよい秒数。2体が同じフレームに選ぶと、相手の宣言はまだ聞こえていない（声の遅れ0.4秒）ので、
+			// 同じ地点を選ぶ事がある。声が届いたら、後の方が譲って選び直す。それより長く重なっていれば、譲れていない。
+			constexpr float SplitYieldSeconds = 1.0f;
 			constexpr float SplitTimeout = 26.0f;
 			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西に警備兵、部屋の中に主人公。
 			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);
@@ -1249,6 +1252,7 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 				m_splitMinDistance = (std::numeric_limits<float>::max)();
 				m_splitTogetherSeconds = 0.0f;
+				m_splitOverlapSeconds = 0.0f;
 				for (std::size_t index = 0; index < 2; ++index) {
 					m_splitPicks[index] = 0;
 					m_splitLastPoint[index] = Engine::Vector3(-10000.0f, 0.0f, -10000.0f);
@@ -4569,19 +4573,24 @@ namespace Game {
 				}
 				if (searching[0] && searching[1]) {
 					m_splitTogetherSeconds += deltaTime;
-					m_splitMinDistance = (std::min)(m_splitMinDistance, HorizontalDistance(
-						m_targets.Enemies[0].Controller->GetTacticDestination(), m_targets.Enemies[1].Controller->GetTacticDestination()));
+					const float between = HorizontalDistance(
+						m_targets.Enemies[0].Controller->GetTacticDestination(), m_targets.Enemies[1].Controller->GetTacticDestination());
+					m_splitMinDistance = (std::min)(m_splitMinDistance, between);
+					if (between <= SplitOverlapDistance) {
+						m_splitOverlapSeconds += deltaTime;
+					}
 				}
 				const bool stillPursuing = m_targets.Enemies[0].Controller->GetState() == EnemyController::State::Pursuit ||
 					m_targets.Enemies[1].Controller->GetState() == EnemyController::State::Pursuit;
 				const bool hasStarted = m_splitPicks[0] > 0 || m_splitPicks[1] > 0;
 				if ((hasStarted && !stillPursuing) || m_caseTime >= SplitTimeout) {
-					const bool ok = m_splitPicks[0] >= 1 && m_splitPicks[1] >= 1 && m_splitTogetherSeconds >= 1.0f &&
-						m_splitMinDistance > SplitOverlapDistance;
+					// 同じ地点を宣言していたのは、声が届いて譲るまでの短い間だけ（同時に探していた時間は、それよりずっと長い）。
+					const bool ok = m_splitPicks[0] >= 1 && m_splitPicks[1] >= 1 &&
+						m_splitTogetherSeconds >= 1.0f + SplitYieldSeconds && m_splitOverlapSeconds <= SplitYieldSeconds;
 					FinishCase(ok, Format("選んだ探す地点 鬼A %.0f・鬼B %.0f", m_splitPicks[0], m_splitPicks[1]) +
-						Format("、同時に探していた %.1f 秒の間の地点どうしの距離の最小 %.0f", m_splitTogetherSeconds,
-							m_splitTogetherSeconds > 0.0f ? m_splitMinDistance : 0.0f) +
-						Format("（%.0f より離れていれば合格。%.1f 秒で終えた）", SplitOverlapDistance, m_caseTime));
+						Format("、同時に探していた %.1f 秒のうち、地点どうしが %.0f 以内に重なっていたのは %.2f 秒", m_splitTogetherSeconds,
+							SplitOverlapDistance, m_splitOverlapSeconds) +
+						Format("（%.1f 秒までなら合格＝声が届いて譲るまで。%.1f 秒で終えた）", SplitYieldSeconds, m_caseTime));
 				}
 				break;
 			}

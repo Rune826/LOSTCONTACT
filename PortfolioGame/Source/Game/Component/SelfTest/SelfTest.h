@@ -365,6 +365,8 @@ namespace Game {
 			// それぞれが選んだ地点の数と、最後に選んだ地点。
 			float m_splitMinDistance = 0.0f;
 			float m_splitTogetherSeconds = 0.0f;
+			// そのうち、地点どうしが重なっていた（同じ所を探すと宣言していた）秒数。
+			float m_splitOverlapSeconds = 0.0f;
 			int m_splitPicks[2] = {};
 			Engine::Vector3 m_splitLastPoint[2] = {};
 			bool m_navSawTarget = false;
