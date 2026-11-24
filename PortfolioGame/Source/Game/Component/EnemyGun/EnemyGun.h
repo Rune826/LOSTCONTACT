@@ -112,6 +112,9 @@ namespace Game {
 			Engine::Vector3 GetMuzzlePosition() const noexcept;
 			// fromからtoまでの間に、自分以外の警備兵の体があるか。
 			bool IsAllyInLine(const Engine::Vector3& from, const Engine::Vector3& to) const;
+			// 狙う点の向こう（外れた弾が飛ぶ先。壁・床に当たるか、飛ぶ距離の上限まで）に、仲間の体があるか。
+			// 外れた弾は横へそれるので、真ん中と左右のそれる幅の3本で調べる（挟み撃ちの時に、向こうの仲間を撃たない）。
+			bool IsAllyBeyondTarget(const Engine::Vector3& muzzle, const Engine::Vector3& aimPoint) const;
 			void StartReload();
 			void DrawOverlay();
 

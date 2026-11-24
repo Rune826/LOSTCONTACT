@@ -281,6 +281,40 @@ namespace Game {
 			return m_transform->GetPosition() + Engine::Vector3(0.0f, FallbackMuzzleHeight, 0.0f) + forward * FallbackMuzzleForward;
 		}
 
+		bool EnemyGun::IsAllyBeyondTarget(const Engine::Vector3& muzzle, const Engine::Vector3& aimPoint) const
+		{
+			Engine::Vector3 toAim = aimPoint - muzzle;
+			const float aimLength = toAim.Length();
+			if (!std::isfinite(aimLength) || aimLength <= DirectionEpsilon) {
+				return false;
+			}
+			const Engine::Vector3 direction = toAim / aimLength;
+			const Engine::Vector3 side(direction.z, 0.0f, -direction.x);
+			// 外れた弾は、狙う点で最大MissSideMaxだけ横へそれ、遠いほど広がる。左右の端と真ん中を、壁・床に当たる所まで調べる。
+			for (const float sign : { 0.0f, -1.0f, 1.0f }) {
+				Engine::Vector3 path = toAim + side * (sign * MissSideMax);
+				path.Normalize();
+				float reach = MissRange;
+				Engine::Collision::RaycastHit wall;
+				if (Engine::Manager::ColliderManager::Instance().Raycast(muzzle, path, MissRange, MissQueryMask, wall)) {
+					reach = wall.Distance;
+				}
+				// 狙う点（主人公の体）より先だけを見る。手前はIsAllyInLineが見ている。
+				if (reach <= aimLength) {
+					continue;
+				}
+				const Engine::Vector3 start = muzzle + path * aimLength;
+				Engine::Collision::RaycastHit hit;
+				if (Engine::Manager::ColliderManager::Instance().Raycast(start, path, reach - aimLength, AllyQueryMask, hit)) {
+					const Engine::GameObject* hitOwner = hit.HitCollider ? hit.HitCollider->GetOwner() : nullptr;
+					if (hitOwner && hitOwner != GetOwner()) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		bool EnemyGun::IsAllyInLine(const Engine::Vector3& from, const Engine::Vector3& to) const
 		{
 			Engine::Vector3 direction = to - from;
@@ -356,7 +390,7 @@ namespace Game {
 				return false;
 			}
 			const Engine::Vector3 muzzle = GetMuzzlePosition();
-			if (IsAllyInLine(muzzle, aimPoint)) {
+			if (IsAllyInLine(muzzle, aimPoint) || IsAllyBeyondTarget(muzzle, aimPoint)) {
 				++m_heldForAllyCount;
 				return false;
 			}
