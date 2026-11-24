@@ -132,6 +132,8 @@ namespace Game {
 			m_cover.IsActive = true;
 			m_cover.Choice = choice;
 			m_cover.Phase = CoverPhase::Moving;
+			// 低い物陰でしゃがんでいる間に選び直した時は、立って次の物陰へ走る（しゃがんだ姿勢・低い目のまま走らない）。
+			SetCrouched(false);
 			EnemyTactics::Decision decision;
 			decision.DecidedRole = EnemyTactics::Role::Cover;
 			decision.Destination = choice.Position;
