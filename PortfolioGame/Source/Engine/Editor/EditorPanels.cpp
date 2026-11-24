@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "EditorStyle.h"
+#include "../Application/Application.h"
 #include "Gizmos.h"
 #include "../Component/Animator/Animator.h"
 #include "../Component/CameraController/CameraController.h"
@@ -942,6 +943,56 @@ namespace Engine {
 					"仮想フルスクリーン：枠の無い窓で画面全体を覆う（ほかのアプリへすぐ切り替えられる）。\n"
 					"フルスクリーン：画面を独占する（切り替える時に一瞬暗くなる）。\n"
 					"どれも画面の画素どおりに描く。残すには下の「保存」を押す。");
+
+				// 窓の大きさ（クライアント領域の画素）。窓が乗っている画面の作業領域に入る大きさだけを並べる。
+				// 窓でない時に選ぶと、次に窓へ戻した時にその大きさになる。
+				struct WindowSizeChoice { std::uint32_t Width; std::uint32_t Height; };
+				static constexpr WindowSizeChoice sizeCandidates[] = {
+					{ 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3200, 1800 }, { 3840, 2160 },
+				};
+				std::uint32_t maxWidth = 0;
+				std::uint32_t maxHeight = 0;
+				const bool knowsMax = Application::GetMaxWindowedClientSize(maxWidth, maxHeight);
+				std::vector<WindowSizeChoice> choices;
+				choices.push_back({ 0, 0 });
+				for (const WindowSizeChoice& candidate : sizeCandidates) {
+					if (!knowsMax || (candidate.Width <= maxWidth && candidate.Height <= maxHeight)) {
+						choices.push_back(candidate);
+					}
+				}
+				// 今の値が一覧に無い（ほかの画面で選んだ大きさ・ファイルへ書いた大きさ）時も、選ばれている物として出す。
+				const WindowSizeChoice current{ settings.GetWindowWidth(), settings.GetWindowHeight() };
+				const auto isCurrent = [&current](const WindowSizeChoice& choice) {
+					return choice.Width == current.Width && choice.Height == current.Height;
+				};
+				if (std::none_of(choices.begin(), choices.end(), isCurrent)) {
+					choices.push_back(current);
+				}
+				const auto labelOf = [](const WindowSizeChoice& choice) {
+					char label[64];
+					if (choice.Width == 0) {
+						std::snprintf(label, sizeof(label), "自動（1280×720 × 表示倍率）");
+					}
+					else {
+						std::snprintf(label, sizeof(label), "%u × %u", choice.Width, choice.Height);
+					}
+					return std::string(label);
+				};
+				ImGui::SetNextItemWidth(170.0f);
+				if (ImGui::BeginCombo("窓の大きさ", labelOf(current).c_str())) {
+					for (const WindowSizeChoice& choice : choices) {
+						const bool isSelected = isCurrent(choice);
+						if (ImGui::Selectable(labelOf(choice).c_str(), isSelected)) {
+							settings.SetWindowSize(choice.Width, choice.Height);
+						}
+						if (isSelected) {
+							ImGui::SetItemDefaultFocus();
+						}
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::SetItemTooltip("窓の時に描く大きさ（画面の画素）。窓が乗っている画面に入る大きさだけを出す。\n"
+					"窓の時はすぐその大きさで画面の真ん中へ置き直す。窓の縁をドラッグして変えた大きさは、ここには残らない。");
 			}
 
 			// 段階：選ぶと、その段階の値へ全部そろう。下の項目を1つでも変えると「個別」になる。
