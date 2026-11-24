@@ -240,7 +240,14 @@ namespace Game {
 				// 高い物陰で横へ出ていた時は、隠れる所へ戻る。
 				if (HorizontalDistance(position, m_cover.Choice.Position) > CoverReturnDistance) {
 					SetCrouched(false);
-					m_mover.MoveTowards(m_cover.Choice.Position, m_chaseSpeed, CoverArriveDistance, false, false, false, deltaTime);
+					// 戻れない（隠れる所に仲間が立っている・経路が無い）時は、物陰を出る。隠れる秒数は着いてからしか進まないので、
+					// 結果を見ないと、その場で足踏みしたまま、撃たずに居続ける。
+					if (m_mover.MoveTowards(m_cover.Choice.Position, m_chaseSpeed, CoverArriveDistance, false, true, false, deltaTime) ==
+						MoveResult::Blocked) {
+						LeaveCover();
+						m_coverTimer = m_tactics.CoverRecheckInterval;
+						return NodeStatus::Failure;
+					}
 					return NodeStatus::Running;
 				}
 				SetCrouched(isLow);
@@ -261,7 +268,13 @@ namespace Game {
 				SetCrouched(false);
 				// 高い物陰は、端の外の身を出す所へ出る（低い物陰はその場で立つ）。
 				if (HorizontalDistance(position, m_cover.Choice.ExposePosition) > CoverReturnDistance) {
-					m_mover.MoveTowards(m_cover.Choice.ExposePosition, m_chaseSpeed, CoverArriveDistance, false, false, false, deltaTime);
+					// 身を出す所へ行けない時も、物陰を出る（身を出している秒数は、着いてからしか進まない）。
+					if (m_mover.MoveTowards(m_cover.Choice.ExposePosition, m_chaseSpeed, CoverArriveDistance, false, true, false, deltaTime) ==
+						MoveResult::Blocked) {
+						LeaveCover();
+						m_coverTimer = m_tactics.CoverRecheckInterval;
+						return NodeStatus::Failure;
+					}
 					return NodeStatus::Running;
 				}
 				m_mover.SetMoveTarget(target);
