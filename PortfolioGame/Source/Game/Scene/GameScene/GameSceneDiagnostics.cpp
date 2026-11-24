@@ -100,6 +100,11 @@ namespace Game {
 				guard.Yaw = Engine::PI;
 				guard.ModelPath = GasMaskModel;
 				guard.ClipPaths = {
+					// 物陰で使うしゃがみ（Mixamo）。しゃがみ待機2本・立つ→しゃがむ・しゃがむ→立つ。
+					"Assets/Characters/GasMask/Crouch Idle.fbx",
+					"Assets/Characters/GasMask/Idle Crouching.fbx",
+					"Assets/Characters/GasMask/Stand To Crouch.fbx",
+					"Assets/Characters/GasMask/Crouch To Standing With Rifle.fbx",
 					"Assets/Characters/GasMask/Rifle Idle.fbx",
 					"Assets/Characters/GasMask/Walk With Rifle.fbx",
 					"Assets/Characters/GasMask/Rifle Run Slow.fbx",
@@ -131,7 +136,17 @@ namespace Game {
 				layered.UpperBone = "mixamorig:Spine";
 				layered.UpperClipPath = "Assets/Characters/GasMask/Rifle Idle.fbx";
 
-				for (const Prefab::CharacterPreviewDesc& desc : { alien, guard, layered, crouchAim }) {
+				// 警備兵のしゃがみ待機を1体に1本ずつ（左：Crouch Idle、右：Idle Crouching）。
+				Prefab::CharacterPreviewDesc guardCrouchA;
+				guardCrouchA.Position = origin + Engine::Vector3(PreviewSpacing, 0.0f, -PreviewSpacing);
+				guardCrouchA.Yaw = Engine::PI;
+				guardCrouchA.ModelPath = GasMaskModel;
+				guardCrouchA.ClipPaths = { "Assets/Characters/GasMask/Crouch Idle.fbx" };
+				Prefab::CharacterPreviewDesc guardCrouchB = guardCrouchA;
+				guardCrouchB.Position = origin + Engine::Vector3(PreviewSpacing * 2.0f, 0.0f, -PreviewSpacing);
+				guardCrouchB.ClipPaths = { "Assets/Characters/GasMask/Idle Crouching.fbx" };
+
+				for (const Prefab::CharacterPreviewDesc& desc : { alien, guard, layered, crouchAim, guardCrouchA, guardCrouchB }) {
 					if (auto preview = Prefab::CreateCharacterPreview(desc)) {
 						Own(std::move(preview));
 					}
