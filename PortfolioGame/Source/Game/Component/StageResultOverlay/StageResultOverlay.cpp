@@ -20,7 +20,14 @@ namespace Game {
 			constexpr float RetryInstructionSpacing = 24.0f;
 			constexpr const char* DownMessage = "GAME OVER";
 			constexpr const char* ClearedMessage = "クリア";
-			constexpr const char* RetryInstruction = "Rキーでリトライ";
+			// 案内は英字だけにする（1字ずつ並べるので、1字が1バイトの字に限る）。
+			constexpr const char* RetryInstruction = "PRESS R TO RETRY";
+			// 案内の字の間（字の大きさに対する割合）と色。色は真っ白にせず、少し暗くして見出しより目立たせない。
+			constexpr float RetryInstructionTrackingRatio = 0.2f;
+			constexpr ImVec4 RetryInstructionColor(0.86f, 0.82f, 0.8f, 1.0f);
+			// 明滅の1回の秒数と、いちばん暗い時の不透明度。
+			constexpr float RetryInstructionPulseSeconds = 1.8f;
+			constexpr float RetryInstructionMinimumOpacity = 0.35f;
 			// 倒れた時の見出しは、画面の幅のこの割合まで（Nosiferは横に広い字体なので、狭い画面でははみ出さないよう縮める）。
 			constexpr float DownTitleMaxWidthRatio = 0.84f;
 			// 倒れた時の見出しの字の大きさの上限（画面の高さに対する割合）。
@@ -234,17 +241,28 @@ namespace Game {
 
 				if (IsFadeComplete()) {
 					// 暗転し終わってから案内を出し、途中のR入力を誘わないようにする。
+					// 字の間を広げて並べ、ゆっくり明滅させる（出た瞬間がいちばん明るい）。
 					ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
-					if (instructionFont) {
-						ImGui::PushFont(instructionFont);
+					if (!instructionFont) {
+						instructionFont = ImGui::GetFont();
 					}
-					const ImVec2 instructionSize = ImGui::CalcTextSize(RetryInstruction);
-					ImGui::SetCursorPos(ImVec2(
-						(std::max)(0.0f, (viewport->Size.x - instructionSize.x) * 0.5f),
-						instructionY));
-					ImGui::TextUnformatted(RetryInstruction);
-					if (instructionFont) {
-						ImGui::PopFont();
+					const float fontSize = instructionFont->FontSize;
+					const float tracking = fontSize * RetryInstructionTrackingRatio;
+					float instructionWidth = 0.0f;
+					for (const char* c = RetryInstruction; *c; ++c) {
+						instructionWidth += instructionFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, c, c + 1).x + (c[1] ? tracking : 0.0f);
+					}
+					const float pulsePhase = (m_shownSeconds - m_fadeDuration) / RetryInstructionPulseSeconds * 6.2831853f;
+					const float pulse = 0.5f + 0.5f * std::cos((std::max)(0.0f, pulsePhase));
+					ImVec4 instructionColor = RetryInstructionColor;
+					instructionColor.w *= RetryInstructionMinimumOpacity + (1.0f - RetryInstructionMinimumOpacity) * pulse;
+					const ImU32 color = ImGui::ColorConvertFloat4ToU32(instructionColor);
+					ImDrawList* drawList = ImGui::GetWindowDrawList();
+					float x = viewport->Pos.x + (std::max)(0.0f, (viewport->Size.x - instructionWidth) * 0.5f);
+					const float y = viewport->Pos.y + instructionY;
+					for (const char* c = RetryInstruction; *c; ++c) {
+						drawList->AddText(instructionFont, fontSize, ImVec2(std::floor(x), y), color, c, c + 1);
+						x += instructionFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, c, c + 1).x + tracking;
 					}
 				}
 			}

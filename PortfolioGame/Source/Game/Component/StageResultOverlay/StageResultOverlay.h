@@ -10,7 +10,7 @@ namespace Game {
 
 		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「GAME OVER」、クリアした時は「クリア」）を出す製品表示。
 		// 「GAME OVER」は血の垂れるホラー調の字体で、叩きつけるように縮んで止まり、後ろに血が飛び散り、字から血が垂れていく。
-		// 暗転し終わると「Rキーでリトライ」を添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
+		// 暗転し終わると「PRESS R TO RETRY」を、ゆっくり明滅させて添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 同じGameObjectへStageFlowを先に追加しておく。
 		class StageResultOverlay final : public Engine::Component::Component {
 		public:
@@ -26,7 +26,7 @@ namespace Game {
 			static const char* GetTitleText() noexcept;
 			// 倒れた時の見出し（「GAME OVER」）。ホラー調の字体は、この字だけを作る。
 			static const char* GetDownTitleText() noexcept;
-			// 案内に出す文字（「Rキーでリトライ」）。
+			// 案内に出す文字（「PRESS R TO RETRY」）。
 			static const char* GetInstructionText() noexcept;
 
 			// 暗転が終わり、リトライの案内を出しているか。RetryControllerの受付条件にも使う。
