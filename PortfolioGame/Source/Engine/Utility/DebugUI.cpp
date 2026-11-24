@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
@@ -23,6 +25,51 @@ namespace Engine {
 		constexpr const char* HorrorFontPath = "Assets/Fonts/Nosifer-Regular.ttf";
 		// 字の画像に作る大きさ。画面へはこれ以下に縮めて描く（拡大するとぼやける）。
 		constexpr float HorrorFontSize = 176.0f;
+
+		// 字体のファイルとして読めそうか（TrueType・OpenTypeの見出しがあり、表の一覧と、どの表もファイルの中に収まっているか）。
+		// ImGuiは、字体でない中身を渡されると、Debugでは表明で止まり、Releaseでは文字の画像を組み立てられない。途中で切れた
+		// ファイルは、表を読む時にファイルの外を読む。配った先でファイルが壊れていても代わりのFontで続けられるよう、渡す前に確かめる。
+		bool IsUsableFontFile(const char* path)
+		{
+			std::ifstream file(path, std::ios::binary | std::ios::ate);
+			if (!file) {
+				return false;
+			}
+			const std::uint64_t size = static_cast<std::uint64_t>(file.tellg());
+			constexpr std::uint64_t HeaderSize = 12;
+			constexpr std::uint64_t RecordSize = 16;
+			unsigned char header[HeaderSize];
+			file.seekg(0);
+			if (size < HeaderSize || !file.read(reinterpret_cast<char*>(header), HeaderSize)) {
+				return false;
+			}
+			const auto readBig32 = [](const unsigned char* bytes) {
+				return (static_cast<std::uint32_t>(bytes[0]) << 24) | (static_cast<std::uint32_t>(bytes[1]) << 16) |
+					(static_cast<std::uint32_t>(bytes[2]) << 8) | static_cast<std::uint32_t>(bytes[3]);
+			};
+			// 0x00010000（TrueType）・'OTTO'（OpenType）・'true'（古いMacのTrueType）。
+			const std::uint32_t tag = readBig32(header);
+			if (tag != 0x00010000u && tag != 0x4F54544Fu && tag != 0x74727565u) {
+				return false;
+			}
+			const std::uint64_t tableCount = (static_cast<std::uint64_t>(header[4]) << 8) | header[5];
+			if (tableCount == 0 || HeaderSize + tableCount * RecordSize > size) {
+				return false;
+			}
+			for (std::uint64_t index = 0; index < tableCount; ++index) {
+				// 表の一覧の1件：名前・検査の値・ファイルの先頭からの位置・長さ（各4バイト）。
+				unsigned char record[RecordSize];
+				if (!file.read(reinterpret_cast<char*>(record), RecordSize)) {
+					return false;
+				}
+				const std::uint64_t offset = readBig32(record + 8);
+				const std::uint64_t length = readBig32(record + 12);
+				if (offset > size || length > size - offset) {
+					return false;
+				}
+			}
+			return true;
+		}
 	}
 
 	// -----------------------------------------------------------------------------
@@ -154,7 +201,8 @@ namespace Engine {
 		}
 		// 倒れた時の見出しのホラー調の字体。出す字（英字）だけを作る（大きくても、字の画像はわずかで済む）。
 		m_overlayHorrorFont = nullptr;
-		if (overlayHorrorCharacters && std::filesystem::exists(HorrorFontPath, fontError)) {
+		const bool hasHorrorFontFile = std::filesystem::exists(HorrorFontPath, fontError);
+		if (overlayHorrorCharacters && hasHorrorFontFile && IsUsableFontFile(HorrorFontPath)) {
 			// 字の範囲は、文字の画像を組み立てるまでImGuiが参照するので、関数を出ても残る所へ置く。
 			static ImVector<ImWchar> horrorRanges;
 			horrorRanges.clear();
@@ -164,7 +212,8 @@ namespace Engine {
 			m_overlayHorrorFont = io.Fonts->AddFontFromFileTTF(HorrorFontPath, HorrorFontSize, &cfg, horrorRanges.Data);
 		}
 		else if (overlayHorrorCharacters) {
-			LogWarning(std::string("倒れた時の見出しの字体（") + HorrorFontPath + "）が無いので、大見出しのFontで代わりに表示します。");
+			LogWarning(std::string("倒れた時の見出しの字体（") + HorrorFontPath +
+				(hasHorrorFontFile ? "）が壊れているので、大見出しのFontで代わりに表示します。" : "）が無いので、大見出しのFontで代わりに表示します。"));
 		}
 		// 読めなかったFontは、既定Fontで代わりに表示する（Fontが1つも無いまま組み立てると落ちる）。
 		if (!io.FontDefault) {
