@@ -925,6 +925,25 @@ namespace Engine {
 			}
 			GraphicsSettings& settings = GraphicsSettings::Instance();
 
+			// 画面への出し方。描画の質の段階とは別（段階を変えても変わらない）。選ぶと、次のフレームの初めに切り替わる（Game の ApplyDisplayMode）。
+			{
+				static const DisplayMode modes[] = { DisplayMode::Windowed, DisplayMode::Borderless, DisplayMode::Fullscreen };
+				static const char* const modeNames[] = {
+					GraphicsSettings::GetDisplayModeLabel(DisplayMode::Windowed),
+					GraphicsSettings::GetDisplayModeLabel(DisplayMode::Borderless),
+					GraphicsSettings::GetDisplayModeLabel(DisplayMode::Fullscreen),
+				};
+				DisplayMode displayMode = settings.GetDisplayMode();
+				ImGui::SetNextItemWidth(170.0f);
+				if (ChoiceCombo("画面への出し方", displayMode, modes, modeNames)) {
+					settings.SetDisplayMode(displayMode);
+				}
+				ImGui::SetItemTooltip("窓：枠のある窓（大きさを変えられる）。\n"
+					"仮想フルスクリーン：枠の無い窓で画面全体を覆う（ほかのアプリへすぐ切り替えられる）。\n"
+					"フルスクリーン：画面を独占する（切り替える時に一瞬暗くなる）。\n"
+					"どれも画面の画素どおりに描く。残すには下の「保存」を押す。");
+			}
+
 			// 段階：選ぶと、その段階の値へ全部そろう。下の項目を1つでも変えると「個別」になる。
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("段階");
