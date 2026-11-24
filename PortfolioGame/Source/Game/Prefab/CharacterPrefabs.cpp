@@ -112,6 +112,9 @@ namespace Game {
 				// 止まったまま立つ・しゃがむ時のつなぎ（プレイヤー）。
 				const char* StandToCrouch = nullptr;
 				const char* CrouchToStand = nullptr;
+				// 高い壁のカバーで、背中を壁に付けたまま横歩きする（プレイヤー）。Left・Rightは体から見て進む向き。
+				const char* CoverSneakLeft = nullptr;
+				const char* CoverSneakRight = nullptr;
 			};
 			constexpr FigureAssets PlayerAssets = {
 				"Assets/Characters/AlienSoldier/AlienSoldier.fbx",
@@ -142,7 +145,10 @@ namespace Game {
 				nullptr,
 				// Mixamo の Standing To Crouched / Crouched To Standing（素手。約0.6秒。しゃがむ・立つ秒数に合わせて速めて再生する）。
 				"Assets/Characters/AlienSoldier/Stand To Crouch.fbx",
-				"Assets/Characters/AlienSoldier/Crouch To Stand.fbx" };
+				"Assets/Characters/AlienSoldier/Crouch To Stand.fbx",
+				// Mixamo の Left / Right Cover Sneak（背中を壁に付けたまま横へ歩く）。
+				"Assets/Characters/AlienSoldier/Cover Sneak Left.fbx",
+				"Assets/Characters/AlienSoldier/Cover Sneak Right.fbx" };
 			// 追跡の走りは、追跡の速さ（毎秒120）に近い Rifle Run Slow を使う（Rifle Run Fast は自然な速さが約2倍で、遅回しになり過ぎる）。
 			constexpr FigureAssets GuardAssets = {
 				"Assets/Characters/GasMask/GasMask.fbx",
@@ -257,6 +263,8 @@ namespace Game {
 				clips.Reload = LoadMotion(assets.Reload, false);
 				clips.StandToCrouch = LoadMotion(assets.StandToCrouch, false);
 				clips.CrouchToStand = LoadMotion(assets.CrouchToStand, false);
+				clips.CoverSneakLeft = LoadMotion(assets.CoverSneakLeft, false);
+				clips.CoverSneakRight = LoadMotion(assets.CoverSneakRight, false);
 
 				// 銃のモデルを読み込めなかった時は、銃なしで続ける（人型は出す）。
 				// 銃の出し方はCharacterFigureが決めるので、インスペクターと保存データには出さない。

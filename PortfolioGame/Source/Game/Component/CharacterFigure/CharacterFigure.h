@@ -37,7 +37,7 @@ namespace Game {
 
 			// 状態ごとのモーション。Idleは必須。ほかは無ければ近いモーションで代用する
 			// （走り→歩き→待機、しゃがみ歩き→しゃがみ待機→待機、構え→腕はそのまま、眠り→待機のまま体を暗くする、
-			//   カバーで止まった姿勢→立ちへしゃがみ待機を混ぜて腰を落とす）。
+			//   カバーで止まった姿勢・横歩き→進む向きを向いて立つ・歩く）。
 			struct Clips {
 				Clip Idle;
 				Clip Walk;
@@ -52,6 +52,9 @@ namespace Game {
 				Clip CoverStandRight;
 				Clip CoverCrouchLeft;
 				Clip CoverCrouchRight;
+				// 高い壁のカバーで、背中を壁に付けたまま横歩きする（Left・Rightは体から見て進む向き）。壁が体の右にある時はRight。
+				Clip CoverSneakLeft;
+				Clip CoverSneakRight;
 				// 匍匐（伏せた待機・這い進む）と、伏せる・起きる移り変わり（しゃがみ→伏せる、伏せた所→しゃがみ、伏せた所→立つ）。
 				// 待機・這い進むが無ければしゃがみ待機・しゃがみ歩きで代用し、移り変わりが無ければ行き先の姿勢へ混ぜるだけにする。
 				Clip ProneIdle;
@@ -81,9 +84,6 @@ namespace Game {
 				// カバー中（構えていない時）に、全身のモーションを混ぜる秒数。背中を付けた姿勢・壁に沿った歩き・反対向きの姿勢の間を移る時に使う。
 				// 向きを変えるたびに姿勢が替わるので、ふだんより長くして、ゆっくり移す。
 				float CoverBlendSeconds = 0.25f;
-				// 高い壁のカバーで、壁に沿って動いている間（と、背中を付けるモーションが無い時）に腰を落とす深さ。
-				// 立ちのモーションへ、しゃがみ待機をこの割合で混ぜる。
-				float CoverCrouchDepth = 0.3f;
 				// 右手の骨から見た、手に持つ銃（グリップの中心）の位置（モデルの単位）と向き（ラジアン）。
 				// 銃ごとの初期値は、組み立てる時にSetWeaponGripで渡す（プレイヤーの麻酔銃と、警備兵のライフルで違う）。
 				Engine::Vector3 WeaponOffset = Engine::Vector3(0.0f, 14.0f, 4.0f);
@@ -193,7 +193,7 @@ namespace Game {
 				m_hasWeaponSupport = true;
 			}
 
-			// 混ぜる秒数・カバーの腰の深さ・麻酔銃の持ち方などを、プレイヤー・警備兵それぞれの調整値として出す。
+			// 混ぜる秒数・カバーで体を回す秒数・麻酔銃の持ち方などを、プレイヤー・警備兵それぞれの調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
 			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
 			// エディタが値を変えた・モーションを確かめている時に、時間を進めずに姿勢と手に持つ物を作り直す。
@@ -215,7 +215,6 @@ namespace Game {
 				float Aim = 0.0f;
 				float IntendedSpeed = 0.0f;
 				bool IsCrawlingBackward = false;	// 伏せたまま足から下がっている（這う動きを逆に再生する）
-				float Cover = 0.0f;		// 立ちへしゃがみ待機を混ぜて腰を落とす度合い
 				float WallSide = 0.0f;	// 壁が体の右（+1）か左（-1）か。向きを変える途中は間の値
 			};
 
@@ -269,13 +268,11 @@ namespace Game {
 			static constexpr int LookBoneCount = 5;
 			int m_lookBones[LookBoneCount] = { -1, -1, -1, -1, -1 };
 			int m_upperLayer = -1;			// 上半身に構えを重ねるレイヤー
-			int m_coverLayer = -1;			// 全身にしゃがみ待機を重ねて腰を落とすレイヤー
 			// 直前のフレームの、伏せる・起きる移り変わりの種類（0は無し）。変わった時に、移り変わりのモーションを頭から再生する。
 			int m_lastTransitionKind = 0;
 
 			// 重ねる度合い（0〜1）。目標へ一定の速さで近づけて、切り替えを滑らかにする。
 			float m_aim = 0.0f;
-			float m_cover = 0.0f;
 			// 見た目の体をTransformの向きから回している角度（ラジアン）。背中を壁に付ける時に、壁と反対を向ける。
 			// 「背中を付けている度合い × Transformの向きから壁の外向きまでの角度」で毎フレーム決める。
 			float m_coverYaw = 0.0f;
@@ -330,7 +327,7 @@ namespace Game {
 			bool m_isSleeping = false;
 			float m_headTopHeight = 0.0f;
 			float m_motionGroundSpeed = 0.0f;
-			// 待機・しゃがみ待機の姿勢の広がり。背中を付けるモーションが無い時の高い壁のカバーの広がりは、腰の深さでこの2つを混ぜて求める。
+			// 待機・しゃがみ待機の姿勢の広がり。背中を付けるモーションが無い時のカバーの広がりに使う。
 			CoverExtent m_standExtent;
 			CoverExtent m_crouchExtent;
 			// 背中を壁に付けた姿勢（立ち・しゃがみ）の、進む向きの前後の広がり。モーションが無ければ使わない。

@@ -131,13 +131,6 @@ namespace Game {
 			m_scale = idleHeadTop > 0.0f ? m_height / idleHeadTop : 1.0f;
 			m_model->SetModelOffset(MakeModelOffset());
 
-			// レイヤーは後に足した物が上に重なる。腰を落とす混ぜ込み（全身）の上に、構え（上半身）を重ねる。
-			if (m_clips.CrouchIdle) {
-				m_coverLayer = m_animator->AddLayer(m_model->GetModel()->GetBones().front().Name);
-				if (m_coverLayer >= 0) {
-					m_animator->Play(m_clips.CrouchIdle, immediate, m_coverLayer);
-				}
-			}
 			if (m_clips.Aim) {
 				// 上半身は、構えのモーションを単独で再生した時の向きを保つ。しゃがんだ脚の上でも、腰の傾きにつられず、
 				// 立って構えた時と同じ向きで前を狙う（腰から見た角度のまま重ねると、しゃがんだ時に体が後ろへ反って腕が上を向く）。
@@ -234,8 +227,6 @@ namespace Game {
 				m_animator->Play(*upperClip, upperOptions, m_upperLayer);
 			}
 			m_wasReloading = isReloading;
-			// 腰を落とす度合いは、カバーの秒数で移す（カバーに入る・出る、止まる・歩き出すのたびに変わる）。
-			m_cover = Approach(m_cover, targets.Cover, deltaTime / (std::max)(m_tuning.CoverBlendSeconds, 0.001f));
 
 			// 全身のモーション。歩き・走りは、モーションの自然な速さと実際の速さの比で再生の速さを決める（足を滑らせない）。
 			bool isLocomotion = false;
@@ -451,12 +442,7 @@ namespace Game {
 		void CharacterFigure::ApplyBlendState()
 		{
 			m_model->SetModelOffset(MakeModelOffset());
-			// 重ねるモーションの強さ。高い壁に沿って動く間は立ちへしゃがみ待機を少し混ぜて腰を落とし、構え中は上半身を構えのモーションにする。
-			// 腰を落とす度合いは、始めと終わりを緩やかにする。
-			if (m_coverLayer >= 0) {
-				m_animator->SetLayerWeight(
-					m_coverLayer, Engine::Easing::SmoothStep(m_cover) * std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f));
-			}
+			// 重ねるモーションの強さ。構え中は上半身を構えのモーションにする。
 			if (m_upperLayer >= 0) {
 				m_animator->SetLayerWeight(m_upperLayer, m_aim);
 			}
@@ -544,11 +530,6 @@ namespace Game {
 					const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
 					targets.WallSide = std::clamp((-m_player->GetCoverNormal()).Dot(right), -1.0f, 1.0f);
 				}
-				// 高い壁のカバーでは腰を落とす。止まっていて背中を付けるモーションがあれば、そちらが腰を落とした姿勢なので混ぜない。
-				// 低い物陰ではもともとしゃがんでいる。
-				const bool hasCoverPose =
-					!targets.IsMoving && SelectCoverClip(targets.IsCrouching, targets.WallSide >= 0.0f) != nullptr;
-				targets.Cover = targets.IsInCover && !targets.IsCrouching && !hasCoverPose ? 1.0f : 0.0f;
 				// 倒れた後は、構え・カバー・伏せる途中の動きをやめて、倒れるモーションだけにする（無ければ、伏せた待機）。
 				if (m_health && m_health->IsDown()) {
 					targets.IsDown = true;
@@ -556,7 +537,6 @@ namespace Game {
 					targets.IntendedSpeed = 0.0f;
 					targets.Aim = 0.0f;
 					targets.IsInCover = false;
-					targets.Cover = 0.0f;
 					targets.TransitionClip = nullptr;
 					targets.TransitionKind = 0;
 					targets.TransitionSeconds = 0.0f;
@@ -621,12 +601,23 @@ namespace Game {
 			if (targets.IsDown && m_clips.Death) {
 				return m_clips.Death;
 			}
-			// カバーで止まっている間は、背中を壁に付けた姿勢にする。壁に沿って動く間は、進む向きを向いて歩く（下の通常の選び方）。
+			// カバーで止まっている間は、背中を壁に付けた姿勢にする。
+			// 高い壁に沿って動く間は、背中を壁に付けたまま横歩きする（企画書「カバー（初版の値）」の「向き」）。
+			// 体は止まった時と同じく壁と反対を向き、Transformの前（進む向き）が体の横になる。壁が右なら体の右へ歩く。
+			// 横歩きのモーションが無い時と、低い物陰でしゃがんで動く間は、進む向きを向いて歩く（下の通常の選び方）。
 			if (targets.IsInCover && !targets.IsMoving) {
 				const Clip& coverClip = SelectCoverClip(targets.IsCrouching, targets.WallSide >= 0.0f);
 				if (coverClip) {
 					outIsCoverPose = true;
 					return coverClip;
+				}
+			}
+			if (targets.IsInCover && targets.IsMoving && !targets.IsCrouching) {
+				const Clip& sneakClip = targets.WallSide >= 0.0f ? m_clips.CoverSneakRight : m_clips.CoverSneakLeft;
+				if (sneakClip) {
+					outIsCoverPose = true;
+					outIsLocomotion = true;
+					return sneakClip;
 				}
 			}
 			// 伏せている間は、這い進む・伏せた待機。無ければ、しゃがみのモーションで代用する。
@@ -820,14 +811,8 @@ namespace Game {
 					return m_coverStandExtent;
 				}
 			}
-			if (crouching) {
-				return m_crouchExtent;
-			}
-			// 背中を付けるモーションが無い高い壁では、立ちへしゃがみ待機を混ぜて腰を落としている。広がりも同じ割合で混ぜる。
-			const float depth = std::clamp(m_tuning.CoverCrouchDepth, 0.0f, 1.0f);
-			return {
-				m_standExtent.Front + (m_crouchExtent.Front - m_standExtent.Front) * depth,
-				m_standExtent.Back + (m_crouchExtent.Back - m_standExtent.Back) * depth };
+			// 背中を付けるモーションが無ければ、進む向きを向いて立つ・しゃがむ姿勢のまま。
+			return crouching ? m_crouchExtent : m_standExtent;
 		}
 
 		void CharacterFigure::Reflect(Engine::Editor::PropertyVisitor& visitor)
@@ -835,7 +820,6 @@ namespace Game {
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
 			visitor.Float("coverBlendSeconds", "カバーでモーションを混ぜる秒数", m_tuning.CoverBlendSeconds, { 0.01f, 1.0f, "%.2f" });
-			visitor.Float("coverCrouchDepth", "カバーの腰の深さ", m_tuning.CoverCrouchDepth, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
 			// 倒れるモーションを持つ人型（プレイヤー）だけ出す。
