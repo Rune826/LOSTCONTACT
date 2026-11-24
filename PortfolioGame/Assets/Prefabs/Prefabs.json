@@ -53,8 +53,6 @@
 			"CharacterFigure": {
 				"blendSeconds": 0.1,
 				"coverBlendSeconds": 0.25,
-				"coverCrouchDepth": 0.3,
-				"crouchBareArms": 0.89830506,
 				"coverTurnSeconds": 0.2,
 				"speedSmoothingSeconds": 0.08,
 				"deathSpeed": 1.3,
@@ -206,8 +204,6 @@
 			"CharacterFigure": {
 				"blendSeconds": 0.1,
 				"coverBlendSeconds": 0.25,
-				"coverCrouchDepth": 0.3,
-				"crouchBareArms": 0.0,
 				"coverTurnSeconds": 0.2,
 				"speedSmoothingSeconds": 0.08,
 				"turnClipMinAngle": 45.0,
