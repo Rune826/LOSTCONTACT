@@ -8,7 +8,8 @@ namespace Game {
 	namespace Component {
 		class StageFlow;
 
-		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「やられた」、クリアした時は「クリア」）を出す製品表示。
+		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「GAME OVER」、クリアした時は「クリア」）を出す製品表示。
+		// 「GAME OVER」は血の垂れるホラー調の字体で、叩きつけるように縮んで止まり、後ろに血が飛び散り、字から血が垂れていく。
 		// 暗転し終わると「Rキーでリトライ」を添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 同じGameObjectへStageFlowを先に追加しておく。
 		class StageResultOverlay final : public Engine::Component::Component {
@@ -20,9 +21,11 @@ namespace Game {
 			void LateUpdate(float deltaTime) override;
 			void Uninit() override;
 
-			// 大見出しに出す文字を全部つないだ物（「やられた」「クリア」）。大見出しのFontは字を絞っているので、
+			// 大見出しに出す文字を全部つないだ物（「GAME OVER」「クリア」）。大見出しのFontは字を絞っているので、
 			// Game::InitがDebugUI::Initへ渡して、この字を持たせる。見出しを足したら、ここへ入るようにする。
 			static const char* GetTitleText() noexcept;
+			// 倒れた時の見出し（「GAME OVER」）。ホラー調の字体は、この字だけを作る。
+			static const char* GetDownTitleText() noexcept;
 			// 案内に出す文字（「Rキーでリトライ」）。
 			static const char* GetInstructionText() noexcept;
 
@@ -37,6 +40,8 @@ namespace Game {
 
 		private:
 			void DrawOverlay();
+			// 倒れた時の見出しを、画面（左上・大きさ）の中央へ描き、リトライの案内を置く高さを返す。
+			float DrawDownTitle(float viewportX, float viewportY, float viewportWidth, float viewportHeight) const;
 
 			StageFlow* m_stageFlow = nullptr;	// 同じGameObjectが所有する。
 			float m_fadeDuration = 0.5f;
@@ -44,6 +49,8 @@ namespace Game {
 			// 倒れてから、結果を出し始めるのを待った秒数。
 			float m_delayElapsed = 0.0f;
 			float m_elapsedTime = 0.0f;
+			// 結果を出し始めてからの秒数（見出しの血が垂れていく動きに使う）。
+			float m_shownSeconds = 0.0f;
 			float m_opacity = 0.0f;
 			bool m_isVisible = false;
 			std::uint64_t m_overlayFunctionId = 0;

@@ -19,6 +19,10 @@ namespace Engine {
 	namespace {
 		// 既定Font（シーンエディタの文字）の大きさ。Unityの文字に近い大きさにする。
 		constexpr float DefaultFontSize = 15.0f;
+		// 倒れた時の見出しのホラー調の字体（SIL Open Font License。許諾文は同じ場所のNosifer-OFL.txt）。
+		constexpr const char* HorrorFontPath = "Assets/Fonts/Nosifer-Regular.ttf";
+		// 字の画像に作る大きさ。画面へはこれ以下に縮めて描く（拡大するとぼやける）。
+		constexpr float HorrorFontSize = 176.0f;
 	}
 
 	// -----------------------------------------------------------------------------
@@ -28,11 +32,13 @@ namespace Engine {
 	DebugFunctionId DebugUI::m_nextDebugFunctionId = 1;
 	ImFont* DebugUI::m_overlayTitleFont = nullptr;
 	ImFont* DebugUI::m_overlayInstructionFont = nullptr;
+	ImFont* DebugUI::m_overlayHorrorFont = nullptr;
 	bool DebugUI::m_mouseInputEnabled = true;
 	int DebugUI::m_fontAtlasWidth = 0;
 	int DebugUI::m_fontAtlasHeight = 0;
 
-    void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* overlayTitleCharacters)
+    void DebugUI::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* overlayTitleCharacters,
+		const char* overlayHorrorCharacters)
     {
 		// ImGui本体、Win32入力、Direct3D描画Backendを同じContextへ接続する。
 		m_mouseInputEnabled = true;
@@ -146,6 +152,20 @@ namespace Engine {
 		else {
 			LogWarning("日本語フォント（meiryo.ttc）が無いので、ImGuiの既定フォントで表示します（日本語は表示できません）。");
 		}
+		// 倒れた時の見出しのホラー調の字体。出す字（英字）だけを作る（大きくても、字の画像はわずかで済む）。
+		m_overlayHorrorFont = nullptr;
+		if (overlayHorrorCharacters && std::filesystem::exists(HorrorFontPath, fontError)) {
+			// 字の範囲は、文字の画像を組み立てるまでImGuiが参照するので、関数を出ても残る所へ置く。
+			static ImVector<ImWchar> horrorRanges;
+			horrorRanges.clear();
+			ImFontGlyphRangesBuilder horrorBuilder;
+			horrorBuilder.AddText(overlayHorrorCharacters);
+			horrorBuilder.BuildRanges(&horrorRanges);
+			m_overlayHorrorFont = io.Fonts->AddFontFromFileTTF(HorrorFontPath, HorrorFontSize, &cfg, horrorRanges.Data);
+		}
+		else if (overlayHorrorCharacters) {
+			LogWarning(std::string("倒れた時の見出しの字体（") + HorrorFontPath + "）が無いので、大見出しのFontで代わりに表示します。");
+		}
 		// 読めなかったFontは、既定Fontで代わりに表示する（Fontが1つも無いまま組み立てると落ちる）。
 		if (!io.FontDefault) {
 			io.FontDefault = io.Fonts->AddFontDefault();
@@ -178,6 +198,7 @@ namespace Engine {
 		m_overlayFunctions.clear();
 		m_overlayTitleFont = nullptr;
 		m_overlayInstructionFont = nullptr;
+		m_overlayHorrorFont = nullptr;
 
 		// ImGuiの終了処理
         ImGui_ImplDX11_Shutdown();
@@ -205,6 +226,11 @@ namespace Engine {
 	ImFont* DebugUI::GetOverlayInstructionFont() noexcept
 	{
 		return m_overlayInstructionFont;
+	}
+
+	ImFont* DebugUI::GetOverlayHorrorFont() noexcept
+	{
+		return m_overlayHorrorFont;
 	}
 
 	int DebugUI::CountMissingGlyphs(const ImFont* font, const char* text) noexcept
