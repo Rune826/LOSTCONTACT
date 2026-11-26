@@ -173,11 +173,23 @@ namespace Engine {
 		ComPtr<ID3D11Texture2D> PostTexture;
 		ComPtr<ID3D11RenderTargetView> PostRenderTargetView;
 		ComPtr<ID3D11ShaderResourceView> PostShaderResourceView;
+		// 環境光の遮蔽（SSAO。AmbientOcclusionRenderer）の時だけ使う画像。初めて使う時に作る。
+		// 深度の下描き：カメラから見た深度だけを、本番の描画より先に描く先（1画素1標本。上の深度はMSAAの時にシェーダーから読めないので、別に持つ）。
+		// 遮蔽の画像：0が白（遮られていない）〜暗いほど遮られている。[0]が計算した物（ぼかした後もここへ戻す）、[1]がぼかしの途中。
+		ComPtr<ID3D11Texture2D> PrepassDepthTexture;
+		ComPtr<ID3D11DepthStencilView> PrepassDepthView;
+		ComPtr<ID3D11ShaderResourceView> PrepassDepthResourceView;
+		ComPtr<ID3D11Texture2D> OcclusionTexture[2];
+		ComPtr<ID3D11RenderTargetView> OcclusionRenderTargetView[2];
+		ComPtr<ID3D11ShaderResourceView> OcclusionShaderResourceView[2];
 
 		// 大きさ・形式・標本の数がこの通りでなければ作り直す。作れなかった時はfalse（空のまま）。
 		bool Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format, uint32_t sampleCount);
 		// トーンマップした後の画像を、今の大きさで用意する（Ensureの後に呼ぶ）。作れなかった時はfalse。
 		bool EnsurePostImage();
+		// 深度の下描きの先と遮蔽の画像を、今の大きさで用意する（Ensureの後に呼ぶ）。作れなかった時はfalse。
+		bool EnsureOcclusionImages();
+		void ReleaseOcclusionImages() noexcept;
 		void Release() noexcept;
 	};
 
@@ -352,6 +364,14 @@ namespace Engine {
 		// 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。描画先が空ならfalse。
 		// 3DはRenderTargetのHDRの画像へ描かれる。描き終えたらResolveSceneを呼ぶ。
         static bool BeginRenderTarget(RenderTarget& target);
+        // 今3Dを描いているHDRの画像（BeginSceneColor から ResolveScene まで）。カメラの視点で描いている間だけ値がある
+        // （影の地図・反射のプローブを撮っている間はnullptr）。
+        static HdrColorTarget* GetSceneTarget() noexcept { return m_ResolveTarget; }
+        // 途中で別の画像へ描いた後（深度の下描き・遮蔽の計算）、描画先をHDRの画像とその深度へ戻す。
+        // ビューポート・ブレンド・深度の状態も、不透明な物を描く時の物へ戻す。
+        static void BindSceneTarget();
+        // 画面全体を覆う三角形を1枚描く準備（ブレンドなし・深度を使わない・頂点バッファなし）。シェーダーと描画先は呼ぶ側が付ける。
+        static void PrepareFullscreenPass();
 		// 3Dを描き終えた後に呼ぶ。HDRの画像の明るさを、露出を掛けてから画面に収め（Hableの曲線）、sRGBへ直して、
 		// 表示する描画先（BackBufferか、BeginRenderTargetで選んだRenderTarget）へ写す。以降の描画（ImGui）はその描画先へ書く。
 		// Begin・BeginRenderTargetの後に1回だけ効く（2回目以降は何もしない）。

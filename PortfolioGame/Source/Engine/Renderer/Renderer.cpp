@@ -21,6 +21,7 @@ extern "C" {
 #include "renderer.h"
 #include "GraphicsSettings.h"
 #include "ReflectionProbeRenderer.h"
+#include "AmbientOcclusionRenderer.h"
 #include "../Utility/FrameProfiler.h"
 #include "../Utility/Debug.h"
 #include "../Application/Application.h"
@@ -347,8 +348,75 @@ namespace Engine {
         return true;
     }
 
+    bool HdrColorTarget::EnsureOcclusionImages()
+    {
+        if (PrepassDepthView && OcclusionRenderTargetView[0] && OcclusionRenderTargetView[1]) {
+            return true;
+        }
+        ID3D11Device* device = Renderer::GetDevice();
+        if (!device || !RenderTargetView) {
+            return false;
+        }
+        // 深度は、書く時はD32、読む時はR32として扱う（影の地図と同じ作り）。
+        D3D11_TEXTURE2D_DESC depthDesc{};
+        depthDesc.Width = Width;
+        depthDesc.Height = Height;
+        depthDesc.MipLevels = 1;
+        depthDesc.ArraySize = 1;
+        depthDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+        depthDesc.SampleDesc.Count = 1;
+        depthDesc.Usage = D3D11_USAGE_DEFAULT;
+        depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+        D3D11_DEPTH_STENCIL_VIEW_DESC depthViewDesc{};
+        depthViewDesc.Format = DXGI_FORMAT_D32_FLOAT;
+        depthViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+        D3D11_SHADER_RESOURCE_VIEW_DESC depthResourceDesc{};
+        depthResourceDesc.Format = DXGI_FORMAT_R32_FLOAT;
+        depthResourceDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        depthResourceDesc.Texture2D.MipLevels = 1;
+        bool isCreated =
+            SUCCEEDED(device->CreateTexture2D(&depthDesc, nullptr, PrepassDepthTexture.ReleaseAndGetAddressOf())) &&
+            SUCCEEDED(device->CreateDepthStencilView(PrepassDepthTexture.Get(), &depthViewDesc, PrepassDepthView.ReleaseAndGetAddressOf())) &&
+            SUCCEEDED(device->CreateShaderResourceView(PrepassDepthTexture.Get(), &depthResourceDesc,
+                PrepassDepthResourceView.ReleaseAndGetAddressOf()));
+        D3D11_TEXTURE2D_DESC occlusionDesc{};
+        occlusionDesc.Width = Width;
+        occlusionDesc.Height = Height;
+        occlusionDesc.MipLevels = 1;
+        occlusionDesc.ArraySize = 1;
+        occlusionDesc.Format = DXGI_FORMAT_R8_UNORM;
+        occlusionDesc.SampleDesc.Count = 1;
+        occlusionDesc.Usage = D3D11_USAGE_DEFAULT;
+        occlusionDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (int index = 0; index < 2 && isCreated; ++index) {
+            isCreated =
+                SUCCEEDED(device->CreateTexture2D(&occlusionDesc, nullptr, OcclusionTexture[index].ReleaseAndGetAddressOf())) &&
+                SUCCEEDED(device->CreateRenderTargetView(OcclusionTexture[index].Get(), nullptr,
+                    OcclusionRenderTargetView[index].ReleaseAndGetAddressOf())) &&
+                SUCCEEDED(device->CreateShaderResourceView(OcclusionTexture[index].Get(), nullptr,
+                    OcclusionShaderResourceView[index].ReleaseAndGetAddressOf()));
+        }
+        if (!isCreated) {
+            ReleaseOcclusionImages();
+        }
+        return isCreated;
+    }
+
+    void HdrColorTarget::ReleaseOcclusionImages() noexcept
+    {
+        for (int index = 0; index < 2; ++index) {
+            OcclusionShaderResourceView[index].Reset();
+            OcclusionRenderTargetView[index].Reset();
+            OcclusionTexture[index].Reset();
+        }
+        PrepassDepthResourceView.Reset();
+        PrepassDepthView.Reset();
+        PrepassDepthTexture.Reset();
+    }
+
     void HdrColorTarget::Release() noexcept
     {
+        ReleaseOcclusionImages();
         PostShaderResourceView.Reset();
         PostRenderTargetView.Reset();
         PostTexture.Reset();
@@ -701,6 +769,8 @@ namespace Engine {
         SetLocalLights(nullptr, 0);
         // 反射のプローブ（IBL）。作れなくても、上下2色の環境光で描けるので、起動は続ける。
         ReflectionProbeRenderer::Init();
+        // 環境光の遮蔽（SSAO）。作れなくても、遮蔽なしで描ける。
+        AmbientOcclusionRenderer::Init();
         return true;
     }
 
@@ -718,6 +788,7 @@ namespace Engine {
             m_SwapChain->SetFullscreenState(FALSE, nullptr);
         }
 		// Resource ManagerとComponentがGPU参照を手放した後に、Renderer所有分を逆順で解放する。
+        AmbientOcclusionRenderer::Dispose();
         ReflectionProbeRenderer::Dispose();
         for (auto& bs : m_BlendState) {
             bs.Reset();
@@ -1299,6 +1370,27 @@ namespace Engine {
         BeginSceneColor(target.m_HdrColor, target.m_RenderTargetView.Get(), target.m_DepthStencilView.Get(),
             target.m_Width, target.m_Height);
         return true;
+    }
+
+    void Renderer::BindSceneTarget()
+    {
+        if (!m_ResolveTarget || !m_ResolveTarget->RenderTargetView) {
+            return;
+        }
+        ID3D11RenderTargetView* target = m_ResolveTarget->RenderTargetView.Get();
+        m_DeviceContext->OMSetRenderTargets(1, &target, m_ResolveTarget->DepthStencilView.Get());
+        SetFullViewport(m_DeviceContext.Get(), m_ResolveTarget->Width, m_ResolveTarget->Height);
+        SetBlendState(BS_ALPHABLEND);
+        SetDepthMode(DepthMode::ReadWrite);
+    }
+
+    void Renderer::PrepareFullscreenPass()
+    {
+        m_DeviceContext->OMSetBlendState(m_BlendState[BS_NONE].Get(), nullptr, 0xffffffff);
+        m_DeviceContext->OMSetDepthStencilState(m_DepthStateDisable.Get(), 0);
+        m_DeviceContext->RSSetState(m_RasterizerState.Get());
+        m_DeviceContext->IASetInputLayout(nullptr);
+        m_DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 
     void Renderer::BindBackBuffer()

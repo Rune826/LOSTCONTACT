@@ -1,5 +1,6 @@
 ﻿#include "GameObjectManager.h"
 #include "../../GameObject/GameObject.h"
+#include "../../Renderer/AmbientOcclusionRenderer.h"
 #include "../../Renderer/Renderer.h"
 
 namespace Engine {
@@ -35,11 +36,24 @@ namespace Engine {
 			// 既存のテクスチャ透過を保ちながら、まず深度を書き込む不透明物を描画する。
 			Renderer::SetBlendState(BS_ALPHABLEND);
 			Renderer::SetDepthMode(DepthMode::ReadWrite);
+			// 環境光の遮蔽（SSAO）を使う時は、先に不透明物の深度だけを描く（深度の下描き）。その深度から遮蔽を求めて、
+			// 下の本番の描画で、光の計算のシェーダーが読む。カメラの行列は、どちらのループでも最初に描かれるカメラが設定する。
+			// 影の地図・反射のプローブを撮っている時は、BeginDepthPrepass が false を返すので、下描きをしない。
+			if (AmbientOcclusionRenderer::BeginDepthPrepass()) {
+				for (const auto& obj : m_gameObjects) {
+					if (obj && (!filter || filter(*obj))) {
+						obj->Draw(Component::RenderPass::Opaque);
+					}
+				}
+				AmbientOcclusionRenderer::EndDepthPrepass();
+			}
 			for (const auto& obj : m_gameObjects) {
 				if (obj && (!filter || filter(*obj))) {
 					obj->Draw(Component::RenderPass::Opaque);
 				}
 			}
+			// 半透明物には遮蔽を使わない（下描きに入っていないので、後ろの物の遮蔽を読んでしまう）。
+			AmbientOcclusionRenderer::EndOpaque();
 
 			// 半透明物は不透明物のあとに描き、奥の深度を読みつつ深度自体は上書きしない。
 			Renderer::SetDepthMode(DepthMode::ReadOnly);

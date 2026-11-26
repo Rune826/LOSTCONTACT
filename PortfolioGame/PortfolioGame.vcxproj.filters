@@ -189,6 +189,9 @@
     <ClCompile Include="Source\Engine\Renderer\GraphicsSettings.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Renderer\AmbientOcclusionRenderer.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Renderer\ReflectionProbeRenderer.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -576,6 +579,9 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Renderer\GraphicsSettings.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Renderer\AmbientOcclusionRenderer.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Renderer\ReflectionProbeRenderer.h">

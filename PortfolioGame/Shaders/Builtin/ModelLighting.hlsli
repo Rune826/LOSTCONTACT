@@ -155,6 +155,27 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
     return visibility / (float) (side * side);
 }
 
+// --- 画面の奥行きから求めた環境光の遮蔽（SSAO。AmbientOcclusionRenderer） ---
+
+// 不透明な物を描く前に、カメラから見た深度だけを先に描き、そこから「角・継ぎ目・物の根元」を見つけた画像。
+// 1：遮られていない、0 に近いほど遮られている。環境光（上下2色と反射のプローブ）だけに掛ける。
+cbuffer ScreenOcclusionBuffer : register(b12)
+{
+    float ScreenOcclusionEnabled; // 1：t8 を読む。0：使わない（半透明の物・反射のプローブを撮る時・用意できなかった時）
+    float3 ScreenOcclusionPadding;
+}
+Texture2D<float> ScreenOcclusionMap : register(t8);
+
+// 画素の位置（SV_Position の xy）の遮蔽。画像は画面と同じ大きさなので、同じ画素をそのまま読む。
+float GetScreenOcclusion(float2 pixelPosition)
+{
+    if (ScreenOcclusionEnabled < 0.5f)
+    {
+        return 1.0f;
+    }
+    return ScreenOcclusionMap.Load(int3(pixelPosition, 0));
+}
+
 // --- 物理ベースの光の計算（Cook-Torrance。金属・粗さの表し方） ---
 
 // Rendererがb9へ設定する、このフレームのカメラ。C++側のCameraConstantsと同じ並び（トーンマップも同じ物を読む）。

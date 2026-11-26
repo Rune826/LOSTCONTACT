@@ -252,6 +252,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Engine\Utility\ResourcePath.cpp" />
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp" />
     <ClCompile Include="Source\Engine\Renderer\GraphicsSettings.cpp" />
+    <ClCompile Include="Source\Engine\Renderer\AmbientOcclusionRenderer.cpp" />
     <ClCompile Include="Source\Engine\Renderer\ReflectionProbeRenderer.cpp" />
     <ClCompile Include="Source\Engine\Renderer\Renderer.cpp" />
     <ClCompile Include="Source\Engine\Component\ReflectionProbe\ReflectionProbe.cpp" />
@@ -377,6 +378,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Utility\ResourcePath.h" />
     <ClInclude Include="Source\Engine\Utility\DebugUI.h" />
     <ClInclude Include="Source\Engine\Renderer\GraphicsSettings.h" />
+    <ClInclude Include="Source\Engine\Renderer\AmbientOcclusionRenderer.h" />
     <ClInclude Include="Source\Engine\Renderer\ReflectionProbeRenderer.h" />
     <ClInclude Include="Source\Engine\Component\ReflectionProbe\ReflectionProbe.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
