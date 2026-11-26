@@ -541,6 +541,12 @@ namespace Engine {
         static void ApplyGraphicsSettings();
         // シャドウマップへ描いている途中か。影を落とさせたくない物（当たり判定の線など）は、Drawでこれを見て描かない。
         static bool IsShadowPass() noexcept { return m_IsShadowPass; }
+        // カメラから見た深度だけを先に描いている途中か（深度の下描き。画面の奥行きから環境光の遮蔽を求めるのに使う）。
+        // 影の地図と同じく色は要らないが、映る範囲と「小さすぎる物を省く」の判断は、本番の描画と同じにする（同じ物を描くため）。
+        static bool IsDepthPrepass() noexcept { return m_IsDepthPrepass; }
+        static void SetDepthPrepass(bool drawing) noexcept { m_IsDepthPrepass = drawing; }
+        // 深度だけを描いている途中か（影の地図か、深度の下描き）。画像・材質・明かりを設定せず、ピクセルシェーダーも付けない。
+        static bool IsDepthOnlyPass() noexcept { return m_IsShadowPass || m_IsDepthPrepass; }
         // 反射のプローブ（ReflectionProbeRenderer）を撮っている途中か。映り込みに入れたくない物（当たり判定の線など）は、これを見て描かない。
         static bool IsProbeCapture() noexcept { return m_IsProbeCapture; }
         static void SetProbeCapture(bool capturing) noexcept { m_IsProbeCapture = capturing; }
@@ -607,6 +613,7 @@ namespace Engine {
         // 影のシェーダー用の値（b6）を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
         static void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange);
         static bool m_IsShadowPass;
+        static bool m_IsDepthPrepass;
         static bool m_IsProbeCapture;
         static bool m_IsVSyncEnabled;
         static bool m_WaitsInPresent;

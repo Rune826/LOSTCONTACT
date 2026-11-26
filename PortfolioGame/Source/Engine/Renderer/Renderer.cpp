@@ -109,6 +109,7 @@ namespace Engine {
     Matrix4x4 Renderer::m_OverrideProjectionMatrix = Matrix4x4::Identity;
     bool Renderer::m_HasCameraOverride = false;
     bool Renderer::m_IsShadowPass = false;
+    bool Renderer::m_IsDepthPrepass = false;
     bool Renderer::m_IsProbeCapture = false;
     bool Renderer::m_IsVSyncEnabled = true;
     bool Renderer::m_WaitsInPresent = true;

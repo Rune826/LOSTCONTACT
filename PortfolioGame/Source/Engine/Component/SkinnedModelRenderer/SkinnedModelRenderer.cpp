@@ -84,7 +84,8 @@ namespace Engine {
 
 			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			// 骨で形が変わるので、物を包む球を決めにくい。数が少ない（人物だけ）ので、全部の明かりを調べさせる。
-			if (!Renderer::IsShadowPass()) {
+			const bool isDepthOnly = Renderer::IsDepthOnlyPass();
+			if (!isDepthOnly) {
 				Renderer::SetAllObjectLights();
 			}
 
@@ -94,11 +95,12 @@ namespace Engine {
 				ID3D11Buffer* vertexBuffer = mesh.VertexBuffer.Get();
 				context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
 				context->IASetIndexBuffer(mesh.IndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-				// 影の地図へ描いている間は、光からの距離（深度）だけが要る。画像と材質は使われないので、設定しない。
-				if (Renderer::IsShadowPass()) {
+				// 影の地図・深度の下描きへ描いている間は、距離（深度）だけが要る。画像と材質は使われないので、設定しない。
+				if (isDepthOnly) {
 					context->DrawIndexed(mesh.IndexCount, 0, 0);
 					FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
-					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
+					FrameProfiler::Instance().Add(Renderer::IsShadowPass()
+						? FrameProfiler::Counter::ShadowDrawCalls : FrameProfiler::Counter::PrepassDrawCalls);
 					continue;
 				}
 

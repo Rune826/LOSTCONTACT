@@ -97,12 +97,17 @@ namespace Engine {
 					worldMatrix._31 * worldMatrix._31 + worldMatrix._32 * worldMatrix._32 + worldMatrix._33 * worldMatrix._33 }));
 				sphereCenter = center;
 				sphereRadius = bounds.Size.Length() * 0.5f * scale;
+				// 深度の下描きでは数えない（本番の描画と同じ物を省くので、2回数える事になる）。
 				switch (Renderer::TestSphereVisibility(sphereCenter, sphereRadius)) {
 				case Renderer::Visibility::OutOfView:
-					FrameProfiler::Instance().Add(FrameProfiler::Counter::CulledOutOfView);
+					if (!Renderer::IsDepthPrepass()) {
+						FrameProfiler::Instance().Add(FrameProfiler::Counter::CulledOutOfView);
+					}
 					return;
 				case Renderer::Visibility::TooSmall:
-					FrameProfiler::Instance().Add(FrameProfiler::Counter::CulledTooSmall);
+					if (!Renderer::IsDepthPrepass()) {
+						FrameProfiler::Instance().Add(FrameProfiler::Counter::CulledTooSmall);
+					}
 					return;
 				default:
 					break;
@@ -119,10 +124,10 @@ namespace Engine {
 
 			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-			// 影の地図へ描いている間は、光からの距離（深度）だけが要る。画像と材質は使われないので、設定しない。
-			const bool isShadowPass = Renderer::IsShadowPass();
+			// 影の地図・深度の下描きへ描いている間は、距離（深度）だけが要る。画像と材質は使われないので、設定しない。
+			const bool isDepthOnly = Renderer::IsDepthOnlyPass();
 			// この物へ光が届く明かりだけを、画素の計算に使わせる。
-			if (!isShadowPass) {
+			if (!isDepthOnly) {
 				if (sphereRadius > 0.0f) {
 					Renderer::SetObjectLights(sphereCenter, sphereRadius);
 				}
@@ -140,9 +145,9 @@ namespace Engine {
 			}
 			TextureRenderer* textureRenderer = m_owner ? m_cachedTextureRenderer : nullptr;
 			// TextureRendererの画像は、モデル全体に貼る（材質ごとの画像より優先する）。
-			const bool hasOverrideTexture = !isShadowPass &&
+			const bool hasOverrideTexture = !isDepthOnly &&
 				textureRenderer && textureRenderer->IsActive() && textureRenderer->Bind(0);
-			if (!hasOverrideTexture && !isShadowPass) {
+			if (!hasOverrideTexture && !isDepthOnly) {
 				TextureRenderer::Unbind(0);
 			}
 
@@ -153,10 +158,11 @@ namespace Engine {
 				ID3D11Buffer* vertexBuffer = mesh.VertexBuffer.Get();
 				context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
 				context->IASetIndexBuffer(mesh.IndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-				if (isShadowPass) {
+				if (isDepthOnly) {
 					context->DrawIndexed(mesh.IndexCount, 0, 0);
 					FrameProfiler::Instance().Add(FrameProfiler::Counter::DrawCalls);
-					FrameProfiler::Instance().Add(FrameProfiler::Counter::ShadowDrawCalls);
+					FrameProfiler::Instance().Add(Renderer::IsShadowPass()
+						? FrameProfiler::Counter::ShadowDrawCalls : FrameProfiler::Counter::PrepassDrawCalls);
 					continue;
 				}
 

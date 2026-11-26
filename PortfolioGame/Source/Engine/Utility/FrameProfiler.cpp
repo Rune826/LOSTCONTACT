@@ -209,6 +209,7 @@ namespace Engine {
 		case Counter::RaycastTargets: return "レイが形状まで調べたCollider";
 		case Counter::DrawCalls: return "DrawIndexedの回数";
 		case Counter::ShadowDrawCalls: return "うち、影の地図へ描いた回数";
+		case Counter::PrepassDrawCalls: return "うち、深度の下描きへ描いた回数";
 		case Counter::CulledOutOfView: return "映る範囲の外で描かなかった物";
 		case Counter::CulledTooSmall: return "小さすぎて描かなかった物";
 		default: return "?";

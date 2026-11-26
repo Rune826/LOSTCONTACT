@@ -372,9 +372,9 @@ namespace Engine {
 				return false;
 			}
 
-			// 影の地図へ描いている間は、光からの距離（深度）だけが要るので、ピクセルシェーダーを付けない
+			// 影の地図・深度の下描きへ描いている間は、距離（深度）だけが要るので、ピクセルシェーダーを付けない
 			// （色は捨てられるのに、画素ごとの光の計算を走らせないため）。
-			const bool depthOnly = Renderer::IsShadowPass();
+			const bool depthOnly = Renderer::IsDepthOnlyPass();
 			// 直前と同じシェーダーなら、設定し直さない。
 			if (Renderer::IsShaderBound(this, depthOnly)) {
 				return true;
