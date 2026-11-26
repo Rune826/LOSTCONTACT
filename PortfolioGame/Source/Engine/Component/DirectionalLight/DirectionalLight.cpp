@@ -35,6 +35,9 @@ namespace Engine {
 			m_originalShadowStrength = Renderer::GetShadowStrength();
 			m_hasShadow = m_originalShadowEnabled;
 			m_shadowStrength = m_originalShadowStrength;
+			m_originalOcclusion = AmbientOcclusionRenderer::GetParameters();
+			m_occlusionStrength = m_originalOcclusion.Strength;
+			m_occlusionRadius = m_originalOcclusion.Radius;
 		}
 
 		void DirectionalLight::Uninit()
@@ -42,6 +45,7 @@ namespace Engine {
 			if (m_hasOriginalLight) {
 				Renderer::SetLight(m_originalLight);
 				Renderer::SetShadowSettings(m_originalShadowEnabled, m_originalShadowStrength);
+				AmbientOcclusionRenderer::SetParameters(m_originalOcclusion);
 				m_hasOriginalLight = false;
 			}
 		}
@@ -58,6 +62,9 @@ namespace Engine {
 			changed |= visitor.Float("diffuse", "拡散光", m_diffuse, { 0.0f, 2.0f, "%.2f" });
 			changed |= visitor.Bool("shadow", "影を落とす", m_hasShadow);
 			changed |= visitor.Float("shadowStrength", "影の濃さ", m_shadowStrength, { 0.0f, 1.0f, "%.2f" });
+			// 環境光の遮蔽（SSAO）。角・継ぎ目・物の根元で、環境光をどれだけ・どの広さで暗くするか。
+			changed |= visitor.Float("occlusionStrength", "遮蔽（SSAO）の濃さ", m_occlusionStrength, { 0.0f, 3.0f, "%.2f" });
+			changed |= visitor.Float("occlusionRadius", "遮蔽（SSAO）を調べる半径", m_occlusionRadius, { 5.0f, 200.0f, "%.0f" });
 			if (changed) {
 				Apply();
 			}
@@ -89,6 +96,10 @@ namespace Engine {
 			light.Diffuse = Color(m_diffuse, m_diffuse, m_diffuse, 1.0f);
 			Renderer::SetLight(light);
 			Renderer::SetShadowSettings(m_hasShadow, m_shadowStrength);
+			AmbientOcclusionRenderer::Parameters occlusion = AmbientOcclusionRenderer::GetParameters();
+			occlusion.Strength = m_occlusionStrength;
+			occlusion.Radius = m_occlusionRadius;
+			AmbientOcclusionRenderer::SetParameters(occlusion);
 		}
 	} // namespace Component
 } // namespace Engine

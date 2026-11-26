@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Component.h"
+#include "../../Renderer/AmbientOcclusionRenderer.h"
 #include "../../Renderer/Renderer.h"
 
 namespace Engine {
@@ -37,6 +38,11 @@ namespace Engine {
 			float m_originalShadowStrength = 1.0f;
 			bool m_hasShadow = true;
 			float m_shadowStrength = 1.0f;	// 影の濃さ（0〜1。1で、影の中は環境光だけになる）
+			// 環境光の遮蔽（SSAO）の見た目。環境光の暗くなり方を決めるので、環境光の色と同じくここで持つ。
+			// Initの時点でAmbientOcclusionRendererが持っていた値を覚え、Uninitで戻す。入り切りと調べる点の数は、描画設定の側。
+			AmbientOcclusionRenderer::Parameters m_originalOcclusion{};
+			float m_occlusionStrength = 1.0f;	// 遮蔽の濃さ（0で効果なし）
+			float m_occlusionRadius = 40.0f;	// 遮蔽を調べる半径（ワールドの長さ。これより遠い物は、遮る物として数えない）
 		};
 	} // namespace Component
 } // namespace Engine
