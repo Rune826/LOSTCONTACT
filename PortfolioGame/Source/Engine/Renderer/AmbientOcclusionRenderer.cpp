@@ -27,7 +27,7 @@ namespace Engine {
 
 		// 光の計算のシェーダーへ渡す値（b12）。HLSL の ScreenOcclusionBuffer と同じ並び。
 		struct LitConstants {
-			float Enabled;
+			float Enabled;	// 0：使わない、1：使う、2：遮蔽の値だけを描く（調整用）
 			float Padding[3];
 		};
 
@@ -58,6 +58,7 @@ namespace Engine {
 
 	bool AmbientOcclusionRenderer::s_isAvailable = false;
 	bool AmbientOcclusionRenderer::s_isBoundForShading = false;
+	bool AmbientOcclusionRenderer::s_isDebugView = false;
 	AmbientOcclusionRenderer::Parameters AmbientOcclusionRenderer::s_parameters{};
 
 	bool AmbientOcclusionRenderer::Init()
@@ -247,7 +248,7 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 			return;
 		}
 		LitConstants constants{};
-		constants.Enabled = enabled ? 1.0f : 0.0f;
+		constants.Enabled = !enabled ? 0.0f : s_isDebugView ? 2.0f : 1.0f;
 		context->UpdateSubresource(s_litBuffer.Get(), 0, nullptr, &constants, 0, 0);
 	}
 

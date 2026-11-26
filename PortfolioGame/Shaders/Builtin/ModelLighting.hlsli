@@ -161,7 +161,8 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
 // 1：遮られていない、0 に近いほど遮られている。環境光（上下2色と反射のプローブ）だけに掛ける。
 cbuffer ScreenOcclusionBuffer : register(b12)
 {
-    float ScreenOcclusionEnabled; // 1：t8 を読む。0：使わない（半透明の物・反射のプローブを撮る時・用意できなかった時）
+    float ScreenOcclusionEnabled; // 1：t8 を読む。0：使わない（半透明の物・反射のプローブを撮る時・用意できなかった時）。
+                                  // 2：t8 を読み、光の計算の代わりに遮蔽の値だけを描く（調整用）
     float3 ScreenOcclusionPadding;
 }
 Texture2D<float> ScreenOcclusionMap : register(t8);
@@ -174,6 +175,12 @@ float GetScreenOcclusion(float2 pixelPosition)
         return 1.0f;
     }
     return ScreenOcclusionMap.Load(int3(pixelPosition, 0));
+}
+
+// 遮蔽の値だけを描く切り替えが入っているか（調整用。起動引数 --aoview・エディタの描画設定）。
+bool IsScreenOcclusionView()
+{
+    return ScreenOcclusionEnabled > 1.5f;
 }
 
 // --- 物理ベースの光の計算（Cook-Torrance。金属・粗さの表し方） ---

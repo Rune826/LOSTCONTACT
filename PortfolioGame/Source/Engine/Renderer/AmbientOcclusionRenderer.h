@@ -37,6 +37,10 @@ namespace Engine {
 
 		static const Parameters& GetParameters() noexcept { return s_parameters; }
 		static void SetParameters(const Parameters& parameters) noexcept;
+		// 遮蔽の画像だけを見る（調整用）。入にすると、不透明な物が、光の計算の代わりに遮蔽の値（白：遮られていない）で描かれる。
+		// 起動引数 --aoview と、Debug のエディタの描画設定の窓で切り替える。
+		static bool IsDebugView() noexcept { return s_isDebugView; }
+		static void SetDebugView(bool enabled) noexcept { s_isDebugView = enabled; }
 
 		// 深度の下描きを始める。true を返した時だけ、呼ぶ側が不透明な物を描いてから EndDepthPrepass を呼ぶ。
 		// 使わない時（作れなかった・影の地図や反射のプローブを撮っている・カメラの視点で描いていない）は false。
@@ -52,6 +56,7 @@ namespace Engine {
 
 		static bool s_isAvailable;
 		static bool s_isBoundForShading;
+		static bool s_isDebugView;
 		static Parameters s_parameters;
 	};
 } // namespace Engine

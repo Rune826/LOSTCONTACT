@@ -21,6 +21,7 @@
 #include "../GameObject/GameObject.h"
 #include "../Manager/AnimationManager/AnimationManager.h"
 #include "../Manager/GameObjectManager/GameObjectManager.h"
+#include "../Renderer/AmbientOcclusionRenderer.h"
 #include "../Renderer/GraphicsSettings.h"
 #include "../Renderer/Renderer.h"
 #include "../Resource/Animation/AnimationClipResource.h"
@@ -1068,6 +1069,17 @@ namespace Engine {
 				static const std::uint32_t sizes[] = { 64, 128, 256 };
 				static const char* const sizeNames[] = { "64", "128", "256" };
 				isChanged |= ChoiceCombo("1面の一辺（画素）##probe", data.ReflectionProbeSize, sizes, sizeNames);
+			}
+
+			ImGui::SeparatorText("環境光の遮蔽（SSAO）");
+			{
+				// 調整用の表示（設定ファイルには残らない）。
+				bool isDebugView = AmbientOcclusionRenderer::IsDebugView();
+				if (ImGui::Checkbox("遮蔽の値だけを描く（調整用）", &isDebugView)) {
+					AmbientOcclusionRenderer::SetDebugView(isDebugView);
+				}
+				ImGui::SetItemTooltip("不透明な物を、光の計算の代わりに遮蔽の値で描く（白：遮られていない、暗い：遮られている）。\n"
+					"濃さ・半径を決める時に使う。設定ファイルには残らない。");
 			}
 
 			ImGui::SeparatorText("色");

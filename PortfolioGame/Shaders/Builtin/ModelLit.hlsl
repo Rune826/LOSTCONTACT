@@ -89,7 +89,12 @@ float4 PSMain(VSOutput input) : SV_TARGET
         surfaceColor.rgb, MaterialSurface, MaterialTextureEnable, input.TexCoord, TextureSampler,
         input.WorldNormal, input.WorldTangent, input.WorldPosition);
     // 画面の奥行きから求めた遮蔽（SSAO）を、材質の遮蔽に掛ける。遮蔽は環境光だけに効く（直接光と自己発光は暗くならない）。
-    surface.Occlusion *= GetScreenOcclusion(input.Position.xy);
+    float screenOcclusion = GetScreenOcclusion(input.Position.xy);
+    if (IsScreenOcclusionView())
+    {
+        return float4(screenOcclusion, screenOcclusion, screenOcclusion, 1.0f);
+    }
+    surface.Occlusion *= screenOcclusion;
     float3 litColor = ApplyLighting(surface);
     // HDRの画像へ書くので、明るさは1で頭打ちにしない（画面に収めるのはトーンマップ）。極端な値だけを止める（ClampHdr）。
     return float4(

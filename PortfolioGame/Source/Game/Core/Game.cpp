@@ -19,6 +19,7 @@
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
+#include "../../Engine/Renderer/AmbientOcclusionRenderer.h"
 #include "../../Engine/Renderer/GraphicsSettings.h"
 #include "../../Engine/Renderer/ReflectionProbeRenderer.h"
 #include "../../Engine/Renderer/Renderer.h"
@@ -614,6 +615,10 @@ namespace Game {
 		}
 		else if (HasCommandLineOption(L"--quality=low")) {
 			GraphicsSettings::Instance().SetQuality(GraphicsQuality::Low);
+		}
+		// --aoview：環境光の遮蔽（SSAO）の値だけを描く（調整用。白：遮られていない）。
+		if (HasCommandLineOption(L"--aoview")) {
+			AmbientOcclusionRenderer::SetDebugView(true);
 		}
 		// 画面への出し方。初期値は仮想フルスクリーン（設定ファイルに書いてあればその値）。
 		// 自己検証・ステージの検査・性能の計測は、前の結果と比べられるよう、表示倍率に関係なく 1280×720 の窓で描く。
