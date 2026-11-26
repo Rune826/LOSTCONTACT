@@ -103,6 +103,10 @@ namespace Engine {
 			data.NormalMapsEnabled = false;
 			data.ReflectionProbeSize = 64;
 			data.Anisotropy = 4;
+			// 環境光の遮蔽（SSAO）は切る。内蔵GPU（Iris Xe・1920×1080）で、6点でも1フレームが 5.8 ms から 8.9 ms に延びた（2026-11-27）。
+			// 入れ直した時のために、調べる点は少ない方にしておく。
+			data.AmbientOcclusionEnabled = false;
+			data.AmbientOcclusionSamples = 6;
 			// 縁は、描く途中の画像を増やさないFXAAでならす（標本の数は使わないが、「標準」と同じ4にしておく）。
 			data.AntiAliasing = AntiAliasingMode::Fxaa;
 			data.MsaaSamples = 4;
@@ -118,6 +122,7 @@ namespace Engine {
 			data.MsaaSamples = 4;
 			// 異方性フィルタは8（「高」は16）。斜めに見た床の、かなり奥でだけ違う（利用者の指示で設定にした。2026-11-18）。
 			data.Anisotropy = 8;
+			// 環境光の遮蔽（SSAO）は、画面のどこでも目に付くので、「高」と同じ（入・12点）。
 			break;
 		default:
 			break;
@@ -195,6 +200,9 @@ namespace Engine {
 			data.AntiAliasing = AntiAliasingMode::Off;
 		}
 		data.MsaaSamples = SnapMsaaSamples(data.MsaaSamples);
+		// 6・8・12・16のうち、指定を超えない一番大きい物（6より小さければ6）。
+		data.AmbientOcclusionSamples = data.AmbientOcclusionSamples >= 16 ? 16 : data.AmbientOcclusionSamples >= 12 ? 12 :
+			data.AmbientOcclusionSamples >= 8 ? 8 : 6;
 		// 1〜16の2のべきのうち、指定を超えない一番大きい物（0は1）。
 		data.Anisotropy = data.Anisotropy >= 16 ? 16 : data.Anisotropy >= 8 ? 8 : data.Anisotropy >= 4 ? 4 : data.Anisotropy >= 2 ? 2 : 1;
 		return data;
@@ -343,6 +351,8 @@ namespace Engine {
 				}
 			}
 			readUnsigned("msaaSamples", data.MsaaSamples);
+			readBool("ambientOcclusionEnabled", data.AmbientOcclusionEnabled);
+			readInt("ambientOcclusionSamples", data.AmbientOcclusionSamples);
 		}
 		Set(data);
 		return true;
@@ -369,6 +379,8 @@ namespace Engine {
 		values["reflectionProbeSize"] = m_data.ReflectionProbeSize;
 		values["antiAliasing"] = AntiAliasingKey(m_data.AntiAliasing);
 		values["msaaSamples"] = m_data.MsaaSamples;
+		values["ambientOcclusionEnabled"] = m_data.AmbientOcclusionEnabled;
+		values["ambientOcclusionSamples"] = m_data.AmbientOcclusionSamples;
 		nlohmann::ordered_json root;
 		root["version"] = 1;
 		root["displayMode"] = DisplayModeKey(m_displayMode);
@@ -399,10 +411,17 @@ namespace Engine {
 		else {
 			std::snprintf(antiAliasing, sizeof(antiAliasing), "%s", GetAntiAliasingLabel(m_data.AntiAliasing));
 		}
-		char buffer[1024];
+		char occlusion[48];
+		if (m_data.AmbientOcclusionEnabled) {
+			std::snprintf(occlusion, sizeof(occlusion), "あり（%d 点）", m_data.AmbientOcclusionSamples);
+		}
+		else {
+			std::snprintf(occlusion, sizeof(occlusion), "なし");
+		}
+		char buffer[1280];
 		std::snprintf(buffer, sizeof(buffer),
 			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
-			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 異方性 %ux / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s",
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 異方性 %ux / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s / 環境光の遮蔽（SSAO） %s",
 			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
 			static_cast<double>(m_data.ShadowFilterFadeDistance),
 			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
@@ -412,7 +431,7 @@ namespace Engine {
 			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights,
 			m_data.HdrCompactFormat ? "R11G11B10" : "R16G16B16A16",
 			m_data.NormalMapsEnabled ? "あり" : "なし", m_data.Anisotropy,
-			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize, antiAliasing);
+			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize, antiAliasing, occlusion);
 		return buffer;
 	}
 } // namespace Engine

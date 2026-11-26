@@ -54,6 +54,10 @@ namespace Engine {
 		bool ReflectionProbesEnabled = true;		// 周りを写した画像を、環境光と映り込みに使うか（切ると、上下2色の環境光だけ）
 		std::uint32_t ReflectionProbeSize = 128;	// プローブ1面の一辺（64・128・256）
 
+		// --- 環境光の遮蔽（SSAO） ---
+		bool AmbientOcclusionEnabled = true;		// 画面の奥行きから、角・継ぎ目・物の根元の環境光を暗くするか（切ると、深度の下描きもしない）
+		int AmbientOcclusionSamples = 12;			// 1画素で調べる点の数（6・8・12・16）。少ないほど軽いが、暗さがむらになりやすい
+
 		// --- 色 ---
 		bool HdrCompactFormat = false;				// 3Dを描く途中の画像を、32ビットの形式（R11G11B10）にする（切なら64ビットのR16G16B16A16）。
 													// 読み書きの量が半分になる代わりに、暗い所のなだらかな変化が粗くなる

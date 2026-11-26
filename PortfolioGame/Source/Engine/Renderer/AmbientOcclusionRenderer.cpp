@@ -6,6 +6,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include "GraphicsSettings.h"
 #include "Renderer.h"
 #include "../Utility/Debug.h"
 
@@ -18,8 +19,6 @@ namespace Engine {
 		constexpr UINT LitTextureSlot = 8;		// t8：遮蔽の画像
 		constexpr UINT PassConstantSlot = 13;	// b13：遮蔽を計算・ぼかすシェーダーの値
 
-		// 調べる点の数。
-		constexpr float SampleCount = 12.0f;
 		// 面とほぼ平らな向きの点は、遮る物として数えない（面の向きを深度から求める時の誤差で、平らな面が暗くならないように）。
 		constexpr float AngleBias = 0.1f;
 		// ぼかす時、奥行きがこの割合より違う画素は混ぜない（1 ÷ この値。物の縁をまたいで、暗さがにじまないように）。
@@ -257,7 +256,9 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		// カメラの視点で、HDR の画像へ描いている時だけ使う。
 		HdrColorTarget* target = Renderer::GetSceneTarget();
 		ID3D11DeviceContext* context = Renderer::GetDeviceContext();
-		if (!s_isAvailable || s_parameters.Strength <= 0.0f || !context || !target ||
+		// 描画設定で切ってある時は、下描きもしない。
+		if (!s_isAvailable || !GraphicsSettings::Instance().Get().AmbientOcclusionEnabled ||
+			s_parameters.Strength <= 0.0f || !context || !target ||
 			Renderer::IsShadowPass() || Renderer::IsProbeCapture() || !target->EnsureOcclusionImages()) {
 			return false;
 		}
@@ -301,7 +302,7 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		constants.Shape[3] = AngleBias;
 		constants.Range[0] = s_parameters.FadeStart;
 		constants.Range[1] = s_parameters.FadeEnd;
-		constants.Range[2] = SampleCount;
+		constants.Range[2] = static_cast<float>(GraphicsSettings::Instance().Get().AmbientOcclusionSamples);
 		constants.Blur[2] = BlurDepthSharpness;
 
 		ID3D11ShaderResourceView* const none[2] = { nullptr, nullptr };

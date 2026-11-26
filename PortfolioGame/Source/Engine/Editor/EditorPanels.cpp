@@ -1073,6 +1073,14 @@ namespace Engine {
 
 			ImGui::SeparatorText("環境光の遮蔽（SSAO）");
 			{
+				isChanged |= ImGui::Checkbox("角・継ぎ目・物の根元の環境光を暗くする", &data.AmbientOcclusionEnabled);
+				ImGui::SetItemTooltip("画面の奥行きから、囲まれていて環境光が届きにくい所を見つけて暗くする。\n"
+					"切ると、深度の下描き（不透明な物をもう1回、深度だけ描く）もしない。濃さと半径は、平行光源のインスペクターで変える。");
+				ImGui::BeginDisabled(!data.AmbientOcclusionEnabled);
+				static const int sampleCounts[] = { 6, 8, 12, 16 };
+				static const char* const sampleCountNames[] = { "6点", "8点", "12点", "16点" };
+				isChanged |= ChoiceCombo("調べる点の数##occlusion", data.AmbientOcclusionSamples, sampleCounts, sampleCountNames);
+				ImGui::EndDisabled();
 				// 調整用の表示（設定ファイルには残らない）。
 				bool isDebugView = AmbientOcclusionRenderer::IsDebugView();
 				if (ImGui::Checkbox("遮蔽の値だけを描く（調整用）", &isDebugView)) {

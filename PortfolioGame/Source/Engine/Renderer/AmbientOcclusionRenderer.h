@@ -43,7 +43,7 @@ namespace Engine {
 		static void SetDebugView(bool enabled) noexcept { s_isDebugView = enabled; }
 
 		// 深度の下描きを始める。true を返した時だけ、呼ぶ側が不透明な物を描いてから EndDepthPrepass を呼ぶ。
-		// 使わない時（作れなかった・影の地図や反射のプローブを撮っている・カメラの視点で描いていない）は false。
+		// 使わない時（作れなかった・描画設定で切ってある・影の地図や反射のプローブを撮っている・カメラの視点で描いていない）は false。
 		static bool BeginDepthPrepass();
 		// 下描きを終え、遮蔽を計算してぼかし、描画先を元へ戻して、光の計算のシェーダーへ渡す（t8 と b12）。
 		static void EndDepthPrepass();
