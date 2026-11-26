@@ -260,6 +260,12 @@ namespace Game {
 					const auto summary = profiler.GetGpuSummary(section);
 					m_lines.push_back(std::string("  ") + Engine::FrameProfiler::GetGpuSectionName(section) +
 						Format(": %.3f / %.3f / %.3f", summary.Average, summary.Percentile95, summary.Max));
+					if (section == GpuSection::Scene) {
+						// 本番の描画の内訳（合計には二重に足さない）。
+						const auto occlusion = profiler.GetGpuOcclusionSummary();
+						m_lines.push_back(std::string("    うち、深度の下描きと環境光の遮蔽（SSAO）") +
+							Format(": %.3f / %.3f / %.3f", occlusion.Average, occlusion.Percentile95, occlusion.Max));
+					}
 				}
 			}
 			else {

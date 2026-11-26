@@ -98,11 +98,14 @@ namespace Engine {
 		}
 
 		// GPUの時間（ミリ秒）を1フレーム分足す。記録中だけ集計に入る。測れたフレームだけ来る（数フレーム遅れ）。
-		void AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds);
+		// occlusionMilliseconds は、本番の描画のうち、深度の下描きと環境光の遮蔽（SSAO）の計算に掛かった分（使わなかったフレームは0）。
+		void AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds, double occlusionMilliseconds = 0.0);
 		std::size_t GetGpuSampleCount() const noexcept { return m_gpuSamples.size(); }
 		Summary GetGpuSummary(GpuSection section) const;
 		// 3つの区切りを足した、GPUの1フレームの時間。
 		Summary GetGpuTotalSummary() const;
+		// 本番の描画のうち、深度の下描きと環境光の遮蔽の計算に掛かった時間（合計には二重に足さない）。
+		Summary GetGpuOcclusionSummary() const;
 
 		// 起動時の読み込みの時間。同じ名前は足し合わせる。
 		void AddStartupTime(const char* label, double milliseconds);
@@ -134,6 +137,7 @@ namespace Engine {
 		double m_lastPresentInterval = 0.0;
 		std::vector<double> m_presentIntervals;
 		std::vector<std::array<double, GpuSectionCount>> m_gpuSamples;
+		std::vector<double> m_gpuOcclusionSamples;
 		std::vector<std::pair<std::string, double>> m_startupTimes;
 	};
 

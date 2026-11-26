@@ -73,15 +73,22 @@ namespace Engine {
 		m_frameIntervals.clear();
 		m_presentIntervals.clear();
 		m_gpuSamples.clear();
+		m_gpuOcclusionSamples.clear();
 		m_lastFrameInterval = 0.0;
 		m_isRecording = true;
 	}
 
-	void FrameProfiler::AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds)
+	void FrameProfiler::AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds, double occlusionMilliseconds)
 	{
 		if (m_isEnabled && m_isRecording) {
 			m_gpuSamples.push_back(milliseconds);
+			m_gpuOcclusionSamples.push_back(occlusionMilliseconds);
 		}
+	}
+
+	FrameProfiler::Summary FrameProfiler::GetGpuOcclusionSummary() const
+	{
+		return Summarize(std::vector<double>(m_gpuOcclusionSamples));
 	}
 
 	FrameProfiler::Summary FrameProfiler::GetGpuSummary(GpuSection section) const

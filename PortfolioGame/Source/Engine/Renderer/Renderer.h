@@ -304,12 +304,14 @@ namespace Engine {
         struct GpuTimingQueries {
             ComPtr<ID3D11Query> Disjoint;				// 測っている間に時計が乱れなかったか（乱れたフレームは捨てる）
             ComPtr<ID3D11Query> Timestamps[4];			// 始まりと、3つの区切りの終わりの時刻
+            ComPtr<ID3D11Query> Occlusion[2];			// 本番の描画の中の、深度の下描きと遮蔽の計算の始まりと終わりの時刻
             bool IsPending = false;						// 結果待ちか
         };
         static constexpr uint32_t GpuTimingQueryCount = 6;
         static std::array<GpuTimingQueries, 6> m_GpuTimingQueries;
         static uint32_t m_GpuTimingFrame;
         static int m_GpuTimingActive;					// 今のフレームで使っている組（測っていなければ-1）
+        static int m_GpuOcclusionTimingState;			// このフレームの遮蔽の時刻：0 まだ、1 始まりを書いた、2 終わりも書いた
         static void ResolveGpuTiming();
         // 場所ごとの明かりの影：使う地図（配列テクスチャ）と、層ごとの書く側のView、全体を読む側のView。番号の貸し出しの有無。
         // 焼いた地図（動かない物だけ）と、その層ごとの書く側のView。描いている途中の番号と種類。
@@ -472,6 +474,10 @@ namespace Engine {
         static void BeginGpuTiming();
         static void MarkGpuTiming(GpuTimingMark mark);
         static void EndGpuTiming();
+        // 本番の描画の中で、深度の下描きと環境光の遮蔽（SSAO）の計算に掛かった分を、別に測る（AmbientOcclusionRenderer が呼ぶ）。
+        // 1フレームに最初の1回だけ測る（エディタでシーン窓を複数出しても、最初の窓の分）。使わなかったフレームは0になる。
+        static void BeginGpuOcclusionTiming();
+        static void EndGpuOcclusionTiming();
 
         // --- 場所ごとの明かり（点光源・スポットライト） ---
         // 1フレームに描く明かりを、まとめてシェーダー（b7）へ送る。countがMaxLocalLightsを超えた分は送らない。

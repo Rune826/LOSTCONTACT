@@ -261,6 +261,8 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 			Renderer::IsShadowPass() || Renderer::IsProbeCapture() || !target->EnsureOcclusionImages()) {
 			return false;
 		}
+		// GPU の時間を、本番の描画の中の内訳として測る（--perf の時だけ）。
+		Renderer::BeginGpuOcclusionTiming();
 		// 色は描かず、下描きの深度だけを描画先にする（大きさは HDR の画像と同じなので、ビューポートはそのまま）。
 		context->OMSetRenderTargets(0, nullptr, target->PrepassDepthView.Get());
 		context->ClearDepthStencilView(target->PrepassDepthView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
@@ -281,6 +283,7 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		const Matrix4x4& projection = Renderer::GetCurrentProjectionMatrix();
 		if (projection._44 != 0.0f || projection._11 == 0.0f || projection._22 == 0.0f) {
 			Renderer::BindSceneTarget();
+			Renderer::EndGpuOcclusionTiming();
 			return;
 		}
 		PassConstants constants{};
@@ -345,6 +348,7 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		context->PSSetShaderResources(LitTextureSlot, 1, &occlusion);
 		UploadLitConstants(true);
 		s_isBoundForShading = true;
+		Renderer::EndGpuOcclusionTiming();
 	}
 
 	void AmbientOcclusionRenderer::EndOpaque()

@@ -83,6 +83,7 @@ namespace Engine {
     std::array<Renderer::GpuTimingQueries, 6> Renderer::m_GpuTimingQueries;
     uint32_t Renderer::m_GpuTimingFrame = 0;
     int Renderer::m_GpuTimingActive = -1;
+    int Renderer::m_GpuOcclusionTimingState = 0;
     ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowTexture;
     std::array<ComPtr<ID3D11DepthStencilView>, 32> Renderer::m_LocalShadowDepthViews;
     ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowStaticTexture;
@@ -1842,6 +1843,11 @@ namespace Engine {
                 isReady = isReady && m_DeviceContext->GetData(
                     queries.Timestamps[index].Get(), &times[index], sizeof(UINT64), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
             }
+            UINT64 occlusionTimes[2] = {};
+            for (int index = 0; index < 2; ++index) {
+                isReady = isReady && m_DeviceContext->GetData(
+                    queries.Occlusion[index].Get(), &occlusionTimes[index], sizeof(UINT64), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
+            }
             if (!isReady) {
                 continue;
             }
@@ -1854,13 +1860,16 @@ namespace Engine {
                 milliseconds[static_cast<std::size_t>(index)] =
                     static_cast<double>(times[index + 1] - times[index]) * 1000.0 / static_cast<double>(disjoint.Frequency);
             }
-            FrameProfiler::Instance().AddGpuSample(milliseconds);
+            const double occlusionMilliseconds = occlusionTimes[1] > occlusionTimes[0]
+                ? static_cast<double>(occlusionTimes[1] - occlusionTimes[0]) * 1000.0 / static_cast<double>(disjoint.Frequency) : 0.0;
+            FrameProfiler::Instance().AddGpuSample(milliseconds, occlusionMilliseconds);
         }
     }
 
     void Renderer::BeginGpuTiming()
     {
         m_GpuTimingActive = -1;
+        m_GpuOcclusionTimingState = 0;
         if (!FrameProfiler::Instance().IsEnabled() || !m_Device || !m_DeviceContext) {
             return;
         }
@@ -1876,6 +1885,9 @@ namespace Engine {
             D3D11_QUERY_DESC timestampDesc{ D3D11_QUERY_TIMESTAMP, 0 };
             bool isCreated = SUCCEEDED(m_Device->CreateQuery(&disjointDesc, queries.Disjoint.GetAddressOf()));
             for (ComPtr<ID3D11Query>& timestamp : queries.Timestamps) {
+                isCreated = isCreated && SUCCEEDED(m_Device->CreateQuery(&timestampDesc, timestamp.GetAddressOf()));
+            }
+            for (ComPtr<ID3D11Query>& timestamp : queries.Occlusion) {
                 isCreated = isCreated && SUCCEEDED(m_Device->CreateQuery(&timestampDesc, timestamp.GetAddressOf()));
             }
             if (!isCreated) {
@@ -1897,12 +1909,35 @@ namespace Engine {
         m_DeviceContext->End(queries.Timestamps[static_cast<int>(mark) + 1].Get());
     }
 
+    void Renderer::BeginGpuOcclusionTiming()
+    {
+        if (m_GpuTimingActive < 0 || m_GpuOcclusionTimingState != 0) {
+            return;
+        }
+        m_DeviceContext->End(m_GpuTimingQueries[static_cast<uint32_t>(m_GpuTimingActive)].Occlusion[0].Get());
+        m_GpuOcclusionTimingState = 1;
+    }
+
+    void Renderer::EndGpuOcclusionTiming()
+    {
+        if (m_GpuTimingActive < 0 || m_GpuOcclusionTimingState != 1) {
+            return;
+        }
+        m_DeviceContext->End(m_GpuTimingQueries[static_cast<uint32_t>(m_GpuTimingActive)].Occlusion[1].Get());
+        m_GpuOcclusionTimingState = 2;
+    }
+
     void Renderer::EndGpuTiming()
     {
         if (m_GpuTimingActive < 0) {
             return;
         }
         GpuTimingQueries& queries = m_GpuTimingQueries[static_cast<uint32_t>(m_GpuTimingActive)];
+        // 遮蔽を使わなかったフレームでも、時刻を2つとも書いておく（書いていない問い合わせは、結果を受け取れない）。続けて書くので、差はほぼ0。
+        for (int index = m_GpuOcclusionTimingState; index < 2; ++index) {
+            m_DeviceContext->End(queries.Occlusion[index].Get());
+        }
+        m_GpuOcclusionTimingState = 0;
         m_DeviceContext->End(queries.Disjoint.Get());
         queries.IsPending = true;
         m_GpuTimingActive = -1;
