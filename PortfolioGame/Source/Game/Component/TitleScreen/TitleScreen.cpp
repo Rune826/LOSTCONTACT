@@ -44,6 +44,16 @@ namespace Game {
 				{ 0.00f, 0.04f }, { 0.06f, 1.0f }, { 0.14f, 0.04f }, { 0.26f, 0.55f }, { 0.32f, 0.04f },
 				{ 0.68f, 0.04f }, { 0.74f, 1.0f }, { 0.80f, 0.18f }, { 0.87f, 1.0f },
 			};
+			// ちかちかの中で火花が散る時（ちかちかが始まってからの秒数。消えた直後と、もう一度点いた所）。
+			constexpr float SparkTimes[] = { 0.02f, 0.75f };
+			// 火花が散った瞬間の、蛍光灯の右端の閃き。
+			constexpr ImVec2 SparkFlashCenter(1012.0f, 182.0f);
+			constexpr float SparkFlashRadius = 60.0f;
+			constexpr float SparkFlashSeconds = 0.08f;
+			const ImVec4 SparkFlashColor(1.0f, 230.0f / 255.0f, 180.0f / 255.0f, 0.8f);
+			// 水滴を落とす時（間隔ごとの頭からの秒数）。最初の1滴は、タイトルを出して少し後。
+			constexpr float DripOffsetSeconds = 2.4f;
+			constexpr float MinimumDripInterval = 0.5f;
 			// ちかちかの表が収まるよう、間隔はこれより短くしない。
 			constexpr float MinimumFlickerInterval = FlickerStartSeconds + 1.0f;
 			// 点いている間の、蛍光灯のかすかなうなり（明るさの揺れ）。
@@ -132,6 +142,15 @@ namespace Game {
 				return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, std::clamp(color.w * opacity, 0.0f, 1.0f)));
 			}
 
+			// 間隔intervalごとに、頭からoffset秒の時を、previousからcurrentまでの間に過ぎたか。
+			bool HasPassed(float previous, float current, float interval, float offset) noexcept
+			{
+				if (!(current > previous) || !(interval > 0.0f)) {
+					return false;
+				}
+				return std::floor((current - offset) / interval) > std::floor((previous - offset) / interval);
+			}
+
 			// 加算の重ね方へ切り替える（ImGuiの描画の途中で呼ばれる）。
 			void SetAdditiveBlend(const ImDrawList* drawList, const ImDrawCmd* command)
 			{
@@ -209,11 +228,14 @@ namespace Game {
 		void TitleScreen::Update(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+				const float previousSeconds = m_elapsedSeconds;
 				// 長く出したままでも秒数の細かさが落ちないよう、1時間ごとに巻き戻す（その時だけ、明滅とまばたきの間合いが少しずれる）。
 				m_elapsedSeconds += deltaTime;
 				if (m_elapsedSeconds > 3600.0f) {
 					m_elapsedSeconds -= 3600.0f;
 				}
+				EmitParticles(previousSeconds);
+				m_particles.Update(deltaTime, m_particleSettings);
 			}
 			m_grainSeed = m_grainSeed * 1664525u + 1013904223u;
 			UpdateMenu(deltaTime);
@@ -234,6 +256,22 @@ namespace Game {
 			}
 			const float hum = 1.0f - HumDepth + HumDepth * std::sin(m_elapsedSeconds * 53.0f) * std::sin(m_elapsedSeconds * 7.3f);
 			return std::clamp(level * hum, 0.0f, 1.0f);
+		}
+
+		void TitleScreen::EmitParticles(float previousSeconds)
+		{
+			const float flickerInterval = (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval);
+			for (std::size_t i = 0; i < std::size(SparkTimes); ++i) {
+				if (HasPassed(previousSeconds, m_elapsedSeconds, flickerInterval, FlickerStartSeconds + SparkTimes[i])) {
+					// ちかちかの回ごと・1回の中の何度目かで、散り方を変える。
+					const unsigned int round = static_cast<unsigned int>(m_elapsedSeconds / flickerInterval);
+					m_particles.EmitSparks(round * 31u + static_cast<unsigned int>(i) * 7u + 3u, m_particleSettings);
+				}
+			}
+			const float dripInterval = (std::max)(m_dripIntervalSeconds, MinimumDripInterval);
+			if (HasPassed(previousSeconds, m_elapsedSeconds, dripInterval, DripOffsetSeconds)) {
+				m_particles.ReleaseDrop();
+			}
 		}
 
 		void TitleScreen::BeginAdditive(ImDrawList& drawList) const
@@ -333,6 +371,7 @@ namespace Game {
 				layer.reset();
 			}
 			m_additiveBlend.Reset();
+			m_particles.Clear();
 		}
 
 		void TitleScreen::DrawOverlay()
@@ -384,6 +423,26 @@ namespace Game {
 				EndAdditive(*drawList);
 			}
 
+			// 火花・水滴・ほこりと、火花が散った瞬間の閃き（加算）。
+			{
+				const ImTextureID glow = ToTextureId(layer(Layer::GlowSoft));
+				const float dripInterval = (std::max)(m_dripIntervalSeconds, MinimumDripInterval);
+				float dripPhase = std::fmod(m_elapsedSeconds - DripOffsetSeconds, dripInterval) / dripInterval;
+				if (dripPhase < 0.0f) {
+					dripPhase += 1.0f;
+				}
+				BeginAdditive(*drawList);
+				m_particles.Draw(*drawList, layout.Scale, layout.OriginX, layout.OriginY, glow, light, dripPhase, m_elapsedSeconds);
+				const float flickerTime = std::fmod(m_elapsedSeconds, (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval)) - FlickerStartSeconds;
+				for (const float sparkTime : SparkTimes) {
+					const float sinceSpark = flickerTime - sparkTime;
+					if (sinceSpark >= 0.0f && sinceSpark <= SparkFlashSeconds) {
+						DrawGlow(*drawList, layout, glow, SparkFlashCenter, SparkFlashRadius, ToColor(SparkFlashColor));
+					}
+				}
+				EndAdditive(*drawList);
+			}
+
 			DrawFullLayer(*drawList, layout, layer(Layer::Foreground));
 			DrawFullLayer(*drawList, layout, layer(Layer::Vignette));
 
@@ -430,6 +489,9 @@ namespace Game {
 		{
 			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
 			visitor.Float("flickerInterval", "蛍光灯がちかちかする間隔（秒）", m_flickerIntervalSeconds, { MinimumFlickerInterval, 120.0f, "%.1f" });
+			visitor.Int("sparkCount", "1回に散る火花の数", m_particleSettings.SparkCount, 0, 60);
+			visitor.Float("sparkBounce", "火花が跳ね返った後に残る縦の速さの割合", m_particleSettings.SparkBounce, { 0.0f, 0.9f, "%.2f" });
+			visitor.Float("dripInterval", "水滴が垂れる間隔（秒）", m_dripIntervalSeconds, { MinimumDripInterval, 30.0f, "%.1f" });
 		}
 	} // namespace Component
 } // namespace Game

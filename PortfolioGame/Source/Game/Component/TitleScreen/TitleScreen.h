@@ -6,6 +6,7 @@
 
 #include <wrl/client.h>
 
+#include "TitleParticles.h"
 #include "../../../Engine/Component/Component.h"
 
 struct ID3D11BlendState;
@@ -24,6 +25,7 @@ namespace Game {
 		// 絵は1280x720の座標で置き、画面いっぱいに覆うよう拡大する（縦横の比が違う画面では、はみ出た端を切る）。
 		// 蛍光灯は一定の間隔で切れかけてちかちかする。明かりの当たった絵を、その時の明るさを不透明度にして暗い絵へ重ね、
 		// 光のにじみは加算で重ねる（ImGuiの描画の途中で、重ね方を加算へ切り替える）。
+		// ちかちかする時は火花が散って床や箱の上で跳ね、配管からは一定の間隔で水滴が垂れて床ではじける（TitleParticles）。
 		class TitleScreen final : public Engine::Component::Component {
 		public:
 			TitleScreen() noexcept;
@@ -68,6 +70,8 @@ namespace Game {
 			void DrawOverlay();
 			// 蛍光灯の明るさ（0〜1）。ふだんはほぼ1で、間隔ごとに切れかけてちかちかする。
 			float GetLightLevel() const noexcept;
+			// 前のフレームから今のフレームまでに、火花を散らす時・水滴を落とす時を過ぎたら出す。
+			void EmitParticles(float previousSeconds);
 			// ここから後に足す絵を加算で重ねる・ふだんの重ね方へ戻す。
 			void BeginAdditive(ImDrawList& drawList) const;
 			static void EndAdditive(ImDrawList& drawList);
@@ -76,8 +80,11 @@ namespace Game {
 			Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlend;
 			// タイトルを出してからの秒数（明滅・まばたき・粒状感の動きに使う）。
 			float m_elapsedSeconds = 0.0f;
-			// 調整値：蛍光灯がちかちかする間隔（秒）。
+			// 調整値：蛍光灯がちかちかする間隔（秒）・水滴が垂れる間隔（秒）・火花の数と跳ね方。
 			float m_flickerIntervalSeconds = 15.0f;
+			float m_dripIntervalSeconds = 3.2f;
+			TitleParticles::Settings m_particleSettings;
+			TitleParticles m_particles;
 			// 粒状感をずらす乱数の種（毎フレーム変える）。
 			unsigned int m_grainSeed = 1u;
 			int m_selected = 0;
