@@ -384,12 +384,12 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `SceneType` | 生成 |
   | --- | --- |
   | `None` | 切り替え要求なしを表す番兵 |
-  | `Title` | **コメントアウト（未実装）** |
+  | `Title` | `std::make_unique<Scene::TitleScene>()`（`ead06a6`） |
   | `Game` | `std::make_unique<Scene::GameScene>()` |
   | `Ending` | **コメントアウト（未実装）** |
 
-  初期シーンは `Init()` で `SceneType::Game` にハードコードされている（`SceneManager.cpp:10`）。
-- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate` の 1 箇所だけ**（リトライ = Scene 再生成）。
+  初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:10-21`）。
+- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate`（リトライ = Scene 再生成）と `TitleScreen::Decide`（GAME START）の 2 箇所**（ほかにエディタの作り直し `DocumentScene.cpp:384`）。
 
 ---
 
