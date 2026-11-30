@@ -2,13 +2,17 @@
 
 // 各シーンのヘッダーファイルをインクルード
 #include "../../Scene/GameScene/GameScene.h"
+#include "../../Scene/TitleScene/TitleScene.h"
 #include "../../../Engine/Utility/Debug.h"
 
 namespace Game {
 	namespace Manager {
 		void SceneManager::Init() {
-			// 初期シーン作成
-			CreateScene(Scene::SceneType::Game, m_currentScene);
+			// 初期シーン作成。ふだんはタイトル画面から始める。自己検証・ステージの検査・性能の計測などはゲームのSceneの中で動くので、
+			// 頼まれた時はタイトルを飛ばす（タイトルで止まって、自動の確認が終わらなくならないように）。
+			CreateScene(
+				Scene::GameScene::IsDiagnosticRunRequested() ? Scene::SceneType::Game : Scene::SceneType::Title,
+				m_currentScene);
 
 			// 生成したシーンの初期化
 			if (m_currentScene) {
@@ -77,7 +81,7 @@ namespace Game {
 			switch (sceneType)
 			{
 			case Scene::SceneType::Title:
-				// targetScene = std::make_unique<Scene::Title>();
+				targetScene = std::make_unique<Scene::TitleScene>();
 				break;
 			case Scene::SceneType::Game:
 				targetScene = std::make_unique<Scene::GameScene>();

@@ -30,6 +30,7 @@
 #include "../../Prefab/PrefabKind.h"
 #include "../../Prefab/PrefabSettings.h"
 #include "../../Prefab/StagePrefabs.h"
+#include "../../Utility/DiagnosticRun.h"
 
 namespace Game {
 	namespace Scene {
@@ -53,6 +54,13 @@ namespace Game {
 				const wchar_t* commandLine = GetCommandLineW();
 				return commandLine && std::wcsstr(commandLine, KitPreviewArgument) != nullptr;
 			}
+		}
+
+		bool GameScene::IsDiagnosticRunRequested() noexcept
+		{
+			return Utility::DiagnosticRun::GetRequestedResultFile() != nullptr ||
+				Game::Component::CharacterPreview::IsRequested() ||
+				IsKitPreviewRequested();
 		}
 
 		void GameScene::InstallDiagnostics(const StageParts& parts)

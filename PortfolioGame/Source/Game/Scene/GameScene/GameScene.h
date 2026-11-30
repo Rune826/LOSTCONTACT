@@ -19,6 +19,10 @@ namespace Game {
 		public:
 			GameScene() noexcept;
 
+			// 起動引数で、ゲームのSceneの中で動く確認（自己検証・ステージの検査・性能の計測・キャラクターとキットの確認）を
+			// 頼まれているか。頼まれていれば、最初のSceneをタイトル画面ではなくゲームにする（GameSceneDiagnostics.cpp）。
+			static bool IsDiagnosticRunRequested() noexcept;
+
 			// 物音を、出たフレームと次のフレームだけ聞こえるよう片付けてから、全GameObjectを更新する。
 			void Update(float deltaTime) override;
 

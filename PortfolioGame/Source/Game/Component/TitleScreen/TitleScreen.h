@@ -1,0 +1,71 @@
+﻿#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+
+#include "../../../Engine/Component/Component.h"
+
+namespace Engine {
+	namespace Resource {
+		class TextureResource;
+	}
+}
+
+namespace Game {
+	namespace Component {
+		// タイトル画面（企画書「タイトル画面」）。倉庫の壁の絵の上に、GAME START・OPTIONS・EXITのメニューを出し、
+		// 上下キーかマウスで選んで、Enterかクリックで決める。絵はAssets/Texture/Titleの層ごとの画像を、DebugUIの製品表示で重ねて描く。
+		// 絵は1280x720の座標で置き、画面いっぱいに覆うよう拡大する（縦横の比が違う画面では、はみ出た端を切る）。
+		class TitleScreen final : public Engine::Component::Component {
+		public:
+			TitleScreen() noexcept;
+			~TitleScreen() override;
+
+			void Init() override;
+			void Update(float deltaTime) override;
+			void Uninit() override;
+
+			const char* GetTypeName() const noexcept override { return "TitleScreen"; }
+			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+
+		private:
+			// 画像の層。Assets/Texture/Title/<名前>.png（名前はTitleScreen.cppのLayerFiles）。
+			enum class Layer {
+				Dark,				// 明かりの当たっていない場面
+				LitFixture,			// 蛍光灯が当たった場面（光の形を透明度に持つ）
+				LitExit,			// 非常灯が当たった場面
+				Foreground,			// 手前の影（手すり・配管・ケーブル）
+				Vignette,			// 周辺減光
+				MenuGameStart,		// メニューの字（白。色は描く時に付ける）
+				MenuOptions,
+				MenuExit,
+				Count
+			};
+			enum class MenuItem {
+				GameStart,
+				Options,
+				Exit,
+				Count
+			};
+
+			void LoadLayers();
+			void UpdateMenu(float deltaTime);
+			void Decide(MenuItem item);
+			// 画面の画素の位置にあるメニューの項目。無ければ-1。
+			int HitTestMenu(float screenX, float screenY) const;
+			void DrawOverlay();
+
+			std::array<std::shared_ptr<Engine::Resource::TextureResource>, static_cast<std::size_t>(Layer::Count)> m_layers;
+			int m_selected = 0;
+			// マウスが動いた時だけ、指している項目を選ぶ（止まったマウスが、キーで選んだ項目を上書きしないように）。
+			int m_lastMouseX = -1;
+			int m_lastMouseY = -1;
+			// GAME START・EXITを決めた後は、もう受け付けない（次のフレームで切り替わる・閉じる）。
+			bool m_isDecided = false;
+			// OPTIONSを決めた時に「準備中」を出しておく残りの秒数。
+			float m_optionsNoticeSeconds = 0.0f;
+			std::uint64_t m_overlayFunctionId = 0;
+		};
+	} // namespace Component
+} // namespace Game
