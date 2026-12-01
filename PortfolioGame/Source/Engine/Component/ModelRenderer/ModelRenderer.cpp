@@ -4,7 +4,6 @@
 #include <cmath>
 #include <utility>
 
-#include "../TextureRenderer/TextureRenderer.h"
 #include "../Transform/Transform.h"
 #include "../../Editor/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
@@ -136,21 +135,6 @@ namespace Engine {
 				}
 			}
 
-			// 同じGameObjectにTextureRendererがあれば、その画像をモデル表面へ貼り付ける。
-			// Componentを追加する順番に描画結果が左右されないよう、Componentの数が変わったら探し直す
-			// （毎回探すと、描画のたびに全Componentの型を調べることになる）。
-			if (m_owner && m_cachedComponentCount != m_owner->GetComponents().size()) {
-				m_cachedComponentCount = m_owner->GetComponents().size();
-				m_cachedTextureRenderer = m_owner->GetComponent<TextureRenderer>();
-			}
-			TextureRenderer* textureRenderer = m_owner ? m_cachedTextureRenderer : nullptr;
-			// TextureRendererの画像は、モデル全体に貼る（材質ごとの画像より優先する）。
-			const bool hasOverrideTexture = !isDepthOnly &&
-				textureRenderer && textureRenderer->IsActive() && textureRenderer->Bind(0);
-			if (!hasOverrideTexture && !isDepthOnly) {
-				TextureRenderer::Unbind(0);
-			}
-
 			constexpr UINT stride = sizeof(Resource::ModelVertex);
 			constexpr UINT offset = 0;
 			// 共有Model内の各メッシュへ、対応Materialとこの個体のOpacityを適用する。
@@ -169,30 +153,23 @@ namespace Engine {
 				// メッシュの材質へテクスチャ使用状態を反映してから描画する。
 				Resource::MaterialData material =
 					m_model->GetMaterial(mesh.MaterialIndex).GetData();
-				// TextureRendererが無ければ、モデルが材質ごとに持つ画像を貼る（部品ごとに違う画像を使うキットのモデル）。
-				// どちらも無ければ、材質の色だけで描く。
-				bool textureEnabled = hasOverrideTexture;
-				// 法線・ORM・発光の画像のビット。TextureRendererの画像を貼った物は、材質の画像と組にならないので使わない。
-				std::int32_t companionBits = 0;
-				if (!hasOverrideTexture) {
-					const std::shared_ptr<Resource::TextureResource>& texture =
-						m_model->GetDiffuseTexture(mesh.MaterialIndex);
-					textureEnabled = texture && texture->Bind(0);
-					if (!textureEnabled) {
-						TextureRenderer::Unbind(0);
-					}
-					else {
-						// 材質の画像の色をそのまま出す（材質の拡散色を掛けない。スキンモデルと同じ扱い）。
-						material.Diffuse.x = 1.0f;
-						material.Diffuse.y = 1.0f;
-						material.Diffuse.z = 1.0f;
-					}
-					companionBits = Resource::BindCompanionTextures(
-						&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled, material);
+				// モデルが材質ごとに持つ画像を貼る（部品ごとに違う画像を使うキットのモデル）。
+				// 無ければ、前の描画の画像が残らないよう外してから、材質の色だけで描く。
+				const std::shared_ptr<Resource::TextureResource>& texture =
+					m_model->GetDiffuseTexture(mesh.MaterialIndex);
+				const bool textureEnabled = texture && texture->Bind(0);
+				if (!textureEnabled) {
+					Resource::TextureResource::Unbind(0);
 				}
 				else {
-					Resource::BindCompanionTextures(nullptr, true, material);
+					// 材質の画像の色をそのまま出す（材質の拡散色を掛けない。スキンモデルと同じ扱い）。
+					material.Diffuse.x = 1.0f;
+					material.Diffuse.y = 1.0f;
+					material.Diffuse.z = 1.0f;
 				}
+				// 法線・ORM・発光の画像も貼る。
+				const std::int32_t companionBits = Resource::BindCompanionTextures(
+					&m_model->GetCompanionTextures(mesh.MaterialIndex), GraphicsSettings::Instance().Get().NormalMapsEnabled, material);
 				material.TextureEnabled = (textureEnabled ? Resource::MaterialData::TextureDiffuseBit : 0) | companionBits;
 				// 個体の拡散色が指定されていれば、RGBだけを置き換える。
 				if (m_hasDiffuseColorOverride) {

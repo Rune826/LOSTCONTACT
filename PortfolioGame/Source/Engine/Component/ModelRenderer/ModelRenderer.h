@@ -16,7 +16,6 @@ namespace Engine {
 
 	namespace Component {
 		class Transform;
-		class TextureRenderer;
 
 		// ModelResourceを、所有GameObjectのTransformに合わせて描画するコンポーネント。
 		// 通常はEngine内蔵の標準シェーダー(ModelLit)を使うため、ゲーム側でシェーダーを指定する必要はない。
@@ -150,9 +149,6 @@ namespace Engine {
 			void RefreshStateError();
 
 			Transform* m_transform = nullptr; // 同じGameObjectが所有する非所有参照。
-			// 同じGameObjectのTextureRenderer（無ければnullptr）。Componentの数が変わった時だけ探し直す。
-			TextureRenderer* m_cachedTextureRenderer = nullptr;
-			std::size_t m_cachedComponentCount = static_cast<std::size_t>(-1);
 			std::filesystem::path m_requestedFilePath;
 			std::shared_ptr<Resource::ModelResource> m_model;
 			std::shared_ptr<Resource::ShaderResource> m_defaultShader;

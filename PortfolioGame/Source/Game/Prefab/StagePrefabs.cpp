@@ -9,7 +9,6 @@
 #include "../../Engine/Component/LocalLight/LocalLight.h"
 #include "../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../Engine/Component/ReflectionProbe/ReflectionProbe.h"
-#include "../../Engine/Component/TextureRenderer/TextureRenderer.h"
 #include "../../Engine/Component/Transform/Transform.h"
 #include "../../Engine/Resource/Model/ModelResource.h"
 #include "../../Engine/Utility/Debug.h"
@@ -99,7 +98,7 @@ namespace Game {
 			constexpr float PillarVisualHeight = 250.0f;
 
 			// キットの部品を、このGameObjectの見た目として足す。offsetは、部品のモデルに掛ける行列（Transformより先に掛かる）。
-			// 材質ごとの画像はモデルが持つので、TextureRendererは付けない。
+			// 材質ごとの画像はモデルが持つ。
 			ModelRenderer* AddSciFiKitModel(GameObject& object, const char* name, const Matrix4x4& offset)
 			{
 				auto* model = object.AddComponent<ModelRenderer>(std::string(SciFiKitFolder) + name + ".fbx");
@@ -109,7 +108,7 @@ namespace Game {
 			// ステージの1マスの幅（今のステージの格子と同じ）。
 			constexpr float StageTileSize = 150.0f;
 
-			// キットの部品を1つ作る（見た目だけ）。yawDegreesはY軸の回転。材質ごとの画像はモデルが持つので、TextureRendererは付けない。
+			// キットの部品を1つ作る（見た目だけ）。yawDegreesはY軸の回転。材質ごとの画像はモデルが持つ。
 			std::unique_ptr<GameObject> CreateSciFiKitPiece(
 				const char* name, const Vector3& position, float yawDegrees, float scale)
 			{

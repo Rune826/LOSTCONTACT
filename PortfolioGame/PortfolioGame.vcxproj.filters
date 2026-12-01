@@ -321,9 +321,6 @@
     <ClCompile Include="Source\Engine\Component\ModelRenderer\ModelRenderer.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Engine\Component\TextureRenderer\TextureRenderer.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Engine\Resource\Model\SkinnedModelResource.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -681,9 +678,6 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Component\ModelRenderer\ModelRenderer.h">
-      <Filter>Engine</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Engine\Component\TextureRenderer\TextureRenderer.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Resource\Model\SkinnedModelResource.h">

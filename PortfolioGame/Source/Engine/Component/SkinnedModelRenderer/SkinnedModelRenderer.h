@@ -19,7 +19,7 @@ namespace Engine {
 
 		// 骨で動かすモデル（SkinnedModelResource）を、所有GameObjectのTransformに合わせて描画するコンポーネント。
 		// 姿勢は自分では決めない。Animatorが毎フレーム渡す骨ごとのスキン行列で描く（渡されるまではバインド姿勢）。
-		// Engine内蔵のシェーダー(ModelSkinned)を使う。材質の画像はモデルが持つので、TextureRendererは要らない。
+		// Engine内蔵のシェーダー(ModelSkinned)を使う。材質の画像はモデルが持つ。
 		class SkinnedModelRenderer : public Component {
 		public:
 			SkinnedModelRenderer() = delete;

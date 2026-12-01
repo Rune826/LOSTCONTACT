@@ -4,7 +4,6 @@
 #include <cmath>
 #include <utility>
 
-#include "../TextureRenderer/TextureRenderer.h"
 #include "../Transform/Transform.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/AnimationManager/AnimationManager.h"
@@ -109,7 +108,7 @@ namespace Engine {
 					m_model->GetDiffuseTexture(mesh.MaterialIndex);
 				const bool textureEnabled = texture && texture->Bind(0);
 				if (!textureEnabled) {
-					TextureRenderer::Unbind(0);
+					Resource::TextureResource::Unbind(0);
 				}
 
 				// 共有MaterialResourceは書き換えず、この描画だけ色と透明度を反映する。

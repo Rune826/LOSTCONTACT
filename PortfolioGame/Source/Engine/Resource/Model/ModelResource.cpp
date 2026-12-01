@@ -116,8 +116,7 @@ namespace Engine {
 
 				// 材質が色の画像を指していて、そのファイルが Textures/ にあれば読み込む。
 				// 見つからない時は、材質の色だけで描く（画像を同梱していないモデルもあるので、知らせない）。
-				// 材質の拡散色はここでは変えない（TextureRendererの画像を貼る今までのモデルの見た目を変えないため。
-				// 材質の画像を貼る時に白にするのは、ModelRenderer::Draw）。
+				// 材質の拡散色はここでは変えない（画像を貼る時に白にするのは、ModelRenderer::Draw）。
 				std::shared_ptr<TextureResource> texture;
 				MaterialCompanionTextures companions;
 				if (record.Flags & AssetBinary::MaterialHasDiffuseTexture) {

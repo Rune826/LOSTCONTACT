@@ -210,7 +210,6 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Engine\Component\EffectEmitter\EffectEmitter.cpp" />
     <ClCompile Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.cpp" />
     <ClCompile Include="Source\Engine\Component\ModelRenderer\ModelRenderer.cpp" />
-    <ClCompile Include="Source\Engine\Component\TextureRenderer\TextureRenderer.cpp" />
     <ClCompile Include="Source\Engine\Component\Transform\Transform.cpp" />
     <ClCompile Include="Source\Engine\Manager\InputManager\InputManager.cpp" />
     <ClCompile Include="Source\Engine\Manager\ColliderManager\ColliderManager.cpp" />
@@ -335,7 +334,6 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Component\EffectEmitter\EffectEmitter.h" />
     <ClInclude Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.h" />
     <ClInclude Include="Source\Engine\Component\ModelRenderer\ModelRenderer.h" />
-    <ClInclude Include="Source\Engine\Component\TextureRenderer\TextureRenderer.h" />
     <ClInclude Include="Source\Engine\Component\Transform\Transform.h" />
     <ClInclude Include="Source\Engine\Utility\DisplayPacer.h" />
     <ClInclude Include="Source\Engine\Utility\Easing.h" />

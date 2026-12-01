@@ -33,7 +33,7 @@ namespace Engine {
 		// useNormalMapがfalseなら、法線の画像は貼らない（描画設定）。貼った画像のビット（MaterialData::Texture*Bit）を返す。
 		// materialは、この描画へ送る材質の写し。画像の値をそのまま使うよう、ORMを貼った時は金属・粗さを1に、
 		// 発光の画像を貼った時は発光の色を白にする（材質の値は、画像に掛ける倍率）。貼った時にだけ変えるので、
-		// 画像を貼らない描き方（TextureRendererの画像で上書きした物）では、材質の元の値のまま描かれる。
+		// 画像を貼らない描き方（texturesがnullptr）では、材質の元の値のまま描かれる。
 		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap, MaterialData& material);
 
 		// GPUへ送る静的モデル用の頂点データ。
