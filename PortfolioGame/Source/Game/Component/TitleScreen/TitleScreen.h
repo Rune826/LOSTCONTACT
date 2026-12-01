@@ -4,13 +4,10 @@
 #include <cstdint>
 #include <memory>
 
-#include <wrl/client.h>
-
 #include "TitleParticles.h"
+#include "../../UI/MenuCanvas.h"
+#include "../../UI/MenuList.h"
 #include "../../../Engine/Component/Component.h"
-
-struct ID3D11BlendState;
-struct ImDrawList;
 
 namespace Engine {
 	namespace Resource {
@@ -66,8 +63,6 @@ namespace Game {
 			void LoadLayers();
 			void UpdateMenu(float deltaTime);
 			void Decide(MenuItem item);
-			// 画面の画素の位置にあるメニューの項目。無ければ-1。
-			int HitTestMenu(float screenX, float screenY) const;
 			void DrawOverlay();
 			// 蛍光灯の明るさ（0〜1）。ふだんはほぼ1で、間隔ごとに切れかけてちかちかする。
 			float GetLightLevel() const noexcept;
@@ -75,12 +70,10 @@ namespace Game {
 			void EmitParticles(float previousIntroSeconds, float previousCycleSeconds, float previousElapsedSeconds);
 			// 出だしが済んでメニューを受け付けるか。
 			bool IsMenuReady() const noexcept;
-			// ここから後に足す絵を加算で重ねる・ふだんの重ね方へ戻す。
-			void BeginAdditive(ImDrawList& drawList) const;
-			static void EndAdditive(ImDrawList& drawList);
 
 			std::array<std::shared_ptr<Engine::Resource::TextureResource>, static_cast<std::size_t>(Layer::Count)> m_layers;
-			Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlend;
+			UI::AdditiveBlend m_additive;
+			UI::MenuList m_menu;
 			// タイトルを出してからの秒数（まばたき・ほこり・水滴・明滅の動きに使う）。
 			float m_elapsedSeconds = 0.0f;
 			// 出だしの秒数（出だしが済んだら止める。飛ばした時は終わりへ進める）。
@@ -94,9 +87,6 @@ namespace Game {
 			TitleParticles m_particles;
 			// 粒状感をずらす乱数の種（毎フレーム変える）。
 			unsigned int m_grainSeed = 1u;
-			int m_selected = 0;
-			// 項目ごとの、右へずらしている量（選んだ項目を少し右へ出す。0〜1で、なめらかに動かす）。
-			std::array<float, static_cast<std::size_t>(MenuItem::Count)> m_itemShift{};
 			// GAME START・EXITを決めた後は、もう受け付けない（次のフレームで切り替わる・閉じる）。
 			bool m_isDecided = false;
 			// OPTIONSを決めた時に「準備中」を出しておく残りの秒数。

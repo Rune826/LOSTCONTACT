@@ -270,6 +270,12 @@
     <ClCompile Include="Source\Game\Scene\GameScene\GameSceneDiagnostics.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\UI\MenuCanvas.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\UI\MenuList.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\TitleScreen\TitleParticles.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -486,6 +492,12 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\UI\MenuList.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\UI\MenuCanvas.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\TitleScreen\TitleParticles.h">
