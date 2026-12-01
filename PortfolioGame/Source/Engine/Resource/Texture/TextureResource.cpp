@@ -8,7 +8,7 @@
 #include <WICTextureLoader.h>
 
 #include "../../Renderer/Renderer.h"
-#include "../../Utility/Debug.h"
+#include "../../Utility/Debug/Debug.h"
 #include "../Model/AssetBinaryFormat.h"
 
 namespace Engine {

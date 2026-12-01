@@ -9,14 +9,14 @@
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/ModelManager/ModelManager.h"
 #include "../../Manager/ShaderManager/ShaderManager.h"
-#include "../../Renderer/GraphicsSettings.h"
+#include "../../Renderer/GraphicsSettings/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
 #include "../../Resource/Material/MaterialResource.h"
 #include "../../Resource/Model/ModelResource.h"
 #include "../../Resource/Shader/ShaderResource.h"
 #include "../../Resource/Texture/TextureResource.h"
-#include "../../Utility/Debug.h"
-#include "../../Utility/FrameProfiler.h"
+#include "../../Utility/Debug/Debug.h"
+#include "../../Utility/FrameProfiler/FrameProfiler.h"
 
 namespace Engine {
 	namespace Component {

@@ -1,5 +1,5 @@
 #include "AudioManager.h"
-#include "../../Utility/ResourcePath.h"
+#include "../../Utility/ResourcePath/ResourcePath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <xaudio2.h>
 
 #include "../../Resource/Sound/SoundResource.h"
-#include "../../Utility/Debug.h"
+#include "../../Utility/Debug/Debug.h"
 
 #pragma comment(lib, "xaudio2.lib")
 

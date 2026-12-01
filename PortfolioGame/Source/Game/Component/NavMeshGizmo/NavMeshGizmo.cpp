@@ -1,7 +1,7 @@
 ﻿#include "NavMeshGizmo.h"
 
 #include "../../Manager/NavigationManager/NavigationManager.h"
-#include "../../../Engine/Editor/Gizmos.h"
+#include "../../../Engine/Editor/Gizmos/Gizmos.h"
 
 namespace Game {
 	namespace Component {

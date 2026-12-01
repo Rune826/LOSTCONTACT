@@ -26,12 +26,12 @@
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageCheck/StageCheck.h"
-#include "../../Prefab/CharacterPrefabs.h"
-#include "../../Prefab/PrefabKind.h"
+#include "../../Prefab/CharacterPrefabs/CharacterPrefabs.h"
+#include "../../Prefab/PrefabKind/PrefabKind.h"
 #include "../../Prefab/PrefabSettings.h"
-#include "../../Prefab/StagePrefabs.h"
-#include "../../Utility/DiagnosticRun.h"
-#include "../../../Engine/Utility/LaunchOptions.h"
+#include "../../Prefab/StagePrefabs/StagePrefabs.h"
+#include "../../Utility/DiagnosticRun/DiagnosticRun.h"
+#include "../../../Engine/Utility/LaunchOptions/LaunchOptions.h"
 
 namespace Game {
 	namespace Scene {

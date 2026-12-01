@@ -3,10 +3,10 @@
 #include <cstdint>
 #include <vector>
 
-#include "../../../Engine/Navigation/NavMesh.h"
-#include "../../../Engine/Navigation/NavMeshBuilder.h"
-#include "../../../Engine/Navigation/NavMeshCoverPoints.h"
-#include "../../../Engine/Navigation/NavMeshRegions.h"
+#include "../../../Engine/Navigation/NavMesh/NavMesh.h"
+#include "../../../Engine/Navigation/NavMeshBuilder/NavMeshBuilder.h"
+#include "../../../Engine/Navigation/NavMeshCoverPoints/NavMeshCoverPoints.h"
+#include "../../../Engine/Navigation/NavMeshRegions/NavMeshRegions.h"
 #include "../../../Engine/Utility/CommonTypes.h"
 #include "../../../Engine/Utility/NonCopyable.h"
 

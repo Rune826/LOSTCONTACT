@@ -5,7 +5,7 @@
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 
 namespace Game {
 	namespace Component {

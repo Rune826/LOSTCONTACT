@@ -1,6 +1,6 @@
 ﻿#include "main.h"
 #include "../../Engine/Application/Application.h"
-#include "../Core/Game.h"
+#include "../Core/Game/Game.h"
 
 int main(void)
 {

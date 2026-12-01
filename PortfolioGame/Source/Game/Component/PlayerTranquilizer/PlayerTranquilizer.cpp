@@ -8,7 +8,7 @@
 #include "../PlayerCamera/PlayerCamera.h"
 #include "../PlayerController/PlayerController.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
-#include "../../Utility/ScreenProjection.h"
+#include "../../Utility/ScreenProjection/ScreenProjection.h"
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
@@ -18,8 +18,8 @@
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/GameUI/GameUI.h"
 
 namespace Game {
 	namespace Component {

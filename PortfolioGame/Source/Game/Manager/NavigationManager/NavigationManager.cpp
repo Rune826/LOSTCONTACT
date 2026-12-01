@@ -3,8 +3,8 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../Engine/Editor/Gizmos.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Editor/Gizmos/Gizmos.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../Prefab/PrefabSettings.h"
 
 namespace Game {

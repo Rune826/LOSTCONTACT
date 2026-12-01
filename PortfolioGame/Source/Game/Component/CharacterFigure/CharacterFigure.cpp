@@ -15,8 +15,8 @@
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Resource/Animation/AnimationClipResource.h"
-#include "../../../Engine/Resource/Model/SkinnedModelResource.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Resource/Model/SkinnedModelResource/SkinnedModelResource.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../../Engine/Utility/Easing.h"
 
 namespace Game {

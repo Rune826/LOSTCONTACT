@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <memory>
 
-#include "TitleParticles.h"
-#include "../../UI/MenuCanvas.h"
-#include "../../UI/MenuList.h"
+#include "TitleParticles/TitleParticles.h"
+#include "../../UI/MenuCanvas/MenuCanvas.h"
+#include "../../UI/MenuList/MenuList.h"
 #include "../../../Engine/Component/Component.h"
 
 namespace Engine {

@@ -1,12 +1,12 @@
 #include "EnemyAwarenessHud.h"
 
 #include "../EnemyController/EnemyController.h"
-#include "../../Utility/ScreenProjection.h"
+#include "../../Utility/ScreenProjection/ScreenProjection.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/GameUI/GameUI.h"
 
 namespace Game {
 	namespace Component {

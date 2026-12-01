@@ -9,11 +9,11 @@
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
-#include "EnemyCover.h"
+#include "EnemyCover/EnemyCover.h"
 #include "EnemyMemory.h"
-#include "EnemyMover.h"
-#include "EnemyTactics.h"
-#include "EnemyTacticsTuning.h"
+#include "EnemyMover/EnemyMover.h"
+#include "EnemyTactics/EnemyTactics.h"
+#include "EnemyTactics/EnemyTacticsTuning.h"
 
 namespace Engine {
 	namespace Component {

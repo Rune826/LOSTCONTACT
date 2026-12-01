@@ -10,7 +10,7 @@
 
 #include "../Texture/TextureResource.h"
 #include "../../Manager/TextureManager/TextureManager.h"
-#include "../../Utility/ResourcePath.h"
+#include "../../Utility/ResourcePath/ResourcePath.h"
 
 namespace Engine {
 	namespace Resource {

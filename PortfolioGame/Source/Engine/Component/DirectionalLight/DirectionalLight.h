@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../Component.h"
-#include "../../Renderer/AmbientOcclusionRenderer.h"
+#include "../../Renderer/AmbientOcclusionRenderer/AmbientOcclusionRenderer.h"
 #include "../../Renderer/Renderer.h"
 
 namespace Engine {

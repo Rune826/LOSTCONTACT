@@ -1,8 +1,8 @@
 ﻿#include "TitleScene.h"
 
 #include "../../Component/TitleScreen/TitleScreen.h"
-#include "../../Prefab/PrefabValues.h"
-#include "../../../Engine/Reflection/JsonPropertyVisitor.h"
+#include "../../Prefab/PrefabValues/PrefabValues.h"
+#include "../../../Engine/Reflection/JsonPropertyVisitor/JsonPropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 

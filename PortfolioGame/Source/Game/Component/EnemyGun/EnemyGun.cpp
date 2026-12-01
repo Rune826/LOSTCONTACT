@@ -20,7 +20,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../../Engine/Manager/EffectManager/EffectManager.h"
 #include "../../Manager/FlashLightManager/FlashLightManager.h"
 

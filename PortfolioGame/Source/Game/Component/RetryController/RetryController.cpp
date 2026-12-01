@@ -4,7 +4,7 @@
 #include "../StageResultOverlay/StageResultOverlay.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Scene/SceneType.h"
 

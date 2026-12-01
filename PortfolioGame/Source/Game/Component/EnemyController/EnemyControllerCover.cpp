@@ -16,7 +16,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/Gizmos.h"
+#include "../../../Engine/Editor/Gizmos/Gizmos.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 

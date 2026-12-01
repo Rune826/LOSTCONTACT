@@ -5,10 +5,10 @@
 #include <string>
 
 #include "../Transform/Transform.h"
-#include "../../Editor/Gizmos.h"
+#include "../../Editor/Gizmos/Gizmos.h"
 #include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
-#include "../../Utility/Debug.h"
+#include "../../Utility/Debug/Debug.h"
 
 namespace Engine {
 	namespace Component {

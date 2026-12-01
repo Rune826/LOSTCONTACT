@@ -7,8 +7,8 @@
 #include "../SkinnedModelRenderer/SkinnedModelRenderer.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Resource/Animation/AnimationClipResource.h"
-#include "../../Resource/Model/SkinnedModelResource.h"
-#include "../../Utility/Debug.h"
+#include "../../Resource/Model/SkinnedModelResource/SkinnedModelResource.h"
+#include "../../Utility/Debug/Debug.h"
 
 namespace Engine {
 	namespace Component {

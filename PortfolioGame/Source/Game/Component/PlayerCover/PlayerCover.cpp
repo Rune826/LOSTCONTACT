@@ -13,7 +13,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../Prefab/PrefabSettings.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 
 namespace Game {
 	namespace Component {

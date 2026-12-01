@@ -12,7 +12,7 @@
 #include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/Gizmos.h"
+#include "../../../Engine/Editor/Gizmos/Gizmos.h"
 
 namespace Game {
 	namespace Component {

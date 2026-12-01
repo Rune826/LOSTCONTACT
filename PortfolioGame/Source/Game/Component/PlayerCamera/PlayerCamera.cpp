@@ -11,8 +11,8 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/ImGuiSystem.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/ImGuiSystem/ImGuiSystem.h"
 #include "../../../Engine/Utility/Easing.h"
 
 namespace Game {

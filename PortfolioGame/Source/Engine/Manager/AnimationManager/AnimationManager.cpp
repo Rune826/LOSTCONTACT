@@ -1,10 +1,10 @@
 ﻿#include "AnimationManager.h"
 
-#include "../../Utility/FrameProfiler.h"
+#include "../../Utility/FrameProfiler/FrameProfiler.h"
 
 #include "../../Resource/Animation/AnimationClipResource.h"
-#include "../../Resource/Model/SkinnedModelResource.h"
-#include "../../Utility/ResourcePath.h"
+#include "../../Resource/Model/SkinnedModelResource/SkinnedModelResource.h"
+#include "../../Utility/ResourcePath/ResourcePath.h"
 
 namespace Engine {
 	namespace Manager {

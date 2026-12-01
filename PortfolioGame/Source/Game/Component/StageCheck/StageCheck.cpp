@@ -21,10 +21,10 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/LaunchOptions.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/LaunchOptions/LaunchOptions.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
-#include "../../Utility/DiagnosticRun.h"
+#include "../../Utility/DiagnosticRun/DiagnosticRun.h"
 
 namespace Game {
 	namespace Component {

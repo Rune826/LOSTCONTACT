@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "../Component.h"
-#include "../../Renderer/ReflectionProbeRenderer.h"
+#include "../../Renderer/ReflectionProbeRenderer/ReflectionProbeRenderer.h"
 
 namespace Engine {
 	namespace Component {

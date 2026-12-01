@@ -13,9 +13,9 @@
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/TextureManager/TextureManager.h"
 #include "../../../Engine/Renderer/Renderer.h"
-#include "../../../Engine/Renderer/PostProcessRenderer.h"
+#include "../../../Engine/Renderer/PostProcessRenderer/PostProcessRenderer.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 
 namespace Game {
 	namespace Component {

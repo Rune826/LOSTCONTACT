@@ -1,8 +1,8 @@
 #include "PerfProbe.h"
 
-#include "../../../Engine/Renderer/GraphicsSettings.h"
+#include "../../../Engine/Renderer/GraphicsSettings/GraphicsSettings.h"
 #include "../../../Engine/Renderer/Renderer.h"
-#include "../../../Engine/Utility/ImGuiSystem.h"
+#include "../../../Engine/Utility/ImGuiSystem/ImGuiSystem.h"
 
 #include <cmath>
 #include <cstdio>
@@ -16,10 +16,10 @@
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/CommonTypes.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../Utility/DiagnosticRun.h"
-#include "../../../Engine/Utility/FrameProfiler.h"
-#include "../../../Engine/Utility/LaunchOptions.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../Utility/DiagnosticRun/DiagnosticRun.h"
+#include "../../../Engine/Utility/FrameProfiler/FrameProfiler.h"
+#include "../../../Engine/Utility/LaunchOptions/LaunchOptions.h"
 
 namespace Game {
 	namespace Component {

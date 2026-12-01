@@ -6,12 +6,12 @@
 #include <vector>
 
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../Component/EnemyController/EnemyController.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
 #include "../../Component/NavMeshGizmo/NavMeshGizmo.h"
-#include "../../../Engine/Component/EffectEmitter/LooseEffectLayer.h"
+#include "../../../Engine/Component/EffectEmitter/LooseEffectLayer/LooseEffectLayer.h"
 #include "../../../Engine/Manager/EffectManager/EffectManager.h"
 #include "../../Component/PauseMenu/PauseMenu.h"
 #include "../../Component/PlayerController/PlayerController.h"
@@ -24,11 +24,11 @@
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../../Map/MapList.h"
-#include "../../Prefab/CharacterPrefabs.h"
-#include "../../Prefab/PrefabKind.h"
+#include "../../Prefab/CharacterPrefabs/CharacterPrefabs.h"
+#include "../../Prefab/PrefabKind/PrefabKind.h"
 #include "../../Prefab/PrefabSettings.h"
-#include "../../Prefab/StagePrefabs.h"
-#include "../../Utility/DiagnosticRun.h"
+#include "../../Prefab/StagePrefabs/StagePrefabs.h"
+#include "../../Utility/DiagnosticRun/DiagnosticRun.h"
 #include "../../Core/GamePause.h"
 
 namespace Game {

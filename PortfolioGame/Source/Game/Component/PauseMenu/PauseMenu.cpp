@@ -11,8 +11,8 @@
 #include "../../Scene/SceneType.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
-#include "../../../Engine/Utility/DebugUI.h"
-#include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/DebugUI/DebugUI.h"
+#include "../../../Engine/Utility/GameUI/GameUI.h"
 
 namespace Game {
 	namespace Component {

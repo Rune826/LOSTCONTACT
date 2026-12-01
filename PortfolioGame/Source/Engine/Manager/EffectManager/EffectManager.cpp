@@ -1,5 +1,5 @@
 #include "EffectManager.h"
-#include "../../Utility/ResourcePath.h"
+#include "../../Utility/ResourcePath/ResourcePath.h"
 
 #include <algorithm>
 #include <cmath>

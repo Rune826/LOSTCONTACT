@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "../../Reflection/PropertyVisitor.h"
-#include "../../Renderer/ShadowMapRenderer.h"
+#include "../../Renderer/ShadowMapRenderer/ShadowMapRenderer.h"
 
 namespace Engine {
 	namespace Component {

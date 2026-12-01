@@ -4,12 +4,12 @@
 #include <cmath>
 
 #include "../Transform/Transform.h"
-#include "../../Editor/Gizmos.h"
+#include "../../Editor/Gizmos/Gizmos.h"
 #include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
-#include "../../Renderer/GraphicsSettings.h"
+#include "../../Renderer/GraphicsSettings/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
-#include "../../Renderer/ShadowMapRenderer.h"
+#include "../../Renderer/ShadowMapRenderer/ShadowMapRenderer.h"
 
 namespace Engine {
 	namespace Component {

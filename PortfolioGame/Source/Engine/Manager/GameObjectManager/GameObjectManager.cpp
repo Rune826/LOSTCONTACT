@@ -1,6 +1,6 @@
 ﻿#include "GameObjectManager.h"
 #include "../../GameObject/GameObject.h"
-#include "../../Renderer/AmbientOcclusionRenderer.h"
+#include "../../Renderer/AmbientOcclusionRenderer/AmbientOcclusionRenderer.h"
 #include "../../Renderer/Renderer.h"
 
 namespace Engine {

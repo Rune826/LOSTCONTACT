@@ -5,12 +5,12 @@
 #include <sstream>
 
 #include "AssetBinaryFormat.h"
-#include "AssetBinaryLoader.h"
+#include "AssetBinaryLoader/AssetBinaryLoader.h"
 #include "../Texture/TextureResource.h"
 #include "../../Manager/TextureManager/TextureManager.h"
 #include "../../Renderer/Renderer.h"
-#include "../../Utility/Debug.h"
-#include "../../Utility/ResourcePath.h"
+#include "../../Utility/Debug/Debug.h"
+#include "../../Utility/ResourcePath/ResourcePath.h"
 
 namespace Engine {
 	namespace Resource {

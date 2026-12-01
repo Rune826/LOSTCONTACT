@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <memory>
 
-#include "../../UI/MenuCanvas.h"
-#include "../../UI/MenuList.h"
+#include "../../UI/MenuCanvas/MenuCanvas.h"
+#include "../../UI/MenuList/MenuList.h"
 #include "../../../Engine/Component/Component.h"
 
 namespace Engine {

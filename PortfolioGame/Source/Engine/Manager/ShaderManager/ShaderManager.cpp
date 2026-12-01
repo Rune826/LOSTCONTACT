@@ -1,6 +1,6 @@
 ﻿#include "ShaderManager.h"
 
-#include "../../Utility/FrameProfiler.h"
+#include "../../Utility/FrameProfiler/FrameProfiler.h"
 
 #include "../../Resource/Shader/ShaderResource.h"
 

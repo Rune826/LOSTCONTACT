@@ -19,14 +19,14 @@ extern "C" {
     __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 #include "renderer.h"
-#include "GraphicsSettings.h"
-#include "ReflectionProbeRenderer.h"
-#include "AmbientOcclusionRenderer.h"
-#include "GpuTimer.h"
-#include "PostProcessRenderer.h"
-#include "ShadowMapRenderer.h"
-#include "../Utility/FrameProfiler.h"
-#include "../Utility/Debug.h"
+#include "GraphicsSettings/GraphicsSettings.h"
+#include "ReflectionProbeRenderer/ReflectionProbeRenderer.h"
+#include "AmbientOcclusionRenderer/AmbientOcclusionRenderer.h"
+#include "GpuTimer/GpuTimer.h"
+#include "PostProcessRenderer/PostProcessRenderer.h"
+#include "ShadowMapRenderer/ShadowMapRenderer.h"
+#include "../Utility/FrameProfiler/FrameProfiler.h"
+#include "../Utility/Debug/Debug.h"
 #include "../Application/Application.h"
 #include "../Resource/Material/MaterialResource.h"
 

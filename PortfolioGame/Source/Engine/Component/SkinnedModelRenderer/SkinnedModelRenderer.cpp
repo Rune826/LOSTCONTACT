@@ -8,14 +8,14 @@
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/AnimationManager/AnimationManager.h"
 #include "../../Manager/ShaderManager/ShaderManager.h"
-#include "../../Renderer/GraphicsSettings.h"
+#include "../../Renderer/GraphicsSettings/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
 #include "../../Resource/Material/MaterialResource.h"
-#include "../../Resource/Model/SkinnedModelResource.h"
+#include "../../Resource/Model/SkinnedModelResource/SkinnedModelResource.h"
 #include "../../Resource/Shader/ShaderResource.h"
 #include "../../Resource/Texture/TextureResource.h"
-#include "../../Utility/Debug.h"
-#include "../../Utility/FrameProfiler.h"
+#include "../../Utility/Debug/Debug.h"
+#include "../../Utility/FrameProfiler/FrameProfiler.h"
 
 namespace Engine {
 	namespace Component {

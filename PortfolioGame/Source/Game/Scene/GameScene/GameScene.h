@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include "../DocumentScene.h"
+#include "../DocumentScene/DocumentScene.h"
 #include "../../../Engine/Utility/CommonTypes.h"
 
 namespace Game {

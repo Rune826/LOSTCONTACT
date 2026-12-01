@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #include "../Model/AssetBinaryFormat.h"
-#include "../Model/AssetBinaryLoader.h"
+#include "../Model/AssetBinaryLoader/AssetBinaryLoader.h"
 
 namespace Engine {
 	namespace Resource {

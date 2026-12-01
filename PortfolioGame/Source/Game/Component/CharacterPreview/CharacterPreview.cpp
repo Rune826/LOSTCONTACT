@@ -11,7 +11,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Resource/Animation/AnimationClipResource.h"
 #include "../../../Engine/Utility/CommonTypes.h"
-#include "../../../Engine/Utility/LaunchOptions.h"
+#include "../../../Engine/Utility/LaunchOptions/LaunchOptions.h"
 
 namespace Game {
 	namespace Component {

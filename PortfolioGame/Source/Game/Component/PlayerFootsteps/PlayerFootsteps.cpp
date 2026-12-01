@@ -6,11 +6,11 @@
 #include "../PlayerController/PlayerController.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/Gizmos.h"
+#include "../../../Engine/Editor/Gizmos/Gizmos.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 
 namespace Game {
 	namespace Component {

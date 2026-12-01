@@ -16,11 +16,11 @@
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/Gizmos.h"
+#include "../../../Engine/Editor/Gizmos/Gizmos.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../../Engine/Utility/Easing.h"
 #include "../../Prefab/PrefabSettings.h"
 

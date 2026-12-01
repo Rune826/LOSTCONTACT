@@ -13,7 +13,7 @@
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
-#include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/GameUI/GameUI.h"
 #include "../../../Library/Imgui/imgui.h"
 
 namespace Game {

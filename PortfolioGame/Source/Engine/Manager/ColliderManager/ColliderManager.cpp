@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "../../GameObject/GameObject.h"
-#include "../../Utility/FrameProfiler.h"
+#include "../../Utility/FrameProfiler/FrameProfiler.h"
 
 namespace Engine {
 		namespace Manager {

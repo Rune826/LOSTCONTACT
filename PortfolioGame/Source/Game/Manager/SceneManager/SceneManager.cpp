@@ -3,7 +3,7 @@
 // 各シーンのヘッダーファイルをインクルード
 #include "../../Scene/GameScene/GameScene.h"
 #include "../../Scene/TitleScene/TitleScene.h"
-#include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
 
 namespace Game {
 	namespace Manager {

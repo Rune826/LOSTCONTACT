@@ -5,7 +5,7 @@
 #include "../Transform/Transform.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/EffectManager/EffectManager.h"
-#include "../../Utility/Debug.h"
+#include "../../Utility/Debug/Debug.h"
 
 namespace Engine {
 	namespace Component {

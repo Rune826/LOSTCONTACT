@@ -8,8 +8,8 @@
 #include "../StageFlow/StageFlow.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/GameUI/GameUI.h"
 #include "../../../Library/Imgui/imgui_internal.h"	// 字の色を上下でぼかす（ShadeVertsLinearColorGradientKeepAlpha）
 
 namespace Game {

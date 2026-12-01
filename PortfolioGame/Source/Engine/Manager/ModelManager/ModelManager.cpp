@@ -1,7 +1,7 @@
 #include "ModelManager.h"
 
-#include "../../Utility/FrameProfiler.h"
-#include "../../Utility/ResourcePath.h"
+#include "../../Utility/FrameProfiler/FrameProfiler.h"
+#include "../../Utility/ResourcePath/ResourcePath.h"
 
 #include <algorithm>
 #include <cwctype>

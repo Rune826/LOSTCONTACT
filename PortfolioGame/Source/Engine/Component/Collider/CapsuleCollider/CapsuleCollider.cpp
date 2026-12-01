@@ -8,7 +8,7 @@
 #include "../../../Reflection/PropertyVisitor.h"
 #include "../../../GameObject/GameObject.h"
 #include "../../../Resource/Model/ModelResource.h"
-#include "../../../Utility/Debug.h"
+#include "../../../Utility/Debug/Debug.h"
 
 namespace Engine {
 		namespace Component {

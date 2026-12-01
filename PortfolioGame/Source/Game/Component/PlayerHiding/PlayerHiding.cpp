@@ -6,13 +6,13 @@
 #include "../EnemyVision/EnemyVision.h"
 #include "../HidingSpot/HidingSpot.h"
 #include "../PlayerController/PlayerController.h"
-#include "../../Utility/ScreenProjection.h"
+#include "../../Utility/ScreenProjection/ScreenProjection.h"
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
-#include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/GameUI/GameUI.h"
 
 namespace Game {
 	namespace Component {
