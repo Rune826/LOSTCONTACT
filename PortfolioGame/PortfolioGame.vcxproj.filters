@@ -171,6 +171,9 @@
     <ClCompile Include="Source\Engine\Utility\GameUI.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Utility\LaunchOptions.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Utility\ImGuiSystem.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -552,6 +555,9 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Utility\GameUI.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\LaunchOptions.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Utility\ImGuiSystem.h">

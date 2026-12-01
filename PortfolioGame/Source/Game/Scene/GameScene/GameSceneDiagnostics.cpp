@@ -31,6 +31,7 @@
 #include "../../Prefab/PrefabSettings.h"
 #include "../../Prefab/StagePrefabs.h"
 #include "../../Utility/DiagnosticRun.h"
+#include "../../../Engine/Utility/LaunchOptions.h"
 
 namespace Game {
 	namespace Scene {
@@ -51,8 +52,7 @@ namespace Game {
 
 			bool IsKitPreviewRequested() noexcept
 			{
-				const wchar_t* commandLine = GetCommandLineW();
-				return commandLine && std::wcsstr(commandLine, KitPreviewArgument) != nullptr;
+				return Engine::LaunchOptions::Has(KitPreviewArgument);
 			}
 		}
 

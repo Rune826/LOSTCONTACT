@@ -12,6 +12,7 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/LaunchOptions.h"
 
 namespace Game {
 	namespace Component {
@@ -24,13 +25,11 @@ namespace Game {
 			// 起動引数の --health=数値（確認用）。体力をその値に固定して、画面の血と赤みの出方を見る。無ければ負。
 			float ReadFixedHealth() noexcept
 			{
-				constexpr const wchar_t* Option = L"--health=";
-				const wchar_t* commandLine = GetCommandLineW();
-				const wchar_t* found = commandLine ? std::wcsstr(commandLine, Option) : nullptr;
-				if (!found) {
+				const std::optional<std::wstring> text = Engine::LaunchOptions::GetValue(L"--health=");
+				if (!text) {
 					return -1.0f;
 				}
-				const float value = static_cast<float>(std::wcstod(found + std::wcslen(Option), nullptr));
+				const float value = static_cast<float>(std::wcstod(text->c_str(), nullptr));
 				return std::isfinite(value) && value >= 0.0f ? value : -1.0f;
 			}
 

@@ -11,6 +11,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Resource/Animation/AnimationClipResource.h"
 #include "../../../Engine/Utility/CommonTypes.h"
+#include "../../../Engine/Utility/LaunchOptions.h"
 
 namespace Game {
 	namespace Component {
@@ -26,8 +27,7 @@ namespace Game {
 
 		bool CharacterPreview::IsRequested() noexcept
 		{
-			const wchar_t* commandLine = GetCommandLineW();
-			return commandLine && std::wcsstr(commandLine, PreviewArgument) != nullptr;
+			return Engine::LaunchOptions::Has(PreviewArgument);
 		}
 
 		CharacterPreview::CharacterPreview(

@@ -28,6 +28,7 @@
 #include "../../Engine/Utility/DirectInput.h"
 #include "../../Engine/Utility/DisplayPacer.h"
 #include "../../Engine/Utility/ImGuiSystem.h"
+#include "../../Engine/Utility/LaunchOptions.h"
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
 #include "../../Engine/Utility/FrameRateLimit.h"
@@ -506,40 +507,31 @@ namespace Game {
 		// 起動を始めた時刻（起動の内訳を出すために覚える）。
 		std::chrono::steady_clock::time_point s_startupBegin{};
 
-		// 起動引数に指定の文字列が含まれているか。
-		bool HasCommandLineOption(const wchar_t* option) noexcept
-		{
-			const wchar_t* commandLine = GetCommandLineW();
-			return commandLine && std::wcsstr(commandLine, option) != nullptr;
-		}
-
 		// 起動引数 --fps=N（1〜1000）の N。無い・範囲の外なら0。
 		// 付けると、画面のリフレッシュレートに合わせるのをやめ、毎秒 N コマになるよう待つ（コマの数で動きが変わらない事を確かめる時に使う）。
 		// 起動した後は、シーンエディタのツールバーでも変えられる（→ Engine::FrameRateLimit）。
 		int ReadRequestedFps() noexcept
 		{
-			constexpr const wchar_t* Option = L"--fps=";
-			const wchar_t* commandLine = GetCommandLineW();
-			const wchar_t* found = commandLine ? std::wcsstr(commandLine, Option) : nullptr;
-			if (!found) {
+			const std::optional<std::wstring> text = LaunchOptions::GetValue(L"--fps=");
+			if (!text) {
 				return 0;
 			}
-			const long value = std::wcstol(found + std::wcslen(Option), nullptr, 10);
+			const long value = std::wcstol(text->c_str(), nullptr, 10);
 			return value >= FrameRateLimit::MinimumFps && value <= FrameRateLimit::MaximumFps ? static_cast<int>(value) : 0;
 		}
 
 		// 起動引数 --display=windowed / borderless / fullscreen で選んだ画面への出し方。無ければ false。
 		bool ReadRequestedDisplayMode(DisplayMode& mode) noexcept
 		{
-			if (HasCommandLineOption(L"--display=windowed")) {
+			if (LaunchOptions::Has(L"--display=windowed")) {
 				mode = DisplayMode::Windowed;
 				return true;
 			}
-			if (HasCommandLineOption(L"--display=borderless")) {
+			if (LaunchOptions::Has(L"--display=borderless")) {
 				mode = DisplayMode::Borderless;
 				return true;
 			}
-			if (HasCommandLineOption(L"--display=fullscreen")) {
+			if (LaunchOptions::Has(L"--display=fullscreen")) {
 				mode = DisplayMode::Fullscreen;
 				return true;
 			}
@@ -586,38 +578,38 @@ namespace Game {
 		s_startupBegin = std::chrono::steady_clock::now();
 		// 描画設定。実行フォルダの設定ファイルを読む（無ければ「標準」）。自己検証とステージの検査は、設定ファイルに左右されないよう読まない。
 		// 起動引数 --quality=high / standard / low があれば、その段階にする（設定ファイルより優先。性能を段階ごとに測る時にも使う）。
-		if (!HasCommandLineOption(L"--selftest") && !HasCommandLineOption(L"--stagecheck")) {
+		if (!LaunchOptions::Has(L"--selftest") && !LaunchOptions::Has(L"--stagecheck")) {
 			GraphicsSettings::Instance().Load();
 		}
 		// --perf --uncapped：垂直同期と60FPSの待ちを切って、1フレームに掛かる本当の時間を測る。
 		// --gpudebug：Direct3Dのデバッグ層を付ける（使い方の間違いをログへ出す。重くなるので、調べる時だけ）。
-		if (HasCommandLineOption(L"--gpudebug")) {
+		if (LaunchOptions::Has(L"--gpudebug")) {
 			Renderer::SetDebugLayerEnabled(true);
 		}
 		// 描くGPUは、高性能な方（外付けのNVIDIA）。--igpu の時だけ、消費電力の低い方（内蔵GPU）にする（前と比べる時に使う）。
-		if (HasCommandLineOption(L"--igpu")) {
+		if (LaunchOptions::Has(L"--igpu")) {
 			Renderer::SetHighPerformanceGpuPreferred(false);
 		}
 		// コマを進める速さの決め方（→ FrameRateLimit.h）。垂直同期を待つかは、RunFrame が毎コマこの決め方に合わせ直す。
 		// ここでも合わせておくのは、最初の RunFrame より前（Sceneを作る時）に、性能の計測が垂直同期の有無を読むため。
-		if (HasCommandLineOption(L"--perf") && HasCommandLineOption(L"--uncapped")) {
+		if (LaunchOptions::Has(L"--perf") && LaunchOptions::Has(L"--uncapped")) {
 			FrameRateLimit::SetUnlimited();
 		}
 		if (const int requestedFps = ReadRequestedFps(); requestedFps > 0) {
 			FrameRateLimit::SetFixed(requestedFps);
 		}
 		Renderer::SetVSyncEnabled(FrameRateLimit::GetMode() != FrameRateLimit::Mode::Unlimited);
-		if (HasCommandLineOption(L"--quality=high")) {
+		if (LaunchOptions::Has(L"--quality=high")) {
 			GraphicsSettings::Instance().SetQuality(GraphicsQuality::High);
 		}
-		else if (HasCommandLineOption(L"--quality=standard")) {
+		else if (LaunchOptions::Has(L"--quality=standard")) {
 			GraphicsSettings::Instance().SetQuality(GraphicsQuality::Standard);
 		}
-		else if (HasCommandLineOption(L"--quality=low")) {
+		else if (LaunchOptions::Has(L"--quality=low")) {
 			GraphicsSettings::Instance().SetQuality(GraphicsQuality::Low);
 		}
 		// --aoview：環境光の遮蔽（SSAO）の値だけを描く（調整用。白：遮られていない）。
-		if (HasCommandLineOption(L"--aoview")) {
+		if (LaunchOptions::Has(L"--aoview")) {
 			AmbientOcclusionRenderer::SetDebugView(true);
 		}
 		// 画面への出し方。初期値は仮想フルスクリーン（設定ファイルに書いてあればその値）。
@@ -625,7 +617,7 @@ namespace Game {
 		// 起動引数 --display=windowed / borderless / fullscreen があれば、その出し方にする（診断でも優先）。
 		{
 			DisplayMode displayMode = GraphicsSettings::Instance().GetDisplayMode();
-			if (HasCommandLineOption(L"--selftest") || HasCommandLineOption(L"--stagecheck") || HasCommandLineOption(L"--perf")) {
+			if (LaunchOptions::Has(L"--selftest") || LaunchOptions::Has(L"--stagecheck") || LaunchOptions::Has(L"--perf")) {
 				Application::SetWindowedSizeScaledByDpi(false);
 				displayMode = DisplayMode::Windowed;
 				GraphicsSettings::Instance().SetWindowSize(0, 0);
@@ -670,15 +662,15 @@ namespace Game {
 
 		// 音の再生。--mute・--selftest・--stagecheck・--perf を付けて起動したら、初期化より前に消音して一度も鳴らさない。
 		AudioManager::Instance().SetMuted(
-			HasCommandLineOption(L"--mute") || HasCommandLineOption(L"--selftest") ||
-			HasCommandLineOption(L"--stagecheck") || HasCommandLineOption(L"--perf"));
+			LaunchOptions::Has(L"--mute") || LaunchOptions::Has(L"--selftest") ||
+			LaunchOptions::Has(L"--stagecheck") || LaunchOptions::Has(L"--perf"));
 		AudioManager::Instance().Init();
 
 		// 診断を頼まれていれば、前回の結果ファイルを消してから始める（始められなかった時に、前回の合格を読み違えないように）。
 		Utility::DiagnosticRun::ClearPreviousResult();
 #ifndef _DEBUG
 		// 自己検証とステージの検査はDebugビルドにしか無い。Releaseで頼まれたら、無音のゲームを動かし続けずに閉じる。
-		if (HasCommandLineOption(L"--selftest") || HasCommandLineOption(L"--stagecheck")) {
+		if (LaunchOptions::Has(L"--selftest") || LaunchOptions::Has(L"--stagecheck")) {
 			Utility::DiagnosticRun::Abort("自己検証とステージの検査はDebugビルドでしか行えません。");
 		}
 #endif
@@ -913,7 +905,7 @@ namespace Game {
 #ifdef _DEBUG
 		// --fixedstep（Debugの診断用）：かかった時間に関係なく、毎コマ1/60秒ずつ進める。乱数を使わない作りなので、
 		// 同じ版を2回走らせると、自己検証・ステージの検査の結果が完全に同じになる（挙動を変えない作り直しの前後を比べる時に使う）。
-		static const bool s_isFixedStep = HasCommandLineOption(L"--fixedstep");
+		static const bool s_isFixedStep = LaunchOptions::Has(L"--fixedstep");
 		if (s_isFixedStep) {
 			deltaTime = 1.0f / 60.0f;
 		}

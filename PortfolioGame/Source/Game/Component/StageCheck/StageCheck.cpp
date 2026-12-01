@@ -22,6 +22,7 @@
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
+#include "../../../Engine/Utility/LaunchOptions.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Utility/DiagnosticRun.h"
 
@@ -56,8 +57,7 @@ namespace Game {
 
 		bool StageCheck::IsRequested() noexcept
 		{
-			const wchar_t* commandLine = GetCommandLineW();
-			return commandLine && std::wcsstr(commandLine, StageCheckArgument) != nullptr;
+			return Engine::LaunchOptions::Has(StageCheckArgument);
 		}
 
 		StageCheck::StageCheck(Targets targets) noexcept

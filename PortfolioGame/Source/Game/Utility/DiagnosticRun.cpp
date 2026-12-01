@@ -9,6 +9,7 @@
 
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Utility/Debug.h"
+#include "../../Engine/Utility/LaunchOptions.h"
 
 namespace Game {
 	namespace Utility {
@@ -26,19 +27,13 @@ namespace Game {
 					{ L"--perf", "perf_result.txt" },
 				};
 
-				bool HasArgument(const wchar_t* argument) noexcept
-				{
-					const wchar_t* commandLine = GetCommandLineW();
-					return commandLine && std::wcsstr(commandLine, argument) != nullptr;
-				}
-
 				bool s_isAborted = false;
 			}
 
 			const char* GetRequestedResultFile() noexcept
 			{
 				for (const Diagnostic& diagnostic : Diagnostics) {
-					if (HasArgument(diagnostic.Argument)) {
+					if (Engine::LaunchOptions::Has(diagnostic.Argument)) {
 						return diagnostic.ResultFile;
 					}
 				}

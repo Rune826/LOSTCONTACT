@@ -53,6 +53,7 @@
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/GameUI.h"
+#include "../../../Engine/Utility/LaunchOptions.h"
 #include "../../Utility/DiagnosticRun.h"
 #include "../../../Engine/AI/BehaviorTree.h"
 
@@ -537,24 +538,14 @@ namespace Game {
 			// 起動引数の --selftest-only= に続く文字列（空白まで。UTF-8）。無ければ空。
 			std::string ReadOnlyFilter()
 			{
-				constexpr const wchar_t* Option = L"--selftest-only=";
-				const wchar_t* commandLine = GetCommandLineW();
-				const wchar_t* found = commandLine ? std::wcsstr(commandLine, Option) : nullptr;
-				if (!found) {
+				const std::optional<std::wstring> filter = Engine::LaunchOptions::GetValue(L"--selftest-only=");
+				if (!filter || filter->empty()) {
 					return {};
 				}
-				const wchar_t* begin = found + std::wcslen(Option);
-				const wchar_t* end = begin;
-				while (*end != L'\0' && *end != L' ' && *end != L'"') {
-					++end;
-				}
-				const int wideLength = static_cast<int>(end - begin);
-				if (wideLength <= 0) {
-					return {};
-				}
-				const int length = WideCharToMultiByte(CP_UTF8, 0, begin, wideLength, nullptr, 0, nullptr, nullptr);
+				const int wideLength = static_cast<int>(filter->size());
+				const int length = WideCharToMultiByte(CP_UTF8, 0, filter->c_str(), wideLength, nullptr, 0, nullptr, nullptr);
 				std::string text(static_cast<std::size_t>(length), '\0');
-				WideCharToMultiByte(CP_UTF8, 0, begin, wideLength, text.data(), length, nullptr, nullptr);
+				WideCharToMultiByte(CP_UTF8, 0, filter->c_str(), wideLength, text.data(), length, nullptr, nullptr);
 				return text;
 			}
 
@@ -590,8 +581,7 @@ namespace Game {
 
 		bool SelfTest::IsRequested() noexcept
 		{
-			const wchar_t* commandLine = GetCommandLineW();
-			return commandLine && std::wcsstr(commandLine, SelfTestArgument) != nullptr;
+			return Engine::LaunchOptions::Has(SelfTestArgument);
 		}
 
 		SelfTest::SelfTest(Targets targets) noexcept

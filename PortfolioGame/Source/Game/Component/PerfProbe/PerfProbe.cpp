@@ -19,6 +19,7 @@
 #include "../../../Engine/Utility/Debug.h"
 #include "../../Utility/DiagnosticRun.h"
 #include "../../../Engine/Utility/FrameProfiler.h"
+#include "../../../Engine/Utility/LaunchOptions.h"
 
 namespace Game {
 	namespace Component {
@@ -42,8 +43,7 @@ namespace Game {
 
 		bool PerfProbe::IsRequested() noexcept
 		{
-			const wchar_t* commandLine = GetCommandLineW();
-			return commandLine && std::wcsstr(commandLine, PerfArgument) != nullptr;
+			return Engine::LaunchOptions::Has(PerfArgument);
 		}
 
 		PerfProbe::PerfProbe(PlayerController* playerControl, std::vector<EnemyVision*> enemyVisions) noexcept
