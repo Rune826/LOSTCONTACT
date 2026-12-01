@@ -14,6 +14,7 @@
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Renderer/AmbientOcclusionRenderer.h"
+#include "../../Engine/Renderer/GpuTimer.h"
 #include "../../Engine/Renderer/GraphicsSettings.h"
 #include "../../Engine/Renderer/Renderer.h"
 #include "../../Engine/Utility/Debug.h"
@@ -291,8 +292,8 @@ namespace Game {
 	{
 		// 3Dシーンの後へImGui（ゲームUIとデバッグ表示）を重ね、最後にバックバッファを画面へ表示する。
 		using Section = FrameProfiler::Section;
-		// GPUが描くのに掛かった時間は、--perf の計測中だけRendererが測る（それ以外は何もしない）。
-		Renderer::BeginGpuTiming();
+		// GPUが描くのに掛かった時間は、--perf の計測中だけGpuTimerが測る（それ以外は何もしない）。
+		GpuTimer::BeginFrame();
 		{
 			ScopedProfileSection section(Section::SceneDraw);
 			{
@@ -303,7 +304,7 @@ namespace Game {
 					m_isStaticLayoutChanged = true;
 				}
 			}
-			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Shadow);
+			GpuTimer::EndStage(GpuTimer::Stage::Shadow);
 			// レンダリング前処理
 			Renderer::Begin();
 
@@ -322,16 +323,16 @@ namespace Game {
 				SceneManager::Instance().Draw();
 				Renderer::ResolveScene();
 			}
-			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Scene);
+			GpuTimer::EndStage(GpuTimer::Stage::Scene);
 		}
 
 		// ImGuiの描画（ゲームUIと、Debugのシーンエディタ）
 		{
 			ScopedProfileSection section(Section::UI);
 			ImGuiSystem::Render();
-			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::UI);
+			GpuTimer::EndStage(GpuTimer::Stage::UI);
 		}
-		Renderer::EndGpuTiming();
+		GpuTimer::EndFrame();
 
 		// レンダリング後処理（垂直同期を待つ）
 		{
