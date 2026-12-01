@@ -8,6 +8,7 @@
 namespace Game {
 	namespace Component {
 		class HidingSpot;
+		class PauseMenu;
 		class StageFlow;
 	}
 
@@ -56,6 +57,7 @@ namespace Game {
 			Engine::GameObject* m_camera = nullptr;
 			Engine::GameObject* m_player = nullptr;
 			Engine::GameObject* m_diagnostics = nullptr;	// 自己検証・ステージの検査・性能の計測のどれか
+			Game::Component::PauseMenu* m_pauseMenu = nullptr;	// ゲーム中の設定画面（ESC）
 		};
 	} // namespace Scene
 } // namespace Game

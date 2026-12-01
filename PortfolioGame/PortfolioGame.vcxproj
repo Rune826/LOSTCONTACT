@@ -246,6 +246,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Utility\AssetFile.cpp" />
     <ClCompile Include="Source\Game\Scene\DocumentScene.cpp" />
     <ClCompile Include="Source\Game\Scene\GameScene\GameSceneDiagnostics.cpp" />
+    <ClCompile Include="Source\Game\Component\PauseMenu\PauseMenu.cpp" />
     <ClCompile Include="Source\Game\UI\MenuList.cpp" />
     <ClCompile Include="Source\Game\UI\MenuCanvas.cpp" />
     <ClCompile Include="Source\Game\Component\TitleScreen\TitleParticles.cpp" />
@@ -429,6 +430,8 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Component\RetryController\RetryController.h" />
     <ClInclude Include="Source\Game\Component\StageFlow\StageFlow.h" />
     <ClInclude Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.h" />
+    <ClInclude Include="Source\Game\Core\GamePause.h" />
+    <ClInclude Include="Source\Game\Component\PauseMenu\PauseMenu.h" />
     <ClInclude Include="Source\Game\UI\MenuList.h" />
     <ClInclude Include="Source\Game\UI\MenuCanvas.h" />
     <ClInclude Include="Source\Game\Component\TitleScreen\TitleParticles.h" />

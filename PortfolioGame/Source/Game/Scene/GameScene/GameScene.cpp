@@ -13,6 +13,7 @@
 #include "../../Component/NavMeshGizmo/NavMeshGizmo.h"
 #include "../../../Engine/Component/EffectEmitter/LooseEffectLayer.h"
 #include "../../../Engine/Manager/EffectManager/EffectManager.h"
+#include "../../Component/PauseMenu/PauseMenu.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
@@ -28,6 +29,7 @@
 #include "../../Prefab/PrefabSettings.h"
 #include "../../Prefab/StagePrefabs.h"
 #include "../../Utility/DiagnosticRun.h"
+#include "../../Core/GamePause.h"
 
 namespace Game {
 	namespace Scene {
@@ -161,6 +163,12 @@ namespace Game {
 				effects->AddComponent<Engine::Component::LooseEffectLayer>();
 				Own(std::move(effects));
 			}
+			// ゲーム中の設定画面（ESC）。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。Updateから毎フレーム先に動かす。
+			{
+				auto pause = std::make_unique<GameObject>();
+				m_pauseMenu = pause->AddComponent<Game::Component::PauseMenu>();
+				Own(std::move(pause));
+			}
 
 			InstallDiagnostics(stage);
 
@@ -170,6 +178,13 @@ namespace Game {
 
 		void GameScene::Update(float deltaTime)
 		{
+			// ゲーム中の設定画面（ESC）。止めている間も動かし、止めている間はほかの物を更新しない。
+			if (m_pauseMenu) {
+				m_pauseMenu->Tick(deltaTime);
+			}
+			if (GamePause::IsPaused()) {
+				return;
+			}
 			// 物音は出たフレームと次のフレームだけ聞こえる。Componentが出す前に、古い物音を片付ける。
 			Game::Manager::NoiseManager::Instance().BeginFrame();
 			// 警備兵の声の時刻を進め、届く時刻になった声を、このフレームに聞ける声へ移す。

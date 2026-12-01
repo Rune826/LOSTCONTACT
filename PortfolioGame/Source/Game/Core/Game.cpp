@@ -10,6 +10,7 @@
 #include <vector>
 #include "Game.h"
 #include "FrameTime.h"
+#include "GamePause.h"
 #include "../../Engine/Application/Application.h"
 #include "../../Engine/Editor/SceneEditor.h"
 #include "../../Engine/GameObject/GameObject.h"
@@ -261,6 +262,14 @@ namespace Game {
 		{
 			ScopedProfileSection section(Section::SceneUpdate);
 			SceneManager::Instance().Update(deltaTime);
+		}
+
+		// ゲーム中の設定画面を開いて止めている間は、粒子・衝突・LateUpdateを飛ばす（Sceneの更新は、Sceneの切り替えと
+		// 設定画面のために回した。GameSceneは設定画面だけを動かす）。鳴っている音は、鳴り終わるまで鳴らす。
+		if (GamePause::IsPaused()) {
+			ScopedProfileSection section(Section::Audio);
+			AudioManager::Instance().Update();
+			return;
 		}
 
 		// Scene内のTransform更新が終わってからEmitter全体の粒子を一括更新する。

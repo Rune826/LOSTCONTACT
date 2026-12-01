@@ -163,11 +163,8 @@ namespace Game {
 
 			auto& input = Engine::Manager::InputManager::Instance();
 
-			// EscはデバッグUIの状態に関係なく、いつでもマウスロックを解除する。
-			if (input.IsKeyTriggered(DIK_ESCAPE)) {
-				input.SetMouseLocked(false);
-			}
-			else if (!input.IsMouseLocked()) {
+			// Escはゲーム中の設定画面（PauseMenu）が受け持つ。開くとマウスの取り込みを解き、閉じると戻す。
+			if (!input.IsMouseLocked()) {
 				// デバッグUIを操作するクリックでは、ゲーム側へマウスを取り込まない。
 				if (input.IsMouseTriggered(
 					Engine::Manager::InputManager::MouseButton::LEFT) &&
