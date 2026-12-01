@@ -596,7 +596,7 @@ function layer(fn){const c=mkc(BW,BH),g=c.getContext('2d');g.setTransform(BK,0,0
 function masked(maskFn){const L=layer(g=>sideScene(g,true));const M=layer(g=>maskFn(g));const g=L.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='destination-in';g.drawImage(M,0,0);return L;}
 function out(name,c){const t=document.createElement('pre');t.id='bake-'+name;t.textContent=c.toDataURL('image/png');document.body.appendChild(t);}
 async function bake(){
-  try{await Promise.all(["800 134px 'Big Shoulders Stencil Display'","600 23px 'Barlow Condensed'"].map(f=>document.fonts.load(f,'LOST CONTACTB1-07GAMESTARTOPIONSEX')));}catch(e){}
+  try{await Promise.all(["800 134px 'Big Shoulders Stencil Display'","600 36px 'Barlow Condensed'"].map(f=>document.fonts.load(f,'LOST CONTACTB1-07GAMESTARTOPIONSEX')));}catch(e){}
   buildTitles();
   out('dark',layer(g=>sideScene(g,false)));
   out('lit_fixture',masked(g=>fixtureLight(g,1)));
@@ -606,8 +606,8 @@ async function bake(){
   out('foreground',layer(g=>fgA(g)));
   out('vignette',layer(g=>vignette(g,.6)));
   for(const [name,text] of [['menu_game_start','GAME START'],['menu_options','OPTIONS'],['menu_exit','EXIT']]){
-    const S=2,f="600 23px 'Barlow Condensed', 'Arial Narrow', sans-serif",m=mkc(8,8).getContext('2d');m.font=f;m.letterSpacing='3px';
-    const w=Math.ceil(m.measureText(text).width)+4,h=30,c=mkc(w*S,h*S),g=c.getContext('2d');g.scale(S,S);g.font=f;g.letterSpacing='3px';g.textBaseline='middle';g.fillStyle='#ffffff';g.fillText(text,2,h/2);out(name,c);}
+    const S=3,f="600 36px 'Barlow Condensed', 'Arial Narrow', sans-serif",m=mkc(8,8).getContext('2d');m.font=f;m.letterSpacing='4px';
+    const w=Math.ceil(m.measureText(text).width)+4,h=46,c=mkc(w*S,h*S),g=c.getContext('2d');g.scale(S,S);g.font=f;g.letterSpacing='4px';g.textBaseline='middle';g.fillStyle='#ffffff';g.fillText(text,2,h/2);out(name,c);}
   {const c=mkc(128,128),g=c.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.35,'rgba(255,255,255,.45)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,128,128);out('glow_soft',c);}
   out('noise',noise);
   document.title='BAKED';
