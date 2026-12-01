@@ -1,6 +1,7 @@
 # 05. Manager と Resource
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
+`d5bf0ae`（2026-12-01）で、後処理（トーンマップ・FXAA・画面全体の効果。b11・t7・s4・s3）を `Renderer` から `PostProcessRenderer` へ分けたので、その記述を直した（HDR の画像・どこへ写すか・露出の b9 は `Renderer` に残る）。
 `e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
 `9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
@@ -344,7 +345,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   **再チェックはしない**（`TextureManager.cpp:45-58`）。
 - **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:68`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
 - **読み込まれる実パス**
-  - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `Renderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
+  - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `PostProcessRenderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
   - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む）。
     以前の `Assets/BuildingKit/FBX/Textures/colormap.png` は読まなくなった
   - 未使用: `Ground.png` / `BuildingKit/Textures/variation-a.png` /
