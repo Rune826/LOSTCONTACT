@@ -172,7 +172,8 @@ namespace Game {
 			if (!viewport || viewport->Size.x <= 0.0f || viewport->Size.y <= 0.0f) {
 				return;
 			}
-			ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+			// 結果の表示（GAME OVERなど）はImGuiのウィンドウで描くので、それより上へ重ねるため、前面の描画先へ描く。
+			ImDrawList* drawList = ImGui::GetForegroundDrawList();
 			if (!drawList) {
 				return;
 			}
