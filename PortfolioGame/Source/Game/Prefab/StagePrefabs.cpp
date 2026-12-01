@@ -66,7 +66,6 @@ namespace Game {
 			// 壁・柱はプレイヤーと鬼の両方を押し戻す（鬼は壁を通り抜けない）。
 			void ConfigureStaticWall(BoxCollider* collider)
 			{
-				collider->SetTag(ObjectType::Wall);
 				collider->SetLayer(CollisionLayer::Wall);
 				collider->SetLayerMask(LayerMask::FromLayers(
 					{ CollisionLayer::Player, CollisionLayer::Enemy }));
@@ -75,7 +74,6 @@ namespace Game {
 
 			void ConfigureStaticGround(BoxCollider* collider)
 			{
-				collider->SetTag(ObjectType::Ground);
 				collider->SetLayer(CollisionLayer::Ground);
 				collider->SetLayerMask(LayerMask::FromLayers(
 					{ CollisionLayer::Player, CollisionLayer::Enemy }));

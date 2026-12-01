@@ -5,7 +5,6 @@
 #include "../Component.h"
 #include "../../Utility/CommonTypes.h"
 #include "LayerMask.h"
-#include "ObjectType.h"
 
 namespace Engine {
 	// 前方宣言
@@ -52,13 +51,6 @@ namespace Engine {
 
 			void Init() override;
 			void Uninit() override;
-
-			// Tagはイベント側で相手の種類を判別する値。衝突可否の絞り込みには使わない。
-			void SetTag(ObjectType tag) noexcept { m_tag = tag; }
-			ObjectType GetTag() const noexcept { return m_tag; }
-
-			void SetObjectType(ObjectType type) noexcept { SetTag(type); }
-			ObjectType GetObjectType() const noexcept { return GetTag(); }
 
 			// 所属Layerと、衝突を許可するLayerMaskを設定・取得する。
 			// レイヤー番号やビット演算はLayerMask.h側だけで管理する。
@@ -110,7 +102,6 @@ namespace Engine {
 			void RemoveContactWith(const Collider* other) noexcept;
 
 			Transform* m_transform = nullptr;					// 同じGameObjectが所有する非所有参照。
-			ObjectType m_tag = ObjectType::None;				// オブジェクトの種類を表すタグ
 			LayerMask m_layerMask = LayerMask::Everything();	// 対応するLayerのColliderとのみ衝突する
 			CollisionLayer m_layer = CollisionLayer::Default;	// このColliderが所属するLayer
 			bool m_isTrigger = false;

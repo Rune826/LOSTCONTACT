@@ -338,7 +338,6 @@ namespace Game {
 				2000.0f);
 			auto* playerCollider = parts.Player->AddComponent<CapsuleCollider>(
 				PlayerRadius, PlayerHeight, Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
-			playerCollider->SetTag(ObjectType::Player);
 			playerCollider->SetLayer(CollisionLayer::Player);
 			playerCollider->SetLayerMask(LayerMask::FromLayers(
 				{ CollisionLayer::Wall, CollisionLayer::Enemy,
@@ -411,7 +410,6 @@ namespace Game {
 			// 床とは判定せず、高さはEnemyControllerが巡回路の高さに保つ（重力を持たない）。
 			auto* collider = enemy->AddComponent<CapsuleCollider>(
 				PlayerRadius, PlayerHeight, Vector3(0.0f, PlayerHeight * 0.5f, 0.0f));
-			collider->SetTag(ObjectType::Enemy);
 			collider->SetLayer(CollisionLayer::Enemy);
 			collider->SetLayerMask(LayerMask::FromLayers(
 				{ CollisionLayer::Player, CollisionLayer::Wall }));

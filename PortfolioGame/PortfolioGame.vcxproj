@@ -328,7 +328,6 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Component\Collider\CapsuleCollider\CapsuleCollider.h" />
     <ClInclude Include="Source\Engine\Component\Collider\SphereCollider\SphereCollider.h" />
     <ClInclude Include="Source\Engine\Component\Collider\LayerMask.h" />
-    <ClInclude Include="Source\Engine\Component\Collider\ObjectType.h" />
     <ClInclude Include="Source\Engine\Component\EffectEmitter\EffectEmitter.h" />
     <ClInclude Include="Source\Engine\Component\EffectEmitter\LooseEffectLayer.h" />
     <ClInclude Include="Source\Engine\Component\ModelRenderer\ModelRenderer.h" />

@@ -725,9 +725,6 @@
     <ClInclude Include="Source\Engine\Resource\Texture\TextureResource.h">
       <Filter>Engine</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Engine\Component\Collider\ObjectType.h">
-      <Filter>Engine</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Engine\Component\Collider\Collider.h">
       <Filter>Engine</Filter>
     </ClInclude>
