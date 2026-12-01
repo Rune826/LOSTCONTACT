@@ -29,9 +29,9 @@ namespace Game {
 			constexpr const char* LayerFiles[] = {
 				"dark", "lit_fixture", "lit_exit", "glow_fixture", "glow_exit", "foreground", "vignette",
 				"glow_soft", "noise",
-				"menu_game_start", "menu_options", "menu_exit",
+				"menu_game_start", "menu_options", "menu_exit", "spray_band",
 			};
-			static_assert(std::size(LayerFiles) == 12, "Layerと画像の名前の数を合わせる");
+			static_assert(std::size(LayerFiles) == 13, "Layerと画像の名前の数を合わせる");
 
 			// 蛍光灯のちかちか。間隔ごとの頭からこの秒数が経った所で始まり、下の表の通りに明るさが変わる（最初はタイトルを出して少し後）。
 			constexpr float FlickerStartSeconds = 4.6f;
@@ -112,7 +112,7 @@ namespace Game {
 			constexpr float OptionsNoticeSeconds = 2.5f;
 			constexpr float OptionsNoticeFadeSeconds = 0.5f;
 			constexpr float OptionsNoticeFontSize = 20.0f;
-			constexpr float OptionsNoticeGap = 50.0f;		// OPTIONSの字の右端からの間（選んで右へずれた分を含む）
+			constexpr float OptionsNoticeGap = 44.0f;		// OPTIONSの字の右端からの間（吹き付けの帯の外へ出す）
 
 			// 間隔intervalごとに、頭からoffset秒の時を、previousからcurrentまでの間に過ぎたか。
 			bool HasPassed(float previous, float current, float interval, float offset) noexcept
@@ -158,7 +158,7 @@ namespace Game {
 			menuLayout.FirstY = MenuY;
 			menuLayout.Spacing = MenuSpacing;
 			m_menu.Setup({ m_layers[static_cast<std::size_t>(Layer::MenuGameStart)], m_layers[static_cast<std::size_t>(Layer::MenuOptions)],
-				m_layers[static_cast<std::size_t>(Layer::MenuExit)] }, m_layers[static_cast<std::size_t>(Layer::GlowSoft)], menuLayout);
+				m_layers[static_cast<std::size_t>(Layer::MenuExit)] }, m_layers[static_cast<std::size_t>(Layer::SprayBand)], menuLayout);
 			// ゲームから戻ってきた時も、カーソルを出してメニューをマウスで選べるようにする。
 			Engine::Manager::InputManager::Instance().SetMouseLocked(false);
 			m_uiFunctionId = Engine::GameUI::Register([this]() {
@@ -410,7 +410,7 @@ namespace Game {
 				IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity), revealEased));
 
 			// メニュー。選んでいる項目の見せ方はMenuList。
-			m_menu.Draw(*drawList, layout, m_additive, revealEased, rise);
+			m_menu.Draw(*drawList, layout, revealEased, rise);
 
 			if (m_optionsNoticeSeconds > 0.0f) {
 				ImFont* font = Engine::GameUI::GetInstructionFont();

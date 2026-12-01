@@ -18,28 +18,25 @@ namespace Game {
 			constexpr float HitHalfHeight = 20.0f;
 			constexpr float HitMarginLeft = 40.0f;
 			constexpr float HitMarginRight = 120.0f;
-			// 選んでいる項目は、琥珀色にして明滅させ、少し右へずらし、左に三角の印と、後ろにぼんやりした光を置く。
-			constexpr float SelectedShift = 14.0f;			// 右へずらす量
-			constexpr float HighlightSpeed = 14.0f;			// 選んだ見た目へ近づく速さ（1秒にe^-14倍まで近づく）
-			constexpr float MarkerOffsetX = -30.0f;			// 三角の印の左端（字の左端から）
-			constexpr float MarkerWidth = 14.0f;
-			constexpr float MarkerHalfHeight = 10.0f;
-			constexpr float PulseHertz = 1.2f;				// 明滅の速さ（1秒の回数）
-			constexpr float PulseMinimum = 0.6f;			// 明滅の一番暗い時の不透明度
-			constexpr float SelectedGlowPaddingX = 40.0f;	// 後ろの光を、字の左右へはみ出させる量
-			constexpr float SelectedGlowHalfHeight = 28.0f;
-			constexpr float SelectedGlowOpacity = 0.22f;
-			const ImVec4 SelectedColor(246.0f / 255.0f, 196.0f / 255.0f, 104.0f / 255.0f, 1.0f);
-			const ImVec4 UnselectedColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 0.72f);
+			// 選んでいる項目の後ろの、吹き付けの帯（字の左右へはみ出させる量と、上下の半分の高さ）。
+			constexpr float BandPaddingX = 24.0f;
+			constexpr float BandHalfHeight = 33.0f;			// 画像の上下には飛沫のための余白があるので、帯そのものは約6割の高さ
+			constexpr float HighlightSpeed = 22.0f;			// 選んだ見た目へ近づく速さ（1秒にe^-22倍まで近づく。約0.1秒で吹き付け終わる）
+			constexpr float PulseHertz = 1.2f;				// 帯のかすかな明滅の速さ（1秒の回数）
+			constexpr float PulseDepth = 0.12f;				// 帯の明滅で、一番暗い時に下げる不透明度
+			const ImVec4 BandColor(240.0f / 255.0f, 190.0f / 255.0f, 95.0f / 255.0f, 0.95f);
+			// 字の色：帯の無い時は灰色、帯の上では黒っぽいインクの色。
+			const ImVec4 UnselectedColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 0.78f);
+			const ImVec4 SelectedColor(22.0f / 255.0f, 19.0f / 255.0f, 12.0f / 255.0f, 1.0f);
 			// 明滅の秒数を、長く出したままでも細かさが落ちないよう巻き戻す間隔（明滅の周期の倍数）。
 			constexpr float PulseWrapSeconds = 3600.0f;
 		}
 
 		void MenuList::Setup(std::vector<std::shared_ptr<Engine::Resource::TextureResource>> items,
-			std::shared_ptr<Engine::Resource::TextureResource> glow, const Layout& layout)
+			std::shared_ptr<Engine::Resource::TextureResource> band, const Layout& layout)
 		{
 			m_items = std::move(items);
-			m_glow = std::move(glow);
+			m_band = std::move(band);
 			m_layout = layout;
 			m_highlight.assign(m_items.size(), 0.0f);
 			m_seconds = 0.0f;
@@ -49,7 +46,7 @@ namespace Game {
 		void MenuList::Clear() noexcept
 		{
 			m_items.clear();
-			m_glow.reset();
+			m_band.reset();
 			m_highlight.clear();
 		}
 
@@ -155,10 +152,10 @@ namespace Game {
 			return -1;
 		}
 
-		void MenuList::Draw(ImDrawList& drawList, const CanvasLayout& layout, const AdditiveBlend& additive, float opacity, float rise) const
+		void MenuList::Draw(ImDrawList& drawList, const CanvasLayout& layout, float opacity, float rise) const
 		{
-			const float pulse = PulseMinimum + (1.0f - PulseMinimum) * (0.5f + 0.5f * std::cos(m_seconds * PulseHertz * 6.2831853f));
-			const ImTextureID glow = ToTextureId(m_glow);
+			const float pulse = 1.0f - PulseDepth * (0.5f - 0.5f * std::cos(m_seconds * PulseHertz * 6.2831853f));
+			const ImTextureID band = ToTextureId(m_band);
 			for (int i = 0; i < GetCount(); ++i) {
 				const auto& image = m_items[static_cast<std::size_t>(i)];
 				const ImTextureID id = ToTextureId(image);
@@ -166,33 +163,27 @@ namespace Game {
 					continue;
 				}
 				const float y = GetItemCenterY(i) + rise;
-				const float shift = m_highlight[static_cast<std::size_t>(i)];
-				const float left = GetItemLeft(i) + SelectedShift * shift;
+				const float amount = m_highlight[static_cast<std::size_t>(i)];
+				const float left = GetItemLeft(i);
 				const float width = GetItemWidth(i);
 				const float height = static_cast<float>(image->GetHeight()) / ImageScale;
-				const bool isSelected = i == m_selected;
-				if (isSelected && glow) {
-					additive.Begin(drawList);
-					drawList.AddImage(glow, layout.ToScreen(left - SelectedGlowPaddingX, y - SelectedGlowHalfHeight),
-						layout.ToScreen(left + width + SelectedGlowPaddingX, y + SelectedGlowHalfHeight),
-						ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(SelectedColor, SelectedGlowOpacity * pulse * opacity));
-					AdditiveBlend::End(drawList);
+
+				// 吹き付けの帯。選んだ見た目への近さに合わせて、左から右へ伸びる（外れる時は右から縮む）。
+				// 伸びた分だけ画像を切り出すので、帯のかすれは伸び縮みしない。
+				if (band && amount > 0.01f) {
+					const float sweep = amount * amount * (3.0f - 2.0f * amount);
+					const float bandLeft = left - BandPaddingX;
+					const float bandRight = bandLeft + (width + BandPaddingX * 2.0f) * sweep;
+					drawList.AddImage(band, layout.ToScreen(bandLeft, y - BandHalfHeight), layout.ToScreen(bandRight, y + BandHalfHeight),
+						ImVec2(0.0f, 0.0f), ImVec2(sweep, 1.0f), ToColor(BandColor, (i == m_selected ? pulse : 1.0f) * opacity));
 				}
-				if (shift > 0.01f) {
-					const float markerLeft = left + MarkerOffsetX;
-					drawList.AddTriangleFilled(layout.ToScreen(markerLeft, y - MarkerHalfHeight), layout.ToScreen(markerLeft, y + MarkerHalfHeight),
-						layout.ToScreen(markerLeft + MarkerWidth, y), ToColor(SelectedColor, shift * (isSelected ? pulse : 1.0f) * opacity));
-				}
-				// 色は、選んだ見た目への近さに合わせて灰色から琥珀色へ移す。
-				ImVec4 color(
-					UnselectedColor.x + (SelectedColor.x - UnselectedColor.x) * shift,
-					UnselectedColor.y + (SelectedColor.y - UnselectedColor.y) * shift,
-					UnselectedColor.z + (SelectedColor.z - UnselectedColor.z) * shift,
-					UnselectedColor.w + (SelectedColor.w - UnselectedColor.w) * shift);
-				if (isSelected) {
-					color.w *= pulse;
-				}
-				color.w *= opacity;
+
+				// 字の色は、帯の伸び具合に合わせて灰色から黒っぽいインクの色へ移す。
+				const ImVec4 color(
+					UnselectedColor.x + (SelectedColor.x - UnselectedColor.x) * amount,
+					UnselectedColor.y + (SelectedColor.y - UnselectedColor.y) * amount,
+					UnselectedColor.z + (SelectedColor.z - UnselectedColor.z) * amount,
+					(UnselectedColor.w + (SelectedColor.w - UnselectedColor.w) * amount) * opacity);
 				drawList.AddImage(id, layout.ToScreen(left - ImagePadding, y - height * 0.5f),
 					layout.ToScreen(left - ImagePadding + width, y + height * 0.5f),
 					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(color));

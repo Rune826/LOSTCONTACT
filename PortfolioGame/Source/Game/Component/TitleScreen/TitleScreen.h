@@ -51,6 +51,7 @@ namespace Game {
 				MenuGameStart,		// メニューの字（白。色は描く時に付ける）
 				MenuOptions,
 				MenuExit,
+				SprayBand,			// 選んだ項目の後ろに敷く吹き付けの帯（白。色はMenuListが掛ける）
 				Count
 			};
 			enum class MenuItem {
