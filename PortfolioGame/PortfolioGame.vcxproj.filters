@@ -54,6 +54,9 @@
     <ClCompile Include="Source\Game\Core\Game.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Core\RenderPreparation.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\GameObject\GameObject.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -420,6 +423,9 @@
       <Filter>Library</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Core\Game.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Core\RenderPreparation.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Core\FrameTime.h">
