@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "../../Reflection/PropertyVisitor.h"
+#include "../../Renderer/ShadowMapRenderer.h"
 
 namespace Engine {
 	namespace Component {
@@ -31,8 +32,8 @@ namespace Engine {
 			m_elevation = std::asin(std::clamp(toLight.y, -1.0f, 1.0f));
 			m_ambient = m_originalLight.Ambient.x;
 			m_diffuse = m_originalLight.Diffuse.x;
-			m_originalShadowEnabled = Renderer::IsShadowEnabled();
-			m_originalShadowStrength = Renderer::GetShadowStrength();
+			m_originalShadowEnabled = ShadowMapRenderer::IsShadowEnabled();
+			m_originalShadowStrength = ShadowMapRenderer::GetShadowStrength();
 			m_hasShadow = m_originalShadowEnabled;
 			m_shadowStrength = m_originalShadowStrength;
 			m_originalOcclusion = AmbientOcclusionRenderer::GetParameters();
@@ -44,7 +45,7 @@ namespace Engine {
 		{
 			if (m_hasOriginalLight) {
 				Renderer::SetLight(m_originalLight);
-				Renderer::SetShadowSettings(m_originalShadowEnabled, m_originalShadowStrength);
+				ShadowMapRenderer::SetShadowSettings(m_originalShadowEnabled, m_originalShadowStrength);
 				AmbientOcclusionRenderer::SetParameters(m_originalOcclusion);
 				m_hasOriginalLight = false;
 			}
@@ -95,7 +96,7 @@ namespace Engine {
 			light.AmbientGround = toAmbient(m_ambientGroundColor);
 			light.Diffuse = Color(m_diffuse, m_diffuse, m_diffuse, 1.0f);
 			Renderer::SetLight(light);
-			Renderer::SetShadowSettings(m_hasShadow, m_shadowStrength);
+			ShadowMapRenderer::SetShadowSettings(m_hasShadow, m_shadowStrength);
 			AmbientOcclusionRenderer::Parameters occlusion = AmbientOcclusionRenderer::GetParameters();
 			occlusion.Strength = m_occlusionStrength;
 			occlusion.Radius = m_occlusionRadius;

@@ -9,6 +9,7 @@
 #include "../../GameObject/GameObject.h"
 #include "../../Renderer/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
+#include "../../Renderer/ShadowMapRenderer.h"
 
 namespace Engine {
 	namespace Component {
@@ -30,14 +31,14 @@ namespace Engine {
 		{
 			m_transform = m_owner ? m_owner->GetComponent<Transform>() : nullptr;
 			// 影の地図の1枚を借りる（空きが無ければ、この明かりは影を落とさない）。
-			m_shadowSlot = Renderer::AcquireLocalShadowSlot();
+			m_shadowSlot = ShadowMapRenderer::AcquireLocalShadowSlot();
 			m_isShadowDrawn = false;
 			m_hasMovingShadow = false;
 		}
 
 		void LocalLight::Uninit()
 		{
-			Renderer::ReleaseLocalShadowSlot(m_shadowSlot);
+			ShadowMapRenderer::ReleaseLocalShadowSlot(m_shadowSlot);
 			m_shadowSlot = -1;
 			m_isShadowDrawn = false;
 			m_transform = nullptr;

@@ -14,6 +14,7 @@
 #include "../../Engine/GameObject/GameObject.h"
 #include "../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 #include "../../Engine/Renderer/GraphicsSettings.h"
+#include "../../Engine/Renderer/ShadowMapRenderer.h"
 #include "../../Engine/Resource/Model/ModelResource.h"
 #include "../Manager/FlashLightManager/FlashLightManager.h"
 
@@ -205,17 +206,17 @@ namespace Game {
 		float shadowRadius = 0.0f;
 		// 始められない時（影が無効・光が無効・動かない物が無い）は、影なしで描かれる（前のフレームの地図も使わせない）。
 		if (!ComputeShadowRange(shadowCenter, shadowRadius)) {
-			Renderer::PrepareShadowPass(Vector3::Zero, 0.0f);
+			ShadowMapRenderer::PrepareShadowPass(Vector3::Zero, 0.0f);
 			return;
 		}
-		if (!Renderer::PrepareShadowPass(shadowCenter, shadowRadius)) {
+		if (!ShadowMapRenderer::PrepareShadowPass(shadowCenter, shadowRadius)) {
 			return;
 		}
-		if (Renderer::NeedsStaticShadowBake() && Renderer::BeginStaticShadowPass()) {
+		if (ShadowMapRenderer::NeedsStaticShadowBake() && ShadowMapRenderer::BeginStaticShadowPass()) {
 			GameObjectManager::Instance().DrawShadowCasters([this](GameObject& object) {
 				return IsStaticShadowCaster(object);
 			});
-			Renderer::EndShadowPass();
+			ShadowMapRenderer::EndShadowPass();
 		}
 		m_movingCasters.clear();
 		for (GameObject* object : m_lists.MovingObjects) {
@@ -223,13 +224,13 @@ namespace Game {
 				m_movingCasters.push_back({ transform->GetPosition() + Vector3(0.0f, MovingCasterCenterHeight, 0.0f), MovingCasterRadius });
 			}
 		}
-		if (Renderer::BeginMovingShadowPass(m_movingCasters.empty() ? nullptr : m_movingCasters.data(), static_cast<uint32_t>(m_movingCasters.size()))) {
+		if (ShadowMapRenderer::BeginMovingShadowPass(m_movingCasters.empty() ? nullptr : m_movingCasters.data(), static_cast<uint32_t>(m_movingCasters.size()))) {
 			GameObjectManager::Instance().DrawShadowCasters([this](GameObject& object) {
 				return IsInList(m_lists.MovingObjects, object);
 			});
-			Renderer::EndShadowPass();
+			ShadowMapRenderer::EndShadowPass();
 		}
-		Renderer::FinishShadowPass();
+		ShadowMapRenderer::FinishShadowPass();
 	}
 
 	// 一度に計算する数（描画設定の上限）より多い時は、originに近い順に選ぶ（originが変わると、渡す明かりも変わる）。
@@ -303,7 +304,7 @@ namespace Game {
 			}
 			// 動かない物を焼く（古くなった時だけ）。
 			if (light->NeedsShadowUpdate(sceneVersion) &&
-				Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Static, view, projection)) {
+				ShadowMapRenderer::BeginLocalShadowPass(light->GetShadowSlot(), ShadowMapRenderer::LocalShadowPass::Static, view, projection)) {
 				GameObjectManager::Instance().DrawShadowCasters([&](GameObject& object) {
 					if (!IsStaticShadowCaster(object)) {
 						return false;
@@ -316,7 +317,7 @@ namespace Game {
 					const float size = (std::max)({ 1.0f, std::abs(scale.x), std::abs(scale.y), std::abs(scale.z) });
 					return light->IsNearCone(transform->GetPosition(), StaticCasterMargin * size);
 				});
-				Renderer::EndLocalShadowPass();
+				ShadowMapRenderer::EndLocalShadowPass();
 				light->MarkShadowDrawn(sceneVersion);
 			}
 			// 照らす範囲へ入っている動く物。描画設定で絞っている時は、カメラから遠い明かりと、照らす範囲が画面に映っていない
@@ -341,16 +342,16 @@ namespace Game {
 			}
 			// 動く物を描き足す（照らす範囲に居る間は毎フレーム）。居なくなったら、焼いた地図へ戻す。
 			if (!m_nearMovers.empty()) {
-				if (Renderer::BeginLocalShadowPass(light->GetShadowSlot(), Renderer::LocalShadowPass::Moving, view, projection)) {
+				if (ShadowMapRenderer::BeginLocalShadowPass(light->GetShadowSlot(), ShadowMapRenderer::LocalShadowPass::Moving, view, projection)) {
 					GameObjectManager::Instance().DrawShadowCasters([this](GameObject& object) {
 						return IsInList(m_nearMovers, object);
 					});
-					Renderer::EndLocalShadowPass();
+					ShadowMapRenderer::EndLocalShadowPass();
 					light->SetHasMovingShadow(true);
 				}
 			}
 			else if (light->HasMovingShadow()) {
-				Renderer::RestoreLocalShadow(light->GetShadowSlot());
+				ShadowMapRenderer::RestoreLocalShadow(light->GetShadowSlot());
 				light->SetHasMovingShadow(false);
 			}
 		}
@@ -423,14 +424,14 @@ namespace Game {
 			const Vector3 position = probe->GetPosition();
 			if (!hasCaptured) {
 				hasCaptured = true;
-				Renderer::SetStaticShadowMapsOnly(true);
+				ShadowMapRenderer::SetStaticShadowMapsOnly(true);
 			}
 			// 明かりが上限より多い時は、このプローブに近い順に選び直す（SetLocalLightsがt2を付け直すので、焼いた地図へ替え直す）。
 			// 一瞬の明かり（銃口の閃光）が出ている時も、それを抜いて渡し直す（映り込みと環境光に、一瞬の光を残さない）。
 			if (hasReselectedLights || m_isLocalLightsReduced || FlashLightManager::Instance().GetCount() > 0) {
 				hasReselectedLights = true;
 				SendLocalLights(position, false);
-				Renderer::SetStaticShadowMapsOnly(true);
+				ShadowMapRenderer::SetStaticShadowMapsOnly(true);
 			}
 			for (uint32_t face = 0; face < 6; ++face) {
 				if (ReflectionProbeRenderer::BeginCaptureFace(face, position)) {
@@ -449,7 +450,7 @@ namespace Game {
 			if (hasReselectedLights) {
 				SendLocalLights(Renderer::GetCurrentViewMatrix().Invert().Translation());
 			}
-			Renderer::SetStaticShadowMapsOnly(false);
+			ShadowMapRenderer::SetStaticShadowMapsOnly(false);
 		}
 
 		m_probeData.clear();

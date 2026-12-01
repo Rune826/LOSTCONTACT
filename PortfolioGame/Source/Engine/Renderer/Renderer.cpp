@@ -23,6 +23,7 @@ extern "C" {
 #include "ReflectionProbeRenderer.h"
 #include "AmbientOcclusionRenderer.h"
 #include "GpuTimer.h"
+#include "ShadowMapRenderer.h"
 #include "../Utility/FrameProfiler.h"
 #include "../Utility/Debug.h"
 #include "../Application/Application.h"
@@ -47,32 +48,8 @@ namespace Engine {
     ComPtr<ID3D11Buffer> Renderer::m_MaterialBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_LightBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_BoneBuffer;
-    ComPtr<ID3D11Buffer> Renderer::m_ShadowBuffer;
-    ComPtr<ID3D11Texture2D> Renderer::m_ShadowTexture;
-    ComPtr<ID3D11DepthStencilView> Renderer::m_ShadowDepthView;
-    ComPtr<ID3D11ShaderResourceView> Renderer::m_ShadowResourceView;
-    ComPtr<ID3D11Texture2D> Renderer::m_ShadowStaticTexture;
-    ComPtr<ID3D11DepthStencilView> Renderer::m_ShadowStaticDepthView;
-    ComPtr<ID3D11ShaderResourceView> Renderer::m_ShadowStaticResourceView;
-    ComPtr<ID3D11VertexShader> Renderer::m_ShadowRestoreVertexShader;
-    ComPtr<ID3D11PixelShader> Renderer::m_ShadowRestorePixelShader;
-    ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateAlwaysWrite;
     ComPtr<ID3D11RasterizerState> Renderer::m_RasterizerState;
-    ComPtr<ID3D11RasterizerState> Renderer::m_RasterizerStateScissor;
-    uint32_t Renderer::m_ShadowMapSize = 0;
-    uint32_t Renderer::m_LocalShadowMapSize = 0;
-    Matrix4x4 Renderer::m_ShadowView = Matrix4x4::Identity;
-    Matrix4x4 Renderer::m_ShadowProjection = Matrix4x4::Identity;
-    float Renderer::m_ShadowDepthRange = 1.0f;
-    float Renderer::m_ShadowTexelsPerUnit = 1.0f;
-    bool Renderer::m_IsShadowPrepared = false;
-    bool Renderer::m_IsShadowBaked = false;
-    bool Renderer::m_IsStaticShadowPass = false;
-    Matrix4x4 Renderer::m_BakedShadowViewProjection = Matrix4x4::Identity;
-    uint32_t Renderer::m_BakedShadowSceneVersion = 0;
-    std::vector<D3D11_RECT> Renderer::m_ShadowMovingRects;
     uint32_t Renderer::m_AppliedGraphicsVersion = 0;
-    ComPtr<ID3D11SamplerState> Renderer::m_ShadowSampler;
     ComPtr<ID3D11SamplerState> Renderer::m_TextureSampler;
     uint32_t Renderer::m_TextureSamplerAnisotropy = 0;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
@@ -81,18 +58,6 @@ namespace Engine {
     ComPtr<ID3D11Buffer> Renderer::m_ObjectLightBuffer;
     std::array<LocalLightData, 32> Renderer::m_LocalLights;
     uint32_t Renderer::m_LocalLightCount = 0;
-    ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowTexture;
-    std::array<ComPtr<ID3D11DepthStencilView>, 32> Renderer::m_LocalShadowDepthViews;
-    ComPtr<ID3D11Texture2D> Renderer::m_LocalShadowStaticTexture;
-    std::array<ComPtr<ID3D11DepthStencilView>, 32> Renderer::m_LocalShadowStaticDepthViews;
-    std::array<ComPtr<ID3D11ShaderResourceView>, 32> Renderer::m_LocalShadowStaticSliceViews;
-    ComPtr<ID3D11PixelShader> Renderer::m_ShadowRestoreArrayPixelShader;
-    int Renderer::m_LocalShadowPassSlot = -1;
-    bool Renderer::m_IsLocalShadowPassStatic = false;
-    ComPtr<ID3D11ShaderResourceView> Renderer::m_LocalShadowResourceView;
-    ComPtr<ID3D11ShaderResourceView> Renderer::m_LocalShadowStaticResourceView;
-    bool Renderer::m_IsShadowMapBound = false;
-    std::array<bool, 32> Renderer::m_LocalShadowSlotUsed{};
     uint32_t Renderer::m_StaticSceneVersion = 1;
 
     ComPtr<ID3D11DepthStencilState> Renderer::m_DepthStateEnable;
@@ -121,8 +86,6 @@ namespace Engine {
     bool Renderer::m_IsFrustumDirty = true;
     Matrix4x4 Renderer::m_SavedViewMatrix = Matrix4x4::Identity;
     Matrix4x4 Renderer::m_SavedProjectionMatrix = Matrix4x4::Identity;
-    bool Renderer::m_IsShadowEnabled = true;
-    float Renderer::m_ShadowStrength = 1.0f;
     bool Renderer::m_IsHighPerformanceGpuPreferred = true;
     uint32_t Renderer::m_BackBufferWidth = 0;
     uint32_t Renderer::m_BackBufferHeight = 0;
@@ -175,20 +138,6 @@ namespace Engine {
         {
             return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
         }
-        // HLSLのShadowBuffer(b6)と同じ並び。
-        struct ShadowConstants {
-            Matrix4x4 LightViewProjection;	// ワールドの位置を、光から見た画面の位置へ直す行列
-            float Enable;					// 1なら影を付ける。0ならシャドウマップを読まない
-            float Strength;					// 影の濃さ（0〜1）
-            float TexelSize;				// シャドウマップ1画素の幅（UVで）
-            float DepthBias;				// 自分の面を自分の影にしないための、距離の余裕（深度の値で）
-            float NormalOffset;				// 比べる位置を、面の外向きへずらす距離（ワールド単位）
-            float FilterTaps;				// 影の縁をならすために比べる数（1・4・9。描画設定）
-            float FilterFadeDistance;		// カメラからこれより遠い画素は1か所だけ比べる（0なら減らさない。描画設定）
-            float LocalTexelSize;			// 明かりごとの影の地図1画素の幅（UVで）
-            float LocalFilterTaps;			// 明かりごとの影で、縁をならすために比べる数（1・4。描画設定）
-            Vector3 CameraPosition;			// カメラの位置（遠い画素のならしを減らすために、距離を測る）
-        };
         // HLSLのLocalLightBuffer(b7)と同じ並び。
         struct LocalLightConstants {
             int32_t Count;
@@ -230,11 +179,6 @@ namespace Engine {
         };
         // 最後に送った物ごとの明かりの一覧（同じ中身なら送り直さない）。
         ObjectLightConstants g_lastObjectLights{ -2, {}, {} };
-        // 余裕は、ワールド単位で決めて、光の描画距離で割って深度の値へ直す。
-        constexpr float ShadowDepthBiasUnits = 1.5f;
-        constexpr float ShadowNormalOffsetUnits = 1.5f;
-        // 光の位置を、影を落とす範囲の球からさらにこれだけ離す（範囲の外の高い物の影も入るように）。
-        constexpr float ShadowLightMargin = 200.0f;
 
         // 描画先の左上を原点とし、全体を覆うビューポートを設定する。
         // 今のビューポートの高さ（画面上での物の大きさを画素で出すために覚える）。
@@ -681,29 +625,10 @@ namespace Engine {
         boneBufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         check(m_Device->CreateBuffer(&boneBufferDesc, nullptr, m_BoneBuffer.GetAddressOf()), "定数バッファ（Bone）");
 
-        // --- 影（シャドウマップ） ---
-        // 同じ画像を「深度の描画先（D32）」と「読むテクスチャ（R32）」の両方に使うので、型を決めない形式で作り、Viewで型を決める。
-        bufferDesc.ByteWidth = sizeof(ShadowConstants);
-        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ShadowBuffer.GetAddressOf()), "定数バッファ（Shadow）");
-        const GraphicsSettingsData& graphics = GraphicsSettings::Instance().Get();
-        if (!CreateShadowMaps(graphics.ShadowMapSize) || !CreateShadowRestoreResources()) {
+        // --- 影（シャドウマップ。平行光源と、場所ごとの明かり。影の値 b6・比べるサンプラー s1 も） ---
+        if (!ShadowMapRenderer::Init()) {
             succeeded = false;
         }
-        // 比較用のサンプラー：「比べる距離 <= マップの距離」なら1（光が当たる）を、周りの4画素でならして返す。
-        // マップの外は一番遠い距離（1）として読ませ、影にしない。
-        D3D11_SAMPLER_DESC shadowSamplerDesc{};
-        shadowSamplerDesc.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
-        shadowSamplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_BORDER;
-        shadowSamplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_BORDER;
-        shadowSamplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
-        shadowSamplerDesc.BorderColor[0] = 1.0f;
-        shadowSamplerDesc.BorderColor[1] = 1.0f;
-        shadowSamplerDesc.BorderColor[2] = 1.0f;
-        shadowSamplerDesc.BorderColor[3] = 1.0f;
-        shadowSamplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
-        shadowSamplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-        check(m_Device->CreateSamplerState(&shadowSamplerDesc, m_ShadowSampler.GetAddressOf()), "SamplerState（影）");
-
         // --- 場所ごとの明かり ---
         // 毎フレーム全体を書き換えるので、Mapで書くDYNAMICにする。
         D3D11_BUFFER_DESC localLightDesc{};
@@ -714,11 +639,6 @@ namespace Engine {
         check(m_Device->CreateBuffer(&localLightDesc, nullptr, m_LocalLightBuffer.GetAddressOf()), "定数バッファ（LocalLight）");
         bufferDesc.ByteWidth = sizeof(ObjectLightConstants);
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ObjectLightBuffer.GetAddressOf()), "定数バッファ（ObjectLight）");
-
-        // --- 場所ごとの明かりの影 ---
-        if (!CreateLocalShadowMaps(graphics.LocalShadowMapSize)) {
-            succeeded = false;
-        }
 
         // --- HDRの色をBackBufferへ写す（トーンマップ） ---
         bufferDesc.ByteWidth = sizeof(CameraConstants);
@@ -732,7 +652,6 @@ namespace Engine {
             succeeded = false;
         }
         CreateFxaaResources();
-        m_LocalShadowSlotUsed.fill(false);
         m_AppliedGraphicsVersion = GraphicsSettings::Instance().GetVersion();
         if (!succeeded) {
             return false;
@@ -761,8 +680,6 @@ namespace Engine {
         m_DeviceContext->VSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
         m_DeviceContext->PSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
 
-        // 影は、最初のシャドウパスが終わるまで「無し」にしておく。
-        UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
         // 明かりも、集めて渡されるまで「無し」。
         SetLocalLights(nullptr, 0);
         // 反射のプローブ（IBL）。作れなくても、上下2色の環境光で描けるので、起動は続ける。
@@ -822,39 +739,10 @@ namespace Engine {
         g_debugInfoQueue.Reset();
         m_LocalLightCount = 0;
         GpuTimer::Dispose();
-        m_LocalShadowResourceView.Reset();
-        m_LocalShadowStaticResourceView.Reset();
-        for (ComPtr<ID3D11DepthStencilView>& view : m_LocalShadowDepthViews) {
-            view.Reset();
-        }
-        for (ComPtr<ID3D11DepthStencilView>& view : m_LocalShadowStaticDepthViews) {
-            view.Reset();
-        }
-        for (ComPtr<ID3D11ShaderResourceView>& view : m_LocalShadowStaticSliceViews) {
-            view.Reset();
-        }
-        m_ShadowRestoreArrayPixelShader.Reset();
-        m_LocalShadowTexture.Reset();
-        m_LocalShadowStaticTexture.Reset();
-        m_LocalShadowPassSlot = -1;
-        m_ShadowSampler.Reset();
+        ShadowMapRenderer::Dispose();
         m_TextureSampler.Reset();
         m_TextureSamplerAnisotropy = 0;
-        m_ShadowResourceView.Reset();
-        m_ShadowDepthView.Reset();
-        m_ShadowTexture.Reset();
-        m_ShadowStaticResourceView.Reset();
-        m_ShadowStaticDepthView.Reset();
-        m_ShadowStaticTexture.Reset();
-        m_ShadowRestoreVertexShader.Reset();
-        m_ShadowRestorePixelShader.Reset();
-        m_DepthStateAlwaysWrite.Reset();
         m_RasterizerState.Reset();
-        m_RasterizerStateScissor.Reset();
-        m_ShadowMovingRects.clear();
-        m_IsShadowBaked = false;
-        m_IsShadowPrepared = false;
-        m_ShadowBuffer.Reset();
         m_IsShadowPass = false;
         m_MaterialBuffer.Reset();
         m_DepthStencilView.Reset();
@@ -1840,24 +1728,10 @@ namespace Engine {
         }
         m_DeviceContext->Unmap(m_LocalLightBuffer.Get(), 0);
         m_DeviceContext->PSSetConstantBuffers(7, 1, m_LocalLightBuffer.GetAddressOf());
-        // 明かりごとの影の地図（t2）。比較用のサンプラー（s1）は、平行光源の影と同じ物を使う。
-        m_DeviceContext->PSSetShaderResources(2, 1, m_LocalShadowResourceView.GetAddressOf());
-        m_DeviceContext->PSSetSamplers(1, 1, m_ShadowSampler.GetAddressOf());
+        // 明かりごとの影の地図（t2）と、比較用のサンプラー（s1）。
+        ShadowMapRenderer::BindLocalShadowMaps();
         // 物ごとの一覧は、明かりの並びが変わったので「全部を調べる」へ戻しておく（物を描く時に選び直す）。
         SetAllObjectLights();
-    }
-
-    void Renderer::SetStaticShadowMapsOnly(bool staticOnly)
-    {
-        // 影の値（b6・b7の行列や番号）は、焼いた地図と使う地図で同じなので、読む画像だけを替える。
-        // 影を付けていない時（平行光源の影が無効）は、t1は外したままにする。
-        ID3D11ShaderResourceView* directional = nullptr;
-        if (m_IsShadowMapBound) {
-            directional = staticOnly ? m_ShadowStaticResourceView.Get() : m_ShadowResourceView.Get();
-        }
-        m_DeviceContext->PSSetShaderResources(1, 1, &directional);
-        ID3D11ShaderResourceView* local = staticOnly ? m_LocalShadowStaticResourceView.Get() : m_LocalShadowResourceView.Get();
-        m_DeviceContext->PSSetShaderResources(2, 1, &local);
     }
 
     // -----------------------------------------------------------------------------
@@ -1928,292 +1802,6 @@ namespace Engine {
         m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
-    // -----------------------------------------------------------------------------
-    // 場所ごとの明かりの影
-    // -----------------------------------------------------------------------------
-    int Renderer::AcquireLocalShadowSlot() noexcept
-    {
-        for (uint32_t slot = 0; slot < MaxLocalShadows; ++slot) {
-            if (!m_LocalShadowSlotUsed[slot] && m_LocalShadowDepthViews[slot] && m_LocalShadowStaticDepthViews[slot]) {
-                m_LocalShadowSlotUsed[slot] = true;
-                return static_cast<int>(slot);
-            }
-        }
-        return -1;
-    }
-
-    void Renderer::ReleaseLocalShadowSlot(int slot) noexcept
-    {
-        if (slot >= 0 && slot < static_cast<int>(MaxLocalShadows)) {
-            m_LocalShadowSlotUsed[static_cast<uint32_t>(slot)] = false;
-        }
-    }
-
-    void Renderer::DrawLocalShadowFromStatic(int slot)
-    {
-        // 焼いた地図の1層を読んで、その深度を、今の描画先（使う地図の同じ層）の全体へそのまま書く。
-        ID3D11ShaderResourceView* staticSlice = m_LocalShadowStaticSliceViews[static_cast<uint32_t>(slot)].Get();
-        const D3D11_RECT full{ 0, 0, static_cast<LONG>(m_LocalShadowMapSize), static_cast<LONG>(m_LocalShadowMapSize) };
-        m_DeviceContext->IASetInputLayout(nullptr);
-        m_DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        m_DeviceContext->VSSetShader(m_ShadowRestoreVertexShader.Get(), nullptr, 0);
-        m_DeviceContext->PSSetShader(m_ShadowRestoreArrayPixelShader.Get(), nullptr, 0);
-        m_DeviceContext->PSSetShaderResources(0, 1, &staticSlice);
-        m_DeviceContext->OMSetDepthStencilState(m_DepthStateAlwaysWrite.Get(), 0);
-        m_DeviceContext->RSSetState(m_RasterizerStateScissor.Get());
-        m_DeviceContext->RSSetScissorRects(1, &full);
-        m_DeviceContext->Draw(3, 0);
-        // 設定を元へ戻す（シェーダーと頂点の並びは、この後の各物体のDrawが付け直す。覚えも捨てる）。
-        ID3D11ShaderResourceView* none = nullptr;
-        m_DeviceContext->PSSetShaderResources(0, 1, &none);
-        InvalidateStateCache();
-        m_DeviceContext->RSSetState(m_RasterizerState.Get());
-        m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
-    }
-
-    void Renderer::RestoreLocalShadow(int slot)
-    {
-        if (slot < 0 || slot >= static_cast<int>(MaxLocalShadows) ||
-            !m_LocalShadowDepthViews[static_cast<uint32_t>(slot)] || !m_LocalShadowStaticSliceViews[static_cast<uint32_t>(slot)]) {
-            return;
-        }
-        // 書く間は、使う地図をテクスチャとして読ませない（次のSetLocalLightsが付け直す）。
-        ID3D11ShaderResourceView* none = nullptr;
-        m_DeviceContext->PSSetShaderResources(2, 1, &none);
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, m_LocalShadowDepthViews[static_cast<uint32_t>(slot)].Get());
-        SetFullViewport(m_DeviceContext.Get(), m_LocalShadowMapSize, m_LocalShadowMapSize);
-        DrawLocalShadowFromStatic(slot);
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
-    }
-
-    bool Renderer::BeginLocalShadowPass(int slot, LocalShadowPass pass, const Matrix4x4& view, const Matrix4x4& projection)
-    {
-        if (slot < 0 || slot >= static_cast<int>(MaxLocalShadows) ||
-            !m_LocalShadowDepthViews[static_cast<uint32_t>(slot)] || !m_LocalShadowStaticDepthViews[static_cast<uint32_t>(slot)]) {
-            return false;
-        }
-        // 書く間は、同じ画像をテクスチャとして読ませない（次のSetLocalLightsが付け直す）。
-        ID3D11ShaderResourceView* none = nullptr;
-        m_DeviceContext->PSSetShaderResources(2, 1, &none);
-        m_LocalShadowPassSlot = slot;
-        m_IsLocalShadowPassStatic = pass == LocalShadowPass::Static;
-        ID3D11DepthStencilView* depthView = nullptr;
-        if (m_IsLocalShadowPassStatic) {
-            // 動かない物：焼いた地図を消してから描く。
-            depthView = m_LocalShadowStaticDepthViews[static_cast<uint32_t>(slot)].Get();
-            m_DeviceContext->ClearDepthStencilView(depthView, D3D11_CLEAR_DEPTH, 1.0f, 0);
-        }
-        else {
-            // 動く物：焼いた地図を使う地図へ戻し、消さずに、その上へ描き足す（近い方が残る）。
-            depthView = m_LocalShadowDepthViews[static_cast<uint32_t>(slot)].Get();
-        }
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, depthView);
-        SetFullViewport(m_DeviceContext.Get(), m_LocalShadowMapSize, m_LocalShadowMapSize);
-        if (!m_IsLocalShadowPassStatic) {
-            DrawLocalShadowFromStatic(slot);
-        }
-
-        // 平行光源の影と同じく、各物体のDrawは変えず、カメラの行列だけを明かりの行列へ差し替える。
-        m_SavedViewMatrix = m_CurrentViewMatrix;
-        m_SavedProjectionMatrix = m_CurrentProjectionMatrix;
-        SetCameraOverride(view, projection);
-        m_IsShadowPass = true;
-        return true;
-    }
-
-    void Renderer::EndLocalShadowPass()
-    {
-        if (!m_IsShadowPass) {
-            return;
-        }
-        m_IsShadowPass = false;
-        ClearCameraOverride();
-        SetViewMatrix(&m_SavedViewMatrix);
-        SetProjectionMatrix(&m_SavedProjectionMatrix);
-        // 深度の描画先から外す（描画先は、この後のBeginが戻す）。
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
-        // 動かない物を焼いた時は、使う地図も同じ中身にしておく（焼いた地図を描画先から外した後でないと読めない）。
-        if (m_IsLocalShadowPassStatic && m_LocalShadowPassSlot >= 0) {
-            RestoreLocalShadow(m_LocalShadowPassSlot);
-        }
-        m_LocalShadowPassSlot = -1;
-    }
-
-    // -----------------------------------------------------------------------------
-    // 平行光源の影（シャドウマップ）
-    // -----------------------------------------------------------------------------
-    void Renderer::SetShadowSettings(bool enabled, float strength) noexcept
-    {
-        m_IsShadowEnabled = enabled;
-        m_ShadowStrength = (std::min)((std::max)(strength, 0.0f), 1.0f);
-    }
-
-    // -----------------------------------------------------------------------------
-    // 影の地図を作る（描画設定の大きさで。設定が変わった時は作り直す）
-    // -----------------------------------------------------------------------------
-    bool Renderer::CreateShadowMaps(uint32_t size)
-    {
-        m_ShadowResourceView.Reset();
-        m_ShadowDepthView.Reset();
-        m_ShadowTexture.Reset();
-        m_ShadowStaticResourceView.Reset();
-        m_ShadowStaticDepthView.Reset();
-        m_ShadowStaticTexture.Reset();
-        m_ShadowMovingRects.clear();
-        m_IsShadowBaked = false;
-        m_ShadowMapSize = size;
-
-        // 同じ画像を「深度の描画先（D32）」と「読むテクスチャ（R32）」の両方に使うので、型を決めない形式で作り、Viewで型を決める。
-        D3D11_TEXTURE2D_DESC shadowDesc{};
-        shadowDesc.Width = size;
-        shadowDesc.Height = size;
-        shadowDesc.MipLevels = 1;
-        shadowDesc.ArraySize = 1;
-        shadowDesc.Format = DXGI_FORMAT_R32_TYPELESS;
-        shadowDesc.SampleDesc.Count = 1;
-        shadowDesc.Usage = D3D11_USAGE_DEFAULT;
-        shadowDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
-        D3D11_DEPTH_STENCIL_VIEW_DESC depthDesc{};
-        depthDesc.Format = DXGI_FORMAT_D32_FLOAT;
-        depthDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-        D3D11_SHADER_RESOURCE_VIEW_DESC resourceDesc{};
-        resourceDesc.Format = DXGI_FORMAT_R32_FLOAT;
-        resourceDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-        resourceDesc.Texture2D.MipLevels = 1;
-        // 使う地図（シェーダーが読む）と、焼いた地図（動かない物だけ）。
-        const bool isCreated =
-            SUCCEEDED(m_Device->CreateTexture2D(&shadowDesc, nullptr, m_ShadowTexture.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateDepthStencilView(m_ShadowTexture.Get(), &depthDesc, m_ShadowDepthView.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateShaderResourceView(m_ShadowTexture.Get(), &resourceDesc, m_ShadowResourceView.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateTexture2D(&shadowDesc, nullptr, m_ShadowStaticTexture.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateDepthStencilView(m_ShadowStaticTexture.Get(), &depthDesc, m_ShadowStaticDepthView.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateShaderResourceView(m_ShadowStaticTexture.Get(), &resourceDesc, m_ShadowStaticResourceView.GetAddressOf()));
-        if (!isCreated) {
-            LogError("影の地図（シャドウマップ）を作れませんでした。平行光源の影は付きません。");
-        }
-        return isCreated;
-    }
-
-    bool Renderer::CreateLocalShadowMaps(uint32_t size)
-    {
-        m_LocalShadowResourceView.Reset();
-        m_LocalShadowStaticResourceView.Reset();
-        for (uint32_t slot = 0; slot < MaxLocalShadows; ++slot) {
-            m_LocalShadowDepthViews[slot].Reset();
-            m_LocalShadowStaticDepthViews[slot].Reset();
-            m_LocalShadowStaticSliceViews[slot].Reset();
-        }
-        m_LocalShadowTexture.Reset();
-        m_LocalShadowStaticTexture.Reset();
-        m_LocalShadowMapSize = size;
-
-        // 明かり1つにつき1層の配列テクスチャ。書く側のViewは層ごとに、読む側のViewは全体で1つ作る。
-        D3D11_TEXTURE2D_DESC localShadowDesc{};
-        localShadowDesc.Width = size;
-        localShadowDesc.Height = size;
-        localShadowDesc.MipLevels = 1;
-        localShadowDesc.ArraySize = MaxLocalShadows;
-        localShadowDesc.Format = DXGI_FORMAT_R32_TYPELESS;
-        localShadowDesc.SampleDesc.Count = 1;
-        localShadowDesc.Usage = D3D11_USAGE_DEFAULT;
-        localShadowDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
-        // 使う地図と、焼いた地図（動かない物だけ）。同じ形で2組作る。
-        bool isCreated =
-            SUCCEEDED(m_Device->CreateTexture2D(&localShadowDesc, nullptr, m_LocalShadowTexture.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateTexture2D(&localShadowDesc, nullptr, m_LocalShadowStaticTexture.GetAddressOf()));
-        for (uint32_t slot = 0; isCreated && slot < MaxLocalShadows; ++slot) {
-            D3D11_DEPTH_STENCIL_VIEW_DESC sliceDesc{};
-            sliceDesc.Format = DXGI_FORMAT_D32_FLOAT;
-            sliceDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
-            sliceDesc.Texture2DArray.FirstArraySlice = slot;
-            sliceDesc.Texture2DArray.ArraySize = 1;
-            // 焼いた地図は、戻す時に1層だけを読むので、層ごとの読む側のViewも作る。
-            D3D11_SHADER_RESOURCE_VIEW_DESC sliceResourceDesc{};
-            sliceResourceDesc.Format = DXGI_FORMAT_R32_FLOAT;
-            sliceResourceDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-            sliceResourceDesc.Texture2DArray.MipLevels = 1;
-            sliceResourceDesc.Texture2DArray.FirstArraySlice = slot;
-            sliceResourceDesc.Texture2DArray.ArraySize = 1;
-            isCreated =
-                SUCCEEDED(m_Device->CreateDepthStencilView(m_LocalShadowTexture.Get(), &sliceDesc, m_LocalShadowDepthViews[slot].GetAddressOf())) &&
-                SUCCEEDED(m_Device->CreateDepthStencilView(m_LocalShadowStaticTexture.Get(), &sliceDesc, m_LocalShadowStaticDepthViews[slot].GetAddressOf())) &&
-                SUCCEEDED(m_Device->CreateShaderResourceView(m_LocalShadowStaticTexture.Get(), &sliceResourceDesc, m_LocalShadowStaticSliceViews[slot].GetAddressOf()));
-            // 描かれるまでは、どこも「一番遠い」（影なし）にしておく。
-            if (isCreated) {
-                m_DeviceContext->ClearDepthStencilView(m_LocalShadowDepthViews[slot].Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-                m_DeviceContext->ClearDepthStencilView(m_LocalShadowStaticDepthViews[slot].Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-            }
-        }
-        if (isCreated) {
-            D3D11_SHADER_RESOURCE_VIEW_DESC arrayDesc{};
-            arrayDesc.Format = DXGI_FORMAT_R32_FLOAT;
-            arrayDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-            arrayDesc.Texture2DArray.MipLevels = 1;
-            arrayDesc.Texture2DArray.ArraySize = MaxLocalShadows;
-            isCreated = SUCCEEDED(m_Device->CreateShaderResourceView(
-                m_LocalShadowTexture.Get(), &arrayDesc, m_LocalShadowResourceView.GetAddressOf())) &&
-                SUCCEEDED(m_Device->CreateShaderResourceView(
-                    m_LocalShadowStaticTexture.Get(), &arrayDesc, m_LocalShadowStaticResourceView.GetAddressOf()));
-        }
-        if (!isCreated) {
-            LogError("明かりごとの影の地図を作れませんでした。照明の影は付きません。");
-        }
-        // 作り直した地図は空なので、明かりが焼いておいた影を全部描き直させる。
-        InvalidateLocalShadows();
-        return isCreated;
-    }
-
-    bool Renderer::CreateShadowRestoreResources()
-    {
-        // 焼いた地図の深度を、そのまま使う地図へ書く。画面全体を覆う三角形を1枚描き、範囲はシザー（切り抜き）で絞る。
-        static const char source[] =
-            "Texture2D StaticMap : register(t0);\n"
-            "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
-            "    float2 uv = float2((id << 1) & 2, id & 2);\n"
-            "    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);\n"
-            "}\n"
-            "float PS(float4 position : SV_Position) : SV_Depth {\n"
-            "    return StaticMap.Load(int3(position.xy, 0)).r;\n"
-            "}\n"
-            "Texture2DArray StaticSlice : register(t0);\n"
-            "float PSArray(float4 position : SV_Position) : SV_Depth {\n"
-            "    return StaticSlice.Load(int4(position.xy, 0, 0)).r;\n"
-            "}\n";
-        ComPtr<ID3DBlob> vertexBlob;
-        ComPtr<ID3DBlob> pixelBlob;
-        ComPtr<ID3DBlob> errorBlob;
-        bool isCreated =
-            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ShadowRestore", nullptr, nullptr, "VS", "vs_5_0", 0, 0,
-                vertexBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
-            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ShadowRestore", nullptr, nullptr, "PS", "ps_5_0", 0, 0,
-                pixelBlob.GetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
-            SUCCEEDED(m_Device->CreateVertexShader(vertexBlob->GetBufferPointer(), vertexBlob->GetBufferSize(), nullptr,
-                m_ShadowRestoreVertexShader.GetAddressOf())) &&
-            SUCCEEDED(m_Device->CreatePixelShader(pixelBlob->GetBufferPointer(), pixelBlob->GetBufferSize(), nullptr,
-                m_ShadowRestorePixelShader.GetAddressOf())) &&
-            SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "ShadowRestore", nullptr, nullptr, "PSArray", "ps_5_0", 0, 0,
-                pixelBlob.ReleaseAndGetAddressOf(), errorBlob.ReleaseAndGetAddressOf())) &&
-            SUCCEEDED(m_Device->CreatePixelShader(pixelBlob->GetBufferPointer(), pixelBlob->GetBufferSize(), nullptr,
-                m_ShadowRestoreArrayPixelShader.GetAddressOf()));
-        // 深度を比べずに、そのまま書く設定。
-        D3D11_DEPTH_STENCIL_DESC depthDesc{};
-        depthDesc.DepthEnable = TRUE;
-        depthDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-        depthDesc.DepthFunc = D3D11_COMPARISON_ALWAYS;
-        isCreated = isCreated && SUCCEEDED(m_Device->CreateDepthStencilState(&depthDesc, m_DepthStateAlwaysWrite.GetAddressOf()));
-        // 四角い範囲の外へは書かない設定（裏表は問わない）。
-        D3D11_RASTERIZER_DESC rasterizerDesc{};
-        rasterizerDesc.FillMode = D3D11_FILL_SOLID;
-        rasterizerDesc.CullMode = D3D11_CULL_NONE;
-        rasterizerDesc.DepthClipEnable = TRUE;
-        rasterizerDesc.ScissorEnable = TRUE;
-        isCreated = isCreated && SUCCEEDED(m_Device->CreateRasterizerState(&rasterizerDesc, m_RasterizerStateScissor.GetAddressOf()));
-        if (!isCreated) {
-            LogError("影の地図を戻すための道具を作れませんでした。平行光源の影は付きません。");
-        }
-        return isCreated;
-    }
-
     void Renderer::ApplyGraphicsSettings()
     {
         const GraphicsSettings& settings = GraphicsSettings::Instance();
@@ -2224,17 +1812,8 @@ namespace Engine {
         const GraphicsSettingsData& data = settings.Get();
         // 焼いた影は、設定（薄い物に影を落とさせるか、など）で中身が変わるので、焼き直させる。
         InvalidateLocalShadows();
-        // 作り直しが要るのは、地図の大きさが変わった時だけ。ほかの値は、毎フレームの定数として読まれる。
-        if (data.ShadowMapSize != m_ShadowMapSize) {
-            // 読む側へ付けたままでは作り直せないので、外しておく。
-            UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
-            CreateShadowMaps(data.ShadowMapSize);
-        }
-        if (data.LocalShadowMapSize != m_LocalShadowMapSize) {
-            ID3D11ShaderResourceView* none = nullptr;
-            m_DeviceContext->PSSetShaderResources(2, 1, &none);
-            CreateLocalShadowMaps(data.LocalShadowMapSize);
-        }
+        // 影の地図は、大きさが変わった時だけ作り直す。
+        ShadowMapRenderer::ApplyGraphicsSettings(data);
         if (data.Anisotropy != m_TextureSamplerAnisotropy) {
             CreateTextureSampler(data.Anisotropy);
         }
@@ -2264,195 +1843,38 @@ namespace Engine {
     }
 
     // -----------------------------------------------------------------------------
-    // 平行光源の影（シャドウマップ）
+    // 光から見た視点で描く（影の地図）
     // -----------------------------------------------------------------------------
-    void Renderer::UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange)
+    void Renderer::BeginLightView(const Matrix4x4& view, const Matrix4x4& projection)
     {
-        if (!m_ShadowBuffer) {
-            return;
-        }
-        const GraphicsSettingsData& graphics = GraphicsSettings::Instance().Get();
-        ShadowConstants constants{};
-        // ほかの行列と同じく、HLSL側の行列配置に合わせて転置して送る。
-        constants.LightViewProjection = lightViewProjection.Transpose();
-        constants.Enable = enabled ? 1.0f : 0.0f;
-        constants.Strength = m_ShadowStrength;
-        constants.TexelSize = 1.0f / static_cast<float>((std::max)(m_ShadowMapSize, 1u));
-        constants.DepthBias = ShadowDepthBiasUnits / (std::max)(depthRange, 1.0f);
-        constants.NormalOffset = ShadowNormalOffsetUnits;
-        // 描画設定の値。明かりごとの影も、同じ定数バッファから読む。
-        constants.FilterTaps = static_cast<float>(graphics.ShadowFilterTaps);
-        constants.FilterFadeDistance = graphics.ShadowFilterFadeDistance;
-        constants.LocalTexelSize = 1.0f / static_cast<float>((std::max)(m_LocalShadowMapSize, 1u));
-        constants.LocalFilterTaps = static_cast<float>(graphics.LocalShadowFilterTaps);
-        // カメラの位置は、直前に描いた時の物（この後のカメラの描画で1フレーム分だけ新しくなる。ならしを減らす境目にしか使わない）。
-        constants.CameraPosition = m_CurrentViewMatrix.Invert().Translation();
-        m_DeviceContext->UpdateSubresource(m_ShadowBuffer.Get(), 0, nullptr, &constants, 0, 0);
-        m_DeviceContext->PSSetConstantBuffers(6, 1, m_ShadowBuffer.GetAddressOf());
-        // 影なしの時は、シャドウマップを外しておく（シェーダーも読まない）。
-        ID3D11ShaderResourceView* shadowMap = enabled ? m_ShadowResourceView.Get() : nullptr;
-        m_IsShadowMapBound = enabled;
-        m_DeviceContext->PSSetShaderResources(1, 1, &shadowMap);
-        m_DeviceContext->PSSetSamplers(1, 1, m_ShadowSampler.GetAddressOf());
-    }
-
-    bool Renderer::PrepareShadowPass(const Vector3& center, float radius)
-    {
-        m_IsShadowPrepared = false;
-        Vector3 direction(m_Light.Direction.x, m_Light.Direction.y, m_Light.Direction.z);
-        // 書く間は、同じ画像をテクスチャとして読ませない（影なしの値を送って外す）。影を付けられない時も、このまま影なしになる。
-        UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
-        if (!m_IsShadowEnabled || m_Light.Enable == FALSE || !m_ShadowDepthView || !m_ShadowResourceView ||
-            !m_ShadowStaticDepthView || !m_ShadowStaticResourceView || !m_ShadowRestorePixelShader ||
-            !(radius > 0.0f) || direction.LengthSquared() <= 1.0e-8f) {
-            return false;
-        }
-        direction.Normalize();
-
-        // 光の向きの手前側へ、範囲の球の外まで下がった所から、球の中心を見る。平行光源なので、遠近の無い平行投影にする。
-        const float distance = radius + ShadowLightMargin;
-        const Vector3 eye = center - direction * distance;
-        // 真上・真下に近い光では、上向きの基準をZへ替える（視線と平行だと行列を作れない）。
-        const Vector3 up = std::abs(direction.y) > 0.99f ? Vector3::UnitZ : Vector3::UnitY;
-        m_ShadowDepthRange = distance + radius;
-        m_ShadowView = DirectX::XMMatrixLookAtLH(eye, center, up);
-        m_ShadowProjection = DirectX::XMMatrixOrthographicLH(radius * 2.0f, radius * 2.0f, 1.0f, m_ShadowDepthRange);
-        // 地図の幅が、ワールドの「半径 × 2」に当たる。
-        m_ShadowTexelsPerUnit = static_cast<float>(m_ShadowMapSize) / (radius * 2.0f);
-        m_IsShadowPrepared = true;
-        return true;
-    }
-
-    bool Renderer::NeedsStaticShadowBake() noexcept
-    {
-        return !m_IsShadowBaked || m_BakedShadowSceneVersion != m_StaticSceneVersion ||
-            m_BakedShadowViewProjection != m_ShadowView * m_ShadowProjection;
-    }
-
-    bool Renderer::BeginStaticShadowPass()
-    {
-        if (!m_IsShadowPrepared) {
-            return false;
-        }
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, m_ShadowStaticDepthView.Get());
-        SetFullViewport(m_DeviceContext.Get(), m_ShadowMapSize, m_ShadowMapSize);
-        m_DeviceContext->ClearDepthStencilView(m_ShadowStaticDepthView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
-
-        // 各物体のDrawは変えず、カメラの行列だけを光の行列へ差し替える（エディタの自由カメラと同じ仕組み）。
-        // 色の描画先が無いので、ピクセルシェーダーの出す色は捨てられ、光からの距離（深度）だけが残る。
         // 差し替える前のカメラの行列は、終わったら戻せるように覚えておく。
         m_SavedViewMatrix = m_CurrentViewMatrix;
         m_SavedProjectionMatrix = m_CurrentProjectionMatrix;
-        SetCameraOverride(m_ShadowView, m_ShadowProjection);
+        SetCameraOverride(view, projection);
         m_IsShadowPass = true;
-        m_IsStaticShadowPass = true;
-        InvalidateStateCache();
-        return true;
     }
 
-    void Renderer::RestoreShadowRects(const std::vector<D3D11_RECT>& rects)
-    {
-        if (rects.empty()) {
-            return;
-        }
-        // 焼いた地図の深度を、四角い範囲ごとに、使う地図へそのまま書く。
-        ID3D11ShaderResourceView* staticMap = m_ShadowStaticResourceView.Get();
-        m_DeviceContext->IASetInputLayout(nullptr);
-        m_DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        m_DeviceContext->VSSetShader(m_ShadowRestoreVertexShader.Get(), nullptr, 0);
-        m_DeviceContext->PSSetShader(m_ShadowRestorePixelShader.Get(), nullptr, 0);
-        m_DeviceContext->PSSetShaderResources(0, 1, &staticMap);
-        m_DeviceContext->OMSetDepthStencilState(m_DepthStateAlwaysWrite.Get(), 0);
-        m_DeviceContext->RSSetState(m_RasterizerStateScissor.Get());
-        for (const D3D11_RECT& rect : rects) {
-            m_DeviceContext->RSSetScissorRects(1, &rect);
-            m_DeviceContext->Draw(3, 0);
-        }
-        // 設定を元へ戻す（シェーダーと頂点の並びは、この後の各物体のDrawが付け直す。覚えも捨てる）。
-        ID3D11ShaderResourceView* none = nullptr;
-        m_DeviceContext->PSSetShaderResources(0, 1, &none);
-        InvalidateStateCache();
-        m_DeviceContext->RSSetState(m_RasterizerState.Get());
-        m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
-    }
-
-    bool Renderer::BeginMovingShadowPass(const ShadowCaster* casters, uint32_t count)
-    {
-        if (!m_IsShadowPrepared || !m_IsShadowBaked) {
-            return false;
-        }
-        // 今のフレームで動く物が居る範囲を、地図の画素の四角へ直す（球を光の向きへ映した円を包む四角。少し広げる）。
-        constexpr LONG RectMargin = 4;
-        const LONG size = static_cast<LONG>(m_ShadowMapSize);
-        const Matrix4x4 viewProjection = m_ShadowView * m_ShadowProjection;
-        std::vector<D3D11_RECT> currentRects;
-        currentRects.reserve(count);
-        for (uint32_t index = 0; casters && index < count; ++index) {
-            const Vector3 projected = Vector3::Transform(casters[index].Center, viewProjection);
-            const float centerX = (projected.x * 0.5f + 0.5f) * static_cast<float>(m_ShadowMapSize);
-            const float centerY = (-projected.y * 0.5f + 0.5f) * static_cast<float>(m_ShadowMapSize);
-            const float radius = casters[index].Radius * m_ShadowTexelsPerUnit;
-            D3D11_RECT rect{};
-            rect.left = (std::max)(static_cast<LONG>(std::floor(centerX - radius)) - RectMargin, 0L);
-            rect.top = (std::max)(static_cast<LONG>(std::floor(centerY - radius)) - RectMargin, 0L);
-            rect.right = (std::min)(static_cast<LONG>(std::ceil(centerX + radius)) + RectMargin, size);
-            rect.bottom = (std::min)(static_cast<LONG>(std::ceil(centerY + radius)) + RectMargin, size);
-            if (rect.left < rect.right && rect.top < rect.bottom) {
-                currentRects.push_back(rect);
-            }
-        }
-        if (m_ShadowMovingRects.empty() && currentRects.empty()) {
-            return false;
-        }
-
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, m_ShadowDepthView.Get());
-        SetFullViewport(m_DeviceContext.Get(), m_ShadowMapSize, m_ShadowMapSize);
-        // 前のフレームで動く物を描いた所を、焼いた地図（動かない物だけ）へ戻す。
-        RestoreShadowRects(m_ShadowMovingRects);
-        m_ShadowMovingRects = std::move(currentRects);
-        if (m_ShadowMovingRects.empty()) {
-            m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
-            return false;
-        }
-
-        m_SavedViewMatrix = m_CurrentViewMatrix;
-        m_SavedProjectionMatrix = m_CurrentProjectionMatrix;
-        SetCameraOverride(m_ShadowView, m_ShadowProjection);
-        m_IsShadowPass = true;
-        m_IsStaticShadowPass = false;
-        return true;
-    }
-
-    void Renderer::EndShadowPass()
+    bool Renderer::EndLightView()
     {
         if (!m_IsShadowPass) {
-            return;
+            return false;
         }
         m_IsShadowPass = false;
         ClearCameraOverride();
-        // 「今のカメラ」を、影を描く前の物へ戻す。戻さないと、次にカメラが描かれるまでの間、光から見た行列が
-        // 今のカメラとして読まれる（場所ごとの明かりを、カメラに近い順に選ぶ所など）。
         SetViewMatrix(&m_SavedViewMatrix);
         SetProjectionMatrix(&m_SavedProjectionMatrix);
-        // 深度の描画先から外す（描画先は、この後のBeginが戻す）。
-        m_DeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
-        if (m_IsStaticShadowPass) {
-            // 動かない物を焼いた時は、使う地図へ全体を写す（焼き直した時の1回だけ）。動く物を描いた範囲の覚えも消す。
-            m_DeviceContext->CopyResource(m_ShadowTexture.Get(), m_ShadowStaticTexture.Get());
-            m_ShadowMovingRects.clear();
-            m_IsShadowBaked = true;
-            m_BakedShadowSceneVersion = m_StaticSceneVersion;
-            m_BakedShadowViewProjection = m_ShadowView * m_ShadowProjection;
-            m_IsStaticShadowPass = false;
-        }
+        return true;
     }
 
-    void Renderer::FinishShadowPass()
+    void Renderer::SetViewportSize(uint32_t width, uint32_t height)
     {
-        if (!m_IsShadowPrepared) {
-            return;
-        }
-        UploadShadowConstants(true, m_ShadowView * m_ShadowProjection, m_ShadowDepthRange);
+        SetFullViewport(m_DeviceContext.Get(), width, height);
+    }
+
+    void Renderer::ResetRasterizerAndDepthState()
+    {
+        m_DeviceContext->RSSetState(m_RasterizerState.Get());
+        m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
     }
 
     /**

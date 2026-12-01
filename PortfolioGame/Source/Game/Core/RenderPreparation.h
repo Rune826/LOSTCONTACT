@@ -6,6 +6,7 @@
 
 #include "../../Engine/Renderer/ReflectionProbeRenderer.h"
 #include "../../Engine/Renderer/Renderer.h"
+#include "../../Engine/Renderer/ShadowMapRenderer.h"
 
 namespace Engine {
 	class GameObject;
@@ -59,7 +60,7 @@ namespace Game {
 		bool m_isLocalLightsReduced = false;		// 今のフレームで、明かりを上限まで選んで減らしたか（プローブを撮る時に選び直すか）
 
 		// 毎フレーム中身を作り直す作業用の配列（そのたびに確保し直さないよう、持ち続ける）。
-		std::vector<Engine::Renderer::ShadowCaster> m_movingCasters;
+		std::vector<Engine::ShadowMapRenderer::ShadowCaster> m_movingCasters;
 		std::vector<std::pair<float, Engine::LocalLightData>> m_lightEntries;
 		std::vector<Engine::LocalLightData> m_selectedLights;
 		std::vector<Engine::GameObject*> m_nearMovers;
