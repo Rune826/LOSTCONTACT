@@ -386,7 +386,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `Ending` | **コメントアウト（未実装）** |
 
   初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:10-21`）。
-- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate`（リトライ = Scene 再生成）と `TitleScreen::Decide`（GAME START）の 2 箇所**（ほかにエディタの作り直し `DocumentScene.cpp:384`）。
+- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate`（リトライ = Scene 再生成）と `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）の 3 箇所**（ほかにエディタの作り直し `DocumentScene.cpp:384`）。
 
 ---
 
