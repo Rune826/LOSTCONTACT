@@ -33,5 +33,6 @@ namespace Game {
 		Game& operator=(const Game&) = delete;
 
 		bool m_isInitialized = false;	// Rendererを作れて、全Managerを初期化できたか（できなければ何も動かさずに閉じる）
+		bool m_isStaticLayoutChanged = false;	// 描画の準備で、動かない物の配置が変わったと気づいたか（次のUpdateで経路探索のメッシュを合わせる）
 	};
 } // namespace Game

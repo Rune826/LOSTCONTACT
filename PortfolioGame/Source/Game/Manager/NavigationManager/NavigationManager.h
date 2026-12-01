@@ -14,7 +14,7 @@ namespace Game {
 	namespace Manager {
 		// 警備兵が経路を引くための、今のステージのナビゲーションメッシュを1つ持つ。
 		// Sceneが物を全部置いた後に組み立て（GameScene::OnBuild）、エディタで止めたまま壁や箱を動かした時は作り直す
-		// （Game.cppが、動かない物の配置の「しるし」が変わった時にRebuildIfChangedを呼ぶ）。Sceneの終了時に捨てる。
+		// （描画の準備で動かない物の配置の「しるし」が変わったと気づいたら、次のGame::UpdateがRebuildIfChangedを呼ぶ）。Sceneの終了時に捨てる。
 		// 歩く者の大きさは警備兵の体（半径15・背丈90）に合わせる。
 		class NavigationManager : public Engine::NonCopyable {
 		public:

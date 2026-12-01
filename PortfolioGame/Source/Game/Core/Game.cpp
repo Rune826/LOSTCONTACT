@@ -148,7 +148,8 @@ namespace {
 	constexpr float MovingCasterCenterHeight = 45.0f;
 	constexpr float MovingCasterRadius = 90.0f;
 
-	void GatherRenderLists()
+	// 動かない物の配置が前のフレームと違った時はtrueを返す。
+	bool GatherRenderLists()
 	{
 		s_renderLists.Lights.clear();
 		s_renderLists.Probes.clear();
@@ -174,15 +175,14 @@ namespace {
 			}
 		}
 		// 動かない物の配置が前のフレームと違えば、焼いた影（平行光源・明かりごと）を全部描き直させる。
-		// 警備兵が経路を引くメッシュも、壁や箱が動いていれば組み立て直す（エディタで止めたまま物を動かした時。
-		// Sceneの作り直しは通らないので、ここで気づく）。メッシュの側でも当たり判定の置き方を見比べ、変わっていなければ何もしない。
 		static std::uint64_t lastStaticHash = 0;
 		const std::uint64_t staticHash = HashStaticScene(s_renderLists.StaticObjects);
-		if (staticHash != lastStaticHash) {
-			lastStaticHash = staticHash;
-			Renderer::InvalidateLocalShadows();
-			NavigationManager::Instance().RebuildIfChanged();
+		if (staticHash == lastStaticHash) {
+			return false;
 		}
+		lastStaticHash = staticHash;
+		Renderer::InvalidateLocalShadows();
+		return true;
 	}
 
 	bool IsInList(const std::vector<GameObject*>& list, const GameObject& object)
@@ -693,6 +693,15 @@ namespace Game {
 			InputManager::Instance().Update();
 		}
 
+		// 動かない物の配置が変わっていれば（エディタで止めたまま壁や箱を動かした時。Sceneの作り直しは通らない）、
+		// 警備兵が経路を引くメッシュを組み立て直す。気づくのは前のフレームの描画の準備（動かない物のしるしを見比べる所）。
+		// 止めている間も組み立て直す（ギズモに出すメッシュを、動かした物に合わせる）。メッシュの側でも当たり判定の置き方を
+		// 見比べ、変わっていなければ何もしない。
+		if (m_isStaticLayoutChanged) {
+			m_isStaticLayoutChanged = false;
+			NavigationManager::Instance().RebuildIfChanged();
+		}
+
 #ifdef _DEBUG
 		// エディタを出して止めている間は、ゲームの進行（Sceneの更新・衝突・LateUpdate）を止める。Sceneは作り直さないので、
 		// 物は止めた時の状態のまま残る。エディタが予約したSceneの作り直し（最初の配置へ戻す）だけは、ここで行う。
@@ -751,7 +760,10 @@ namespace Game {
 				// 描画設定が変わっていれば、影の地図を作り直す。
 				Renderer::ApplyGraphicsSettings();
 				// 影：ふつうの描画の前に、光から見た距離だけを影の地図へ描く（描き直すのは、変わった所だけ）。
-				GatherRenderLists();
+				// 動かない物の配置が変わった事は、次のUpdateで経路探索のメッシュを合わせるのにも使う。
+				if (GatherRenderLists()) {
+					m_isStaticLayoutChanged = true;
+				}
 				UpdateDirectionalShadow();
 				// 場所ごとの明かり：必要な影を描いてから、まとめてシェーダーへ渡す。
 				UpdateLocalLights();
