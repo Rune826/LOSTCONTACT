@@ -1,6 +1,7 @@
 # 05. Manager と Resource
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
+`9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 `760ef4a..45d149e`（2026-11-24。5 回目の全体デバッグの修正）に合わせて直した所: `TextureResource` の節（画像を探す側も圧縮画像だけで「ある」とする `Engine::ExistsAsTexture`、元のファイルの更新日時は 2 秒以内の違いなら同じとみなす `IsSameSourceForLoading`）と、`EffectResource`・`AssetBinaryFormat.h` の行数。
@@ -67,8 +68,6 @@ flowchart LR
     end
     subgraph Component["消費する Component"]
         MRen["ModelRenderer"]
-        TRen["TextureRenderer"]
-        DRen["DebugRenderer"]
         EEmit["EffectEmitter"]
         BC["BoxCollider / CapsuleCollider<br/>（境界の自動フィット）"]
     end
@@ -82,12 +81,10 @@ flowchart LR
     MR --> MRen
     MR --> BC
     SR --> MRen
-    SR --> DRen
-    TR --> TRen
+    TR -->|材質ごとの画像として| MR
     ER --> EEmit
     SR --> EEmit
     EEmit -->|登録・描画を委譲| EM
-    TRen -->|Bind(0) されるのは| MRen
 ```
 
 ポイントは 2 つ。
@@ -312,10 +309,9 @@ flowchart LR
 | --- | --- | --- | --- |
 | `__engine_builtin_model_lit` | `Shaders/Builtin/ModelLit.hlsl` | `ModelRenderer.cpp:22-23` | `ModelResource::GetInputLayout()` |
 | `__engine_builtin_model_skinned` | `Shaders/Builtin/ModelSkinned.hlsl` | `SkinnedModelRenderer.cpp` | `SkinnedModelResource::GetInputLayout()`（POSITION / NORMAL / TEXCOORD / BLENDINDICES / BLENDWEIGHT） |
-| `__engine_builtin_collider_debug` | `Shaders/Builtin/ColliderDebug.hlsl` | `DebugRenderer.cpp:21-22` | `DebugRenderer.cpp:143-160` のローカル定義（POSITION + COLOR） |
 | `__engine_builtin_effect_billboard` | `Shaders/Builtin/EffectBillboard.hlsl` | `EffectManager.cpp` | `EffectVertex`（POSITION / TEXCOORD0-2 / COLOR0） |
 
-命名規約は **Engine 予約が `__engine_builtin_*`、Game 側が `__game_*`**（衝突回避、`DebugRenderer.cpp:20`）。
+命名規約は **Engine 予約が `__engine_builtin_*`、Game 側が `__game_*`**（衝突回避）。
 現在 Game 側のシェーダーはない（前作の GhostVision・裾揺れ用 4 本は `5187f7f` で削除）。
 
 ### 壊れたキャッシュの自己修復パターン
@@ -330,8 +326,7 @@ if (cached && !cached->IsLoaded()) {
 auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 ```
 
-`ModelRenderer::EnsureDefaultShader`（`ModelRenderer.cpp:320-329`）、
-`DebugRenderer::EnsureShader`（`DebugRenderer.cpp:136-141, 164-167`）。
+`ModelRenderer::EnsureDefaultShader`（`ModelRenderer.cpp:320-329`）。
 
 ---
 
@@ -346,10 +341,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **重複回避は 1 段のみ**（`ModelManager` との差分）。
   ロード前パスのキーで find してヒットなら即 return。成功後は解決済みパスのキーで `emplace` するが、
   **再チェックはしない**（`TextureManager.cpp:45-58`）。
-- **呼び出し元**: `TextureRenderer::SetTexture`（`TextureRenderer.cpp:46`）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:68`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
+- **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:68`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
 - **読み込まれる実パス**
   - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `Renderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
-  - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む。`TextureRenderer` は使わない）。
+  - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む）。
     以前の `Assets/BuildingKit/FBX/Textures/colormap.png` は読まなくなった
   - 未使用: `Ground.png` / `BuildingKit/Textures/variation-a.png` /
     `Effects/Textures/SoftDot.png`（警備兵の銃の粒子 `BulletTrail.json` / `MuzzleFlash.json` / `BulletSparks.json` と、未使用の `SampleBurst.json` が参照）
@@ -838,8 +833,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **`IsLoaded()`**: VS・PS・InputLayout の **3 点すべて**が揃っているかどうか。
 - **注意**: `ResolveShaderPath` は `weakly_canonical` を掛けない（`ShaderResource.cpp:24-25`）。
   `ModelResource` / `TextureResource` とパス解決の挙動が微妙に異なる。
-- **被参照**: `ShaderManager`、`ModelRenderer`（`m_defaultShader` / `m_shaderOverride`）、
-  `DebugRenderer`
+- **被参照**: `ShaderManager`、`ModelRenderer`（`m_defaultShader` / `m_shaderOverride`）
 
 ---
 
@@ -879,8 +873,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   成功後 `GetDesc` から `m_width` / `m_height` を取る。
 - **`Bind(slot)`**: `context->PSSetShaderResources(slot, 1, &srv)`。**PS 専用**（VS へはバインドしない）。
   **`Unbind(slot)`** は `static` で、null SRV を書いて前のテクスチャが次の物体へ残るのを防ぐ。
-- **被参照**: `TextureManager`、`TextureRenderer`（`shared_ptr` で保持）。
-  実際のバインドは `ModelRenderer::Draw` が `GetComponent<TextureRenderer>()` → `Bind(0)` で行う。
+- **被参照**: `TextureManager`、`ModelResource`（材質ごとの画像を `shared_ptr` で保持）。
+  実際のバインドは `ModelRenderer::Draw` / `SkinnedModelRenderer::Draw` がメッシュごとに `Bind(0)`（無ければ `Unbind(0)`）で行う。
 
 ---
 

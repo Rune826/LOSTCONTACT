@@ -1,6 +1,7 @@
 # 06. Component（Engine 側）
 
 対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `ea929dd`、2026-11-17。一覧の `LooseEffectLayer` の行と、`EffectEmitter` の節の持ち主の居ない粒子は `e0b6b62`、2026-11-24。`Animator` の節で挙げるレイヤーの使い道（上半身の構え・構えて歩く 2 本目）は `65e0aee`、2026-11-24）
+`9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 
 `Source/Engine/Component` のうち、Collider 系は → [07 衝突判定](07_衝突判定.md)。
 Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
@@ -13,10 +14,8 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | --- | --- | --- | --- |
 | `Transform` | 58 / 155 | 位置・回転・スケールと合成行列 | − |
 | `ModelRenderer` | 127 / 362 | 共有モデルの描画、透明度・演出パラメータ・シェーダー差し替え | 不透明度で自動切替 |
-| `TextureRenderer` | 52 / 111 | 共有テクスチャの提供（自身は描かない） | − |
 | `SkinnedModelRenderer` | 74 / 149 | 骨で動かすモデルの描画。姿勢は `Animator` から受け取る | 不透明度で自動切替 |
 | `Animator` | 225 / 716 | アニメーションクリップの再生・切り替え（慣性補間）・レイヤーの重ね合わせ、腕を曲げて手を届かせる（2 ボーン IK） | −（`LateUpdate` で姿勢を作る） |
-| `DebugRenderer` | 60 / 433 | Collider のワイヤーフレーム可視化 | `Opaque` |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
 | `LooseEffectLayer` | 16 / 12 | 持ち主の居ない粒子（`EffectManager::SpawnBurst` / `SpawnStreak` で出した火花・弾の筋）を描くだけ（`EffectManager::DrawLoose`）。Scene が 1 つ置く（名前と種類を付けないので、保存もヒエラルキーへの表示もしない）。`e0b6b62` | `Transparent` |
 | `CameraController` | 85 / 212 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
@@ -103,7 +102,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - シェーダー差し替え: `bool SetShaderOverride(std::shared_ptr<ShaderResource>)` /
     `bool ClearShaderOverride()` / `GetShaderOverride()` / `GetActiveShader()` / `IsUsingDefaultShader()`
   - 状態: `bool IsReady()` / `const std::string& GetLastError()`
-- **依存（cpp）**: `TextureRenderer.h` / `Transform.h` / `GameObject.h` / `ModelManager.h` /
+- **依存（cpp）**: `Transform.h` / `GameObject.h` / `ModelManager.h` /
   `ShaderManager.h` / `Renderer.h` / `MaterialResource.h` / `ModelResource.h` / `ShaderResource.h` / `Debug.h`
 - **被参照**: `BoxCollider` / `CapsuleCollider`（境界の自動フィット）、`GameScene`
 - **内蔵シェーダー**: キー `"__engine_builtin_model_lit"`、パス `"Shaders/Builtin/ModelLit.hlsl"`
@@ -125,16 +124,12 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    人型が構えた時に持つ麻酔銃は、`CharacterFigure` が毎フレーム「銃の形 × 持ち方 × 右手の骨の行列 × 縮尺」を設定して手に付けている
    （Transform の Scale は 1 のまま）。1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、人型は 1 体で 17〜19 個を持つ。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
-3. **毎 Draw で `m_owner->GetComponent<TextureRenderer>()` を取り直す**（`ModelRenderer.cpp:89-91`）。
-   Component の追加順に描画結果が左右されないようにするため（`GetComponent` が
-   `dynamic_cast` の線形検索であることを承知の上での判断）。
-   テクスチャが無ければ `TextureRenderer::Unbind(0)` で前の物体のテクスチャを消す。
-   **`TextureRenderer` が無い（または無効な）時は、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）をメッシュごとに貼る。**
-   その時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。どちらも無ければ材質の色だけで描く。
-   材質の画像を貼った時は、添える画像（法線・ORM・発光）も `Resource::BindCompanionTextures` で `t3`〜`t5` へ貼り、貼った画像を `TextureEnabled` のビットで伝える
-   （ORM・発光を貼った時は、送る材質の写しの金属・粗さ・発光の色も、ここで「画像の値をそのまま使う」値にする）
-   （`TextureRenderer` の画像を貼った物は、添える画像を外す）。`SkinnedModelRenderer` も同じ。
-   `TextureRenderer` の画像が優先なので、今までのモデル（1 枚の画像を全体に貼る Kenney のキットなど）の見た目は変わらない。
+3. **メッシュごとに、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）を貼る。**
+   無ければ `TextureResource::Unbind(0)` で前の物体の画像を外し、材質の色だけで描く。
+   貼った時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。
+   添える画像（法線・ORM・発光）も `Resource::BindCompanionTextures` で `t3`〜`t5` へ貼り、貼った画像を `TextureEnabled` のビットで伝える
+   （ORM・発光を貼った時は、送る材質の写しの金属・粗さ・発光の色も、ここで「画像の値をそのまま使う」値にする）。`SkinnedModelRenderer` も同じ。
+   以前は同じ `GameObject` の `TextureRenderer` の画像で上書きできたが、付ける所が無くなったので `2def1c2` で消した。
 4. メッシュごとのループ（`ModelRenderer.cpp:101-121`）
    - `IASetVertexBuffers`（stride = `sizeof(ModelVertex)` = 48）
    - `IASetIndexBuffer(DXGI_FORMAT_R32_UINT)`
@@ -161,25 +156,6 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 
 ---
 
-## TextureRenderer（`Component/TextureRenderer/` — 52 / 111 行）
-
-- **役割**: 同じ `GameObject` の `ModelRenderer` へ共有 `TextureResource` を提供する。
-  **自身は `Draw()` を持たない。**
-- **公開 API**
-  - `TextureRenderer() = default` / `explicit TextureRenderer(std::filesystem::path)`
-  - `Init()` / `Uninit()` override
-  - `bool SetTexture(const std::filesystem::path&)` /
-    `void SetTexture(std::shared_ptr<TextureResource>)` / `void ClearTexture() noexcept`
-  - `GetTexture()` / `GetFilePath()` / `uint32_t GetWidth()` / `GetHeight()`
-  - `bool IsReady()` / `GetLastError()`
-  - `bool Bind(uint32_t slot = 0) const noexcept` / **`static void Unbind(uint32_t slot = 0) noexcept`**
-- **依存（cpp）**: `TextureManager.h` / `TextureResource.h` / `Debug.h`
-- **被参照**: `ModelRenderer::Draw`（`ModelRenderer.cpp:89-96`）、`GameScene`
-- **設計意図**: D3D の実設定は `TextureResource` へ委譲し、Component 側は準備状態の判定のみ担当する。
-  描画の主体を `ModelRenderer` に一本化することで、テクスチャだけが独立して描かれる事故を防いでいる。
-
----
-
 ## SkinnedModelRenderer（`Component/SkinnedModelRenderer/` — 74 / 149 行）
 
 - **役割**: 骨で動かすモデル（`SkinnedModelResource`）を、所有 `GameObject` の `Transform` に合わせて描く。
@@ -193,7 +169,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **依存**: `AnimationManager`（モデル）/ `ShaderManager` / `Renderer` / `Transform` / `TextureResource`
 - **被参照**: `Animator`（`SetSkinMatrices`）、`Game::Component::CharacterFigure`（縮尺・表示・暗くする色）、`CharacterPrefabs.cpp`
 - **設計意図 / 注意点**:
-  - 材質の画像はモデルが材質ごとに持つので、`ModelRenderer` と違って `TextureRenderer` は要らない（1 体に画像が 2〜3 枚ある）。
+  - 材質の画像はモデルが材質ごとに持つ（1 体に画像が 2〜3 枚ある）。
   - `GetTypeName` を持たないので、インスペクターと保存データには出ない。
   - モデルの縮尺と向きは `SetModelOffset` で合わせ、`Transform` の Scale は 1 のままにする（当たり判定などへ影響させない）。
     Mixamo のモデルは左手座標系へ直すと -Z を向くので、`CreateScale(背丈 ÷ モデルの背丈) × CreateRotationY(π)` を渡す。
@@ -333,41 +309,6 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **依存**: `Transform` / `ReflectionProbeRenderer` / `Editor::Gizmos`
 - **被参照**: `Game.cpp`（`UpdateReflectionProbes`）、`StagePrefabs.cpp`（`CreateReflectionProbe`）
 
-## DebugRenderer（`Component/DebugRenderer/` — 60 / 433 行）
-
-- **役割**: Collider のワールド境界を緑のワイヤーフレームで可視化する。
-  毎フレーム CPU で線分頂点を生成し、動的頂点バッファへ `MAP_WRITE_DISCARD` で転送する。
-- **公開 API**: `explicit DebugRenderer(Collider* collider) noexcept` と
-  `Init()` / `Draw()` / `Uninit()` override のみ。他は private。
-- **内部定数**（`DebugRenderer.h:38-42`）
-  - `SphereSegments = 32` / `CapsuleSegments = 32`
-  - `MaxVertexCount = CapsuleSegments * 8 + 8 = 264`
-  - `struct DebugVertex { XMFLOAT3 Position; XMFLOAT4 Color; }`
-  - 線色 `DebugLineColor(0.0f, 1.0f, 0.2f, 1.0f)`（`DebugRenderer.cpp:23`）
-- **内蔵シェーダー**: キー `"__engine_builtin_collider_debug"`、
-  パス `"Shaders/Builtin/ColliderDebug.hlsl"`（`DebugRenderer.cpp:21-22`）
-- **依存（cpp）**: `BoxCollider.h` / `CapsuleCollider.h` / `SphereCollider.h` / `GameObject.h` /
-  `ShaderManager.h` / `Renderer.h` / `ShaderResource.h` / `Debug.h`
-- **`Init()` の検証 3 段**（`DebugRenderer.cpp:39-54`）
-  1. Collider が null → `LogError`
-  2. `m_collider->GetOwner() != m_owner` → 同じ `GameObject` の Collider であることを要求
-  3. Box / Sphere / Capsule のいずれでもない → 非対応
-- **形状ごとの頂点生成**
-  - Box: 8 コーナー + 12 辺 = **24 頂点**（辺テーブルは `DebugRenderer.cpp:229-233`）
-  - Sphere: XY / XZ / YZ の 3 大円 × 32 セグメント × 2 = **192 頂点**
-  - Capsule: 断面円 2 × 32 + 側線 4 + 半円弧（2 方向 × 2 キャップ × 16 セグメント）。
-    `hasCylinder` で円柱部分の有無を分岐（`DebugRenderer.cpp:353-355`）
-- **GPU 設定**: `D3D11_USAGE_DYNAMIC` + `D3D11_BIND_VERTEX_BUFFER` + `D3D11_CPU_ACCESS_WRITE`、
-  `ByteWidth = sizeof(DebugVertex) * 264`。トポロジは `LINELIST`。
-  入力レイアウトは `POSITION`（`R32G32B32_FLOAT`, offset 0）+ `COLOR`（`R32G32B32A32_FLOAT`, offset 12）を
-  `offsetof` で算出（`DebugRenderer.cpp:143-162`）。
-- **注意点**
-  - **形状の振り分けが `GetShapeType()` ではなく `dynamic_cast`**（`DebugRenderer.cpp:79-87`）。
-  - **現在のコードに `AddComponent<DebugRenderer>()` の呼び出しは 1 つもない。**
-    `GetComponent<DebugRenderer>()` で取得する Game 側のコードもなく（前作では脱出地点・鍵・扉が使っていた）、
-    **実質オプション扱いの未装着**。
-    デバッグ時に手で付けて使う。
-
 ---
 
 ## CameraController（`Component/CameraController/` — 85 / 212 行）
@@ -464,5 +405,4 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - 半透明にしたいときは `ModelRenderer::SetOpacity()` だけでよい。描画パスは自動で切り替わる。
 - 個体ごとの描画パラメータは `SetEffectParameters` / `SetEffectHeightBounds` で渡す。
   中身の意味は → [08 描画とシェーダー](08_描画とシェーダー.md)。
-- Collider を目で確認したいときは `AddComponent<DebugRenderer>(collider)` を一時的に足す。
-  常設されていないので、既存コードを読んで「ワイヤーフレームが出るはず」と誤解しないこと。
+- Collider を目で確認したいときは、その Component の `OnDrawGizmos` に `Editor::Gizmos` の関数で形を描く（以前の `DebugRenderer` は `75e1311` で消した）。
