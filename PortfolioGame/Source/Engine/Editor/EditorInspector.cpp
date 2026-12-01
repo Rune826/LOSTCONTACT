@@ -18,6 +18,9 @@
 
 namespace Engine {
 	namespace Editor {
+		// 値の受け渡し（PropertyVisitor・Json など）は、エディタ用ではなく Engine::Reflection にある。
+		using namespace Reflection;
+
 		namespace {
 			constexpr const char* InspectorWindow = "インスペクター###Inspector";
 			// 行の先頭に置く、アイコンのための空き（全角の空白1つと半角の空白2つ）。

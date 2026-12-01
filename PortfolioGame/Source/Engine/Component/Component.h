@@ -3,7 +3,7 @@
 namespace Engine {
 	// 前方宣言
 	class GameObject;
-	namespace Editor {
+	namespace Reflection {
 		class PropertyVisitor;
 	}
 	namespace Component {
@@ -56,8 +56,8 @@ namespace Engine {
 			// 同じ型名はJSONのキーになるので、付けた後は変えない。
 			virtual const char* GetTypeName() const noexcept { return nullptr; }
 			// 持っている値を1つずつvisitorへ渡す。インスペクターの表示、JSONへの書き出し、JSONからの読み込みを
-			// この1つの関数で兼ねる（→ Editor/PropertyVisitor.h）。値を変えられた時の後始末もこの中で行う。
-			virtual void Reflect(Editor::PropertyVisitor& visitor) { (void)visitor; }
+			// この1つの関数で兼ねる（→ Reflection/PropertyVisitor.h）。値を変えられた時の後始末もこの中で行う。
+			virtual void Reflect(Reflection::PropertyVisitor& visitor) { (void)visitor; }
 			// シーンエディタが、このGameObjectの値を変えた直後に呼ぶ（インスペクター・ギズモ・元に戻す・モーションの確かめ）。
 			// ゲームを止めている間はUpdate・LateUpdateが呼ばれないので、値から作り直す見た目（姿勢・手に持つ物など）は、
 			// ここで作り直して止まったままの画面へ出す。時間は進めない。

@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "../Transform/Transform.h"
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/ModelManager/ModelManager.h"
 #include "../../Manager/ShaderManager/ShaderManager.h"
@@ -329,9 +329,9 @@ namespace Engine {
 			m_opacity = std::clamp(opacity, 0.0f, 1.0f);
 		}
 
-		void ModelRenderer::Reflect(Editor::PropertyVisitor& visitor)
+		void ModelRenderer::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Editor::PropertyScope::Kind);
+			visitor.SetScope(Reflection::PropertyScope::Kind);
 			const std::u8string modelPath = GetModelFilePath().generic_u8string();
 			visitor.Text("モデル", std::string(modelPath.begin(), modelPath.end()));
 			float opacity = m_opacity;

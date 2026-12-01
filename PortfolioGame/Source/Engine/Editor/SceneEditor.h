@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "EditHistory.h"
-#include "JsonPropertyVisitor.h"
+#include "../Reflection/JsonPropertyVisitor.h"
 #include "../Renderer/Renderer.h"
 #include "../Utility/CommonTypes.h"
 #include "../Utility/NonCopyable.h"
@@ -40,7 +40,7 @@ namespace Engine {
 				bool HasChanged = false;	// 保存データが変わったか
 				bool HasSkipped = false;	// プレイ中に動いた値で、保存データへ写さなかった物があるか
 			};
-			virtual EditCapture CaptureEdit(GameObject& object, const Json& before, const Json& after) = 0;
+			virtual EditCapture CaptureEdit(GameObject& object, const Reflection::Json& before, const Reflection::Json& after) = 0;
 			// 物の今の置き方が、保存データ（最初の配置）と違うか。プレイ中に動いた物かどうかを、インスペクターに出すために使う。
 			virtual bool HasPlayDrift(GameObject& object) = 0;
 			// エディタから足せる・消せる種類（ヒエラルキーの「足す」に、この順で出す）。
@@ -156,7 +156,7 @@ namespace Engine {
 			void Undo();
 			void Redo();
 			// 記録のfromからtoへ、違う値だけを読み込む。
-			void ApplyRecord(const EditRecord& record, const Json& from, const Json& to, const char* verb);
+			void ApplyRecord(const EditRecord& record, const Reflection::Json& from, const Reflection::Json& to, const char* verb);
 			// エディタが値を変えた物の全Componentへ知らせる（止まったままの画面へ、変えた結果を出させる）。
 			static void NotifyValuesChanged(GameObject& object);
 			// 確かめ用のモーションの再生を終える。
@@ -264,7 +264,7 @@ namespace Engine {
 			// どの部品もギズモも使われなくなった時に「変更後」を取って積む。
 			EditHistory m_history;
 			std::string m_snapshotName;			// 控えている物の名前
-			Json m_snapshot;					// 今のフレームの、変える前の値
+			Reflection::Json m_snapshot;					// 今のフレームの、変える前の値
 			bool m_hasPendingEdit = false;
 			EditRecord m_pendingEdit;
 			// インスペクターの「プレイ中に動いた物です」の注意書きを出すかと、その物の名前。

@@ -6,7 +6,7 @@
 #include <string>
 
 #include "../StageFlow/StageFlow.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/GameUI.h"
@@ -431,9 +431,9 @@ namespace Game {
 				+ RetryInstructionSpacing * 1.5f;
 		}
 
-		void StageResultOverlay::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void StageResultOverlay::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			visitor.Float("fadeDuration", "結果が出るまでの秒数", m_fadeDuration, { 0.05f, 3.0f, "%.2f" });
 			visitor.Float("downDelaySeconds", "倒れてから結果を出し始めるまでの秒数", m_downDelaySeconds, { 0.0f, 6.0f, "%.2f" });
 			visitor.Float("instructionDelaySeconds", "暗くなり終わってからリトライの案内を出すまでの秒数", m_instructionDelaySeconds, { 0.0f, 5.0f, "%.2f" });

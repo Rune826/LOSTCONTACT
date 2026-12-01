@@ -12,7 +12,7 @@
 #include "../../../Engine/Component/ModelRenderer/ModelRenderer.h"
 #include "../../../Engine/Component/SkinnedModelRenderer/SkinnedModelRenderer.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Resource/Animation/AnimationClipResource.h"
 #include "../../../Engine/Resource/Model/SkinnedModelResource.h"
@@ -1105,9 +1105,9 @@ namespace Game {
 			return crouching ? m_crouchExtent : m_standExtent;
 		}
 
-		void CharacterFigure::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void CharacterFigure::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
 			visitor.Float("coverBlendSeconds", "カバーでモーションを混ぜる秒数", m_tuning.CoverBlendSeconds, { 0.01f, 1.0f, "%.2f" });
 			// しゃがんで構えるモーションを持つ人型（プレイヤー）だけ出す。

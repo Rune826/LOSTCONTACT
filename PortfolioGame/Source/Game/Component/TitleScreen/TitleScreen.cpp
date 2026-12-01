@@ -11,7 +11,7 @@
 #include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Scene/SceneType.h"
 #include "../../../Engine/Application/Application.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Manager/TextureManager/TextureManager.h"
 #include "../../../Engine/Renderer/Renderer.h"
@@ -597,9 +597,9 @@ namespace Game {
 			}
 		}
 
-		void TitleScreen::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void TitleScreen::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			visitor.Float("flickerInterval", "蛍光灯がちかちかする間隔（秒）", m_flickerIntervalSeconds, { MinimumFlickerInterval, 120.0f, "%.1f" });
 			visitor.Int("sparkCount", "1回に散る火花の数", m_particleSettings.SparkCount, 0, 60);
 			visitor.Float("sparkBounce", "火花が跳ね返った後に残る縦の速さの割合", m_particleSettings.SparkBounce, { 0.0f, 0.9f, "%.2f" });

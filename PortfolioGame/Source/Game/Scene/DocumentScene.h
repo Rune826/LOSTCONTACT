@@ -50,7 +50,7 @@ namespace Game {
 			bool CaptureKindValues() override;
 			// エディタの1回の操作で変わった値を、マップと調整値へ写す。1体ごとの置き方（Transform・巡回路）は、
 			// 変える前の値がマップの値と同じだった値だけを写す（プレイ中に動いた位置を、最初の配置にしない）。
-			EditCapture CaptureEdit(Engine::GameObject& object, const Engine::Editor::Json& before, const Engine::Editor::Json& after) override;
+			EditCapture CaptureEdit(Engine::GameObject& object, const Engine::Reflection::Json& before, const Engine::Reflection::Json& after) override;
 			bool HasPlayDrift(Engine::GameObject& object) override;
 			// エディタから物を足す・複製する・消す。足す・複製は、マップへ記録を足してその場で作る（SpawnAddedRecord）。
 			// 消すのはマップの記録だけで、Sceneはエディタが作り直す。

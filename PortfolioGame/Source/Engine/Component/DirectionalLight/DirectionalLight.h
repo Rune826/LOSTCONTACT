@@ -16,7 +16,7 @@ namespace Engine {
 			void Uninit() override;
 
 			const char* GetTypeName() const noexcept override { return "DirectionalLight"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// 今の値から光の進む向きと色を作り、Rendererへ渡す。

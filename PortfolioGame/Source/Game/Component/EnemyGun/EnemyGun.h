@@ -106,7 +106,7 @@ namespace Game {
 
 			// 撃ち方・当たりやすさ・ダメージの値を、警備兵の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "EnemyGun"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// 1発撃つ。撃てたらtrue（仲間が射線にいる・視線が通らない時は撃たずにfalse）。

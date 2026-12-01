@@ -9,14 +9,14 @@
 #include "../Map/GameMapStore.h"
 #include "../Prefab/PrefabKind.h"
 #include "../Prefab/PrefabValues.h"
-#include "../../Engine/Editor/JsonPropertyVisitor.h"
+#include "../../Engine/Reflection/JsonPropertyVisitor.h"
 #include "../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 #include "../../Engine/Utility/Debug.h"
 
 namespace Game {
 	namespace Scene {
 		namespace {
-			using Engine::Editor::Json;
+			using Engine::Reflection::Json;
 			using Game::Map::MapObjectRecord;
 
 			const std::vector<MapObjectRecord> EmptyRecords;
@@ -90,10 +90,10 @@ namespace Game {
 				const Json& kindValues = Prefab::PrefabValues::Instance().GetKindValues();
 				const auto kind = kindValues.find(record.Kind);
 				if (kind != kindValues.end()) {
-					Engine::Editor::ReadObjectValues(*object, *kind, Engine::Editor::PropertyScopeFilter::KindOnly);
+					Engine::Reflection::ReadObjectValues(*object, *kind, Engine::Reflection::PropertyScopeFilter::KindOnly);
 				}
 			}
-			Engine::Editor::ReadObjectValues(*object, record.Values, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+			Engine::Reflection::ReadObjectValues(*object, record.Values, Engine::Reflection::PropertyScopeFilter::InstanceOnly);
 			return Own(std::move(object));
 		}
 
@@ -158,7 +158,7 @@ namespace Game {
 				if (!capturedKinds.insert(object.GetKind()).second) {
 					return;
 				}
-				Json values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
+				Json values = Engine::Reflection::WriteObjectValues(object, Engine::Reflection::PropertyScopeFilter::KindOnly);
 				if (!values.empty()) {
 					Json& stored = kindValues[object.GetKind()];
 					if (stored != values) {
@@ -199,7 +199,7 @@ namespace Game {
 				const auto foundKey = foundComponent->find(key);
 				return foundKey == foundComponent->end() ? nullptr : &*foundKey;
 			};
-			const Json instanceValues = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+			const Json instanceValues = Engine::Reflection::WriteObjectValues(object, Engine::Reflection::PropertyScopeFilter::InstanceOnly);
 			bool hasInstanceChanged = false;
 			for (auto component = instanceValues.begin(); component != instanceValues.end(); ++component) {
 				if (!component.value().is_object()) {
@@ -236,7 +236,7 @@ namespace Game {
 				return false;
 			}
 			// マップにある値のうち、今の値と違う物があれば、プレイ中に動いている。
-			const Json instanceValues = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+			const Json instanceValues = Engine::Reflection::WriteObjectValues(object, Engine::Reflection::PropertyScopeFilter::InstanceOnly);
 			for (auto component = instanceValues.begin(); component != instanceValues.end(); ++component) {
 				const auto savedComponent = record->Values.find(component.key());
 				if (!component.value().is_object() || savedComponent == record->Values.end() || !savedComponent->is_object()) {
@@ -320,7 +320,7 @@ namespace Game {
 			}
 			// 作った物の1体ごとの値（位置・回転・拡大率など）を全部、記録へ書いておく（保存の往復で値が増減しないように）。
 			records[index].Values =
-				Engine::Editor::WriteObjectValues(*object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+				Engine::Reflection::WriteObjectValues(*object, Engine::Reflection::PropertyScopeFilter::InstanceOnly);
 			m_map->MarkDirty();
 			return name;
 		}
@@ -334,7 +334,7 @@ namespace Game {
 			MapObjectRecord record;
 			record.Kind = std::string(kind);
 			record.Name = MakeNewName(kind);
-			record.Values["Transform"]["position"] = Engine::Editor::ToJsonArray(AdjustAddPosition(kind, position));
+			record.Values["Transform"]["position"] = Engine::Reflection::ToJsonArray(AdjustAddPosition(kind, position));
 			return AddRecordAndSpawn(std::move(record));
 		}
 
@@ -351,7 +351,7 @@ namespace Game {
 			record.Name = MakeNewName(record.Kind);
 			Engine::Vector3 position = Map::ReadRecordPosition(record);
 			position.x += DuplicateOffset;
-			record.Values["Transform"]["position"] = Engine::Editor::ToJsonArray(position);
+			record.Values["Transform"]["position"] = Engine::Reflection::ToJsonArray(position);
 			return AddRecordAndSpawn(std::move(record));
 		}
 
@@ -439,7 +439,7 @@ namespace Game {
 				bool found = false;
 				ForEachOwnedObject([&](Engine::GameObject& object) {
 					if (!found && object.GetName() == record.Name) {
-						record.Values = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::InstanceOnly);
+						record.Values = Engine::Reflection::WriteObjectValues(object, Engine::Reflection::PropertyScopeFilter::InstanceOnly);
 						found = true;
 					}
 				});
@@ -463,7 +463,7 @@ namespace Game {
 					!checkedKinds.insert(object.GetKind()).second) {
 					return;
 				}
-				const Json live = Engine::Editor::WriteObjectValues(object, Engine::Editor::PropertyScopeFilter::KindOnly);
+				const Json live = Engine::Reflection::WriteObjectValues(object, Engine::Reflection::PropertyScopeFilter::KindOnly);
 				for (auto component = saved->begin(); component != saved->end(); ++component) {
 					if (!component.value().is_object()) {
 						continue;

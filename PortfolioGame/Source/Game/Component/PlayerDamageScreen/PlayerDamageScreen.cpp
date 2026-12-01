@@ -8,7 +8,7 @@
 #include "../PlayerHealth/PlayerHealth.h"
 #include "../../../Engine/Component/CameraController/CameraController.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/TextureManager/TextureManager.h"
@@ -225,9 +225,9 @@ namespace Game {
 			m_fade = 0.0f;
 		}
 
-		void PlayerDamageScreen::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void PlayerDamageScreen::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			visitor.Float("startRatio", "画面に出し始める体力の割合", m_startRatio, { 0.1f, 1.0f, "%.2f" });
 			visitor.Float("smoothSeconds", "縁の広がりが体力を追う秒数", m_smoothSeconds, { 0.01f, 2.0f, "%.2f" });
 			visitor.Float("flashSeconds", "撃たれた瞬間の光が消える秒数", m_flashSeconds, { 0.05f, 2.0f, "%.2f" });

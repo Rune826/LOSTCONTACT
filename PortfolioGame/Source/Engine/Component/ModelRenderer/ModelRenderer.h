@@ -137,7 +137,7 @@ namespace Engine {
 
 			// 透明度と色の置き換えを、同じ種類のGameObjectで共通の調整値として出す。モデルのパスは表示だけ。
 			const char* GetTypeName() const noexcept override { return "ModelRenderer"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 
 			// Transform・Model・有効なShaderがすべてそろっている場合だけ描画可能。
 			bool IsReady() const noexcept;

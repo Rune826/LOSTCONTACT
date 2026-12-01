@@ -74,7 +74,7 @@ namespace Game {
 
 			// 体力の最大・戻り始めるまでの秒数・戻る速さを、主人公の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "PlayerHealth"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			const PlayerController* m_controller = nullptr;			// 同じGameObjectが所有する。

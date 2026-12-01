@@ -11,7 +11,7 @@ namespace Game {
 			if (transform != record.Values.end() && transform->is_object()) {
 				const auto found = transform->find("position");
 				if (found != transform->end()) {
-					Engine::Editor::FromJsonArray(*found, position);
+					Engine::Reflection::FromJsonArray(*found, position);
 				}
 			}
 			return position;
@@ -31,7 +31,7 @@ namespace Game {
 			// 1つでも読めない地点があれば、並び全体を使わない（JsonPropertyReader::WorldPointsと同じ規則。途中までの巡回路にしない）。
 			for (const Json& element : *found) {
 				Engine::Vector3 point;
-				if (!Engine::Editor::FromJsonArray(element, point)) {
+				if (!Engine::Reflection::FromJsonArray(element, point)) {
 					Engine::LogError(record.Name + " の巡回路に読めない地点があるので、巡回路を使いません。");
 					return {};
 				}

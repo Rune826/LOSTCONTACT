@@ -61,7 +61,7 @@ namespace Engine {
 			const BoundingCapsule& GetWorldBounds() const noexcept { return m_capsule; }
 
 			const char* GetTypeName() const noexcept override { return "CapsuleCollider"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 			bool HasValidBounds() const noexcept { return m_hasValidBounds; }
 
 		private:

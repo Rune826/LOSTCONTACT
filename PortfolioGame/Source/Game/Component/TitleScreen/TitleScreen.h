@@ -37,7 +37,7 @@ namespace Game {
 			void Uninit() override;
 
 			const char* GetTypeName() const noexcept override { return "TitleScreen"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// 画像の層。Assets/Texture/Title/<名前>.png（名前はTitleScreen.cppのLayerFiles）。

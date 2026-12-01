@@ -25,6 +25,9 @@
 
 namespace Engine {
 	namespace Editor {
+		// 値の受け渡し（PropertyVisitor・Json など）は、エディタ用ではなく Engine::Reflection にある。
+		using namespace Reflection;
+
 		namespace {
 			// 自由カメラ。画角・描画距離と、動かす速さ（速さの倍率を掛ける）。
 			constexpr float CameraFieldOfViewDegrees = 60.0f;

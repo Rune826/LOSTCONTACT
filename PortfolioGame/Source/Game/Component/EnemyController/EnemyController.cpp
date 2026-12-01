@@ -17,7 +17,7 @@
 #include "../../../Engine/Component/Collider/CapsuleCollider/CapsuleCollider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/Gizmos.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -1278,13 +1278,13 @@ namespace Game {
 			}
 		}
 
-		void EnemyController::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void EnemyController::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
-			using Engine::Editor::ReflectFloat;
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
+			using Engine::Reflection::ReflectFloat;
 			ReflectFloat(visitor, "patrolSpeed", "歩く速さ（巡回・捜索）", m_patrolSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetPatrolSpeed(value); });
 			ReflectFloat(visitor, "chaseSpeed", "走る速さ（戦闘態勢・追跡）", m_chaseSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetChaseSpeed(value); });
-			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さの上限（度/秒）", m_mover.GetTuning().TurnSpeed, 10.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			Engine::Reflection::ReflectAngle(visitor, "turnSpeed", "向きを変える速さの上限（度/秒）", m_mover.GetTuning().TurnSpeed, 10.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
 			ReflectFloat(visitor, "turnSmoothSeconds", "向きを変える時に上限まで加速する秒数", m_mover.GetTuning().TurnSmoothSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
@@ -1393,7 +1393,7 @@ namespace Game {
 			visitor.Float("pursuitDecay", "毎秒下がる量（追跡）", m_pursuitDecay, { 0.0f, 100.0f, "%.1f" });
 			visitor.Float("afterCombatDecay", "毎秒下がる量（戦闘明けの捜索）", m_afterCombatDecay, { 0.0f, 100.0f, "%.1f" });
 
-			visitor.SetScope(Engine::Editor::PropertyScope::Instance);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Instance);
 			// 表示するだけの値（保存しない）。戦闘態勢・追跡の間の、今の行動。
 			if (const std::string activity = GetActivityText(); !activity.empty()) {
 				visitor.Text("今の行動", activity);

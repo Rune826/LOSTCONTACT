@@ -110,7 +110,7 @@ namespace Game {
 
 			// 視界の広さ・視線の高さ・視認係数の上がる速さを、鬼の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "EnemyVision"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			void ResolveTransform() noexcept;

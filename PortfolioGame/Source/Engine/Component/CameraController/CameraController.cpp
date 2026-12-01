@@ -4,7 +4,7 @@
 
 #include "../Transform/Transform.h"
 #include "../../Application/Application.h"
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Renderer/Renderer.h"
 
@@ -131,9 +131,9 @@ namespace Engine {
 			}
 		}
 
-		void CameraController::Reflect(Editor::PropertyVisitor& visitor)
+		void CameraController::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Editor::PropertyScope::Kind);
+			visitor.SetScope(Reflection::PropertyScope::Kind);
 			float fieldOfView = m_fieldOfView;
 			float nearPlane = m_nearPlane;
 			float farPlane = m_farPlane;

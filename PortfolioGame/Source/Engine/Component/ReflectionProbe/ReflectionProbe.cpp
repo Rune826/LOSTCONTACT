@@ -6,7 +6,7 @@
 
 #include "../Transform/Transform.h"
 #include "../../Editor/Gizmos.h"
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Utility/Debug.h"
 
@@ -99,13 +99,13 @@ namespace Engine {
 			}
 		}
 
-		void ReflectionProbe::Reflect(Editor::PropertyVisitor& visitor)
+		void ReflectionProbe::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Editor::PropertyScope::Kind);
+			visitor.SetScope(Reflection::PropertyScope::Kind);
 			visitor.Float("intensity", "明るさの倍率", m_intensity, { 0.0f, 4.0f, "%.2f" });
 			visitor.Float("blendDistance", "箱の縁で混ぜる幅", m_blendDistance, { 1.0f, 300.0f, "%.0f" });
 
-			visitor.SetScope(Editor::PropertyScope::Instance);
+			visitor.SetScope(Reflection::PropertyScope::Instance);
 			visitor.Vec3("extents", "効く箱の大きさ（半分）", m_extents);
 		}
 	} // namespace Component

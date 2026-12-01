@@ -57,7 +57,7 @@ namespace Game {
 
 			// 出し方の値を、主人公の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "PlayerDamageScreen"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// 画面に出す元にする体力の割合（確認用の体力を下げていれば、そちらを使う）。

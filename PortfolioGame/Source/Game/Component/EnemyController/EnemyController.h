@@ -265,7 +265,7 @@ namespace Game {
 
 			// 速さ・待ち時間・捜索の値・視認係数のしきい値と緩急を鬼の調整値として、巡回路を1体ごとの置き方として出す。
 			const char* GetTypeName() const noexcept override { return "EnemyController"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			using MoveResult = EnemyMover::MoveResult;

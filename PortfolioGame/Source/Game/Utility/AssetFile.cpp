@@ -12,7 +12,7 @@ namespace Game {
 	namespace Utility {
 		namespace AssetFile {
 			namespace {
-				using Engine::Editor::Json;
+				using Engine::Reflection::Json;
 
 				// この幅に収まる配列・オブジェクトは1行で書く。
 				constexpr std::size_t InlineWidth = 200;

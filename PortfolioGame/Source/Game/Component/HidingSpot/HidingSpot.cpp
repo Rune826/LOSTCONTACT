@@ -3,7 +3,7 @@
 #include <cmath>
 
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 
@@ -67,9 +67,9 @@ namespace Game {
 			return IsActive() && m_transform && GetDistanceToFront(position) <= m_useDistance;
 		}
 
-		void HidingSpot::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void HidingSpot::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			// 0だと隠れ場所の中心へ出て押し出される・どこからも入れないので、0より大きい範囲にする。
 			visitor.Float("frontDistance", "正面に立つ位置までの距離", m_frontDistance, { 1.0f, 200.0f, "%.1f" });
 			visitor.Float("useDistance", "使える距離", m_useDistance, { 1.0f, 300.0f, "%.1f" });

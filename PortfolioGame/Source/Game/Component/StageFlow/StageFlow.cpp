@@ -8,7 +8,7 @@
 #include "../PlayerHealth/PlayerHealth.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 

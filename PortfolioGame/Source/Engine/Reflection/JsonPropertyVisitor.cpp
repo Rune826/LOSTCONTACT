@@ -13,7 +13,7 @@
 #include "../Utility/Debug.h"
 
 namespace Engine {
-	namespace Editor {
+	namespace Reflection {
 		namespace {
 			// 角度は度で、小数第4位までに丸めて書く。ラジアンとの変換で出る端数を消し、保存のたびに値が揺れないようにする。
 			constexpr double AngleRoundScale = 10000.0;
@@ -370,5 +370,5 @@ namespace Engine {
 				component.Reflect(reader);
 			});
 		}
-	} // namespace Editor
+	} // namespace Reflection
 } // namespace Engine

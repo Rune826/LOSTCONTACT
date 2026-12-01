@@ -9,7 +9,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../Prefab/PrefabSettings.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
@@ -789,9 +789,9 @@ namespace Game {
 			m_hasCornerHeldInput = false;
 		}
 
-		void PlayerCover::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void PlayerCover::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			float reach = m_reach;
 			float pushSeconds = m_pushSeconds;
 			float maxAngle = m_maxAngle;
@@ -801,11 +801,11 @@ namespace Game {
 			if (enterChanged) {
 				SetEnterParameters(reach, pushSeconds, maxAngle);
 			}
-			Engine::Editor::ReflectFloat(visitor, "sideSpeed", "壁に沿う速さ", m_sideSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSideSpeed(value); });
+			Engine::Reflection::ReflectFloat(visitor, "sideSpeed", "壁に沿う速さ", m_sideSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetSideSpeed(value); });
 			// 正で端の手前に止まり、負で端へ寄る。0で、見た目の体が全部壁の陰に入るぎりぎり。
-			Engine::Editor::ReflectFloat(visitor, "edgeMargin", "端で止まる位置の余裕", m_edgeMargin, { -20.0f, 40.0f, "%.1f" }, [this](float value) { SetEdgeMargin(value); });
+			Engine::Reflection::ReflectFloat(visitor, "edgeMargin", "端で止まる位置の余裕", m_edgeMargin, { -20.0f, 40.0f, "%.1f" }, [this](float value) { SetEdgeMargin(value); });
 			// これより狭い面（樽1本など）にはカバーしない。0で幅を見ない。
-			Engine::Editor::ReflectFloat(visitor, "minCoverWidth", "カバーできる面の最小の幅", m_minCoverWidth, { 0.0f, 150.0f, "%.0f" }, [this](float value) { SetMinCoverWidth(value); });
+			Engine::Reflection::ReflectFloat(visitor, "minCoverWidth", "カバーできる面の最小の幅", m_minCoverWidth, { 0.0f, 150.0f, "%.0f" }, [this](float value) { SetMinCoverWidth(value); });
 			float leanDistance = m_leanDistance;
 			float leanSeconds = m_leanSeconds;
 			bool leanChanged = visitor.Float("leanDistance", "端から出す距離", leanDistance, { 0.0f, 80.0f, "%.1f" });
@@ -813,7 +813,7 @@ namespace Game {
 			if (leanChanged) {
 				SetLeanParameters(leanDistance, leanSeconds);
 			}
-			Engine::Editor::ReflectFloat(visitor, "cornerSpeed", "角を回り込む速さ", m_cornerSpeed, { 20.0f, 600.0f, "%.0f" }, [this](float value) { SetCornerSpeed(value); });
+			Engine::Reflection::ReflectFloat(visitor, "cornerSpeed", "角を回り込む速さ", m_cornerSpeed, { 20.0f, 600.0f, "%.0f" }, [this](float value) { SetCornerSpeed(value); });
 		}
 	} // namespace Component
 } // namespace Game

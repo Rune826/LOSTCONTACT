@@ -5,7 +5,7 @@
 
 #include "../Transform/Transform.h"
 #include "../../Editor/Gizmos.h"
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Renderer/GraphicsSettings.h"
 #include "../../Renderer/Renderer.h"
@@ -210,9 +210,9 @@ namespace Engine {
 			}
 		}
 
-		void LocalLight::Reflect(Editor::PropertyVisitor& visitor)
+		void LocalLight::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Editor::PropertyScope::Kind);
+			visitor.SetScope(Reflection::PropertyScope::Kind);
 			visitor.ColorValue("color", "色", m_color);
 			// 明るさは、光の計算をリニアにしてHDRの画像へ描くようになってから、頭打ちにならないので大きい値も使える。
 			visitor.Float("intensity", "明るさ（全部の照明）", m_intensity, { 0.0f, 20.0f, "%.2f" });
@@ -222,7 +222,7 @@ namespace Engine {
 			visitor.Float("spotSoftness", "縁のぼかし", m_spotSoftness, { 0.0f, 1.0f, "%.2f" });
 			visitor.Bool("shadow", "影を落とす", m_castsShadow);
 
-			visitor.SetScope(Editor::PropertyScope::Instance);
+			visitor.SetScope(Reflection::PropertyScope::Instance);
 			// この照明だけの明るさ。種類ごとの明るさに掛ける倍率（1で同じ、0で消える）。マップに1つずつ保存する。
 			visitor.Float("brightness", "明るさの倍率（この照明だけ）", m_brightness, { 0.0f, 10.0f, "%.2f" });
 		}

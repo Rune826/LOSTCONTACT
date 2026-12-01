@@ -8,7 +8,7 @@
 namespace Game {
 	namespace Prefab {
 		namespace {
-			using Engine::Editor::Json;
+			using Engine::Reflection::Json;
 
 			constexpr const char* FilePath = "Assets/Prefabs/Prefabs.json";
 			constexpr int FileVersion = 1;

@@ -46,7 +46,7 @@ namespace Game {
 			// 物音の届く範囲を、エディタのギズモとして床の上に描く。
 			void OnDrawGizmos() override;
 			const char* GetTypeName() const noexcept override { return "PlayerFootsteps"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 

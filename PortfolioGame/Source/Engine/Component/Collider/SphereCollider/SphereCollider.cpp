@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "../../Transform/Transform.h"
-#include "../../../Editor/PropertyVisitor.h"
+#include "../../../Reflection/PropertyVisitor.h"
 
 namespace Engine {
 		namespace Component {
@@ -74,10 +74,10 @@ namespace Engine {
 			return true;
 		}
 
-		void SphereCollider::Reflect(Editor::PropertyVisitor& visitor)
+		void SphereCollider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.Text("半径", Editor::FormatFloat(m_radius));
-			visitor.Text("中心", Editor::FormatVector(m_center));
+			visitor.Text("半径", Reflection::FormatFloat(m_radius));
+			visitor.Text("中心", Reflection::FormatVector(m_center));
 			Collider::Reflect(visitor);
 		}
 	} // namespace Component

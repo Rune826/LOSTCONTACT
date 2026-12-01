@@ -37,7 +37,7 @@ namespace Engine {
 			const BoundingSphere& GetWorldBounds() const noexcept { return m_sphere; }
 
 			const char* GetTypeName() const noexcept override { return "SphereCollider"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 			bool HasValidBounds() const noexcept { return m_hasValidBounds; }
 
 		private:

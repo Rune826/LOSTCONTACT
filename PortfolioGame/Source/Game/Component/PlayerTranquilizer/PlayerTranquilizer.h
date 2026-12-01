@@ -74,7 +74,7 @@ namespace Game {
 
 			// 弾数・射程・間隔・眠らせる秒数・物音の半径を、主人公の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "PlayerTranquilizer"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			void Fire();

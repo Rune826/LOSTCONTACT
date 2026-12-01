@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 
 namespace Engine {
 	namespace Component {
@@ -50,9 +50,9 @@ namespace Engine {
 			}
 		}
 
-		void DirectionalLight::Reflect(Editor::PropertyVisitor& visitor)
+		void DirectionalLight::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Editor::PropertyScope::Kind);
+			visitor.SetScope(Reflection::PropertyScope::Kind);
 			bool changed = visitor.Bool("enabled", "有効", m_isEnabled);
 			changed |= visitor.Angle("azimuth", "光源の方位", m_azimuth, 0.0f, 360.0f);
 			changed |= visitor.Angle("elevation", "光源の高さ", m_elevation, 5.0f, 90.0f);

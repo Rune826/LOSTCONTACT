@@ -61,7 +61,7 @@ namespace Engine {
 
 			// 画角と描画距離を、同じ種類のGameObjectで共通の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CameraController"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// 所有GameObjectからTransformを取得する。なければ自動で追加する。

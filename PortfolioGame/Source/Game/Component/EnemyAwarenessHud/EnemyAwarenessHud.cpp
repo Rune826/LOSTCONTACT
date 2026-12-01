@@ -3,7 +3,7 @@
 #include "../EnemyController/EnemyController.h"
 #include "../../Utility/ScreenProjection.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/GameUI.h"
@@ -118,9 +118,9 @@ namespace Game {
 			DrawOutlinedMark(drawList, center.x, center.y, mark, color, Utility::GetUiScale());
 		}
 
-		void EnemyAwarenessHud::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void EnemyAwarenessHud::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			// キーの名前は、ゲージを出していた頃のまま（保存データを変えないため）。
 			visitor.Float("gaugeHeight", "頭上の印の高さ", m_gaugeHeight, { 0.0f, 300.0f, "%.1f" });
 		}

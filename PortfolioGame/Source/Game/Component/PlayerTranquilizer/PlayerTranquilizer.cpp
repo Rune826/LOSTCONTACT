@@ -13,7 +13,7 @@
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
@@ -274,15 +274,15 @@ namespace Game {
 			drawList->AddText(font, fontSize, position, m_ammo > 0 ? AmmoColor : EmptyAmmoColor, text.c_str());
 		}
 
-		void PlayerTranquilizer::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void PlayerTranquilizer::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			int maxAmmo = m_maxAmmo;
 			if (visitor.Int("maxAmmo", "弾数", maxAmmo, 0, 20)) {
 				// 弾数を変えたら、残りの弾も同じ数へそろえる。
 				SetMaxAmmo(maxAmmo);
 			}
-			using Engine::Editor::ReflectFloat;
+			using Engine::Reflection::ReflectFloat;
 			ReflectFloat(visitor, "range", "射程", m_range, { 100.0f, 3000.0f, "%.0f" }, [this](float value) { SetRange(value); });
 			ReflectFloat(visitor, "cooldownSeconds", "次に撃てるまでの秒数", m_cooldownSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetCooldownSeconds(value); });
 			ReflectFloat(visitor, "sleepSeconds", "眠らせる秒数", m_sleepSeconds, { 1.0f, 120.0f, "%.0f" }, [this](float value) { SetSleepSeconds(value); });

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "JsonPropertyVisitor.h"
+#include "../Reflection/JsonPropertyVisitor.h"
 
 namespace Engine {
 	namespace Editor {
@@ -16,8 +16,8 @@ namespace Engine {
 		struct EditRecord {
 			std::string ObjectName;
 			std::string Label;		// メニューに出す操作名（「移動」「透明度の変更」など）
-			Json Before;
-			Json After;
+			Reflection::Json Before;
+			Reflection::Json After;
 			// 保存データを変えなかった操作か（プレイ中に動いた物の、その場だけの移動）。ゲームが進むと意味を失うので、その時に履歴から外す。
 			bool IsTemporary = false;
 		};

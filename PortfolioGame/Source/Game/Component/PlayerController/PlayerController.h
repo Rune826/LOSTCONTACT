@@ -186,7 +186,7 @@ namespace Game {
 
 			// 速さ・旋回・落下の値を、主人公の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "PlayerController"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// Transformと外部Componentはいずれも非所有参照。

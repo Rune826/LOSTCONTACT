@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-#include "../../Engine/Editor/JsonPropertyVisitor.h"
+#include "../../Engine/Reflection/JsonPropertyVisitor.h"
 
 namespace Game {
 	namespace Utility {
@@ -20,7 +20,7 @@ namespace Game {
 
 			// JSONファイルの中身の文字列。最上位は必ず改行し、headerの各キー（"version" など）を1行ずつ、続けてbodyKeyの本体を書く。
 			// 本体の要素は、幅200に収まれば1行で書く（置いてある物1体が1行になり、差分で読みやすい）。
-			std::string DumpJson(const Engine::Editor::Json& header, const char* bodyKey, const Engine::Editor::Json& body);
+			std::string DumpJson(const Engine::Reflection::Json& header, const char* bodyKey, const Engine::Reflection::Json& body);
 		} // namespace AssetFile
 	} // namespace Utility
 } // namespace Game

@@ -9,7 +9,7 @@
 #include "../PlayerController/PlayerController.h"
 #include "../PlayerHiding/PlayerHiding.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
 #include "../../../Engine/Utility/LaunchOptions.h"
@@ -159,9 +159,9 @@ namespace Game {
 			return m_regenRun;
 		}
 
-		void PlayerHealth::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void PlayerHealth::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			float maxHealth = m_maxHealth;
 			if (visitor.Float("maxHealth", "体力の最大", maxHealth, { 1.0f, 500.0f, "%.0f" }) && std::isfinite(maxHealth) && maxHealth > 0.0f) {
 				// 最大を変えたら、今の体力も同じ割合で付いて行かせる（満タンなら満タンのまま）。
@@ -169,7 +169,7 @@ namespace Game {
 				m_maxHealth = maxHealth;
 				m_health = m_maxHealth * ratio;
 			}
-			using Engine::Editor::ReflectFloat;
+			using Engine::Reflection::ReflectFloat;
 			const auto setNonNegative = [](float& target) {
 				return [&target](float value) {
 					if (IsFiniteNonNegative(value)) {

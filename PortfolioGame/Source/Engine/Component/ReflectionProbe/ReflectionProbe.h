@@ -37,7 +37,7 @@ namespace Engine {
 			void OnDrawGizmos() override;
 
 			const char* GetTypeName() const noexcept override { return "ReflectionProbe"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			Transform* m_transform = nullptr;	// 同じGameObjectが所有する。

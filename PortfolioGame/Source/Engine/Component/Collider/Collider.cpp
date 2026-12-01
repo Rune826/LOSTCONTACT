@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "../Transform/Transform.h"
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Manager/ColliderManager/ColliderManager.h"
 
@@ -25,7 +25,7 @@ namespace Engine {
 			}
 		}
 
-		void Collider::Reflect(Editor::PropertyVisitor& visitor)
+		void Collider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.Text("レイヤー", GetLayerName(m_layer));
 			visitor.Text("固定", m_isStatic ? "はい" : "いいえ");

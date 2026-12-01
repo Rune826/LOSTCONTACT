@@ -10,7 +10,7 @@
 namespace Engine {
 	class GameObject;
 
-	namespace Editor {
+	namespace Reflection {
 		// キーを書いた順のまま保つJSON。保存したファイルの並びがReflectの順になり、差分を読みやすい。
 		using Json = nlohmann::ordered_json;
 
@@ -69,5 +69,5 @@ namespace Engine {
 		Json WriteObjectValues(GameObject& object, PropertyScopeFilter filter);
 		// WriteObjectValuesの形のJSONを、同じ型名・同じ番号のComponentへ読み込む。
 		void ReadObjectValues(GameObject& object, const Json& values, PropertyScopeFilter filter);
-	} // namespace Editor
+	} // namespace Reflection
 } // namespace Engine

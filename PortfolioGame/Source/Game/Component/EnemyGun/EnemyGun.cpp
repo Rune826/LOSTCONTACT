@@ -16,7 +16,7 @@
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
@@ -484,9 +484,9 @@ namespace Game {
 			}
 		}
 
-		void EnemyGun::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void EnemyGun::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			const auto positive = [](float& target) {
 				return [&target](float value) {
 					if (std::isfinite(value) && value >= 0.0f) {
@@ -494,7 +494,7 @@ namespace Game {
 					}
 				};
 			};
-			using Engine::Editor::ReflectFloat;
+			using Engine::Reflection::ReflectFloat;
 			if (visitor.BeginGroup("撃ち方")) {
 				ReflectFloat(visitor, "aimSeconds", "構えてから最初の1発までの秒数", m_aimSeconds, { 0.0f, 3.0f, "%.2f" }, positive(m_aimSeconds));
 				int burstCount = m_burstCount;

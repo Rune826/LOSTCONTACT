@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "../../Editor/PropertyVisitor.h"
+#include "../../Reflection/PropertyVisitor.h"
 
 namespace Engine {
 	namespace Component {
@@ -144,9 +144,9 @@ namespace Engine {
 			return true;
 		}
 
-		void Transform::Reflect(Editor::PropertyVisitor& visitor)
+		void Transform::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Editor::PropertyScope::Instance);
+			visitor.SetScope(Reflection::PropertyScope::Instance);
 			Vector3 position = m_position;
 			if (visitor.Vec3("position", "位置", position)) {
 				SetPosition(position);

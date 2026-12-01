@@ -4,7 +4,7 @@
 
 #include "../../ModelRenderer/ModelRenderer.h"
 #include "../../Transform/Transform.h"
-#include "../../../Editor/PropertyVisitor.h"
+#include "../../../Reflection/PropertyVisitor.h"
 #include "../../../GameObject/GameObject.h"
 #include "../../../Resource/Model/ModelResource.h"
 #include "../../../Utility/Debug.h"
@@ -181,11 +181,11 @@ namespace Engine {
 			return true;
 		}
 
-		void BoxCollider::Reflect(Editor::PropertyVisitor& visitor)
+		void BoxCollider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.Text("大きさ", m_useModelBounds ? "モデルに合わせる" : Editor::FormatVector(m_size));
+			visitor.Text("大きさ", m_useModelBounds ? "モデルに合わせる" : Reflection::FormatVector(m_size));
 			if (!m_useModelBounds) {
-				visitor.Text("中心", Editor::FormatVector(m_center));
+				visitor.Text("中心", Reflection::FormatVector(m_center));
 			}
 			Collider::Reflect(visitor);
 		}

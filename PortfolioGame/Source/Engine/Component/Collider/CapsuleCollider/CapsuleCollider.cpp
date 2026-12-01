@@ -5,7 +5,7 @@
 
 #include "../../ModelRenderer/ModelRenderer.h"
 #include "../../Transform/Transform.h"
-#include "../../../Editor/PropertyVisitor.h"
+#include "../../../Reflection/PropertyVisitor.h"
 #include "../../../GameObject/GameObject.h"
 #include "../../../Resource/Model/ModelResource.h"
 #include "../../../Utility/Debug.h"
@@ -200,11 +200,11 @@ namespace Engine {
 			return true;
 		}
 
-		void CapsuleCollider::Reflect(Editor::PropertyVisitor& visitor)
+		void CapsuleCollider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
-			visitor.Text("半径", Editor::FormatFloat(m_radius));
-			visitor.Text("高さ", Editor::FormatFloat(m_height));
-			visitor.Text("中心", Editor::FormatVector(m_center));
+			visitor.Text("半径", Reflection::FormatFloat(m_radius));
+			visitor.Text("高さ", Reflection::FormatFloat(m_height));
+			visitor.Text("中心", Reflection::FormatVector(m_center));
 			Collider::Reflect(visitor);
 		}
 	} // namespace Component

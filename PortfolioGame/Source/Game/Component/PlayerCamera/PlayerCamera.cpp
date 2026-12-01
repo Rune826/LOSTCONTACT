@@ -7,7 +7,7 @@
 #include "../PlayerController/PlayerController.h"
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -865,10 +865,10 @@ namespace Game {
 			m_hasReportedMissingTarget = true;
 		}
 
-		void PlayerCamera::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void PlayerCamera::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			Engine::Component::CameraController::Reflect(visitor);
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			Engine::Vector3 followOffset = m_followOffset;
 			if (visitor.Vec3("followOffset", "カメラの位置（主人公から）", followOffset)) {
 				SetFollowOffset(followOffset);
@@ -877,7 +877,7 @@ namespace Game {
 			if (visitor.Vec3("lookAtOffset", "見る位置（主人公から）", lookAtOffset)) {
 				SetLookAtOffset(lookAtOffset);
 			}
-			Engine::Editor::ReflectAngle(visitor, "mouseSensitivity", "マウス感度（度/カウント）", m_mouseSensitivity, 0.01f, 1.0f, [this](float value) { SetMouseSensitivity(value); });
+			Engine::Reflection::ReflectAngle(visitor, "mouseSensitivity", "マウス感度（度/カウント）", m_mouseSensitivity, 0.01f, 1.0f, [this](float value) { SetMouseSensitivity(value); });
 			float minPitch = m_minPitch;
 			float maxPitch = m_maxPitch;
 			bool pitchChanged = visitor.Angle("minPitch", "上下角の下限", minPitch, -89.0f, 0.0f);
@@ -890,13 +890,13 @@ namespace Game {
 				SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
 			}
 			// 構えていない時の、肩越しの寄せ方。0で主人公が画面の中央に来る。
-			Engine::Editor::ReflectFloat(visitor, "shoulderOffset", "ふだん横へずらす量", m_shoulderOffset, { 0.0f, 60.0f, "%.1f" }, [this](float value) { SetShoulderOffset(value); });
-			Engine::Editor::ReflectFloat(visitor, "shoulderSwitchSeconds", "寄せる側を替える秒数", m_shoulderSwitchSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetShoulderSwitchSeconds(value); });
+			Engine::Reflection::ReflectFloat(visitor, "shoulderOffset", "ふだん横へずらす量", m_shoulderOffset, { 0.0f, 60.0f, "%.1f" }, [this](float value) { SetShoulderOffset(value); });
+			Engine::Reflection::ReflectFloat(visitor, "shoulderSwitchSeconds", "寄せる側を替える秒数", m_shoulderSwitchSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetShoulderSwitchSeconds(value); });
 			// カバー中に向きを変えて、寄せる側が自動で替わる時の秒数（だいたい移り終えるまで）。Fキーの切り替えより、ゆっくりにしてある。
-			Engine::Editor::ReflectFloat(visitor, "autoShoulderSwitchSeconds", "カバーで寄せる側が替わる秒数", m_autoShoulderSwitchSeconds, { 0.0f, 1.5f, "%.2f" }, [this](float value) { SetAutoShoulderSwitchSeconds(value); });
+			Engine::Reflection::ReflectFloat(visitor, "autoShoulderSwitchSeconds", "カバーで寄せる側が替わる秒数", m_autoShoulderSwitchSeconds, { 0.0f, 1.5f, "%.2f" }, [this](float value) { SetAutoShoulderSwitchSeconds(value); });
 			// 動きを均す秒数。0で、均さない（マウスやプレイヤーの動きが、そのまま出る）。大きくするほど滑らかだが、遅れて付いて来る。
-			Engine::Editor::ReflectFloat(visitor, "lookSmoothSeconds", "視点の回転を均す秒数", m_lookSmoothSeconds, { 0.0f, 0.3f, "%.3f" }, [this](float value) { SetLookSmoothSeconds(value); });
-			Engine::Editor::ReflectFloat(visitor, "followSmoothSeconds", "追従を均す秒数", m_followSmoothSeconds, { 0.0f, 0.5f, "%.3f" }, [this](float value) { SetFollowSmoothSeconds(value); });
+			Engine::Reflection::ReflectFloat(visitor, "lookSmoothSeconds", "視点の回転を均す秒数", m_lookSmoothSeconds, { 0.0f, 0.3f, "%.3f" }, [this](float value) { SetLookSmoothSeconds(value); });
+			Engine::Reflection::ReflectFloat(visitor, "followSmoothSeconds", "追従を均す秒数", m_followSmoothSeconds, { 0.0f, 0.5f, "%.3f" }, [this](float value) { SetFollowSmoothSeconds(value); });
 			float aimDistance = m_aimDistance;
 			float aimShoulderOffset = m_aimShoulderOffset;
 			float aimBlendSeconds = m_aimBlendSeconds;
@@ -924,7 +924,7 @@ namespace Game {
 				SetPostureLookAtHeights(crouchHeight, proneHeight, crouchAimHeight);
 			}
 			// しゃがむ・立つ時に視点が上下する秒数（見た目のモーションの秒数とは別。伏せる・起きる時は、体の動きに合わせる）。
-			Engine::Editor::ReflectFloat(visitor, "crouchHeightSeconds", "しゃがむ・立つ時に視点が上下する秒数", m_crouchHeightSeconds,
+			Engine::Reflection::ReflectFloat(visitor, "crouchHeightSeconds", "しゃがむ・立つ時に視点が上下する秒数", m_crouchHeightSeconds,
 				{ 0.0f, 1.0f, "%.2f" }, [this](float value) { SetCrouchHeightSeconds(value); });
 			// しゃがんで構えたまま歩く間の見る高さと、上げ下げの秒数・止まってから下げ始めるまでの秒数。
 			float crouchMoveHeight = m_crouchAimMoveLookAtHeight;

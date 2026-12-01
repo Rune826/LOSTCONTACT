@@ -7,7 +7,9 @@
 #include "../Utility/CommonTypes.h"
 
 namespace Engine {
-	namespace Editor {
+	// Componentの値を1つずつ渡す仕組み（Component::Reflect）と、その値のJSONでの読み書き。
+	// シーンエディタのインスペクターだけでなく、Releaseでも保存データ（Prefabs.json・マップ）の読み込みに使う。
+	namespace Reflection {
 		// 値の層。Kindは同じ種類のGameObjectで共通の調整値、Instanceは1体ごとの置き方。
 		enum class PropertyScope {
 			Kind,
@@ -132,5 +134,5 @@ namespace Engine {
 			setter(value);
 			return true;
 		}
-	} // namespace Editor
+	} // namespace Reflection
 } // namespace Engine

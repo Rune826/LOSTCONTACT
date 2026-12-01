@@ -28,7 +28,7 @@ namespace Game {
 
 			// 印を出す高さを、鬼の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "EnemyAwarenessHud"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			void DrawOverlay();

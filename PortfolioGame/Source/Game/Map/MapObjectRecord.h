@@ -4,12 +4,12 @@
 #include <string_view>
 #include <vector>
 
-#include "../../Engine/Editor/JsonPropertyVisitor.h"
+#include "../../Engine/Reflection/JsonPropertyVisitor.h"
 #include "../../Engine/Utility/CommonTypes.h"
 
 namespace Game {
 	namespace Map {
-		using Json = Engine::Editor::Json;
+		using Json = Engine::Reflection::Json;
 
 		// マップに置く1体ぶんの値。
 		struct MapObjectRecord {

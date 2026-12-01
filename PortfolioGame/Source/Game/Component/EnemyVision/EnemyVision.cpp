@@ -11,7 +11,7 @@
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/Gizmos.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug.h"
@@ -456,12 +456,12 @@ namespace Game {
 				m_viewDistance, std::atan2(forward.x, forward.z), m_halfAngle, color, FanSegments);
 		}
 
-		void EnemyVision::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void EnemyVision::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
-			using Engine::Editor::ReflectFloat;
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
+			using Engine::Reflection::ReflectFloat;
 			ReflectFloat(visitor, "viewDistance", "見える距離", m_viewDistance, { 10.0f, 1500.0f, "%.0f" }, [this](float value) { SetViewDistance(value); });
-			Engine::Editor::ReflectAngle(visitor, "halfAngle", "正面から左右の角度", m_halfAngle, 1.0f, 179.0f, [this](float value) { SetHalfAngle(value); });
+			Engine::Reflection::ReflectAngle(visitor, "halfAngle", "正面から左右の角度", m_halfAngle, 1.0f, 179.0f, [this](float value) { SetHalfAngle(value); });
 			ReflectFloat(visitor, "eyeHeight", "目の高さ", m_eyeHeight, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetEyeHeight(value); });
 			float head = m_targetHeadHeight;
 			float chest = m_targetChestHeight;

@@ -46,7 +46,7 @@ namespace Engine {
 
 			// 位置・回転・拡大率は1体ごとの置き方として、シーンのJSONへ保存する。
 			const char* GetTypeName() const noexcept override { return "Transform"; }
-			void Reflect(Editor::PropertyVisitor& visitor) override;
+			void Reflect(Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			// 現在の位置・回転・拡大率から変換行列を作り直す。

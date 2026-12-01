@@ -2,7 +2,7 @@
 
 #include "../../Component/TitleScreen/TitleScreen.h"
 #include "../../Prefab/PrefabValues.h"
-#include "../../../Engine/Editor/JsonPropertyVisitor.h"
+#include "../../../Engine/Reflection/JsonPropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/GameObjectManager/GameObjectManager.h"
 
@@ -26,10 +26,10 @@ namespace Game {
 			// 調整値（明滅の間隔など）。無いキーはコードの初期値のまま。
 			Prefab::PrefabValues& prefabValues = Prefab::PrefabValues::Instance();
 			prefabValues.EnsureLoaded();
-			const Engine::Editor::Json& kindValues = prefabValues.GetKindValues();
+			const Engine::Reflection::Json& kindValues = prefabValues.GetKindValues();
 			const auto kind = kindValues.find(TitleKind);
 			if (kind != kindValues.end()) {
-				Engine::Editor::ReadObjectValues(*m_screen, *kind, Engine::Editor::PropertyScopeFilter::KindOnly);
+				Engine::Reflection::ReadObjectValues(*m_screen, *kind, Engine::Reflection::PropertyScopeFilter::KindOnly);
 			}
 		}
 

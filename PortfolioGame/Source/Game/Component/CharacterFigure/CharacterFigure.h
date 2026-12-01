@@ -212,7 +212,7 @@ namespace Game {
 
 			// 混ぜる秒数・カバーで体を回す秒数・麻酔銃の持ち方などを、プレイヤー・警備兵それぞれの調整値として出す。
 			const char* GetTypeName() const noexcept override { return "CharacterFigure"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 			// エディタが値を変えた・モーションを確かめている時に、時間を進めずに姿勢と手に持つ物を作り直す。
 			void OnEditorValuesChanged() override;
 

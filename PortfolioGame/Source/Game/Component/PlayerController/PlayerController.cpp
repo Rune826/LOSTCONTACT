@@ -8,7 +8,7 @@
 #include "../../../Engine/Collision/CollisionTypes.h"
 #include "../../../Engine/Component/Collider/LayerMask.h"
 #include "../../../Engine/Component/Transform/Transform.h"
-#include "../../../Engine/Editor/PropertyVisitor.h"
+#include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -744,10 +744,10 @@ namespace Game {
 				: nullptr;
 		}
 
-		void PlayerController::Reflect(Engine::Editor::PropertyVisitor& visitor)
+		void PlayerController::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
-			visitor.SetScope(Engine::Editor::PropertyScope::Kind);
-			using Engine::Editor::ReflectFloat;
+			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
+			using Engine::Reflection::ReflectFloat;
 			ReflectFloat(visitor, "moveSpeed", "歩く速さ", m_moveSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetMoveSpeed(value); });
 			ReflectFloat(visitor, "runSpeed", "走る速さ", m_runSpeed, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetRunSpeed(value); });
 			ReflectFloat(visitor, "crouchSpeed", "しゃがみ歩きの速さ", m_crouchSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetCrouchSpeed(value); });
@@ -756,14 +756,14 @@ namespace Game {
 			ReflectFloat(visitor, "proneSpeed", "匍匐の速さ", m_proneSpeed, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetProneSpeed(value); });
 			ReflectFloat(visitor, "proneBackSpeed", "匍匐で足から下がる速さ", m_proneBackSpeed, { 0.0f, 200.0f, "%.1f" },
 				[this](float value) { SetProneBackSpeed(value); });
-			Engine::Editor::ReflectAngle(visitor, "proneTurnSpeed", "匍匐で向きを変える速さ（度/秒）", m_proneTurnSpeed, 0.0f, 1440.0f,
+			Engine::Reflection::ReflectAngle(visitor, "proneTurnSpeed", "匍匐で向きを変える速さ（度/秒）", m_proneTurnSpeed, 0.0f, 1440.0f,
 				[this](float value) { if (std::isfinite(value) && value >= 0.0f) { m_proneTurnSpeed = value; } });
 			// Ctrlの長押しとみなす秒数と、伏せる・起きるのにかける秒数（その間は動けない）。
 			visitor.Float("proneHoldSeconds", "伏せる長押しの秒数", m_proneHoldSeconds, { 0.05f, 1.5f, "%.2f" });
 			visitor.Float("proneDownSeconds", "伏せるのにかける秒数", m_proneDownSeconds, { 0.0f, 3.0f, "%.2f" });
 			visitor.Float("proneToCrouchSeconds", "匍匐からしゃがむ秒数", m_proneToCrouchSeconds, { 0.0f, 3.0f, "%.2f" });
 			visitor.Float("proneToStandSeconds", "匍匐から立つ秒数", m_proneToStandSeconds, { 0.0f, 3.0f, "%.2f" });
-			Engine::Editor::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
+			Engine::Reflection::ReflectAngle(visitor, "turnSpeed", "向きを変える速さ（度/秒）", m_turnSpeed, 0.0f, 1440.0f, [this](float value) { SetTurnSpeed(value); });
 			// カバー中に向きを変える時、回り始めと回り終わりを緩やかにする秒数。0で、ふだんと同じ一定の速さ。
 			ReflectFloat(visitor, "coverTurnSmoothSeconds", "カバーで向きを変える滑らかさ（秒）", m_coverTurnSmoothSeconds, { 0.0f, 0.5f, "%.2f" }, [this](float value) { SetCoverTurnSmoothSeconds(value); });
 			ReflectFloat(visitor, "gravityAcceleration", "重力の加速度", m_gravityAcceleration, { 0.0f, 300.0f, "%.1f" }, [this](float value) { SetGravityAcceleration(value); });

@@ -40,7 +40,7 @@ namespace Game {
 
 			// 結果の表示が出るまでの秒数を、ステージ進行の調整値として出す。
 			const char* GetTypeName() const noexcept override { return "StageResultOverlay"; }
-			void Reflect(Engine::Editor::PropertyVisitor& visitor) override;
+			void Reflect(Engine::Reflection::PropertyVisitor& visitor) override;
 
 		private:
 			void DrawOverlay();
