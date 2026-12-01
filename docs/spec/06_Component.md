@@ -1,7 +1,7 @@
 # 06. Component（Engine 側）
 
 対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `ea929dd`、2026-11-17。一覧の `LooseEffectLayer` の行と、`EffectEmitter` の節の持ち主の居ない粒子は `e0b6b62`、2026-11-24。`Animator` の節で挙げるレイヤーの使い道（上半身の構え・構えて歩く 2 本目）は `65e0aee`、2026-11-24）
-`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
+`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
 `9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 
 `Source/Engine/Component` のうち、Collider 系は → [07 衝突判定](07_衝突判定.md)。
@@ -393,7 +393,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **終了**: `Uninit()`でEmitter handleを解除し、Resource参照を手放す。
   Componentを非アクティブにすると粒子更新・描画を一時停止する。
 - **制限**: JSON 1つはEmitter 1つ。複合演出は複数のEffectEmitter Componentで組み合わせる。
-- **持ち主の居ない粒子**: 発生口の Component を置かずに、ある所へ一度だけ出す時は `EffectManager::SpawnBurst` / `SpawnStreak` を直接呼び、描くのは Scene が置く `LooseEffectLayer`（`Source/Engine/Component/EffectEmitter/LooseEffectLayer.h` / `.cpp`）に任せる（警備兵の銃が使う。→ [05](05_Manager_Resource.md)）。
+- **持ち主の居ない粒子**: 発生口の Component を置かずに、ある所へ一度だけ出す時は `EffectManager::SpawnBurst` / `SpawnStreak` を直接呼び、描くのは Scene が置く `LooseEffectLayer`（`Source/Engine/Component/EffectEmitter/LooseEffectLayer/LooseEffectLayer.h` / `.cpp`）に任せる（警備兵の銃が使う。→ [05](05_Manager_Resource.md)）。
 
 ---
 

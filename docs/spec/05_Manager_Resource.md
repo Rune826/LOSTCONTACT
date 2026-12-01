@@ -2,7 +2,7 @@
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
 `d5bf0ae`（2026-12-01）で、後処理（トーンマップ・FXAA・画面全体の効果。b11・t7・s4・s3）を `Renderer` から `PostProcessRenderer` へ分けたので、その記述を直した（HDR の画像・どこへ写すか・露出の b9 は `Renderer` に残る）。
-`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
+`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
 `9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
@@ -229,7 +229,7 @@ flowchart LR
   `Clear()` / `GetModelCount()` / `GetClipCount()` /
   `GetLoadedClips()`（読み込み済みのクリップを全て返す。順は決まっていない。シーンエディタの「モーション」の窓が、確かめるモーションの一覧に使う）
 - **キャッシュ**: `m_models` と `m_clips` の 2 つの `unordered_map<wstring, shared_ptr<...>>`。キーは `MakeResourceKey`（ほかの Manager と同じ）。
-- **依存**: `SkinnedModelResource` / `AnimationClipResource` / `Utility/ResourcePath`
+- **依存**: `SkinnedModelResource` / `AnimationClipResource` / `Utility/ResourcePath/ResourcePath`
 - **被参照**: `SkinnedModelRenderer::Init`（`LoadModel`）、`CharacterPrefabs.cpp` の `LoadMotion` と `CreateCharacterPreview`（`LoadClip`）、`Game::Uninit`（`Clear`）
 - **設計意図 / 注意点**: スキンモデルは材質の画像を `TextureManager` 経由で共有するので、`Game::Uninit` では `TextureManager` より先に `Clear()` する。
   重複回避は読み込み前のキーの 1 段だけ（`TextureManager` と同じ）。
@@ -257,7 +257,7 @@ flowchart LR
   ```
 
   キー型は **`std::wstring`**（`std::string` ではない）。
-  `CreateKey()` は共通の `Engine::MakeResourceKey`（`Utility/ResourcePath`）を呼ぶ。下のパス解決の結果を `wstring` にし、
+  `CreateKey()` は共通の `Engine::MakeResourceKey`（`Utility/ResourcePath/ResourcePath`）を呼ぶ。下のパス解決の結果を `wstring` にし、
   全文字を `std::towlower` で小文字化する。モデル・テクスチャ・エフェクト・音の 4 つの Manager が同じ関数を使う
   （以前は 3 つの Manager に同じ関数が複写され、音だけ実在確認と読み替えをしていなかった）。
 
@@ -636,7 +636,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   （インデックスが頂点数を超える・3 の倍数でない時は失敗）。GPU バッファの作成はファイルからの読み込みと同じ `AddMesh` を通る。
 - **材質ごとの色の画像**（`GetDiffuseTexture(materialIndex)`）: モデルファイルの材質が色の画像を指していて、
   モデルと同じフォルダの `Textures/`（無ければモデルと同じフォルダ）に同じファイル名の画像があれば、`TextureManager` で読み込んで材質ごとに持つ
-  （探し方はスキンモデルと同じ `Engine::FindTextureFile`（`Utility/ResourcePath`）。ファイルに書かれたパスは作った環境の物なので、ファイル名だけを使う）。
+  （探し方はスキンモデルと同じ `Engine::FindTextureFile`（`Utility/ResourcePath/ResourcePath`）。ファイルに書かれたパスは作った環境の物なので、ファイル名だけを使う）。
   見つからない材質は `nullptr` で、知らせない（画像を同梱していないモデルもある）。材質の拡散色は変えない。
   部品ごとに違う画像を貼ったモデル（SF のモジュールキットは 1 つの部品に 2〜3 枚）のために足した。
 - **色の画像に添える画像**（`GetCompanionTextures(materialIndex)` → `MaterialCompanionTextures { Normal, Orm, Emissive }`）:
@@ -771,7 +771,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   60° 未満は何もしない（伏せる・起きる移り変わりは、体の向きは変えないが腰のねじれが約 37° 変わるので当たらないようにした）。
   腰の親（Mixamo の `RootNode`）は回っていない物とする。回らないモーション（待機・歩き・走り・眠り・プレイヤーの全モーション）は、版 1 の時と中身が 1 バイトも変わらない事を確かめた。
   その場で回る動きを使うのは警備兵の旋回（`CharacterFigure` → [09](09_ゲーム実装.md)）。
-- **依存**: `Model/AssetBinaryFormat.h` / `Model/AssetBinaryLoader`
+- **依存**: `Model/AssetBinaryFormat.h` / `Model/AssetBinaryLoader/AssetBinaryLoader`
 - **被参照**: `AnimationManager`（キャッシュ）、`Animator`（`shared_ptr` で保持）
 
   実測（モデルの単位。モデルは背丈約 190 で、ゲームでは背丈 90 へ縮める）:
@@ -864,7 +864,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   元の画像が変換の後で変わっていたら（大きさか更新日時が印と違う）、警告を出して元の画像を読む。圧縮画像を読めなかった時も、警告を出して元の画像を読む。
   更新日時は、違いが 2 秒以内なら同じとみなす（`AssetBinary::IsSameSourceForLoading`。大きさは一致が要る。5 回目の全体デバッグで直した）。zip や FAT の USB メモリは更新日時を 2 秒刻みでしか残さないので、完全一致で比べていた頃は、PNG と DDS を一緒に配ると、配った先で全部の画像が PNG へ戻った（警告も画像の数だけ出る）。モデル・モーションの変換後のファイル（`AssetBinaryLoader.cpp`。こちらは違っていても警告だけで変換後を読む）も、同じ比べ方にした。変換ツールは、今までどおり完全一致で比べる（少しでも違えば作り直す）。
   元の画像が無く、圧縮画像だけがある時も読める（`ResolveTexturePath` は、どちらかがあれば見つかった事にする。配る時に PNG を入れなくてもよい）。
-  画像を**探す側**も、圧縮画像だけで「ある」とする（`Engine::ExistsAsTexture`、`Utility/ResourcePath`。モデルの材質の `FindTextureFile`・添える画像の `FindCompanionTexture`・粒子の定義の画像（`EffectResource.cpp` の `ResolveTexturePath`）が使う。5 回目の全体デバッグで直した）。それまでは、探す側が元の PNG そのものの有無だけを見ていたので、PNG を外すと、`TextureManager::Load` まで届かずに、モデルの材質の画像（色・法線・ORM・発光）と粒子が出なかった。
+  画像を**探す側**も、圧縮画像だけで「ある」とする（`Engine::ExistsAsTexture`、`Utility/ResourcePath/ResourcePath`。モデルの材質の `FindTextureFile`・添える画像の `FindCompanionTexture`・粒子の定義の画像（`EffectResource.cpp` の `ResolveTexturePath`）が使う。5 回目の全体デバッグで直した）。それまでは、探す側が元の PNG そのものの有無だけを見ていたので、PNG を外すと、`TextureManager::Load` まで届かずに、モデルの材質の画像（色・法線・ORM・発光）と粒子が出なかった。
   **読み方は `TextureColorSpace` で選ぶ**: `Srgb`（既定。色の画像・発光。sRGB の形式で作り、シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）/
   `Linear`（法線・ORM。WIC は `WIC_LOADER_IGNORE_SRGB`、DDS は `forceSRGB = false` で、値をそのまま読む）。
   `TextureManager::Load(path, colorSpace)` は、`Linear` の時は管理キーの終わりに `|linear` を付けて、同じファイルを色として読んだ物と分ける。
