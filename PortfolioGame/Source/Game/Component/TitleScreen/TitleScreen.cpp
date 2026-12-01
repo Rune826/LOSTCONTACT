@@ -54,6 +54,18 @@ namespace Game {
 			// 水滴を落とす時（間隔ごとの頭からの秒数）。最初の1滴は、タイトルを出して少し後。
 			constexpr float DripOffsetSeconds = 2.4f;
 			constexpr float MinimumDripInterval = 0.5f;
+			// 出だし：暗い中で蛍光灯が点く。タイトルを出してからの秒数と、そこからの明るさ（最初は消えている）。
+			constexpr FlickerStep IntroSteps[] = {
+				{ 0.00f, 0.0f }, { 0.90f, 0.55f }, { 0.96f, 0.0f }, { 1.25f, 0.85f }, { 1.30f, 0.05f },
+				{ 1.42f, 0.4f }, { 1.47f, 0.0f }, { 1.85f, 1.0f }, { 1.90f, 0.15f }, { 1.98f, 1.0f },
+			};
+			constexpr float IntroLightOnSeconds = 1.98f;		// ここで点き切る（間隔ごとのちかちかは、ここから数える）
+			constexpr float IntroSparkTimes[] = { 0.90f, 1.85f };	// 点こうとして火花が散る時
+			constexpr float IntroBlackSeconds = 0.5f;			// 黒から場面へ移る秒数
+			constexpr float MenuShowSeconds = 2.4f;			// メニューが出始める時
+			constexpr float MenuRevealSeconds = 0.6f;			// メニューが出切るまでの秒数
+			constexpr float MenuRiseDistance = 10.0f;			// 出る時に、下から上がってくる距離
+			constexpr float IntroEndSeconds = MenuShowSeconds + MenuRevealSeconds;
 			// ちかちかの表が収まるよう、間隔はこれより短くしない。
 			constexpr float MinimumFlickerInterval = FlickerStartSeconds + 1.0f;
 			// 点いている間の、蛍光灯のかすかなうなり（明るさの揺れ）。
@@ -242,13 +254,23 @@ namespace Game {
 		void TitleScreen::Update(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
-				const float previousSeconds = m_elapsedSeconds;
+				const float previousElapsed = m_elapsedSeconds;
+				const float previousIntro = m_introSeconds;
+				const float previousCycle = m_cycleSeconds;
 				// 長く出したままでも秒数の細かさが落ちないよう、1時間ごとに巻き戻す（その時だけ、明滅とまばたきの間合いが少しずれる）。
 				m_elapsedSeconds += deltaTime;
 				if (m_elapsedSeconds > 3600.0f) {
 					m_elapsedSeconds -= 3600.0f;
 				}
-				EmitParticles(previousSeconds);
+				// 点き切ってから後の分だけ、間隔ごとのちかちかの秒数を進める。
+				const float lightOnBefore = (std::max)(previousIntro, IntroLightOnSeconds);
+				m_introSeconds = (std::min)(m_introSeconds + deltaTime, IntroEndSeconds);
+				const float lightOnAfter = (std::max)(previousIntro + deltaTime, IntroLightOnSeconds);
+				m_cycleSeconds += lightOnAfter - lightOnBefore;
+				if (m_cycleSeconds > 3600.0f) {
+					m_cycleSeconds -= 3600.0f;
+				}
+				EmitParticles(previousIntro, previousCycle, previousElapsed);
 				m_particles.Update(deltaTime, m_particleSettings);
 			}
 			m_grainSeed = m_grainSeed * 1664525u + 1013904223u;
@@ -265,35 +287,56 @@ namespace Game {
 
 		float TitleScreen::GetLightLevel() const noexcept
 		{
-			const float interval = (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval);
-			const float cycleTime = std::fmod(m_elapsedSeconds, interval) - FlickerStartSeconds;
 			float level = 1.0f;
-			for (const FlickerStep& step : FlickerSteps) {
-				if (cycleTime >= step.Time) {
-					level = step.Level;
+			if (m_introSeconds < IntroLightOnSeconds) {
+				// 出だし：点こうとしてちかちかする。
+				for (const FlickerStep& step : IntroSteps) {
+					if (m_introSeconds >= step.Time) {
+						level = step.Level;
+					}
 				}
 			}
-			if (cycleTime < 0.0f) {
-				level = 1.0f;
+			else {
+				const float interval = (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval);
+				const float cycleTime = std::fmod(m_cycleSeconds, interval) - FlickerStartSeconds;
+				for (const FlickerStep& step : FlickerSteps) {
+					if (cycleTime >= step.Time) {
+						level = step.Level;
+					}
+				}
+				if (cycleTime < 0.0f) {
+					level = 1.0f;
+				}
 			}
 			const float hum = 1.0f - HumDepth + HumDepth * std::sin(m_elapsedSeconds * 53.0f) * std::sin(m_elapsedSeconds * 7.3f);
 			return std::clamp(level * hum, 0.0f, 1.0f);
 		}
 
-		void TitleScreen::EmitParticles(float previousSeconds)
+		void TitleScreen::EmitParticles(float previousIntroSeconds, float previousCycleSeconds, float previousElapsedSeconds)
 		{
+			// 出だしで、点こうとした時の火花（1回きり）。
+			for (std::size_t i = 0; i < std::size(IntroSparkTimes); ++i) {
+				if (previousIntroSeconds < IntroSparkTimes[i] && m_introSeconds >= IntroSparkTimes[i]) {
+					m_particles.EmitSparks(1000u + static_cast<unsigned int>(i) * 7u, m_particleSettings);
+				}
+			}
 			const float flickerInterval = (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval);
 			for (std::size_t i = 0; i < std::size(SparkTimes); ++i) {
-				if (HasPassed(previousSeconds, m_elapsedSeconds, flickerInterval, FlickerStartSeconds + SparkTimes[i])) {
+				if (HasPassed(previousCycleSeconds, m_cycleSeconds, flickerInterval, FlickerStartSeconds + SparkTimes[i])) {
 					// ちかちかの回ごと・1回の中の何度目かで、散り方を変える。
-					const unsigned int round = static_cast<unsigned int>(m_elapsedSeconds / flickerInterval);
+					const unsigned int round = static_cast<unsigned int>(m_cycleSeconds / flickerInterval);
 					m_particles.EmitSparks(round * 31u + static_cast<unsigned int>(i) * 7u + 3u, m_particleSettings);
 				}
 			}
 			const float dripInterval = (std::max)(m_dripIntervalSeconds, MinimumDripInterval);
-			if (HasPassed(previousSeconds, m_elapsedSeconds, dripInterval, DripOffsetSeconds)) {
+			if (HasPassed(previousElapsedSeconds, m_elapsedSeconds, dripInterval, DripOffsetSeconds)) {
 				m_particles.ReleaseDrop();
 			}
+		}
+
+		bool TitleScreen::IsMenuReady() const noexcept
+		{
+			return m_introSeconds >= IntroEndSeconds;
 		}
 
 		void TitleScreen::BeginAdditive(ImDrawList& drawList) const
@@ -318,6 +361,14 @@ namespace Game {
 			}
 
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
+			// 出だしの間は、決める操作（Enter・Space・Escape・クリック）で出だしを飛ばす。同じ押し方で項目は決めない。
+			if (!IsMenuReady()) {
+				if (input.IsKeyTriggered(DIK_RETURN) || input.IsKeyTriggered(DIK_NUMPADENTER) || input.IsKeyTriggered(DIK_SPACE) ||
+					input.IsKeyTriggered(DIK_ESCAPE) || input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
+					m_introSeconds = IntroEndSeconds;
+				}
+				return;
+			}
 			constexpr int ItemCount = static_cast<int>(MenuItem::Count);
 			if (input.IsKeyTriggered(DIK_UP) || input.IsKeyTriggered(DIK_W)) {
 				m_selected = (m_selected + ItemCount - 1) % ItemCount;
@@ -476,9 +527,21 @@ namespace Game {
 					ToColor(ImVec4(1.0f, 1.0f, 1.0f, GrainOpacity)));
 			}
 
+			// 出だしの黒から場面へ。
+			const float black = 1.0f - std::clamp(m_introSeconds / IntroBlackSeconds, 0.0f, 1.0f);
+			if (black > 0.0f) {
+				drawList->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y),
+					ToColor(ImVec4(0.0f, 0.0f, 0.0f, 1.0f), black));
+			}
+
+			// メニューは、明かりが落ち着いてから下からふわっと出る。
+			const float reveal = std::clamp((m_introSeconds - MenuShowSeconds) / MenuRevealSeconds, 0.0f, 1.0f);
+			const float revealEased = 1.0f - (1.0f - reveal) * (1.0f - reveal);
+			const float rise = MenuRiseDistance * (1.0f - revealEased);
+
 			// メニューの後ろの暗い帯（左下ほど暗い）。
 			drawList->AddRectFilledMultiColor(layout.ToScreen(MenuShadeLeft, MenuShadeTop), layout.ToScreen(MenuShadeRight, CanvasHeight),
-				IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity)));
+				IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity), revealEased));
 
 			// メニュー。選んでいる項目は琥珀色で明滅し、少し右へ出て、左に三角の印、後ろにぼんやりした光が付く。
 			const float pulse = PulseMinimum + (1.0f - PulseMinimum) * (0.5f + 0.5f * std::cos(m_elapsedSeconds * PulseHertz * 6.2831853f));
@@ -489,7 +552,7 @@ namespace Game {
 				if (!id) {
 					continue;
 				}
-				const float y = MenuY + MenuSpacing * static_cast<float>(i);
+				const float y = MenuY + MenuSpacing * static_cast<float>(i) + rise;
 				const float shift = m_itemShift[static_cast<std::size_t>(i)];
 				const float left = MenuX + SelectedShift * shift;
 				const float width = static_cast<float>(image->GetWidth()) / MenuImageScale;
@@ -499,13 +562,13 @@ namespace Game {
 					BeginAdditive(*drawList);
 					drawList->AddImage(glow, layout.ToScreen(left - SelectedGlowPaddingX, y - SelectedGlowHalfHeight),
 						layout.ToScreen(left + width + SelectedGlowPaddingX, y + SelectedGlowHalfHeight),
-						ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(SelectedColor, SelectedGlowOpacity * pulse));
+						ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(SelectedColor, SelectedGlowOpacity * pulse * revealEased));
 					EndAdditive(*drawList);
 				}
 				if (shift > 0.01f) {
 					const float markerLeft = left + MarkerOffsetX;
 					drawList->AddTriangleFilled(layout.ToScreen(markerLeft, y - MarkerHalfHeight), layout.ToScreen(markerLeft, y + MarkerHalfHeight),
-						layout.ToScreen(markerLeft + MarkerWidth, y), ToColor(SelectedColor, shift * (isSelected ? pulse : 1.0f)));
+						layout.ToScreen(markerLeft + MarkerWidth, y), ToColor(SelectedColor, shift * (isSelected ? pulse : 1.0f) * revealEased));
 				}
 				// 色は、ずらしている量に合わせて灰色から琥珀色へ移す。
 				ImVec4 color(
@@ -516,6 +579,7 @@ namespace Game {
 				if (isSelected) {
 					color.w *= pulse;
 				}
+				color.w *= revealEased;
 				drawList->AddImage(id, layout.ToScreen(left - MenuImagePadding, y - height * 0.5f),
 					layout.ToScreen(left - MenuImagePadding + width, y + height * 0.5f),
 					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(color));

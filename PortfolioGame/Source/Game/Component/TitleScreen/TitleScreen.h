@@ -26,6 +26,7 @@ namespace Game {
 		// 蛍光灯は一定の間隔で切れかけてちかちかする。明かりの当たった絵を、その時の明るさを不透明度にして暗い絵へ重ね、
 		// 光のにじみは加算で重ねる（ImGuiの描画の途中で、重ね方を加算へ切り替える）。
 		// ちかちかする時は火花が散って床や箱の上で跳ね、配管からは一定の間隔で水滴が垂れて床ではじける（TitleParticles）。
+		// 出だしは、暗い中で蛍光灯がちかちかと点いてタイトルが浮かび、明かりが落ち着いてからメニューが出る。決める操作で飛ばせる。
 		class TitleScreen final : public Engine::Component::Component {
 		public:
 			TitleScreen() noexcept;
@@ -70,16 +71,22 @@ namespace Game {
 			void DrawOverlay();
 			// 蛍光灯の明るさ（0〜1）。ふだんはほぼ1で、間隔ごとに切れかけてちかちかする。
 			float GetLightLevel() const noexcept;
-			// 前のフレームから今のフレームまでに、火花を散らす時・水滴を落とす時を過ぎたら出す。
-			void EmitParticles(float previousSeconds);
+			// 前のフレームから今のフレームまでに、火花を散らす時・水滴を落とす時を過ぎたら出す（引数は前のフレームの各秒数）。
+			void EmitParticles(float previousIntroSeconds, float previousCycleSeconds, float previousElapsedSeconds);
+			// 出だしが済んでメニューを受け付けるか。
+			bool IsMenuReady() const noexcept;
 			// ここから後に足す絵を加算で重ねる・ふだんの重ね方へ戻す。
 			void BeginAdditive(ImDrawList& drawList) const;
 			static void EndAdditive(ImDrawList& drawList);
 
 			std::array<std::shared_ptr<Engine::Resource::TextureResource>, static_cast<std::size_t>(Layer::Count)> m_layers;
 			Microsoft::WRL::ComPtr<ID3D11BlendState> m_additiveBlend;
-			// タイトルを出してからの秒数（明滅・まばたき・粒状感の動きに使う）。
+			// タイトルを出してからの秒数（まばたき・ほこり・水滴・明滅の動きに使う）。
 			float m_elapsedSeconds = 0.0f;
+			// 出だしの秒数（出だしが済んだら止める。飛ばした時は終わりへ進める）。
+			float m_introSeconds = 0.0f;
+			// 蛍光灯が点き切ってからの秒数（間隔ごとのちかちかと火花に使う）。
+			float m_cycleSeconds = 0.0f;
 			// 調整値：蛍光灯がちかちかする間隔（秒）・水滴が垂れる間隔（秒）・火花の数と跳ね方。
 			float m_flickerIntervalSeconds = 15.0f;
 			float m_dripIntervalSeconds = 3.2f;
