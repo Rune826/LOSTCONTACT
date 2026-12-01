@@ -18,8 +18,19 @@ namespace Game {
 	namespace Component {
 		namespace {
 			constexpr const char* ImageFolder = "Assets/Texture/Title/";
-			constexpr const char* ImageFiles[] = { "menu_restart", "menu_options", "menu_quit", "spray_band" };
-			static_assert(std::size(ImageFiles) == 4, "Imageと画像の名前の数を合わせる");
+			constexpr const char* ImageFiles[] = { "menu_restart", "menu_options", "menu_quit", "spray_band", "pause_heading", "vignette", "noise" };
+			static_assert(std::size(ImageFiles) == 7, "Imageと画像の名前の数を合わせる");
+
+			// 見出し「PAUSED」（画像は2倍の大きさで作ってある）の中心の高さ。
+			constexpr float HeadingCenterY = 252.0f;
+			constexpr float HeadingImageScale = 2.0f;
+			// 開く時に、幕と文字が出切るまでの秒数と、下から上がってくる距離。
+			constexpr float OpenSeconds = 0.2f;
+			constexpr float OpenRiseDistance = 8.0f;
+			// 粒状感（タイトル画面と同じ細かさと濃さ）。
+			constexpr float GrainTexturePixels = 256.0f;
+			constexpr float GrainPixelScale = 1.5f;
+			constexpr float GrainOpacity = 0.045f;
 
 			// メニュー（画面の中央に、中央寄せで縦に並べる）。
 			constexpr float MenuCenterX = 640.0f;
@@ -77,7 +88,11 @@ namespace Game {
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				m_optionsNoticeSeconds = (std::max)(0.0f, m_optionsNoticeSeconds - deltaTime);
+				if (m_isOpen) {
+					m_openSeconds = (std::min)(m_openSeconds + deltaTime, OpenSeconds);
+				}
 			}
+			m_grainSeed = m_grainSeed * 1664525u + 1013904223u;
 			if (m_isDecided) {
 				return;
 			}
@@ -110,6 +125,7 @@ namespace Game {
 			// うっかりEnterで、やり直し・タイトルへ戻るを起こさないよう、OPTIONSを選んで開く。
 			m_menu.Select(static_cast<int>(Item::Options), true);
 			m_optionsNoticeSeconds = 0.0f;
+			m_openSeconds = 0.0f;
 			m_isOpen = true;
 			GamePause::SetPaused(true);
 		}
@@ -163,10 +179,32 @@ namespace Game {
 			const UI::CanvasLayout layout = UI::ComputeLayout(viewport->Pos.x, viewport->Pos.y, viewport->Size.x, viewport->Size.y);
 			const ImVec2 viewportMax(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y);
 
-			// 止めた場面の上に暗い幕。
-			drawList->AddRectFilled(viewport->Pos, viewportMax, UI::ToColor(ImVec4(0.0f, 0.0f, 0.0f, VeilOpacity)));
+			const auto image = [this](Image kind) -> const std::shared_ptr<Engine::Resource::TextureResource>& {
+				return m_images[static_cast<std::size_t>(kind)];
+			};
+			// 開く時に、少し下からふわっと出る。
+			const float open = OpenSeconds > 0.0f ? std::clamp(m_openSeconds / OpenSeconds, 0.0f, 1.0f) : 1.0f;
+			const float openEased = 1.0f - (1.0f - open) * (1.0f - open);
+			const float rise = OpenRiseDistance * (1.0f - openEased);
 
-			m_menu.Draw(*drawList, layout, 1.0f, 0.0f);
+			// 止めた場面の上に、暗い幕と周辺減光。
+			drawList->AddRectFilled(viewport->Pos, viewportMax, UI::ToColor(ImVec4(0.0f, 0.0f, 0.0f, VeilOpacity), openEased));
+			if (const ImTextureID vignette = UI::ToTextureId(image(Image::Vignette))) {
+				drawList->AddImage(vignette, layout.ToScreen(0.0f, 0.0f), layout.ToScreen(UI::CanvasWidth, UI::CanvasHeight),
+					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), UI::ToColor(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), openEased));
+			}
+
+			// 見出し「PAUSED」（壁の塗装と同じ、はげた塗料のステンシル）。
+			const auto& heading = image(Image::Heading);
+			if (const ImTextureID id = UI::ToTextureId(heading)) {
+				const float width = static_cast<float>(heading->GetWidth()) / HeadingImageScale;
+				const float height = static_cast<float>(heading->GetHeight()) / HeadingImageScale;
+				const float top = HeadingCenterY - height * 0.5f + rise;
+				drawList->AddImage(id, layout.ToScreen(MenuCenterX - width * 0.5f, top), layout.ToScreen(MenuCenterX + width * 0.5f, top + height),
+					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), UI::ToColor(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), openEased));
+			}
+
+			m_menu.Draw(*drawList, layout, openEased, rise);
 
 			if (m_optionsNoticeSeconds > 0.0f) {
 				ImFont* font = Engine::GameUI::GetInstructionFont();
@@ -177,6 +215,16 @@ namespace Game {
 				const ImVec2 center = layout.ToScreen(MenuCenterX, y);
 				drawList->AddText(font, fontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
 					UI::ToColor(NoticeColor, opacity), OptionsNotice);
+			}
+
+			// 粒状感（タイトル画面と同じ）。
+			if (const ImTextureID noise = UI::ToTextureId(image(Image::Noise))) {
+				const float span = GrainTexturePixels * GrainPixelScale * layout.Scale;
+				const float offsetU = static_cast<float>(m_grainSeed & 0xffu) / 256.0f;
+				const float offsetV = static_cast<float>((m_grainSeed >> 8) & 0xffu) / 256.0f;
+				drawList->AddImage(noise, viewport->Pos, viewportMax,
+					ImVec2(offsetU, offsetV), ImVec2(offsetU + viewport->Size.x / span, offsetV + viewport->Size.y / span),
+					UI::ToColor(ImVec4(1.0f, 1.0f, 1.0f, GrainOpacity), openEased));
 			}
 		}
 	} // namespace Component

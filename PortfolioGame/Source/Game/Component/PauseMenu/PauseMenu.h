@@ -19,6 +19,8 @@ namespace Game {
 		// ゲーム中の設定画面（企画書「一時停止（ESC）」）。ESCで開いてゲームを止め、もう一度ESCで閉じて動かす。
 		// 項目はRESTART（ステージを最初から）・OPTIONS（設定画面は準備中の知らせ）・QUIT（タイトルへ戻る）。開いた時はOPTIONSを選ぶ。
 		// 止めている間はGameSceneがほかの物を更新しないので、自分のUpdateではなく、GameSceneが毎フレーム先に呼ぶTickで動く。
+		// 見た目はタイトル画面と同じ世界観：止めた場面に暗い幕・周辺減光・粒状感を掛け、中央に壁の塗装と同じ「PAUSED」と、
+		// 中央寄せの項目（選んだ項目は琥珀色の吹き付けの帯）。開く時に、少し下からふわっと出る。
 		class PauseMenu final : public Engine::Component::Component {
 		public:
 			PauseMenu() noexcept;
@@ -44,6 +46,9 @@ namespace Game {
 				Options,
 				Quit,
 				SprayBand,
+				Heading,			// 「PAUSED」（はげた塗料のステンシル）
+				Vignette,			// 周辺減光（タイトル画面と同じ）
+				Noise,				// 粒状感（タイトル画面と同じ。並べて敷く）
 				Count
 			};
 
@@ -61,6 +66,10 @@ namespace Game {
 			bool m_isDecided = false;
 			// OPTIONSを決めた時に「準備中」を出しておく残りの秒数。
 			float m_optionsNoticeSeconds = 0.0f;
+			// 開いてからの秒数（ふわっと出る動きに使う）。
+			float m_openSeconds = 0.0f;
+			// 粒状感をずらす乱数の種（毎フレーム変える）。
+			unsigned int m_grainSeed = 1u;
 			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component
