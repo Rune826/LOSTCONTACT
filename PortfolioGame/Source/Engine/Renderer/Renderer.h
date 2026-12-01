@@ -19,51 +19,6 @@ namespace Engine {
 	}
 
     /**
-     * @struct WEIGHT
-     * @brief ボーンの影響情報を保持する構造体
-     * @date 20231225 追加
-     */
-    struct WEIGHT {
-        std::string bonename;   ///< ボーン名
-        std::string meshname;   ///< メッシュ名
-        float weight;           ///< ウェイト値
-        int vertexindex;        ///< 頂点インデックス
-    };
-
-    /**
-     * @struct BONE
-     * @brief ボーン構造体（DX対応版）
-     * @date 20231231 修正（DX化）
-     */
-    struct BONE
-    {
-        std::string bonename;          ///< ボーン名
-        std::string meshname;          ///< メッシュ名
-        std::string armaturename;      ///< アーマチュア名
-        Matrix4x4 Matrix{};            ///< 親子関係を考慮した行列
-        Matrix4x4 AnimationMatrix{};   ///< 自分の変形のみを考慮した行列
-        Matrix4x4 OffsetMatrix{};      ///< ボーンオフセット行列
-        int idx = 0;                     ///< 配列中のインデックス
-        std::vector<WEIGHT> weights;   ///< このボーンが影響を与える頂点とウェイト値のリスト
-    };
-
-    /**
-     * @struct VERTEX_3D
-     * @brief ３次元頂点データを格納する構造体
-     */
-    struct VERTEX_3D
-    {
-        Vector3 Position;            ///< 頂点の座標
-        Vector3 Normal;              ///< 法線ベクトル
-        Color Diffuse;               ///< 拡散反射色
-        Vector2 TexCoord;            ///< テクスチャ座標
-        int BoneIndex[4];            ///< ボーンインデックス（最大4つ） 20231225
-        float BoneWeight[4];         ///< 各ボーンのウェイト値 20231225
-        std::string BoneName[4];     ///< 各ボーンの名前 20231226
-        int bonecnt = 0;             ///< 影響を与えるボーン数 20231226
-    };
-
-    /**
      * @struct LIGHT
      * @brief 平行光源の情報を保持する構造体
      */
@@ -89,19 +44,6 @@ namespace Engine {
 	};
 
     /**
-     * @struct SUBSET
-     * @brief メッシュのサブセット（マテリアル毎）情報を保持する構造体
-     */
-    struct SUBSET {
-        std::string MtrlName;      ///< マテリアル名
-        unsigned int IndexNum = 0; ///< インデックス数
-        unsigned int VertexNum = 0;///< 頂点数
-        unsigned int IndexBase = 0;///< 開始インデックス
-        unsigned int VertexBase = 0;///< 頂点ベース
-        unsigned int MaterialIdx = 0;///< マテリアルインデックス
-    };
-
-    /**
      * @enum EBlendState
      * @brief ブレンドステートの種類
      */
@@ -120,16 +62,6 @@ namespace Engine {
 		ReadOnly,  // 手前・奥は判定するが、深度は保存しない。
 		Disabled,  // 深度を判定せず常に描画する。
 	};
-
-    /**
-     * @struct CBBoneCombMatrix
-     * @brief ボーンコンビネーション行列を保持する構造体
-     * @date 20240713
-     */
-    constexpr int MAX_BONE = 400;
-    struct CBBoneCombMatrix {
-        DirectX::XMFLOAT4X4 BoneCombMtx[MAX_BONE];  ///< ボーンコンビネーション行列の配列
-    };
 
     class Renderer;
 
