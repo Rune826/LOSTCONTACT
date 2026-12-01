@@ -21,7 +21,7 @@ namespace Engine {
 namespace Game {
 	namespace Component {
 		// タイトル画面（企画書「タイトル画面」）。倉庫の壁の絵の上に、GAME START・OPTIONS・EXITのメニューを出し、
-		// 上下キーかマウスで選んで、Enterかクリックで決める。絵はAssets/Texture/Titleの層ごとの画像を、DebugUIの製品表示で重ねて描く。
+		// 上下キーかマウスで選んで、Enterかクリックで決める。絵はAssets/Texture/Titleの層ごとの画像を、ゲームUI（GameUI）として重ねて描く。
 		// 絵は1280x720の座標で置き、画面いっぱいに覆うよう拡大する（縦横の比が違う画面では、はみ出た端を切る）。
 		// 蛍光灯は一定の間隔で切れかけてちかちかする。明かりの当たった絵を、その時の明るさを不透明度にして暗い絵へ重ね、
 		// 光のにじみは加算で重ねる（ImGuiの描画の途中で、重ね方を加算へ切り替える）。
@@ -101,7 +101,7 @@ namespace Game {
 			bool m_isDecided = false;
 			// OPTIONSを決めた時に「準備中」を出しておく残りの秒数。
 			float m_optionsNoticeSeconds = 0.0f;
-			std::uint64_t m_overlayFunctionId = 0;
+			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

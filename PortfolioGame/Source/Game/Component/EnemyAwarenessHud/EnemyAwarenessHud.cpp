@@ -6,7 +6,7 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/GameUI.h"
 
 namespace Game {
 	namespace Component {
@@ -24,7 +24,7 @@ namespace Game {
 			// 黒い縁取りを付けた文字を、(centerX, centerY) を中心にして描く。
 			void DrawOutlinedMark(ImDrawList* drawList, float centerX, float centerY, const char* text, ImU32 color, float scale)
 			{
-				ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
+				ImFont* font = Engine::GameUI::GetInstructionFont();
 				if (!font) {
 					font = ImGui::GetFont();
 				}
@@ -61,8 +61,8 @@ namespace Game {
 				return;
 			}
 
-			// 製品用Overlayへ登録し、Debug Windowとは独立した描画順で呼び出してもらう。
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
+			// ゲームUIへ登録し、毎フレーム描いてもらう。
+			m_uiFunctionId = Engine::GameUI::Register(
 				[this]() {
 					DrawOverlay();
 				});
@@ -71,8 +71,8 @@ namespace Game {
 		void EnemyAwarenessHud::Uninit()
 		{
 			// リトライやScene終了時に古いthisを呼ばないよう、破棄前に登録を解除する。
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			Engine::GameUI::Unregister(m_uiFunctionId);
+			m_uiFunctionId = Engine::InvalidGameUIFunctionId;
 			m_transform = nullptr;
 			m_controller = nullptr;
 		}

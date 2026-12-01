@@ -7,7 +7,7 @@
 
 namespace Engine {
 	// Win32 Windowの生成とメッセージループを管理し、渡されたClientを初期化・実行・終了する。
-	// 画面サイズとHandleはRenderer・Input・DebugUIが参照できるようstaticで共有する。
+	// 画面サイズとHandleはRenderer・Input・ImGuiSystemが参照できるようstaticで共有する。
 	class Application {
 	public:
 		// 窓で表示する時の、表示倍率100%でのClient領域の幅・高さを設定する（実際は倍率の分だけ広げる）。

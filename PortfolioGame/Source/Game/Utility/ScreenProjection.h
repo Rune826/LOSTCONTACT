@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../Engine/Utility/CommonTypes.h"
-#include "../../Engine/Utility/DebugUI.h"
+#include "../../Library/Imgui/imgui.h"
 
 namespace Game {
 	namespace Utility {

@@ -1,7 +1,7 @@
 #include "InputManager.h"
 
 #include "../../Application/Application.h"
-#include "../../Utility/DebugUI.h"
+#include "../../Utility/ImGuiSystem.h"
 
 namespace Engine {
 	namespace Manager {
@@ -241,7 +241,7 @@ namespace Engine {
 				SetSystemCursorVisible(true);
 				m_isMouseLocked = false;
 				m_ignoreNextMouseDelta = true;
-				DebugUI::SetMouseInputEnabled(true);
+				ImGuiSystem::SetMouseInputEnabled(true);
 				return;
 			}
 
@@ -260,7 +260,7 @@ namespace Engine {
 			SetSystemCursorVisible(false);
 			m_isMouseLocked = true;
 			m_ignoreNextMouseDelta = true;
-			DebugUI::SetMouseInputEnabled(false);
+			ImGuiSystem::SetMouseInputEnabled(false);
 			RecenterCursor(windowHandle);
 		}
 	} // namespace Manager

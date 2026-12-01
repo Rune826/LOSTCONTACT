@@ -40,7 +40,7 @@ namespace Game {
 
 		void TitleScene::Draw()
 		{
-			// 3Dで描く物は無い。絵は全部、DebugUIの製品表示（TitleScreen）で描く。
+			// 3Dで描く物は無い。絵は全部、ゲームUI（TitleScreenがGameUIへ登録した描画）で描く。
 		}
 
 		void TitleScene::Uninit()

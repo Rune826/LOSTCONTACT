@@ -21,7 +21,7 @@ namespace Engine {
 			// 3D表示の外側（窓の大きさと縦横比が違う時の余白）の色。
 			inline constexpr float ViewportBackground[4] = { 0.157f, 0.157f, 0.157f, 1.0f };
 
-			// ImGuiの全体の配色と寸法をUnity風にする。DebugUI::Initから一度だけ呼ぶ。
+			// ImGuiの全体の配色と寸法をUnity風にする。DebugUI::Configure（ImGuiSystem::Initの中）から一度だけ呼ぶ。
 			void Apply(ImGuiStyle& style);
 
 			// アイコンの種類。

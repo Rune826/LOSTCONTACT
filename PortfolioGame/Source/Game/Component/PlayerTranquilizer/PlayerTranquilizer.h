@@ -102,7 +102,7 @@ namespace Game {
 			bool m_isFireRequested = false;
 			std::uint32_t m_shotCount = 0;
 			ShotResult m_lastShot;
-			std::uint64_t m_overlayFunctionId = 0;
+			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

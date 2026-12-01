@@ -14,7 +14,7 @@ namespace Game {
 	namespace Component {
 		class EnemyController;
 
-		// 鬼の頭上へ、状態の印を描く製品表示。捜索の間は黄色い「？」、発見の反応中は赤い「！」、眠っている間は「Zz」。
+		// 鬼の頭上へ、状態の印を描くゲームUI。捜索の間は黄色い「？」、発見の反応中は赤い「！」、眠っている間は「Zz」。
 		// 視認係数そのものは内部の値なので、画面には出さない（企画書「画面表示（HUD）」）。
 		// 同じGameObjectのEnemyControllerを読むだけで、判定や状態は変えない。
 		// 同じGameObjectへEnemyControllerを先に追加しておく。
@@ -36,7 +36,7 @@ namespace Game {
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			EnemyController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			float m_gaugeHeight = 0.0f;
-			std::uint64_t m_overlayFunctionId = 0;
+			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

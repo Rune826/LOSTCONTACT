@@ -8,7 +8,7 @@ namespace Game {
 	namespace Component {
 		class StageFlow;
 
-		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「GAME OVER」、クリアした時は「クリア」）を出す製品表示。
+		// ステージの決着後、画面を暗くして中央に結果（倒れた時は「GAME OVER」、クリアした時は「クリア」）を出すゲームUI。
 		// 「GAME OVER」は血の垂れるホラー調の字体で、叩きつけるように縮んで止まり、後ろに血が飛び散り、字から血が垂れていく。
 		// 暗転し終わって少し間を置いてから「PRESS R TO RETRY」を、ゆっくり明滅させて添える。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 同じGameObjectへStageFlowを先に追加しておく。
@@ -22,7 +22,7 @@ namespace Game {
 			void Uninit() override;
 
 			// 大見出しに出す文字を全部つないだ物（「GAME OVER」「クリア」）。大見出しのFontは字を絞っているので、
-			// Game::InitがDebugUI::Initへ渡して、この字を持たせる。見出しを足したら、ここへ入るようにする。
+			// Game::InitがImGuiSystem::Initへ渡して、この字を持たせる。見出しを足したら、ここへ入るようにする。
 			static const char* GetTitleText() noexcept;
 			// 倒れた時の見出し（「GAME OVER」）。ホラー調の字体は、この字だけを作る。
 			static const char* GetDownTitleText() noexcept;
@@ -61,7 +61,7 @@ namespace Game {
 			float m_shownSeconds = 0.0f;
 			float m_opacity = 0.0f;
 			bool m_isVisible = false;
-			std::uint64_t m_overlayFunctionId = 0;
+			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component
 } // namespace Game

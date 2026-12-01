@@ -19,7 +19,7 @@
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/GameUI.h"
 
 namespace Game {
 	namespace Component {
@@ -66,8 +66,8 @@ namespace Game {
 			if (!m_shotSoundPath.empty() && std::filesystem::exists(m_shotSoundPath, soundError)) {
 				m_shotSound = Engine::Manager::AudioManager::Instance().Load(m_shotSoundPath);
 			}
-			// 製品表示へ登録し、Debug Windowとは独立した描画順で呼び出してもらう。
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
+			// ゲームUIへ登録し、毎フレーム描いてもらう。
+			m_uiFunctionId = Engine::GameUI::Register(
 				[this]() {
 					DrawOverlay();
 				});
@@ -106,8 +106,8 @@ namespace Game {
 
 		void PlayerTranquilizer::Uninit()
 		{
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			Engine::GameUI::Unregister(m_uiFunctionId);
+			m_uiFunctionId = Engine::InvalidGameUIFunctionId;
 			if (m_controller) {
 				m_controller->SetAiming(false);
 			}
@@ -254,7 +254,7 @@ namespace Game {
 			}
 
 			// 右下に残りの弾数を出す。弾が無くなったら赤くする。
-			ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
+			ImFont* font = Engine::GameUI::GetInstructionFont();
 			if (!font) {
 				font = ImGui::GetFont();
 			}

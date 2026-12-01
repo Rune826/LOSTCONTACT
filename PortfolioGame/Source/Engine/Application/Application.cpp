@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include "Application.h"
-#include "../Utility/DebugUI.h"
+#include "../Utility/ImGuiSystem.h"
 #include "../../Library/Imgui/imgui.h"
 
 // ImGui Win32用のWndProcハンドラ
@@ -365,7 +365,7 @@ namespace Engine {
 		// ImGuiが使用する入力は先に渡し、処理済みならGame側で重複処理しない。
 		const bool isMouseMessage = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
 		const bool shouldForwardToImGui =
-			!isMouseMessage || DebugUI::IsMouseInputEnabled();
+			!isMouseMessage || ImGuiSystem::IsMouseInputEnabled();
 		if (shouldForwardToImGui &&
 			ImGui_ImplWin32_WndProcHandler(hWnd, msg, wp, lp))
             return true;

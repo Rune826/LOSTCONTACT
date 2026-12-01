@@ -52,7 +52,7 @@
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Sound/SoundResource.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/GameUI.h"
 #include "../../Utility/DiagnosticRun.h"
 #include "../../../Engine/AI/BehaviorTree.h"
 
@@ -5514,19 +5514,19 @@ namespace Game {
 				// 見出し（64px。字を絞ったFont）と案内（28px）について、出す文言の字のうち、Fontが持っていない字を数える。
 				// 持っていない字は、画面では代わりの字（?）になる。あわせて、見出しのFontが「絞れている」事（使わない漢字を
 				// 持っていない事）も確かめる。何でも持っているFontでは、メモリを減らせていないので不合格にする。
-				const ImFont* titleFont = Engine::DebugUI::GetOverlayTitleFont();
-				const ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
-				const int missingTitle = Engine::DebugUI::CountMissingGlyphs(titleFont, StageResultOverlay::GetTitleText());
-				const int missingInstruction = Engine::DebugUI::CountMissingGlyphs(instructionFont, StageResultOverlay::GetInstructionText());
+				const ImFont* titleFont = Engine::GameUI::GetTitleFont();
+				const ImFont* instructionFont = Engine::GameUI::GetInstructionFont();
+				const int missingTitle = Engine::GameUI::CountMissingGlyphs(titleFont, StageResultOverlay::GetTitleText());
+				const int missingInstruction = Engine::GameUI::CountMissingGlyphs(instructionFont, StageResultOverlay::GetInstructionText());
 				// 倒れた時の見出しのホラー調の字体（Assets/Fonts/Nosifer-Regular.ttf）が読めていて、「GAME OVER」の字を全部持つ事。
-				const ImFont* horrorFont = Engine::DebugUI::GetOverlayHorrorFont();
+				const ImFont* horrorFont = Engine::GameUI::GetHorrorFont();
 				const int missingHorror = horrorFont
-					? Engine::DebugUI::CountMissingGlyphs(horrorFont, StageResultOverlay::GetDownTitleText())
+					? Engine::GameUI::CountMissingGlyphs(horrorFont, StageResultOverlay::GetDownTitleText())
 					: -1;
 				// 見出しに使っていない漢字（3字）。見出しのFontには無く、案内のFontにはある。
 				constexpr const char* UnusedKanji = "\xE9\xBA\xBB\xE9\x85\x94\xE9\x8A\x83";	// 麻酔銃
-				const int unusedInTitle = 3 - Engine::DebugUI::CountMissingGlyphs(titleFont, UnusedKanji);
-				const int missingKanjiInInstruction = Engine::DebugUI::CountMissingGlyphs(instructionFont, UnusedKanji);
+				const int unusedInTitle = 3 - Engine::GameUI::CountMissingGlyphs(titleFont, UnusedKanji);
+				const int missingKanjiInInstruction = Engine::GameUI::CountMissingGlyphs(instructionFont, UnusedKanji);
 				FinishCase(titleFont && instructionFont && titleFont != instructionFont &&
 					missingTitle == 0 && missingInstruction == 0 && unusedInTitle == 0 && missingKanjiInInstruction == 0 && missingHorror == 0,
 					Format("見出しに足りない字 %.0f・案内に足りない字 %.0f", static_cast<double>(missingTitle), static_cast<double>(missingInstruction)) +

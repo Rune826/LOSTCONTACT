@@ -12,7 +12,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/GameUI.h"
 
 namespace Game {
 	namespace Component {
@@ -48,8 +48,8 @@ namespace Game {
 				SetActive(false);
 				return;
 			}
-			// 製品表示へ登録し、Debug Windowとは独立した描画順で呼び出してもらう。
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
+			// ゲームUIへ登録し、毎フレーム描いてもらう。
+			m_uiFunctionId = Engine::GameUI::Register(
 				[this]() {
 					DrawOverlay();
 				});
@@ -65,8 +65,8 @@ namespace Game {
 
 		void PlayerHiding::Uninit()
 		{
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			Engine::GameUI::Unregister(m_uiFunctionId);
+			m_uiFunctionId = Engine::InvalidGameUIFunctionId;
 			m_controller = nullptr;
 			m_figure = nullptr;
 			m_collider = nullptr;
@@ -212,7 +212,7 @@ namespace Game {
 			if (!prompt) {
 				return;
 			}
-			ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
+			ImFont* font = Engine::GameUI::GetInstructionFont();
 			if (!font) {
 				font = ImGui::GetFont();
 			}

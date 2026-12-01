@@ -9,7 +9,7 @@
 #include "../../../Engine/Editor/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/GameUI.h"
 #include "../../../Library/Imgui/imgui_internal.h"	// 字の色を上下でぼかす（ShadeVertsLinearColorGradientKeepAlpha）
 
 namespace Game {
@@ -116,18 +116,18 @@ namespace Game {
 
 			// 大見出しのFontは字を絞っている。出す文言の字が入っていなければ、画面では代わりの字になるので知らせる
 			// （見出しに漢字を足して、GetTitleTextへ入れ忘れた時など）。
-			const int missingTitle = Engine::DebugUI::CountMissingGlyphs(Engine::DebugUI::GetOverlayTitleFont(), GetTitleText());
-			const int missingInstruction = Engine::DebugUI::CountMissingGlyphs(Engine::DebugUI::GetOverlayInstructionFont(), GetInstructionText());
+			const int missingTitle = Engine::GameUI::CountMissingGlyphs(Engine::GameUI::GetTitleFont(), GetTitleText());
+			const int missingInstruction = Engine::GameUI::CountMissingGlyphs(Engine::GameUI::GetInstructionFont(), GetInstructionText());
 			// 倒れた時の見出しのホラー調の字体（読めなかった時は、大見出しのFontで代わりに描くので数えない）。
-			const int missingHorror = Engine::DebugUI::CountMissingGlyphs(Engine::DebugUI::GetOverlayHorrorFont(), GetDownTitleText());
+			const int missingHorror = Engine::GameUI::CountMissingGlyphs(Engine::GameUI::GetHorrorFont(), GetDownTitleText());
 			if (missingTitle > 0 || missingInstruction > 0 || missingHorror > 0) {
 				Engine::LogError("結果の表示に、Fontが持っていない字があります（見出し " + std::to_string(missingTitle) +
 					" 字・案内 " + std::to_string(missingInstruction) +
 					" 字・倒れた時の見出し " + std::to_string(missingHorror) + " 字）。見出しの字は、StageResultOverlay::GetTitleTextへ入れてください。");
 			}
 
-			// 製品表示専用リストへ登録し、Debug Windowとは独立した描画順で呼び出してもらう。
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction(
+			// ゲームUIへ登録し、毎フレーム描いてもらう。
+			m_uiFunctionId = Engine::GameUI::Register(
 				[this]() {
 					DrawOverlay();
 				});
@@ -177,9 +177,9 @@ namespace Game {
 
 		void StageResultOverlay::Uninit()
 		{
-			// DebugUI終了後に呼ばれても解除APIは安全に何もしない。
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			// ImGuiSystemの終了後に呼ばれても、解除は安全に何もしない。
+			Engine::GameUI::Unregister(m_uiFunctionId);
+			m_uiFunctionId = Engine::InvalidGameUIFunctionId;
 			m_stageFlow = nullptr;
 			m_elapsedTime = 0.0f;
 			m_delayElapsed = 0.0f;
@@ -224,7 +224,7 @@ namespace Game {
 				// リトライの案内を置く高さ（窓の中の位置）。
 				float instructionY = 0.0f;
 				if (isCleared) {
-					ImFont* titleFont = Engine::DebugUI::GetOverlayTitleFont();
+					ImFont* titleFont = Engine::GameUI::GetTitleFont();
 					if (titleFont) {
 						ImGui::PushFont(titleFont);
 					}
@@ -251,7 +251,7 @@ namespace Game {
 				if (IsInstructionShown()) {
 					// 暗転し終わって間を置いてから案内を出し、途中のR入力を誘わないようにする。
 					// 字の間を広げて並べ、ふわっと出してから、ゆっくり明滅させる。
-					ImFont* instructionFont = Engine::DebugUI::GetOverlayInstructionFont();
+					ImFont* instructionFont = Engine::GameUI::GetInstructionFont();
 					if (!instructionFont) {
 						instructionFont = ImGui::GetFont();
 					}
@@ -287,9 +287,9 @@ namespace Game {
 		{
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
 			// ホラー調の字体が読めなかった時は、大見出しのFontで同じように描く。
-			ImFont* font = Engine::DebugUI::GetOverlayHorrorFont();
+			ImFont* font = Engine::GameUI::GetHorrorFont();
 			if (!font) {
-				font = Engine::DebugUI::GetOverlayTitleFont();
+				font = Engine::GameUI::GetTitleFont();
 			}
 			if (!font) {
 				font = ImGui::GetFont();

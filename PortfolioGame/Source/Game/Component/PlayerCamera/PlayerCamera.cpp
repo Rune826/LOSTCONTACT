@@ -12,7 +12,7 @@
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/ImGuiSystem.h"
 #include "../../../Engine/Utility/Easing.h"
 
 namespace Game {
@@ -171,7 +171,7 @@ namespace Game {
 				// デバッグUIを操作するクリックでは、ゲーム側へマウスを取り込まない。
 				if (input.IsMouseTriggered(
 					Engine::Manager::InputManager::MouseButton::LEFT) &&
-					!Engine::DebugUI::WantsMouseInput()) {
+					!Engine::ImGuiSystem::WantsMouseInput()) {
 					input.SetMouseLocked(true);
 				}
 			}

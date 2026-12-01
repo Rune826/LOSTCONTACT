@@ -27,7 +27,7 @@
 #include "../../Engine/Utility/Debug.h"
 #include "../../Engine/Utility/DirectInput.h"
 #include "../../Engine/Utility/DisplayPacer.h"
-#include "../../Engine/Utility/DebugUI.h"
+#include "../../Engine/Utility/ImGuiSystem.h"
 #include "../../Engine/Utility/FpsController.h"
 #include "../../Engine/Utility/FrameProfiler.h"
 #include "../../Engine/Utility/FrameRateLimit.h"
@@ -660,11 +660,11 @@ namespace Game {
 			LogError("DirectInputを初期化できませんでした。キーボード・マウスの入力が効かないことがあります。");
 		}
 
-		// デバッグUIの初期化（ImGuiと、文字の画像の準備）
+		// ImGuiの初期化（ゲームUIとデバッグ表示の土台と、文字の画像の準備）
 		{
 			ScopedStartupTimer startupTimer("文字の画像の準備（ImGuiの初期化）");
 			// 大見出し（64px）のFontには、結果の表示に出す字だけを持たせる。倒れた時の見出しはホラー調の字体で、その字だけを作る。
-			DebugUI::Init(Renderer::GetDevice(), Renderer::GetDeviceContext(), ::Game::Component::StageResultOverlay::GetTitleText(),
+			ImGuiSystem::Init(Renderer::GetDevice(), Renderer::GetDeviceContext(), ::Game::Component::StageResultOverlay::GetTitleText(),
 				::Game::Component::StageResultOverlay::GetDownTitleText());
 		}
 
@@ -748,7 +748,7 @@ namespace Game {
 
 	void Game::Draw()
 	{
-		// 3Dシーンの後へDebugUIを重ね、最後にバックバッファを画面へ表示する。
+		// 3Dシーンの後へImGui（ゲームUIとデバッグ表示）を重ね、最後にバックバッファを画面へ表示する。
 		using Section = FrameProfiler::Section;
 		// GPUが描くのに掛かった時間は、--perf の計測中だけRendererが測る（それ以外は何もしない）。
 		Renderer::BeginGpuTiming();
@@ -788,10 +788,10 @@ namespace Game {
 			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::Scene);
 		}
 
-		// デバッグUIの描画
+		// ImGuiの描画（ゲームUIと、Debugのシーンエディタ）
 		{
-			ScopedProfileSection section(Section::DebugUI);
-			DebugUI::Render();
+			ScopedProfileSection section(Section::UI);
+			ImGuiSystem::Render();
 			Renderer::MarkGpuTiming(Renderer::GpuTimingMark::UI);
 		}
 		Renderer::EndGpuTiming();
@@ -816,8 +816,8 @@ namespace Game {
 		// シーンエディタはシングルトンで最後まで残るので、持っている描画先（GPUの物）をここで手放す。
 		Editor::SceneEditor::Instance().ReleaseResources();
 #endif
-		// デバッグUIの終了処理
-		DebugUI::UninitUI();
+		// ImGuiの終了処理
+		ImGuiSystem::Uninit();
 
 		// シーンマネージャーの終了処理
 		SceneManager::Instance().Uninit();

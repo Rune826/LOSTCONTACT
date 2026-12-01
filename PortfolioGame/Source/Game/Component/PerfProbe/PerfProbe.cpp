@@ -2,7 +2,7 @@
 
 #include "../../../Engine/Renderer/GraphicsSettings.h"
 #include "../../../Engine/Renderer/Renderer.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/ImGuiSystem.h"
 
 #include <cmath>
 #include <cstdio>
@@ -85,7 +85,7 @@ namespace Game {
 			{
 				int atlasWidth = 0;
 				int atlasHeight = 0;
-				Engine::DebugUI::GetFontAtlasSize(atlasWidth, atlasHeight);
+				Engine::ImGuiSystem::GetFontAtlasSize(atlasWidth, atlasHeight);
 				m_lines.push_back(Format("文字の画像: %.0f x %.0f 画素（GPUで約 %.0f MB）",
 					static_cast<double>(atlasWidth), static_cast<double>(atlasHeight),
 					static_cast<double>(atlasWidth) * static_cast<double>(atlasHeight) * 4.0 / (1024.0 * 1024.0)));

@@ -88,7 +88,7 @@ namespace Engine {
 			// Sceneが自分を登録する。nullptrで外す。登録が無い間、エディタは何もしない。
 			void SetHost(ISceneEditorHost* host) noexcept;
 
-			// エディタを出しているか（3Dをシーン窓へ描き、製品のHUDは描かない）。
+			// エディタを出しているか（3Dをシーン窓へ描き、ゲームUIは描かない）。
 			bool IsEditorOpen() const noexcept { return m_isOpen; }
 			// ゲームの進行を止めるか（エディタを出していて、「進める」を選んでいない）。Game::Updateが毎フレーム聞く。
 			bool IsGameStopped() const noexcept { return m_isOpen && !m_isAdvancing; }
@@ -106,7 +106,7 @@ namespace Engine {
 			// 「シーン」の窓が見えていれば、その画像へ自由カメラでdrawSceneを描き、
 			// 最後にBackBufferへ戻してエディタの背景色で消す。
 			void RenderViews(const std::function<void()>& drawScene);
-			// ImGuiのフレームの中（DebugUI::Render）で呼ぶ。キー操作・窓・ギズモ・選択をまとめて処理する。
+			// ImGuiのフレームの中（ImGuiSystem::RenderからDebugUI::Draw）で呼ぶ。キー操作・窓・ギズモ・選択をまとめて処理する。
 			void Draw();
 
 		private:

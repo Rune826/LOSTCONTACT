@@ -168,6 +168,12 @@
     <ClCompile Include="Source\Engine\Utility\DebugUI.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Utility\GameUI.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Engine\Utility\ImGuiSystem.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Manager\SceneManager\SceneManager.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -549,6 +555,12 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Utility\DebugUI.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\GameUI.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Utility\ImGuiSystem.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Scene\SceneBase.h">

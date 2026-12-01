@@ -199,7 +199,7 @@ namespace Engine {
 		case Section::Audio: return "音";
 		case Section::SceneDraw: return "描画（消去・全Component）";
 		case Section::DrawPrepare: return "  うち、一覧作りと影・明かりの準備";
-		case Section::DebugUI: return "ImGui";
+		case Section::UI: return "ImGui";
 		case Section::Present: return "画面へ出す（垂直同期の待ちを含む）";
 		default: return "?";
 		}

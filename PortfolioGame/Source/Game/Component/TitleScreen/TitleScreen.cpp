@@ -17,7 +17,7 @@
 #include "../../../Engine/Renderer/Renderer.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
 #include "../../../Engine/Utility/Debug.h"
-#include "../../../Engine/Utility/DebugUI.h"
+#include "../../../Engine/Utility/GameUI.h"
 #include "../../../Library/Imgui/imgui.h"
 
 namespace Game {
@@ -233,7 +233,7 @@ namespace Game {
 			}
 			// ゲームから戻ってきた時も、カーソルを出してメニューをマウスで選べるようにする。
 			Engine::Manager::InputManager::Instance().SetMouseLocked(false);
-			m_overlayFunctionId = Engine::DebugUI::RegisterOverlayFunction([this]() {
+			m_uiFunctionId = Engine::GameUI::Register([this]() {
 				DrawOverlay();
 			});
 		}
@@ -436,8 +436,8 @@ namespace Game {
 
 		void TitleScreen::Uninit()
 		{
-			Engine::DebugUI::UnregisterOverlayFunction(m_overlayFunctionId);
-			m_overlayFunctionId = Engine::InvalidDebugFunctionId;
+			Engine::GameUI::Unregister(m_uiFunctionId);
+			m_uiFunctionId = Engine::InvalidGameUIFunctionId;
 			for (auto& layer : m_layers) {
 				layer.reset();
 			}
@@ -586,7 +586,7 @@ namespace Game {
 			}
 
 			if (m_optionsNoticeSeconds > 0.0f) {
-				ImFont* font = Engine::DebugUI::GetOverlayInstructionFont();
+				ImFont* font = Engine::GameUI::GetInstructionFont();
 				const float opacity = std::clamp(m_optionsNoticeSeconds / OptionsNoticeFadeSeconds, 0.0f, 1.0f);
 				const float y = MenuY + MenuSpacing * static_cast<float>(static_cast<int>(MenuItem::Options));
 				const float fontSize = OptionsNoticeFontSize * layout.Scale;
