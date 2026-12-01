@@ -85,30 +85,41 @@ namespace Game {
 			constexpr float GrainPixelScale = 1.5f;
 			constexpr float GrainOpacity = 0.045f;
 
-			// メニュー（左下に左寄せで縦に並べる）。字の画像は2倍の大きさで作ってあり、左に2の余白がある。
+			// メニュー（左下に左寄せで縦に並べる）。字の画像は3倍の大きさで作ってあり、左に2の余白がある。
 			constexpr float MenuX = 200.0f;
-			constexpr float MenuY = 634.0f;		// 1つ目の項目の中心の高さ
-			constexpr float MenuSpacing = 30.0f;
-			constexpr float MenuImageScale = 2.0f;
+			constexpr float MenuY = 596.0f;		// 1つ目の項目の中心の高さ
+			constexpr float MenuSpacing = 42.0f;
+			constexpr float MenuImageScale = 3.0f;
 			constexpr float MenuImagePadding = 2.0f;
 			// 指している範囲（項目の中心からの上下と、左右の端）。
-			constexpr float MenuHitHalfHeight = 14.0f;
-			constexpr float MenuHitLeft = MenuX - 24.0f;
-			constexpr float MenuHitRight = MenuX + 220.0f;
-			// 選んでいる項目の左の縦線。
-			constexpr float MarkerOffsetX = -16.0f;
-			constexpr float MarkerWidth = 4.0f;
-			constexpr float MarkerHalfHeight = 9.0f;
-			const ImVec4 SelectedColor(235.0f / 255.0f, 230.0f / 255.0f, 217.0f / 255.0f, 1.0f);
-			const ImVec4 UnselectedColor(148.0f / 255.0f, 156.0f / 255.0f, 162.0f / 255.0f, 0.62f);
-			const ImVec4 MarkerColor(200.0f / 255.0f, 168.0f / 255.0f, 104.0f / 255.0f, 1.0f);
+			constexpr float MenuHitHalfHeight = 20.0f;
+			constexpr float MenuHitLeft = MenuX - 40.0f;
+			constexpr float MenuHitRight = MenuX + 320.0f;
+			// 選んでいる項目は、琥珀色にして明滅させ、少し右へずらし、左に三角の印と、後ろにぼんやりした光を置く。
+			constexpr float SelectedShift = 14.0f;			// 右へずらす量
+			constexpr float ShiftSpeed = 14.0f;				// ずらす速さ（1秒にe^-14倍まで近づく）
+			constexpr float MarkerOffsetX = -30.0f;			// 三角の印の左端（字の左端から）
+			constexpr float MarkerWidth = 14.0f;
+			constexpr float MarkerHalfHeight = 10.0f;
+			constexpr float PulseHertz = 1.2f;				// 明滅の速さ（1秒の回数）
+			constexpr float PulseMinimum = 0.6f;			// 明滅の一番暗い時の不透明度
+			constexpr float SelectedGlowPaddingX = 40.0f;	// 後ろの光を、字の左右へはみ出させる量
+			constexpr float SelectedGlowHalfHeight = 28.0f;
+			constexpr float SelectedGlowOpacity = 0.22f;
+			const ImVec4 SelectedColor(246.0f / 255.0f, 196.0f / 255.0f, 104.0f / 255.0f, 1.0f);
+			const ImVec4 UnselectedColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 0.72f);
+			// メニューの後ろを、左下から暗くして字を読みやすくする帯。
+			constexpr float MenuShadeLeft = 0.0f;
+			constexpr float MenuShadeTop = 552.0f;
+			constexpr float MenuShadeRight = 720.0f;
+			constexpr float MenuShadeOpacity = 0.7f;
 
 			// OPTIONSを決めた時の知らせ（設定画面はまだ無い）。
 			constexpr const char* OptionsNotice = "設定画面は準備中です";
 			constexpr float OptionsNoticeSeconds = 2.5f;
 			constexpr float OptionsNoticeFadeSeconds = 0.5f;
-			constexpr float OptionsNoticeFontSize = 18.0f;
-			constexpr float OptionsNoticeOffsetX = 150.0f;
+			constexpr float OptionsNoticeFontSize = 20.0f;
+			constexpr float OptionsNoticeGap = 36.0f;		// OPTIONSの字の右端からの間
 
 			// 1280x720の絵の座標を、画面の画素へ移す。画面いっぱいに覆うよう拡大し、はみ出た端を切る。
 			struct CanvasLayout {
@@ -189,6 +200,9 @@ namespace Game {
 		void TitleScreen::Init()
 		{
 			LoadLayers();
+			// 最初に選んでいる項目は、出した時からずらしておく（すべり出して見えないように）。
+			m_itemShift.fill(0.0f);
+			m_itemShift[static_cast<std::size_t>(m_selected)] = 1.0f;
 			// 加算の重ね方（色×不透明度を、下の色へ足す）。作れなければ、光のにじみはふだんの重ね方で描く。
 			if (ID3D11Device* device = Engine::Renderer::GetDevice()) {
 				D3D11_BLEND_DESC desc = {};
@@ -239,6 +253,14 @@ namespace Game {
 			}
 			m_grainSeed = m_grainSeed * 1664525u + 1013904223u;
 			UpdateMenu(deltaTime);
+			// 選んだ項目を右へずらし、外れた項目を戻す（なめらかに）。
+			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
+				const float follow = 1.0f - std::exp(-ShiftSpeed * deltaTime);
+				for (std::size_t i = 0; i < m_itemShift.size(); ++i) {
+					const float target = static_cast<int>(i) == m_selected ? 1.0f : 0.0f;
+					m_itemShift[i] += (target - m_itemShift[i]) * follow;
+				}
+			}
 		}
 
 		float TitleScreen::GetLightLevel() const noexcept
@@ -456,23 +478,49 @@ namespace Game {
 					ToColor(ImVec4(1.0f, 1.0f, 1.0f, GrainOpacity)));
 			}
 
-			// メニュー。
+			// メニューの後ろの暗い帯（左下ほど暗い）。
+			drawList->AddRectFilledMultiColor(layout.ToScreen(MenuShadeLeft, MenuShadeTop), layout.ToScreen(MenuShadeRight, CanvasHeight),
+				IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity)));
+
+			// メニュー。選んでいる項目は琥珀色で明滅し、少し右へ出て、左に三角の印、後ろにぼんやりした光が付く。
+			const float pulse = PulseMinimum + (1.0f - PulseMinimum) * (0.5f + 0.5f * std::cos(m_elapsedSeconds * PulseHertz * 6.2831853f));
+			const ImTextureID glow = ToTextureId(layer(Layer::GlowSoft));
 			for (int i = 0; i < static_cast<int>(MenuItem::Count); ++i) {
-				const float y = MenuY + MenuSpacing * static_cast<float>(i);
-				const bool isSelected = i == m_selected;
 				const auto& image = layer(static_cast<Layer>(static_cast<int>(Layer::MenuGameStart) + i));
-				if (isSelected) {
-					drawList->AddRectFilled(layout.ToScreen(MenuX + MarkerOffsetX, y - MarkerHalfHeight),
-						layout.ToScreen(MenuX + MarkerOffsetX + MarkerWidth, y + MarkerHalfHeight), ToColor(MarkerColor));
-				}
 				const ImTextureID id = ToTextureId(image);
-				if (id) {
-					const float width = static_cast<float>(image->GetWidth()) / MenuImageScale;
-					const float height = static_cast<float>(image->GetHeight()) / MenuImageScale;
-					const float left = MenuX - MenuImagePadding;
-					drawList->AddImage(id, layout.ToScreen(left, y - height * 0.5f), layout.ToScreen(left + width, y + height * 0.5f),
-						ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(isSelected ? SelectedColor : UnselectedColor));
+				if (!id) {
+					continue;
 				}
+				const float y = MenuY + MenuSpacing * static_cast<float>(i);
+				const float shift = m_itemShift[static_cast<std::size_t>(i)];
+				const float left = MenuX + SelectedShift * shift;
+				const float width = static_cast<float>(image->GetWidth()) / MenuImageScale;
+				const float height = static_cast<float>(image->GetHeight()) / MenuImageScale;
+				const bool isSelected = i == m_selected;
+				if (isSelected && glow) {
+					BeginAdditive(*drawList);
+					drawList->AddImage(glow, layout.ToScreen(left - SelectedGlowPaddingX, y - SelectedGlowHalfHeight),
+						layout.ToScreen(left + width + SelectedGlowPaddingX, y + SelectedGlowHalfHeight),
+						ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(SelectedColor, SelectedGlowOpacity * pulse));
+					EndAdditive(*drawList);
+				}
+				if (shift > 0.01f) {
+					const float markerLeft = left + MarkerOffsetX;
+					drawList->AddTriangleFilled(layout.ToScreen(markerLeft, y - MarkerHalfHeight), layout.ToScreen(markerLeft, y + MarkerHalfHeight),
+						layout.ToScreen(markerLeft + MarkerWidth, y), ToColor(SelectedColor, shift * (isSelected ? pulse : 1.0f)));
+				}
+				// 色は、ずらしている量に合わせて灰色から琥珀色へ移す。
+				ImVec4 color(
+					UnselectedColor.x + (SelectedColor.x - UnselectedColor.x) * shift,
+					UnselectedColor.y + (SelectedColor.y - UnselectedColor.y) * shift,
+					UnselectedColor.z + (SelectedColor.z - UnselectedColor.z) * shift,
+					UnselectedColor.w + (SelectedColor.w - UnselectedColor.w) * shift);
+				if (isSelected) {
+					color.w *= pulse;
+				}
+				drawList->AddImage(id, layout.ToScreen(left - MenuImagePadding, y - height * 0.5f),
+					layout.ToScreen(left - MenuImagePadding + width, y + height * 0.5f),
+					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ToColor(color));
 			}
 
 			if (m_optionsNoticeSeconds > 0.0f) {
@@ -480,7 +528,9 @@ namespace Game {
 				const float opacity = std::clamp(m_optionsNoticeSeconds / OptionsNoticeFadeSeconds, 0.0f, 1.0f);
 				const float y = MenuY + MenuSpacing * static_cast<float>(static_cast<int>(MenuItem::Options));
 				const float fontSize = OptionsNoticeFontSize * layout.Scale;
-				drawList->AddText(font, fontSize, layout.ToScreen(MenuX + OptionsNoticeOffsetX, y - OptionsNoticeFontSize * 0.5f),
+				const auto& optionsImage = layer(Layer::MenuOptions);
+				const float optionsWidth = optionsImage ? static_cast<float>(optionsImage->GetWidth()) / MenuImageScale : 0.0f;
+				drawList->AddText(font, fontSize, layout.ToScreen(MenuX + SelectedShift + optionsWidth + OptionsNoticeGap, y - OptionsNoticeFontSize * 0.5f),
 					ToColor(UnselectedColor, opacity / UnselectedColor.w), OptionsNotice);
 			}
 		}

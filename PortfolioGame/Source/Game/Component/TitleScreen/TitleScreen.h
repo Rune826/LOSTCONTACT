@@ -88,6 +88,8 @@ namespace Game {
 			// 粒状感をずらす乱数の種（毎フレーム変える）。
 			unsigned int m_grainSeed = 1u;
 			int m_selected = 0;
+			// 項目ごとの、右へずらしている量（選んだ項目を少し右へ出す。0〜1で、なめらかに動かす）。
+			std::array<float, static_cast<std::size_t>(MenuItem::Count)> m_itemShift{};
 			// マウスが動いた時だけ、指している項目を選ぶ（止まったマウスが、キーで選んだ項目を上書きしないように）。
 			int m_lastMouseX = -1;
 			int m_lastMouseY = -1;
