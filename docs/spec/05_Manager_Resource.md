@@ -1,6 +1,7 @@
 # 05. Manager と Resource
 
 対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
+`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
 `9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
@@ -25,7 +26,7 @@ Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く。メッシュから見分けた部屋と出入口も持つ（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、見分けた部屋と出入口（`NavMeshRegions`）、物陰の候補点（`NavMeshCoverPoints`）、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
 | `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。警備兵の発見・居場所の叫びが使う | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
-| `FlashLightManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 一瞬だけ光る明かり（銃口の閃光）を置き、描く前に場所ごとの明かりより先に `Renderer` へ渡す | **なし** | `vector<Flash>`（同時に 4 つまで） | `GameScene::Update` の冒頭で `Update(deltaTime)`。`Game.cpp` の `SendLocalLights` が `AppendLightData` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
+| `FlashLightManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 一瞬だけ光る明かり（銃口の閃光）を置き、描く前に場所ごとの明かりより先に `Renderer` へ渡す | **なし** | `vector<Flash>`（同時に 4 つまで） | `GameScene::Update` の冒頭で `Update(deltaTime)`。`RenderPreparation.cpp` の `SendLocalLights` が `AppendLightData` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
 
 ### 共通する設計
@@ -437,8 +438,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `Build()` / `RebuildIfChanged()` / `Clear()` / `HasMesh()` / `GetMesh()` / `GetRegions()` / `GetCoverPoints()` / `FindPath(from, to, outPoints)` / `GetLastBuildStats()` / `GetBuildCount()` / `DrawGizmos()`
 - **物陰の候補点**（`4c4297d`）: 部屋分けの後に、メッシュの縁から物陰の候補点（`Engine::Navigation::NavMeshCoverPoints`。値は `NavMeshCoverSettings` の初期値）も作り直し、`Clear()` で捨てる。ログに物陰の候補の数も出す。警備兵が物陰で撃ち合う時に読む。ギズモでは、メッシュの表示を入れた時に、候補点（低い物陰は黄緑・高い物陰は青）と守る向き・身を出す点への線も描く（→ [14](14_経路探索.md)）。
 - **部屋と出入口**（`fe50a6d`）: 組み立てる・作り直すたびに、メッシュのマス目から出入口（狭い通り口）と部屋を見分けた `Engine::Navigation::NavMeshRegions` も作り直し（見分け方の値は `NavMeshRegionSettings` の初期値）、`Clear()` で捨てる。組み立てのログに部屋と部屋の出入口の数も出す。警備兵が出口を押さえる・回り込む・手分けして探す時に読む（→ [14](14_経路探索.md)・[09](09_ゲーム実装.md)）。ギズモでは、メッシュの表示を入れた時に、出入口の線（桃色の 2 本の線）と部屋の探す地点（紫の印）も描く。
-- **作る・作り直す・捨てる**: `GameScene::OnBuild` の最後（全部置いた後）に `Build()`。エディタで止めたまま壁や箱を動かした時は、`Game.cpp` が影の焼き直しと同じ
-  「動かない物の配置のしるし」の変化で `RebuildIfChanged()` を呼び、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
+- **作る・作り直す・捨てる**: `GameScene::OnBuild` の最後（全部置いた後）に `Build()`。エディタで止めたまま壁や箱を動かした時は、描画の準備（`RenderPreparation`）が影の焼き直しと同じ
+  「動かない物の配置のしるし」の変化に気づき、次の `Game::Update` の始めが `RebuildIfChanged()` を呼び（`e4df9fc` までは描画の準備の中で呼んでいた）、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
 
 ## CalloutManager（`Source/Game/Manager/CalloutManager/` — 77 / 51 行）
 
@@ -463,7 +464,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `Add(position, color, intensity, range, seconds)`（色は sRGB の 0〜1 を受けてリニアへ直し、明るさを掛けて持つ。明るさ・距離・秒数が 0 以下・非有限なら置かない）/ `Update(deltaTime)` / `Clear()` / `AppendLightData(outLights)` / `GetCount()`
 - **数**: 同時に 4 つまで（`MaxFlashes`。撃ち合いで重なっても、場所ごとの明かりの枠を食い尽くさない）。超える時はいちばん古い（もう暗くなった）物を捨てる。
 - **時間**: `GameScene::Update` の冒頭の `Update(deltaTime)` で年を取らせ、決めた秒数を過ぎた物を消す。`GameScene::OnBuild` / `OnDestroyed` で `Clear()`。
-- **渡し方**: `AppendLightData` が、明るさを残り時間の 2 乗（光った瞬間がいちばん明るく、素早く落ちる）で落とした `Engine::LocalLightData`（点光源。向き・縁は使わない。影なし）を足す。`Game.cpp` の `SendLocalLights` が、場所ごとの明かり（`LocalLight`）より先に入れ（上限で切られない）、その分だけ遠い明かりから外す。反射のプローブを撮る時は入れない（`SendLocalLights(position, false)`。一瞬の光を写し込まない）。
+- **渡し方**: `AppendLightData` が、明るさを残り時間の 2 乗（光った瞬間がいちばん明るく、素早く落ちる）で落とした `Engine::LocalLightData`（点光源。向き・縁は使わない。影なし）を足す。`RenderPreparation.cpp` の `SendLocalLights` が、場所ごとの明かり（`LocalLight`）より先に入れ（上限で切られない）、その分だけ遠い明かりから外す。反射のプローブを撮る時は入れない（`SendLocalLights(position, false)`。一瞬の光を写し込まない）。
 
 ## Resource 一覧
 
