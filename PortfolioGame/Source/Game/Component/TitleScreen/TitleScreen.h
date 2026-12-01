@@ -90,9 +90,6 @@ namespace Game {
 			int m_selected = 0;
 			// 項目ごとの、右へずらしている量（選んだ項目を少し右へ出す。0〜1で、なめらかに動かす）。
 			std::array<float, static_cast<std::size_t>(MenuItem::Count)> m_itemShift{};
-			// マウスが動いた時だけ、指している項目を選ぶ（止まったマウスが、キーで選んだ項目を上書きしないように）。
-			int m_lastMouseX = -1;
-			int m_lastMouseY = -1;
 			// GAME START・EXITを決めた後は、もう受け付けない（次のフレームで切り替わる・閉じる）。
 			bool m_isDecided = false;
 			// OPTIONSを決めた時に「準備中」を出しておく残りの秒数。

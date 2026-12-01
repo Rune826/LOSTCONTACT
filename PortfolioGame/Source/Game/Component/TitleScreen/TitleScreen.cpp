@@ -326,12 +326,10 @@ namespace Game {
 				m_selected = (m_selected + 1) % ItemCount;
 			}
 
-			const int mouseX = input.GetMouseX();
-			const int mouseY = input.GetMouseY();
-			const bool mouseMoved = mouseX != m_lastMouseX || mouseY != m_lastMouseY;
-			m_lastMouseX = mouseX;
-			m_lastMouseY = mouseY;
-			const int hovered = HitTestMenu(static_cast<float>(mouseX), static_cast<float>(mouseY));
+			// マウスを実際に動かした時だけ、指している項目を選ぶ。窓の中での位置の変化では判断しない
+			// （出した直後に窓が動くと、マウスが止まっていても位置が変わり、たまたま下にあった項目を選んでしまう）。
+			const bool mouseMoved = input.GetMouseDeltaX() != 0 || input.GetMouseDeltaY() != 0;
+			const int hovered = HitTestMenu(static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY()));
 			if (mouseMoved && hovered >= 0) {
 				m_selected = hovered;
 			}
