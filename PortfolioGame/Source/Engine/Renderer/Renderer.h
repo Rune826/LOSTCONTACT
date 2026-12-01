@@ -65,28 +65,6 @@ namespace Engine {
 
     class Renderer;
 
-	// 画面全体へ掛ける効果（体力が減った時の、画面の端の血と赤みなど）。値はどれも0で「何もしない」。
-	// Renderer::ResolveScene が、トーンマップと同じシェーダーの中で、明るさを画面に収めた後・sRGBへ直す前に掛ける。
-	// 別のパスにしないのは、色あせに元の絵が要る（もう1枚の画像が要る）のと、MSAA・FXAA・エディタのシーン窓のどれでも同じ1か所で効かせるため。
-	// 何を・いつ・どのくらい出すかは、ゲーム側が毎フレーム決めて渡す（Engineは体力を知らない）。
-	struct ScreenEffect {
-		float Damage = 0.0f;			// 0〜1。縁の赤みと血が、どこまで内側へ広がるか
-		float Flash = 0.0f;				// 0〜1。瞬間的な赤い光（撃たれた瞬間）
-		float Desaturation = 0.0f;		// 0〜1。Damageが1の時に、全体の色をどこまで抜くか
-		float Pulse = 0.0f;				// 0〜1。縁の赤みを、この瞬間だけ濃くする度合い（鼓動）
-		float Fade = 0.0f;				// 0〜1。全体を暗い赤へ沈める度合い（倒れた時）
-		float EdgeWidth = 0.6f;			// 縁の赤みの、ぼかす幅（画面の中央から縁までを1として）
-		float EdgeStrength = 1.0f;		// 0〜1。縁の赤みの濃さ
-		float EdgeReach = 0.4f;			// 0〜1。Damageが1の時に、縁の赤みが中央へどこまで寄るか（0なら縁だけ、1なら中央の近くまで）
-		float Tint = 0.0f;				// 0〜1。Damageが1の時に、画面全体をどこまで赤へ寄せるか
-		float OverlayWeight = 1.0f;		// 0〜1。重ねる画像（血しぶき）の濃さ
-		float OverlaySpread = 1.0f;		// 0〜1。Damageが1の時に、重ねる画像のどこまで（透明度の薄い所まで）を出すか
-		float DirectionStrength = 0.0f;	// 0〜1。Directionの側の縁を濃くする度合い（撃たれた向き）
-		float DirectionX = 0.0f;		// 画面の上での向き（右が+X、下が+Y。長さ1）
-		float DirectionY = 0.0f;
-		bool IsActive() const noexcept { return Damage > 0.0f || Flash > 0.0f || Fade > 0.0f; }
-	};
-
 	// 3Dを描く途中の、明るさを頭打ちにしない色の画像（HDR）。光の計算はリニアの値でここへ書き、
 	// 最後に Renderer::ResolveScene が、明るさを画面に収めて（トーンマップ）sRGBへ直し、表示する描画先へ写す。
 	// MSAA（描画設定のアンチエイリアス）の時は、1画素に複数の標本を持つ画像にする。深度は、色と同じ標本の数が要るので、
@@ -237,16 +215,10 @@ namespace Engine {
         static void BindSceneTarget();
         // 画面全体を覆う三角形を1枚描く準備（ブレンドなし・深度を使わない・頂点バッファなし）。シェーダーと描画先は呼ぶ側が付ける。
         static void PrepareFullscreenPass();
-		// 3Dを描き終えた後に呼ぶ。HDRの画像の明るさを、露出を掛けてから画面に収め（Hableの曲線）、sRGBへ直して、
+		// 3Dを描き終えた後に呼ぶ。HDRの画像の明るさを、露出を掛けてから画面に収め（Hableの曲線。PostProcessRenderer）、sRGBへ直して、
 		// 表示する描画先（BackBufferか、BeginRenderTargetで選んだRenderTarget）へ写す。以降の描画（ImGui）はその描画先へ書く。
 		// Begin・BeginRenderTargetの後に1回だけ効く（2回目以降は何もしない）。
         static void ResolveScene();
-		// 画面全体へ掛ける効果を決める・消す。次のResolveSceneから効く。値は0〜1へ丸める（数でない値は0）。
-		static void SetScreenEffect(const ScreenEffect& effect) noexcept;
-		static void ClearScreenEffect() noexcept { m_ScreenEffect = ScreenEffect{}; }
-		static const ScreenEffect& GetScreenEffect() noexcept { return m_ScreenEffect; }
-		// 効果で重ねる画像（透明度つき。透明度の濃い所から順に現れる）。nullptrなら重ねない。Rendererが参照を持つ。
-		static void SetScreenEffectTexture(ID3D11ShaderResourceView* texture) noexcept;
 		// 3Dを描く画像の、1画素の標本の数（描画設定がMSAAの時だけ2以上）。描画設定の数をこのPCが使えない時は、
 		// 使える数まで下げた値（下げた時は、最初に1回だけ警告を出す）。
         static uint32_t GetSceneSampleCount();
@@ -400,30 +372,16 @@ namespace Engine {
 		// HDRの描画先へ切り替えて消し、ResolveSceneで写す先を覚える。HDRの画像を作れない時は、写す先へ直接描く。
         static void BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
             uint32_t width, uint32_t height);
-        static bool CreateToneMapResources();
-		// FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）のシェーダーとサンプラー。作れなくても描ける（FXAAなしになる）。
-        static void CreateFxaaResources();
 		// このフレームのカメラの位置（今のビュー行列から求める）と露出を、b9へ送る。
         static void UploadCameraConstants();
 		// 3Dを描くHDRの画像の形式（描画設定で決まる）。
         static DXGI_FORMAT GetSceneColorFormat() noexcept;
 
-		// BackBufferの大きさのHDRの画像と、トーンマップの道具（画面全体の三角形のシェーダー・露出を送る定数バッファb9）。
-		// MSAAの画像は、標本ごとにトーンマップしてから平均する別のシェーダー（m_ToneMapMultisamplePixelShader）で写す。
+		// BackBufferの大きさのHDRの画像と、露出を送る定数バッファb9（モデルの光の計算とトーンマップが読む）。
+		// トーンマップ・FXAA・画面全体の効果のシェーダーは PostProcessRenderer が持つ。
         static HdrColorTarget m_SceneColor;
-        static ComPtr<ID3D11VertexShader> m_ToneMapVertexShader;
-        static ComPtr<ID3D11PixelShader> m_ToneMapPixelShader;
-        static ComPtr<ID3D11PixelShader> m_ToneMapMultisamplePixelShader;
-        static ComPtr<ID3D11PixelShader> m_FxaaPixelShader;
-        static ComPtr<ID3D11SamplerState> m_PostSampler;	// なめらかに読む・端で折り返さない（s3。FXAAが使う）
         static ComPtr<ID3D11Buffer> m_CameraBuffer;
         static float m_Exposure;
-		// 画面全体へ掛ける効果（b11・t7・s4。トーンマップのシェーダーが読む）。重ねる画像が無い時は、1×1の透明な画像を付ける。
-		static ScreenEffect m_ScreenEffect;
-		static ComPtr<ID3D11Buffer> m_ScreenEffectBuffer;
-		static ComPtr<ID3D11SamplerState> m_ScreenEffectSampler;
-		static ComPtr<ID3D11ShaderResourceView> m_ScreenEffectTexture;
-		static ComPtr<ID3D11ShaderResourceView> m_ScreenEffectEmptyTexture;
 		// 今のフレームでResolveSceneが読む画像と、写す先。
         static ID3D11ShaderResourceView* m_ResolveSource;
         static ID3D11RenderTargetView* m_ResolveDestination;

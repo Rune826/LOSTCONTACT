@@ -210,6 +210,9 @@
     <ClCompile Include="Source\Engine\Renderer\ShadowMapRenderer.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Engine\Renderer\PostProcessRenderer.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Engine\Renderer\ReflectionProbeRenderer.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -630,6 +633,9 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Renderer\ShadowMapRenderer.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Engine\Renderer\PostProcessRenderer.h">
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Source\Engine\Renderer\ReflectionProbeRenderer.h">

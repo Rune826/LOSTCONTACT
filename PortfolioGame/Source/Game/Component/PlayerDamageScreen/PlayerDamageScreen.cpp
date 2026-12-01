@@ -13,6 +13,7 @@
 #include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/TextureManager/TextureManager.h"
 #include "../../../Engine/Renderer/Renderer.h"
+#include "../../../Engine/Renderer/PostProcessRenderer.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
 #include "../../../Engine/Utility/Debug.h"
 
@@ -73,7 +74,7 @@ namespace Game {
 			else {
 				Engine::LogInfo("血しぶきの画像がまだ無いので、画面の赤みだけで体力を示します。");
 			}
-			Engine::Renderer::SetScreenEffectTexture(m_overlay ? m_overlay->GetShaderResourceView() : nullptr);
+			Engine::PostProcessRenderer::SetScreenEffectTexture(m_overlay ? m_overlay->GetShaderResourceView() : nullptr);
 			// 撃たれた時の音。無ければ鳴らさない。
 			std::error_code error;
 			if (!m_hitSoundPath.empty() && std::filesystem::exists(m_hitSoundPath, error)) {
@@ -85,7 +86,7 @@ namespace Game {
 			m_fade = 0.0f;
 			m_directionStrength = 0.0f;
 			m_pulsePhase = 0.0f;
-			Engine::Renderer::ClearScreenEffect();
+			Engine::PostProcessRenderer::ClearScreenEffect();
 		}
 
 		float PlayerDamageScreen::ComputeDamageTarget(float ratio) const noexcept
@@ -207,14 +208,14 @@ namespace Game {
 			effect.DirectionStrength = m_directionStrength;
 			effect.DirectionX = m_directionX;
 			effect.DirectionY = m_directionY;
-			Engine::Renderer::SetScreenEffect(effect);
+			Engine::PostProcessRenderer::SetScreenEffect(effect);
 		}
 
 		void PlayerDamageScreen::Uninit()
 		{
 			// リトライやSceneの切り替えの後に、赤い画面を残さない。
-			Engine::Renderer::ClearScreenEffect();
-			Engine::Renderer::SetScreenEffectTexture(nullptr);
+			Engine::PostProcessRenderer::ClearScreenEffect();
+			Engine::PostProcessRenderer::SetScreenEffectTexture(nullptr);
 			m_overlay.reset();
 			m_hitSound.reset();
 			m_health = nullptr;
