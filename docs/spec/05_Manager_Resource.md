@@ -214,7 +214,7 @@ flowchart LR
     **マウス系は範囲チェックなし**（enum 前提）。
   - `SetMouseLocked(true)` は前景でないと no-op。`GetClientRect` → `ClientToScreen` で
     画面座標へ変換してから `ClipCursor` し、カーソルを非表示にして中央へ置く。解除時は `ClipCursor(nullptr)` と
-    表示復帰を行う。切替時には `DebugUI::SetMouseInputEnabled` を呼び、捕捉中だけ ImGui のマウス入力を止める
+    表示復帰を行う。切替時には `ImGuiSystem::SetMouseInputEnabled` を呼び、捕捉中だけ ImGui のマウス入力を止める
     （`InputManager.cpp:205-238`）。カーソル表示は `ShowCursor` の内部カウンタを目的の状態まで回す実装
     （`InputManager.cpp:66-76`）。
   - `keyCode` は DirectInput の `DIK_*` 定数。
