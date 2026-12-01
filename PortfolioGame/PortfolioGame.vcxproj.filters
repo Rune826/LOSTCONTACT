@@ -288,9 +288,6 @@
     <ClCompile Include="Source\Engine\Component\Collider\SphereCollider\SphereCollider.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Engine\Component\DebugRenderer\DebugRenderer.cpp">
-      <Filter>Engine</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Engine\Component\EffectEmitter\EffectEmitter.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
@@ -743,9 +740,6 @@
     <ClInclude Include="Source\Engine\Component\Collider\SphereCollider\SphereCollider.h">
       <Filter>Engine</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Engine\Component\DebugRenderer\DebugRenderer.h">
-      <Filter>Engine</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Engine\Component\EffectEmitter\EffectEmitter.h">
       <Filter>Engine</Filter>
     </ClInclude>
@@ -821,9 +815,6 @@
       <Filter>Assets</Filter>
     </None>
     <None Include="Shaders\Builtin\ModelLit.hlsl">
-      <Filter>Assets</Filter>
-    </None>
-    <None Include="Shaders\Builtin\ColliderDebug.hlsl">
       <Filter>Assets</Filter>
     </None>
     <None Include="Shaders\Builtin\EffectBillboard.hlsl">
