@@ -42,11 +42,17 @@ namespace Game {
 		bool Save() const;
 		static const char* GetFilePath() noexcept;
 
+		// 遊ぶ人の設定を、ファイルへ残すか。Game が、ふだんの起動の時だけ true にする（自己検証・ステージの検査・計測の時は、
+		// 読みも書きもしない）。設定画面と明るさの調整画面は、これが true の時だけ保存し、初めての明るさの調整画面も出す。
+		void SetPersistent(bool persistent) noexcept { m_isPersistent = persistent; }
+		bool IsPersistent() const noexcept { return m_isPersistent; }
+
 	private:
 		UserSettings() = default;
 		static UserSettingsData Sanitize(UserSettingsData data) noexcept;
 
 		UserSettingsData m_data;
 		std::uint32_t m_version = 1;
+		bool m_isPersistent = false;
 	};
 } // namespace Game

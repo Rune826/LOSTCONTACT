@@ -137,6 +137,7 @@ namespace Game {
 		// 撮った絵と動きが設定に左右されないよう読まない（初めの値で動かす）。コマを進める速さも、計測の時は設定から渡さない。
 		const bool isMeasuring = LaunchOptions::Has(L"--selftest") || LaunchOptions::Has(L"--stagecheck") || LaunchOptions::Has(L"--perf");
 		if (!isMeasuring) {
+			::Game::UserSettings::Instance().SetPersistent(true);
 			::Game::UserSettings::Instance().Load();
 			GraphicsSettings::Instance().ApplyFrameRateLimit();
 		}
