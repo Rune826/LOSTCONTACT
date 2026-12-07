@@ -7,6 +7,7 @@
 
 #include <Windows.h>
 
+#include "../../Core/UserSettings/UserSettings.h"
 #include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Scene/SceneType.h"
 #include "../../../Engine/Application/Application.h"
@@ -100,19 +101,11 @@ namespace Game {
 			constexpr float MenuX = 200.0f;
 			constexpr float MenuY = 596.0f;		// 1つ目の項目の中心の高さ
 			constexpr float MenuSpacing = 42.0f;
-			const ImVec4 NoticeColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 1.0f);
 			// メニューの後ろを、左下から暗くして字を読みやすくする帯。
 			constexpr float MenuShadeLeft = 0.0f;
 			constexpr float MenuShadeTop = 552.0f;
 			constexpr float MenuShadeRight = 720.0f;
 			constexpr float MenuShadeOpacity = 0.7f;
-
-			// OPTIONSを決めた時の知らせ（設定画面はまだ無い）。
-			constexpr const char* OptionsNotice = "設定画面は準備中です";
-			constexpr float OptionsNoticeSeconds = 2.5f;
-			constexpr float OptionsNoticeFadeSeconds = 0.5f;
-			constexpr float OptionsNoticeFontSize = 20.0f;
-			constexpr float OptionsNoticeGap = 44.0f;		// OPTIONSの字の右端からの間（吹き付けの帯の外へ出す）
 
 			// 間隔intervalごとに、頭からoffset秒の時を、previousからcurrentまでの間に過ぎたか。
 			bool HasPassed(float previous, float current, float interval, float offset) noexcept
@@ -159,6 +152,13 @@ namespace Game {
 			menuLayout.Spacing = MenuSpacing;
 			m_menu.Setup({ m_layers[static_cast<std::size_t>(Layer::MenuGameStart)], m_layers[static_cast<std::size_t>(Layer::MenuOptions)],
 				m_layers[static_cast<std::size_t>(Layer::MenuExit)] }, m_layers[static_cast<std::size_t>(Layer::SprayBand)], menuLayout);
+			m_options.Load();
+			// 初めての起動（ふだんの起動で、明るさの調整を済ませていない）では、出だしの前に明るさの調整画面を出す。
+			const UserSettings& userSettings = UserSettings::Instance();
+			m_isCalibratingBrightness = userSettings.IsPersistent() && !userSettings.Get().BrightnessCalibrated;
+			if (m_isCalibratingBrightness) {
+				m_options.OpenFirstRunBrightness();
+			}
 			// ゲームから戻ってきた時も、カーソルを出してメニューをマウスで選べるようにする。
 			Engine::Manager::InputManager::Instance().SetMouseLocked(false);
 			m_uiFunctionId = Engine::GameUI::Register([this]() {
@@ -175,6 +175,12 @@ namespace Game {
 
 		void TitleScreen::Update(float deltaTime)
 		{
+			// 明るさの調整を済ませるまでは、出だしを始めない（決めるか ESC で、出だしへ進む）。
+			if (m_isCalibratingBrightness) {
+				m_options.Update(deltaTime);
+				m_isCalibratingBrightness = m_options.IsOpen();
+				return;
+			}
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				const float previousElapsed = m_elapsedSeconds;
 				const float previousIntro = m_introSeconds;
@@ -256,10 +262,12 @@ namespace Game {
 
 		void TitleScreen::UpdateMenu(float deltaTime)
 		{
-			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
-				m_optionsNoticeSeconds = (std::max)(0.0f, m_optionsNoticeSeconds - deltaTime);
-			}
 			if (m_isDecided) {
+				return;
+			}
+			// 設定画面を開いている間は、設定画面だけが入力を受け取る（ESC で閉じると、メニューへ戻る）。
+			if (m_options.IsOpen()) {
+				m_options.Update(deltaTime);
 				return;
 			}
 
@@ -287,7 +295,7 @@ namespace Game {
 				m_isDecided = true;
 				break;
 			case MenuItem::Options:
-				m_optionsNoticeSeconds = OptionsNoticeSeconds;
+				m_options.Open();
 				break;
 			case MenuItem::Exit:
 				// 窓の閉じるボタンと同じ経路で終える。
@@ -308,6 +316,7 @@ namespace Game {
 			}
 			m_additive.Reset();
 			m_menu.Clear();
+			m_options.Unload();
 			m_particles.Clear();
 		}
 
@@ -325,6 +334,12 @@ namespace Game {
 				return;
 			}
 			const CanvasLayout layout = UI::ComputeLayout(viewport->Pos.x, viewport->Pos.y, viewport->Size.x, viewport->Size.y);
+			const ImVec2 viewportMax(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y);
+			// 初めての明るさの調整は、タイトルの絵より前（黒い画面だけ）。
+			if (m_isCalibratingBrightness) {
+				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, 1.0f);
+				return;
+			}
 			const auto layer = [this](Layer kind) -> const std::shared_ptr<Engine::Resource::TextureResource>& {
 				return m_layers[static_cast<std::size_t>(kind)];
 			};
@@ -405,23 +420,18 @@ namespace Game {
 			const float revealEased = 1.0f - (1.0f - reveal) * (1.0f - reveal);
 			const float rise = MenuRiseDistance * (1.0f - revealEased);
 
+			// 設定画面を開いている間は、メニューの代わりに設定画面を重ねる（後ろの絵は動いたまま暗くする）。
+			if (m_options.IsOpen()) {
+				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, 1.0f);
+				return;
+			}
+
 			// メニューの後ろの暗い帯（左下ほど暗い）。
 			drawList->AddRectFilledMultiColor(layout.ToScreen(MenuShadeLeft, MenuShadeTop), layout.ToScreen(MenuShadeRight, CanvasHeight),
 				IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity), revealEased));
 
 			// メニュー。選んでいる項目の見せ方はMenuList。
 			m_menu.Draw(*drawList, layout, revealEased, rise);
-
-			if (m_optionsNoticeSeconds > 0.0f) {
-				ImFont* font = Engine::GameUI::GetInstructionFont();
-				const float opacity = std::clamp(m_optionsNoticeSeconds / OptionsNoticeFadeSeconds, 0.0f, 1.0f);
-				const int options = static_cast<int>(MenuItem::Options);
-				const float y = m_menu.GetItemCenterY(options);
-				const float fontSize = OptionsNoticeFontSize * layout.Scale;
-				drawList->AddText(font, fontSize,
-					layout.ToScreen(m_menu.GetItemLeft(options) + m_menu.GetItemWidth(options) + OptionsNoticeGap, y - OptionsNoticeFontSize * 0.5f),
-					ToColor(NoticeColor, opacity), OptionsNotice);
-			}
 		}
 
 		void TitleScreen::Reflect(Engine::Reflection::PropertyVisitor& visitor)

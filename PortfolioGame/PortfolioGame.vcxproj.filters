@@ -285,6 +285,12 @@
     <ClCompile Include="Source\Game\UI\MenuList\MenuList.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\UI\OptionsScreen\BrightnessCalibration.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\UI\OptionsScreen\OptionsScreen.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\TitleScreen\TitleParticles\TitleParticles.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -513,6 +519,15 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\UI\MenuList\MenuList.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\UI\OptionsScreen\BrightnessCalibration.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\UI\OptionsScreen\KeyRepeat.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\UI\OptionsScreen\OptionsScreen.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\UI\MenuCanvas\MenuCanvas.h">

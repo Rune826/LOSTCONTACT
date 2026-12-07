@@ -1,7 +1,6 @@
 ﻿#include "PauseMenu.h"
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <iterator>
 #include <string>
@@ -38,14 +37,6 @@ namespace Game {
 			constexpr float MenuSpacing = 58.0f;
 			// 止めた場面の上に掛ける暗い幕。
 			constexpr float VeilOpacity = 0.65f;
-
-			// OPTIONSを決めた時の知らせ（設定画面はまだ無い）。メニューの下に中央寄せで出す。
-			constexpr const char* OptionsNotice = "設定画面は準備中です";
-			constexpr float OptionsNoticeSeconds = 2.5f;
-			constexpr float OptionsNoticeFadeSeconds = 0.5f;
-			constexpr float OptionsNoticeFontSize = 20.0f;
-			constexpr float OptionsNoticeGap = 58.0f;	// 最後の項目の中心からの下への距離
-			const ImVec4 NoticeColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 1.0f);
 		}
 
 		PauseMenu::PauseMenu() noexcept = default;
@@ -63,6 +54,7 @@ namespace Game {
 			layout.Spacing = MenuSpacing;
 			m_menu.Setup({ m_images[static_cast<std::size_t>(Image::Restart)], m_images[static_cast<std::size_t>(Image::Options)],
 				m_images[static_cast<std::size_t>(Image::Quit)] }, m_images[static_cast<std::size_t>(Image::SprayBand)], layout);
+			m_options.Load();
 			m_isOpen = false;
 			m_isDecided = false;
 			GamePause::SetPaused(false);
@@ -79,6 +71,7 @@ namespace Game {
 			GamePause::SetPaused(false);
 			m_isOpen = false;
 			m_menu.Clear();
+			m_options.Unload();
 			for (auto& image : m_images) {
 				image.reset();
 			}
@@ -87,13 +80,17 @@ namespace Game {
 		void PauseMenu::Tick(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
-				m_optionsNoticeSeconds = (std::max)(0.0f, m_optionsNoticeSeconds - deltaTime);
 				if (m_isOpen) {
 					m_openSeconds = (std::min)(m_openSeconds + deltaTime, OpenSeconds);
 				}
 			}
 			m_grainSeed = m_grainSeed * 1664525u + 1013904223u;
 			if (m_isDecided) {
+				return;
+			}
+			// 設定画面を開いている間は、設定画面だけが入力を受け取る（ESC で閉じると、一時停止のメニューへ戻る）。
+			if (m_isOpen && m_options.IsOpen()) {
+				m_options.Update(deltaTime);
 				return;
 			}
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
@@ -124,7 +121,6 @@ namespace Game {
 			input.SetMouseLocked(false);
 			// うっかりEnterで、やり直し・タイトルへ戻るを起こさないよう、OPTIONSを選んで開く。
 			m_menu.Select(static_cast<int>(Item::Options), true);
-			m_optionsNoticeSeconds = 0.0f;
 			m_openSeconds = 0.0f;
 			m_isOpen = true;
 			GamePause::SetPaused(true);
@@ -152,7 +148,7 @@ namespace Game {
 				m_isDecided = true;
 				break;
 			case Item::Options:
-				m_optionsNoticeSeconds = OptionsNoticeSeconds;
+				m_options.Open();
 				break;
 			case Item::Quit:
 				Manager::SceneManager::Instance().ChangeScene(Scene::SceneType::Title);
@@ -197,7 +193,8 @@ namespace Game {
 
 			// 見出し「PAUSED」（壁の塗装と同じ、はげた塗料のステンシル）。
 			const auto& heading = image(Image::Heading);
-			if (const ImTextureID id = UI::ToTextureId(heading)) {
+			// 設定画面を開いている間は、見出しとメニューの代わりに設定画面を描く。
+			if (const ImTextureID id = m_options.IsOpen() ? ImTextureID{} : UI::ToTextureId(heading)) {
 				const float width = static_cast<float>(heading->GetWidth()) / HeadingImageScale;
 				const float height = static_cast<float>(heading->GetHeight()) / HeadingImageScale;
 				const float top = HeadingCenterY - height * 0.5f + rise;
@@ -205,17 +202,11 @@ namespace Game {
 					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), UI::ToColor(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), openEased));
 			}
 
-			m_menu.Draw(*drawList, layout, openEased, rise);
-
-			if (m_optionsNoticeSeconds > 0.0f) {
-				ImFont* font = Engine::GameUI::GetInstructionFont();
-				const float opacity = std::clamp(m_optionsNoticeSeconds / OptionsNoticeFadeSeconds, 0.0f, 1.0f);
-				const float fontSize = OptionsNoticeFontSize * layout.Scale;
-				const ImVec2 textSize = font ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, OptionsNotice) : ImVec2(0.0f, 0.0f);
-				const float y = m_menu.GetItemCenterY(m_menu.GetCount() - 1) + OptionsNoticeGap;
-				const ImVec2 center = layout.ToScreen(MenuCenterX, y);
-				drawList->AddText(font, fontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f),
-					UI::ToColor(NoticeColor, opacity), OptionsNotice);
+			if (m_options.IsOpen()) {
+				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, openEased);
+			}
+			else {
+				m_menu.Draw(*drawList, layout, openEased, rise);
 			}
 
 			// 粒状感（タイトル画面と同じ）。

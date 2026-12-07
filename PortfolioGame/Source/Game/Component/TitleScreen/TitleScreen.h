@@ -7,6 +7,7 @@
 #include "TitleParticles/TitleParticles.h"
 #include "../../UI/MenuCanvas/MenuCanvas.h"
 #include "../../UI/MenuList/MenuList.h"
+#include "../../UI/OptionsScreen/OptionsScreen.h"
 #include "../../../Engine/Component/Component.h"
 
 namespace Engine {
@@ -24,6 +25,8 @@ namespace Game {
 		// 光のにじみは加算で重ねる（ImGuiの描画の途中で、重ね方を加算へ切り替える）。
 		// ちかちかする時は火花が散って床や箱の上で跳ね、配管からは一定の間隔で水滴が垂れて床ではじける（TitleParticles）。
 		// 出だしは、暗い中で蛍光灯がちかちかと点いてタイトルが浮かび、明かりが落ち着いてからメニューが出る。決める操作で飛ばせる。
+		// OPTIONS で設定画面を開く（開いている間は、メニューの代わりに設定画面が入力を受け取る）。
+		// 初めての起動（明るさの調整を済ませていない）では、出だしの前に明るさの調整画面を出す。
 		class TitleScreen final : public Engine::Component::Component {
 		public:
 			TitleScreen() noexcept;
@@ -75,6 +78,9 @@ namespace Game {
 			std::array<std::shared_ptr<Engine::Resource::TextureResource>, static_cast<std::size_t>(Layer::Count)> m_layers;
 			UI::AdditiveBlend m_additive;
 			UI::MenuList m_menu;
+			UI::OptionsScreen m_options;
+			// 初めての起動の、明るさの調整画面を出している間（出だしを始めない）。
+			bool m_isCalibratingBrightness = false;
 			// タイトルを出してからの秒数（まばたき・ほこり・水滴・明滅の動きに使う）。
 			float m_elapsedSeconds = 0.0f;
 			// 出だしの秒数（出だしが済んだら止める。飛ばした時は終わりへ進める）。
@@ -90,8 +96,6 @@ namespace Game {
 			unsigned int m_grainSeed = 1u;
 			// GAME START・EXITを決めた後は、もう受け付けない（次のフレームで切り替わる・閉じる）。
 			bool m_isDecided = false;
-			// OPTIONSを決めた時に「準備中」を出しておく残りの秒数。
-			float m_optionsNoticeSeconds = 0.0f;
 			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component

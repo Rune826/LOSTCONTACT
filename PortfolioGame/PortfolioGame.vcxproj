@@ -248,6 +248,8 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Scene\GameScene\GameSceneDiagnostics.cpp" />
     <ClCompile Include="Source\Game\Component\PauseMenu\PauseMenu.cpp" />
     <ClCompile Include="Source\Game\UI\MenuList\MenuList.cpp" />
+    <ClCompile Include="Source\Game\UI\OptionsScreen\BrightnessCalibration.cpp" />
+    <ClCompile Include="Source\Game\UI\OptionsScreen\OptionsScreen.cpp" />
     <ClCompile Include="Source\Game\UI\MenuCanvas\MenuCanvas.cpp" />
     <ClCompile Include="Source\Game\Component\TitleScreen\TitleParticles\TitleParticles.cpp" />
     <ClCompile Include="Source\Game\Component\TitleScreen\TitleScreen.cpp" />
@@ -436,6 +438,9 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Core\GamePause.h" />
     <ClInclude Include="Source\Game\Component\PauseMenu\PauseMenu.h" />
     <ClInclude Include="Source\Game\UI\MenuList\MenuList.h" />
+    <ClInclude Include="Source\Game\UI\OptionsScreen\BrightnessCalibration.h" />
+    <ClInclude Include="Source\Game\UI\OptionsScreen\KeyRepeat.h" />
+    <ClInclude Include="Source\Game\UI\OptionsScreen\OptionsScreen.h" />
     <ClInclude Include="Source\Game\UI\MenuCanvas\MenuCanvas.h" />
     <ClInclude Include="Source\Game\Component\TitleScreen\TitleParticles\TitleParticles.h" />
     <ClInclude Include="Source\Game\Component\TitleScreen\TitleScreen.h" />
