@@ -98,11 +98,13 @@ cbuffer LocalLightBuffer : register(CB_SLOT(CB_SLOT_LOCAL_LIGHT))
     LocalLight LocalLights[MAX_LOCAL_LIGHTS];
 }
 
-// Rendererが設定する（CB_SLOT_OBJECT_LIGHT）、今描いている物へ光が届く明かりの番号。C++側のObjectLightConstantsと同じ並びで宣言する。
-// 数が負の時は、送った全部の明かりを調べる。
+// Rendererが物を描くたびに1回送る、物ごとの値（CB_SLOT_OBJECT）。C++側のObjectConstantsと同じ並びで宣言する。
+// 頂点シェーダーがワールド行列を、ピクセルシェーダーが届く明かりの番号と補助光を読む。
+// 明かりの数が負の時は、送った全部の明かりを調べる。
 // 後ろの2つは、この物だけを照らす補助光（影なしの平行光。床や壁には0が送られる）。
-cbuffer ObjectLightBuffer : register(CB_SLOT(CB_SLOT_OBJECT_LIGHT))
+cbuffer ObjectBuffer : register(CB_SLOT(CB_SLOT_OBJECT))
 {
+    matrix WorldMatrix;
     int ObjectLightCount;
     int3 ObjectLightPadding;
     int4 ObjectLightIndices[2];

@@ -2,10 +2,7 @@
 // 定数バッファと色の決め方はModelLit.hlslと同じ。ボーン行列の箱だけが増える（番号は ShaderSlots.hlsli）。
 #include "ModelLighting.hlsli"
 
-cbuffer WorldBuffer : register(CB_SLOT(CB_SLOT_WORLD))
-{
-    matrix WorldMatrix;
-}
+// ワールド行列（WorldMatrix）は、ModelLighting.hlsli の物ごとの箱（ObjectBuffer）にある。
 
 cbuffer ViewBuffer : register(CB_SLOT(CB_SLOT_VIEW))
 {

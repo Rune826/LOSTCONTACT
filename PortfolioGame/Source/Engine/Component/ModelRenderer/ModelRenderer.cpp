@@ -137,6 +137,8 @@ namespace Engine {
 					Renderer::SetAllObjectLights(fillLight);
 				}
 			}
+			// ワールド行列と明かりの一覧を、まとめて1回送る。
+			Renderer::CommitObjectConstants();
 
 			constexpr UINT stride = sizeof(Resource::ModelVertex);
 			constexpr UINT offset = 0;

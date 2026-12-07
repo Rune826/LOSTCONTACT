@@ -89,6 +89,8 @@ namespace Engine {
 				const ObjectFillLight fill{ m_fillDirection, m_fillRadiance };
 				Renderer::SetAllObjectLights(m_hasFillLight ? &fill : nullptr);
 			}
+			// ワールド行列と明かりの一覧を、まとめて1回送る。
+			Renderer::CommitObjectConstants();
 
 			constexpr UINT stride = sizeof(Resource::SkinnedVertex);
 			constexpr UINT offset = 0;

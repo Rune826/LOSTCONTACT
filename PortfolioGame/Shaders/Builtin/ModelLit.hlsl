@@ -1,10 +1,7 @@
 // Rendererが設定する行列・材質・平行光源。register番号は ShaderSlots.hlsli の番号表で決める（C++側も同じ表を読む）。
 #include "ModelLighting.hlsli"
 
-cbuffer WorldBuffer : register(CB_SLOT(CB_SLOT_WORLD))
-{
-    matrix WorldMatrix;
-}
+// ワールド行列（WorldMatrix）は、ModelLighting.hlsli の物ごとの箱（ObjectBuffer）にある。
 
 cbuffer ViewBuffer : register(CB_SLOT(CB_SLOT_VIEW))
 {

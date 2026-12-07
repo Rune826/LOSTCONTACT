@@ -173,7 +173,8 @@ namespace Engine {
         static ComPtr<ID3D11DepthStencilView> m_DepthStencilView;
 
         // HLSLの行列・材質・平行光源の定数バッファ（番号は ShaderSlots.hlsli の表）へ対応する、CPUからGPUへ毎描画更新する定数バッファ。
-        static ComPtr<ID3D11Buffer> m_WorldBuffer;
+        // 物ごとの値（ワールド行列と、届く明かりの一覧。CommitObjectConstants が送る）。
+        static ComPtr<ID3D11Buffer> m_ObjectBuffer;
         static ComPtr<ID3D11Buffer> m_ViewBuffer;
         static ComPtr<ID3D11Buffer> m_ProjectionBuffer;
         static ComPtr<ID3D11Buffer> m_MaterialBuffer;
@@ -192,8 +193,7 @@ namespace Engine {
         static uint32_t m_DebugLayerMessageCount;
         // デバッグ層の知らせを受け取ってログへ出す（Endから毎フレーム呼ぶ）。
         static void ReportDebugLayerMessages();
-        // 物ごとの明かりの一覧と、今のフレームに送った明かり（物ごとに選ぶ時に読む）。
-        static ComPtr<ID3D11Buffer> m_ObjectLightBuffer;
+        // 今のフレームに送った明かり（物ごとに選ぶ時に読む）。
         static std::array<LocalLightData, 32> m_LocalLights;
         static uint32_t m_LocalLightCount;
         static uint32_t m_StaticSceneVersion;
@@ -256,7 +256,10 @@ namespace Engine {
         static void SetDepthMode(DepthMode mode);
         static void SetDepthEnable(bool Enable);
         // 各Set関数は対応するHLSL定数バッファへ値を転送する。
+        // ワールド行列だけは、物ごとの箱へ書いて覚えるだけ。物ごとの明かり（SetObjectLights）と合わせて、CommitObjectConstants で1回送る。
         static void SetWorldMatrix(Matrix4x4* WorldMatrix);
+        // 物ごとの値（SetWorldMatrix・SetObjectLights・SetAllObjectLights で書いた物）を、変わっていれば送る。物を描く前に呼ぶ。
+        static void CommitObjectConstants();
         static void SetViewMatrix(Matrix4x4* ViewMatrix);
         static void SetProjectionMatrix(Matrix4x4* ProjectionMatrix);
         static void SetMaterial(const Resource::MaterialData& Material);

@@ -44,7 +44,7 @@ namespace Engine {
     ComPtr<ID3D11RenderTargetView> Renderer::m_RenderTargetView;
     ComPtr<ID3D11DepthStencilView> Renderer::m_DepthStencilView;
 
-    ComPtr<ID3D11Buffer> Renderer::m_WorldBuffer;
+    ComPtr<ID3D11Buffer> Renderer::m_ObjectBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_ViewBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_ProjectionBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_MaterialBuffer;
@@ -57,7 +57,6 @@ namespace Engine {
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
     bool Renderer::m_IsDebugLayerRequested = false;
     uint32_t Renderer::m_DebugLayerMessageCount = 0;
-    ComPtr<ID3D11Buffer> Renderer::m_ObjectLightBuffer;
     std::array<LocalLightData, 32> Renderer::m_LocalLights;
     uint32_t Renderer::m_LocalLightCount = 0;
     uint32_t Renderer::m_StaticSceneVersion = 1;
@@ -147,8 +146,15 @@ namespace Engine {
             Vector4 FillDirection;		// 補助光：xyz 面から光への向き（正規化済み）
             Vector4 FillRadiance;		// 補助光：rgb 色 × 明るさ（0なら照らさない）
         };
-        // 最後に送った物ごとの明かりの一覧（同じ中身なら送り直さない）。Count が -2 の時は、まだ何も送っていない。
-        ObjectLightConstants g_lastObjectLights{ -2, {}, {}, {}, {} };
+        // HLSLのObjectBufferと同じ並び。物ごとの値を1つの箱にまとめる（頂点シェーダーがワールド行列を、ピクセルシェーダーが明かりの一覧を読む）。
+        struct ObjectConstants {
+            Matrix4x4 World;				// 転置して入れる
+            ObjectLightConstants Lights;
+        };
+        static_assert(sizeof(ObjectConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
+        // 次に送る物ごとの値。SetWorldMatrix・SetObjectLights が書き、CommitObjectConstants が描く前に1回だけ送る。
+        ObjectConstants g_objectConstants{};
+        bool g_isObjectConstantsDirty = true;
 
         // 補助光を、送る形（向きは正規化、明るさは負やNaNを0）へ直して書く。nullptr・向きが無い時は 0（照らさない）。
         void WriteFillLight(ObjectLightConstants& constants, const ObjectFillLight* fill)
@@ -661,14 +667,19 @@ namespace Engine {
         bufferDesc.MiscFlags = 0;
         bufferDesc.StructureByteStride = sizeof(float);
 
-        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_WorldBuffer.GetAddressOf()), "定数バッファ（World）");
-        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::World, 1, m_WorldBuffer.GetAddressOf());
-
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ViewBuffer.GetAddressOf()), "定数バッファ（View）");
         m_DeviceContext->VSSetConstantBuffers(ShaderSlot::View, 1, m_ViewBuffer.GetAddressOf());
 
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ProjectionBuffer.GetAddressOf()), "定数バッファ（Projection）");
         m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Projection, 1, m_ProjectionBuffer.GetAddressOf());
+
+        // 物ごとの値（ワールド行列と、届く明かりの一覧）。頂点・ピクセルの両方が読む。
+        bufferDesc.ByteWidth = sizeof(ObjectConstants);
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ObjectBuffer.GetAddressOf()), "定数バッファ（Object）");
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Object, 1, m_ObjectBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Object, 1, m_ObjectBuffer.GetAddressOf());
+        g_objectConstants = ObjectConstants{};
+        g_isObjectConstantsDirty = true;
 
         bufferDesc.ByteWidth = sizeof(Resource::MaterialData);
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_MaterialBuffer.GetAddressOf()), "定数バッファ（Material）");
@@ -696,8 +707,6 @@ namespace Engine {
         localLightDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         localLightDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         check(m_Device->CreateBuffer(&localLightDesc, nullptr, m_LocalLightBuffer.GetAddressOf()), "定数バッファ（LocalLight）");
-        bufferDesc.ByteWidth = sizeof(ObjectLightConstants);
-        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ObjectLightBuffer.GetAddressOf()), "定数バッファ（ObjectLight）");
 
         // --- HDRの色をBackBufferへ写す（トーンマップ） ---
         bufferDesc.ByteWidth = sizeof(CameraConstants);
@@ -767,13 +776,12 @@ namespace Engine {
         m_DepthStateEnable.Reset();
         m_DepthStateReadOnly.Reset();
         m_DepthStateDisable.Reset();
-        m_WorldBuffer.Reset();
+        m_ObjectBuffer.Reset();
         m_ViewBuffer.Reset();
         m_ProjectionBuffer.Reset();
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
-        m_ObjectLightBuffer.Reset();
         m_ResolveSource = nullptr;
         m_ResolveDestination = nullptr;
         m_ResolveDepth = nullptr;
@@ -1207,9 +1215,18 @@ namespace Engine {
      */
     void Renderer::SetWorldMatrix(Matrix4x4* WorldMatrix)
     {
-		// DirectXMath側とHLSL側の行列配置を合わせるため、転送前に転置する。
-        Matrix4x4 mat = WorldMatrix->Transpose();
-        m_DeviceContext->UpdateSubresource(m_WorldBuffer.Get(), 0, nullptr, &mat, 0, 0);
+		// DirectXMath側とHLSL側の行列配置を合わせるため、転置して覚える（送るのは CommitObjectConstants）。
+        g_objectConstants.World = WorldMatrix->Transpose();
+        g_isObjectConstantsDirty = true;
+    }
+
+    void Renderer::CommitObjectConstants()
+    {
+        if (!m_ObjectBuffer || !g_isObjectConstantsDirty) {
+            return;
+        }
+        m_DeviceContext->UpdateSubresource(m_ObjectBuffer.Get(), 0, nullptr, &g_objectConstants, 0, 0);
+        g_isObjectConstantsDirty = false;
     }
 
     /**
@@ -1429,19 +1446,14 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     void Renderer::SetAllObjectLights(const ObjectFillLight* fill)
     {
-        if (!m_ObjectLightBuffer) {
-            return;
-        }
         ObjectLightConstants constants{};
         constants.Count = -1;
         WriteFillLight(constants, fill);
-        // 直前と同じ中身（補助光も含めて）なら、送り直さない。
-        if (std::memcmp(&g_lastObjectLights, &constants, sizeof(ObjectLightConstants)) == 0) {
-            return;
+        // 物ごとの値へ書く（送るのは CommitObjectConstants）。
+        if (std::memcmp(&g_objectConstants.Lights, &constants, sizeof(ObjectLightConstants)) != 0) {
+            g_objectConstants.Lights = constants;
+            g_isObjectConstantsDirty = true;
         }
-        g_lastObjectLights = constants;
-        m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &g_lastObjectLights, 0, 0);
-        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::ObjectLight, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
     bool Renderer::DoesLightReachSphere(const LocalLightData& light, const Vector3& center, float radius) noexcept
@@ -1474,9 +1486,6 @@ namespace Engine {
 
     void Renderer::SetObjectLights(const Vector3& center, float radius, const ObjectFillLight* fill)
     {
-        if (!m_ObjectLightBuffer) {
-            return;
-        }
         ObjectLightConstants constants{};
         for (uint32_t index = 0; index < m_LocalLightCount; ++index) {
             if (!DoesLightReachSphere(m_LocalLights[index], center, radius)) {
@@ -1490,13 +1499,11 @@ namespace Engine {
             constants.Indices[constants.Count++] = static_cast<int32_t>(index);
         }
         WriteFillLight(constants, fill);
-        // 直前の物と同じ一覧なら、送り直さない。
-        if (std::memcmp(&g_lastObjectLights, &constants, sizeof(ObjectLightConstants)) == 0) {
-            return;
+        // 物ごとの値へ書く（送るのは CommitObjectConstants）。
+        if (std::memcmp(&g_objectConstants.Lights, &constants, sizeof(ObjectLightConstants)) != 0) {
+            g_objectConstants.Lights = constants;
+            g_isObjectConstantsDirty = true;
         }
-        g_lastObjectLights = constants;
-        m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &constants, 0, 0);
-        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::ObjectLight, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
     void Renderer::ApplyGraphicsSettings()
