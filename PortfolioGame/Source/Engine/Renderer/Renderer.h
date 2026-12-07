@@ -100,6 +100,16 @@ namespace Engine {
 		ComPtr<ID3D11Texture2D> OcclusionTexture[2];
 		ComPtr<ID3D11RenderTargetView> OcclusionRenderTargetView[2];
 		ComPtr<ID3D11ShaderResourceView> OcclusionShaderResourceView[2];
+		// 光のにじみ（ブルーム。PostProcessRenderer）の時だけ使う、縮小した画像の段（R11G11B10）。初めて使う時に作る。
+		// 1枚の画像の縮小画像（ミップ）を段として使う。[0]が半分の大きさで、段ごとにさらに半分。段ごとに描く先と読む物を分けて持つ
+		// （ある段を読みながら、隣の段へ描くため）。
+		static constexpr int BloomLevelMax = 6;
+		ComPtr<ID3D11Texture2D> BloomTexture;
+		ComPtr<ID3D11RenderTargetView> BloomRenderTargetView[BloomLevelMax];
+		ComPtr<ID3D11ShaderResourceView> BloomShaderResourceView[BloomLevelMax];
+		uint32_t BloomWidth[BloomLevelMax] = {};
+		uint32_t BloomHeight[BloomLevelMax] = {};
+		int BloomLevelCount = 0;
 
 		// 大きさ・形式・標本の数がこの通りでなければ作り直す。作れなかった時はfalse（空のまま）。
 		bool Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format, uint32_t sampleCount);
@@ -108,6 +118,9 @@ namespace Engine {
 		// 深度の下描きの先と遮蔽の画像を、今の大きさで用意する（Ensureの後に呼ぶ）。作れなかった時はfalse。
 		bool EnsureOcclusionImages();
 		void ReleaseOcclusionImages() noexcept;
+		// ブルームの段を、今の大きさで用意する（Ensureの後に呼ぶ）。作れなかった時はfalse。
+		bool EnsureBloomImages();
+		void ReleaseBloomImages() noexcept;
 		void Release() noexcept;
 	};
 

@@ -347,8 +347,75 @@ namespace Engine {
         PrepassDepthTexture.Reset();
     }
 
+    bool HdrColorTarget::EnsureBloomImages()
+    {
+        if (BloomTexture) {
+            return true;
+        }
+        ID3D11Device* device = Renderer::GetDevice();
+        if (!device || !RenderTargetView) {
+            return false;
+        }
+        // 一番上の段は半分の大きさ。そこから、短い辺が4画素より小さくならない所まで（多くて BloomLevelMax 段）半分にしていく。
+        // 段が深いほど、遠くまでにじむ（1920×1080 なら 960×540 〜 30×16 の6段）。
+        const uint32_t baseWidth = (std::max)(Width / 2, 1u);
+        const uint32_t baseHeight = (std::max)(Height / 2, 1u);
+        int levelCount = 1;
+        while (levelCount < BloomLevelMax && ((std::min)(baseWidth, baseHeight) >> levelCount) >= 4) {
+            ++levelCount;
+        }
+        D3D11_TEXTURE2D_DESC textureDesc{};
+        textureDesc.Width = baseWidth;
+        textureDesc.Height = baseHeight;
+        textureDesc.MipLevels = static_cast<UINT>(levelCount);
+        textureDesc.ArraySize = 1;
+        // にじんだ光は、なめらかに広がるだけなので、透明度も細かな精度も要らない（読み書きの量を半分にする）。
+        textureDesc.Format = DXGI_FORMAT_R11G11B10_FLOAT;
+        textureDesc.SampleDesc.Count = 1;
+        textureDesc.Usage = D3D11_USAGE_DEFAULT;
+        textureDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        bool isCreated = SUCCEEDED(device->CreateTexture2D(&textureDesc, nullptr, BloomTexture.ReleaseAndGetAddressOf()));
+        for (int level = 0; level < levelCount && isCreated; ++level) {
+            D3D11_RENDER_TARGET_VIEW_DESC targetDesc{};
+            targetDesc.Format = textureDesc.Format;
+            targetDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+            targetDesc.Texture2D.MipSlice = static_cast<UINT>(level);
+            D3D11_SHADER_RESOURCE_VIEW_DESC resourceDesc{};
+            resourceDesc.Format = textureDesc.Format;
+            resourceDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+            resourceDesc.Texture2D.MostDetailedMip = static_cast<UINT>(level);
+            resourceDesc.Texture2D.MipLevels = 1;
+            isCreated =
+                SUCCEEDED(device->CreateRenderTargetView(BloomTexture.Get(), &targetDesc,
+                    BloomRenderTargetView[level].ReleaseAndGetAddressOf())) &&
+                SUCCEEDED(device->CreateShaderResourceView(BloomTexture.Get(), &resourceDesc,
+                    BloomShaderResourceView[level].ReleaseAndGetAddressOf()));
+            BloomWidth[level] = (std::max)(baseWidth >> level, 1u);
+            BloomHeight[level] = (std::max)(baseHeight >> level, 1u);
+        }
+        if (!isCreated) {
+            ReleaseBloomImages();
+            return false;
+        }
+        BloomLevelCount = levelCount;
+        return true;
+    }
+
+    void HdrColorTarget::ReleaseBloomImages() noexcept
+    {
+        for (int level = 0; level < BloomLevelMax; ++level) {
+            BloomShaderResourceView[level].Reset();
+            BloomRenderTargetView[level].Reset();
+            BloomWidth[level] = 0;
+            BloomHeight[level] = 0;
+        }
+        BloomTexture.Reset();
+        BloomLevelCount = 0;
+    }
+
     void HdrColorTarget::Release() noexcept
     {
+        ReleaseBloomImages();
         ReleaseOcclusionImages();
         PostShaderResourceView.Reset();
         PostRenderTargetView.Reset();

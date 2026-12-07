@@ -15,8 +15,9 @@ using Microsoft::WRL::ComPtr;
 
 namespace Engine {
     namespace {
-        // HLSLのScreenEffectBuffer(b11)と同じ並び。
-        struct ScreenEffectConstants {
+        // HLSLのPostProcessBuffer(b11)と同じ並び。トーンマップのシェーダー（画面全体の効果・にじんだ光を足す強さ）と、
+        // ブルームのシェーダー（しきい値）が読む。HLSLの定数バッファは b0〜b13 の14個までで、空きが無いので、後処理の値は1つにまとめる。
+        struct PostProcessConstants {
             float Damage;
             float Flash;
             float Desaturation;
@@ -32,9 +33,16 @@ namespace Engine {
             float Tint;
             float EdgeStrength;
             float EdgeReach;
-            float Padding;
+            float BloomIntensity;	// トーンマップの前に、にじんだ光を足す強さ（0なら足さない。シェーダーは光を読まずに抜ける）
+            float BloomThreshold;	// にじみ始める明るさ
+            float BloomKneeStart;	// なめらかにつなぎ始める明るさ（しきい値 − つなぐ幅）
+            float BloomKneeWidth;	// つなぐ幅の2倍
+            float BloomKneeScale;	// 0.25 ÷ つなぐ幅
         };
-        static_assert(sizeof(ScreenEffectConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
+        static_assert(sizeof(PostProcessConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
+        constexpr UINT PostProcessConstantSlot = 11;	// b11
+        constexpr UINT BloomTextureSlot = 9;	// t9：トーンマップが読む、にじんだ光（ブルームの一番上の段）
+
         float Clamp01(float value) noexcept
         {
             return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
@@ -47,12 +55,20 @@ namespace Engine {
         // FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）。
         ComPtr<ID3D11PixelShader> s_fxaaPixelShader;
         ComPtr<ID3D11SamplerState> s_postSampler;	// なめらかに読む・端で折り返さない（s3。FXAAが使う）
+        // 後処理の値（b11。画面全体の効果とブルーム）。
+        ComPtr<ID3D11Buffer> s_postProcessBuffer;
         // 画面全体へ掛ける効果（b11・t7・s4。トーンマップのシェーダーが読む）。重ねる画像が無い時は、1×1の透明な画像を付ける。
         ScreenEffect s_screenEffect;
-        ComPtr<ID3D11Buffer> s_screenEffectBuffer;
         ComPtr<ID3D11SamplerState> s_screenEffectSampler;
         ComPtr<ID3D11ShaderResourceView> s_screenEffectTexture;
         ComPtr<ID3D11ShaderResourceView> s_screenEffectEmptyTexture;
+        // 光のにじみ（ブルーム）。明るい所を取り出して半分にする（MSAAの画像用と、そうでない画像用）・さらに縮小する・拡大して混ぜる。
+        ComPtr<ID3D11PixelShader> s_bloomPrefilterPixelShader;
+        ComPtr<ID3D11PixelShader> s_bloomPrefilterMultisamplePixelShader;
+        ComPtr<ID3D11PixelShader> s_bloomDownsamplePixelShader;
+        ComPtr<ID3D11PixelShader> s_bloomUpsamplePixelShader;
+        ComPtr<ID3D11BlendState> s_bloomBlendState;	// 拡大した光を、ブレンド係数（広がり）の割合で混ぜる
+        BloomParameters s_bloomParameters;
 
         ID3D11Device* Device() noexcept { return Renderer::GetDevice(); }
         ID3D11DeviceContext* Context() noexcept { return Renderer::GetDeviceContext(); }
@@ -66,11 +82,12 @@ namespace Engine {
             // 明るい照明の前の縁は、平均した値もトーンマップで白へ飛び、ギザギザが残る。sRGBへ直すのは、平均した後。
             static const char source[] =
                 "cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }\n"
-                "cbuffer ScreenEffectBuffer : register(b11) {\n"
+                "cbuffer PostProcessBuffer : register(b11) {\n"
                 "    float EffectDamage; float EffectFlash; float EffectDesaturation; float EffectPulse;\n"
                 "    float EffectFade; float EffectEdgeWidth; float EffectOverlayWeight; float EffectDirectionStrength;\n"
                 "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n"
-                "    float EffectTint; float EffectEdgeStrength; float EffectEdgeReach; float EffectPadding;\n"
+                "    float EffectTint; float EffectEdgeStrength; float EffectEdgeReach; float BloomIntensity;\n"
+                "    float4 BloomCurve;\n"
                 "}\n"
                 "#if MULTISAMPLE\n"
                 "Texture2DMS<float4> SceneColor : register(t0);\n"
@@ -78,6 +95,7 @@ namespace Engine {
                 "Texture2D<float4> SceneColor : register(t0);\n"
                 "#endif\n"
                 "Texture2D<float4> EffectOverlay : register(t7);\n"
+                "Texture2D<float4> BloomImage : register(t9);\n"
                 "SamplerState EffectSampler : register(s4);\n"
                 "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
                 "    float2 uv = float2((id << 1) & 2, id & 2);\n"
@@ -130,21 +148,29 @@ namespace Engine {
                 "    color = lerp(color, float3(luma * 0.30f + 0.015f, 0.0f, 0.0f), EffectFade);\n"
                 "    return saturate(color);\n"
                 "}\n"
+                // にじんだ光（半分の大きさの画像）は、なめらかに拡大して読み、露出を掛けた後のHDRの値へ足す（もう露出を掛けてある）。
+                // MSAAの時は、標本ごとに足してからトーンマップする（足す光は、どの標本でも同じ）。
                 "float4 PS(float4 position : SV_Position) : SV_Target {\n"
                 "#if MULTISAMPLE\n"
                 "    uint width, height, samples;\n"
                 "    SceneColor.GetDimensions(width, height, samples);\n"
-                "    float3 mapped = 0.0f;\n"
-                "    [loop] for (uint i = 0; i < samples; ++i) {\n"
-                "        mapped += ToneMap(max(SceneColor.Load(int2(position.xy), i).rgb, 0.0f) * Exposure);\n"
-                "    }\n"
-                "    mapped /= (float)samples;\n"
                 "#else\n"
                 "    uint width, height;\n"
                 "    SceneColor.GetDimensions(width, height);\n"
-                "    float3 mapped = ToneMap(max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure);\n"
                 "#endif\n"
-                "    mapped = ApplyScreenEffect(mapped, position.xy / float2(width, height));\n"
+                "    float2 uv = position.xy / float2(width, height);\n"
+                "    float3 bloom = 0.0f;\n"
+                "    if (BloomIntensity > 0.0f) { bloom = BloomImage.SampleLevel(EffectSampler, uv, 0.0f).rgb * BloomIntensity; }\n"
+                "#if MULTISAMPLE\n"
+                "    float3 mapped = 0.0f;\n"
+                "    [loop] for (uint i = 0; i < samples; ++i) {\n"
+                "        mapped += ToneMap(max(SceneColor.Load(int2(position.xy), i).rgb, 0.0f) * Exposure + bloom);\n"
+                "    }\n"
+                "    mapped /= (float)samples;\n"
+                "#else\n"
+                "    float3 mapped = ToneMap(max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure + bloom);\n"
+                "#endif\n"
+                "    mapped = ApplyScreenEffect(mapped, uv);\n"
                 "    return float4(LinearToSrgb(mapped), 1.0f);\n"
                 "}\n";
             ComPtr<ID3DBlob> vertexBlob;
@@ -327,6 +353,242 @@ namespace Engine {
                 s_fxaaPixelShader.Reset();
             }
         }
+
+        // 光のにじみ（ブルーム）のシェーダー・混ぜ方・値の入れ物。作れなくても描ける（にじませないだけ）。
+        void CreateBloomResources()
+        {
+            // Call of Duty: Advanced Warfare の方式（Jimenez 2014）に沿って、自前で書いた物。
+            // 1. PSPrefilter：3Dを描き終えた画像を半分の大きさへ。2×2画素を、明るい画素ほど軽く数えて平均し（Karisの平均。
+            //    1画素だけの強い光が、動くたびにちらつくのを抑える）、しきい値を超えた分だけを残す（しきい値の前後はなめらかにつなぐ）。
+            // 2. PSDownsample：さらに半分へ、を段の数だけ繰り返す。周りの13か所を、重みを付けて読む（縮小で光の点が欠けたり、ちらついたりしない）。
+            // 3. PSUpsample：一番小さい段から、1つ上の段へ拡大して混ぜる、を一番上の段まで繰り返す。周りの9か所をテント状の重みで読む。
+            //    混ぜる割合は「広がり」（ブレンド係数）。大きいほど、深い段（広くぼけた光）の割合が増え、遠くまでにじむ。
+            // 一番上の段が、にじんだ光になる。トーンマップのシェーダーが、なめらかに拡大して読み、露出を掛けた後の値へ足す。
+            static const char source[] = R"(
+cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }
+cbuffer PostProcessBuffer : register(b11)
+{
+    float4 ScreenEffectValues[3]; // 画面全体の効果の値（トーンマップが読む）
+    float3 ScreenEffectRest;
+    float BloomIntensity;
+    float BloomThreshold;  // にじみ始める明るさ
+    float BloomKneeStart;  // なめらかにつなぎ始める明るさ
+    float BloomKneeWidth;  // つなぐ幅の2倍
+    float BloomKneeScale;  // 0.25 ÷ つなぐ幅
+}
+#if MULTISAMPLE
+Texture2DMS<float4> Source : register(t0);
+#else
+Texture2D<float4> Source : register(t0);
+#endif
+SamplerState LinearClamp : register(s4);
+
+float4 VS(uint id : SV_VertexID) : SV_Position
+{
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+}
+float Luma(float3 c)
+{
+    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+}
+// 3Dの画像の1画素（MSAAなら標本の平均）に、露出を掛けた値。とても明るい値・数でない値は抑える（ぼかすと画面全体へ広がるので）。
+float3 ScenePixel(int2 pixel, int2 last)
+{
+    pixel = min(pixel, last);
+#if MULTISAMPLE
+    uint width, height, samples;
+    Source.GetDimensions(width, height, samples);
+    float3 sum = 0.0f;
+    [loop] for (uint i = 0; i < samples; ++i) {
+        sum += Source.Load(pixel, i).rgb;
+    }
+    float3 color = sum / (float)samples;
+#else
+    float3 color = Source.Load(int3(pixel, 0)).rgb;
+#endif
+    return min(max(color, 0.0f), 60000.0f) * Exposure;
+}
+float4 PSPrefilter(float4 position : SV_Position) : SV_Target
+{
+#if MULTISAMPLE
+    uint width, height, samples;
+    Source.GetDimensions(width, height, samples);
+#else
+    uint width, height;
+    Source.GetDimensions(width, height);
+#endif
+    int2 last = int2(width, height) - 1;
+    int2 base = int2(position.xy) * 2;
+    float3 c0 = ScenePixel(base, last);
+    float3 c1 = ScenePixel(base + int2(1, 0), last);
+    float3 c2 = ScenePixel(base + int2(0, 1), last);
+    float3 c3 = ScenePixel(base + int2(1, 1), last);
+    float w0 = 1.0f / (1.0f + Luma(c0));
+    float w1 = 1.0f / (1.0f + Luma(c1));
+    float w2 = 1.0f / (1.0f + Luma(c2));
+    float w3 = 1.0f / (1.0f + Luma(c3));
+    float3 color = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3) / (w0 + w1 + w2 + w3);
+    // しきい値：一番明るい色の成分で決め、色合いは変えずに残す割合を掛ける。しきい値の前後（つなぐ幅）は2次の曲線でつなぐ。
+    float brightness = max(color.r, max(color.g, color.b));
+    float soft = clamp(brightness - BloomKneeStart, 0.0f, BloomKneeWidth);
+    soft = BloomKneeScale * soft * soft;
+    color *= max(soft, brightness - BloomThreshold) / max(brightness, 1.0e-4f);
+    return float4(color, 1.0f);
+}
+#if !MULTISAMPLE
+float3 Fetch(float2 uv)
+{
+    return Source.SampleLevel(LinearClamp, uv, 0.0f).rgb;
+}
+float4 PSDownsample(float4 position : SV_Position) : SV_Target
+{
+    uint width, height;
+    Source.GetDimensions(width, height);
+    float2 texel = 1.0f / float2(width, height);
+    float2 uv = position.xy * 2.0f * texel;
+    // a . b . c
+    // . d . e .
+    // f . g . h
+    // . i . j .
+    // k . l . m   （1目盛りが、読む段の1画素）
+    float3 a = Fetch(uv + texel * float2(-2.0f, -2.0f));
+    float3 b = Fetch(uv + texel * float2( 0.0f, -2.0f));
+    float3 c = Fetch(uv + texel * float2( 2.0f, -2.0f));
+    float3 d = Fetch(uv + texel * float2(-1.0f, -1.0f));
+    float3 e = Fetch(uv + texel * float2( 1.0f, -1.0f));
+    float3 f = Fetch(uv + texel * float2(-2.0f,  0.0f));
+    float3 g = Fetch(uv);
+    float3 h = Fetch(uv + texel * float2( 2.0f,  0.0f));
+    float3 i = Fetch(uv + texel * float2(-1.0f,  1.0f));
+    float3 j = Fetch(uv + texel * float2( 1.0f,  1.0f));
+    float3 k = Fetch(uv + texel * float2(-2.0f,  2.0f));
+    float3 l = Fetch(uv + texel * float2( 0.0f,  2.0f));
+    float3 m = Fetch(uv + texel * float2( 2.0f,  2.0f));
+    // 真ん中の4か所の組に半分、四隅の4つの組（重なる）に1/8ずつ。
+    float3 color = (d + e + i + j) * (0.5f / 4.0f);
+    color += (a + b + f + g) * (0.125f / 4.0f);
+    color += (b + c + g + h) * (0.125f / 4.0f);
+    color += (f + g + k + l) * (0.125f / 4.0f);
+    color += (g + h + l + m) * (0.125f / 4.0f);
+    return float4(color, 1.0f);
+}
+float4 PSUpsample(float4 position : SV_Position) : SV_Target
+{
+    uint width, height;
+    Source.GetDimensions(width, height);
+    float2 texel = 1.0f / float2(width, height);
+    float2 uv = position.xy * 0.5f * texel;
+    // 1 2 1
+    // 2 4 2
+    // 1 2 1  （÷16。1目盛りが、読む段の1画素）
+    float3 color = Fetch(uv) * 4.0f;
+    color += (Fetch(uv + float2(texel.x, 0.0f)) + Fetch(uv - float2(texel.x, 0.0f)) +
+        Fetch(uv + float2(0.0f, texel.y)) + Fetch(uv - float2(0.0f, texel.y))) * 2.0f;
+    color += Fetch(uv + texel) + Fetch(uv - texel) +
+        Fetch(uv + float2(texel.x, -texel.y)) + Fetch(uv + float2(-texel.x, texel.y));
+    return float4(color / 16.0f, 1.0f);
+}
+#endif
+)";
+            const D3D_SHADER_MACRO singleSample[] = { { "MULTISAMPLE", "0" }, { nullptr, nullptr } };
+            const D3D_SHADER_MACRO multisample[] = { { "MULTISAMPLE", "1" }, { nullptr, nullptr } };
+            const auto compile = [](const D3D_SHADER_MACRO* macros, const char* entry, ComPtr<ID3D11PixelShader>& shader) {
+                ComPtr<ID3DBlob> blob;
+                ComPtr<ID3DBlob> errorBlob;
+                if (SUCCEEDED(D3DCompile(source, sizeof(source) - 1, "Bloom", macros, nullptr, entry, "ps_5_0", 0, 0,
+                        blob.GetAddressOf(), errorBlob.GetAddressOf())) &&
+                    SUCCEEDED(Device()->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr,
+                        shader.ReleaseAndGetAddressOf()))) {
+                    return true;
+                }
+                std::string message = std::string("ブルームのシェーダー（") + entry + "）を作れませんでした。";
+                if (errorBlob && errorBlob->GetBufferPointer()) {
+                    message.append(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize());
+                }
+                LogError(message);
+                shader.Reset();
+                return false;
+            };
+            bool isCreated =
+                compile(singleSample, "PSPrefilter", s_bloomPrefilterPixelShader) &&
+                compile(singleSample, "PSDownsample", s_bloomDownsamplePixelShader) &&
+                compile(singleSample, "PSUpsample", s_bloomUpsamplePixelShader);
+            // MSAAの画像用は、作れなくても、MSAAでない時は使える（MSAAの時だけ、にじませない）。
+            compile(multisample, "PSPrefilter", s_bloomPrefilterMultisamplePixelShader);
+            // 拡大した光（新しい色）を係数の割合、今の段（描く先）を残りの割合で混ぜる。係数は、描く時に「広がり」を渡す。
+            D3D11_BLEND_DESC blendDesc{};
+            blendDesc.RenderTarget[0].BlendEnable = TRUE;
+            blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_BLEND_FACTOR;
+            blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_BLEND_FACTOR;
+            blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+            blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+            blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+            blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+            blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+            isCreated = isCreated &&
+                SUCCEEDED(Device()->CreateBlendState(&blendDesc, s_bloomBlendState.ReleaseAndGetAddressOf()));
+            if (!isCreated) {
+                LogError("ブルームを用意できませんでした。にじませずに描きます。");
+                s_bloomPrefilterPixelShader.Reset();
+                s_bloomPrefilterMultisamplePixelShader.Reset();
+                s_bloomDownsamplePixelShader.Reset();
+                s_bloomUpsamplePixelShader.Reset();
+                s_bloomBlendState.Reset();
+            }
+        }
+
+        void SetViewport(uint32_t width, uint32_t height)
+        {
+            D3D11_VIEWPORT viewport{};
+            viewport.Width = static_cast<float>(width);
+            viewport.Height = static_cast<float>(height);
+            viewport.MaxDepth = 1.0f;
+            Context()->RSSetViewports(1, &viewport);
+        }
+
+        // にじんだ光を、target のブルームの段へ描く。返すのは一番上の段（トーンマップが読む）。描けない時はnullptr。
+        // 描いた後、ビューポートは target の全体へ戻す（描く先と読む物は、呼ぶ側が付け直す）。
+        ID3D11ShaderResourceView* RenderBloom(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget& target)
+        {
+            ID3D11PixelShader* prefilter =
+                isMultisampled ? s_bloomPrefilterMultisamplePixelShader.Get() : s_bloomPrefilterPixelShader.Get();
+            if (!prefilter || !s_bloomBlendState || !target.EnsureBloomImages()) {
+                return nullptr;
+            }
+            ID3D11ShaderResourceView* none = nullptr;
+            // 描く先を替える前に、読む物を外す（同じ画像を、描く先と読む物へ同時に付けられない）。
+            const auto drawTo = [&](int level, ID3D11ShaderResourceView* input) {
+                Context()->PSSetShaderResources(0, 1, &none);
+                ID3D11RenderTargetView* view = target.BloomRenderTargetView[level].Get();
+                Context()->OMSetRenderTargets(1, &view, nullptr);
+                SetViewport(target.BloomWidth[level], target.BloomHeight[level]);
+                Context()->PSSetShaderResources(0, 1, &input);
+                Context()->Draw(3, 0);
+            };
+            Renderer::PrepareFullscreenPass();
+            Context()->VSSetShader(s_toneMapVertexShader.Get(), nullptr, 0);
+            Context()->PSSetSamplers(4, 1, s_screenEffectSampler.GetAddressOf());
+            // 1. 明るい所を取り出して半分へ。
+            Context()->PSSetShader(prefilter, nullptr, 0);
+            drawTo(0, source);
+            // 2. 段ごとに半分へ。
+            Context()->PSSetShader(s_bloomDownsamplePixelShader.Get(), nullptr, 0);
+            for (int level = 1; level < target.BloomLevelCount; ++level) {
+                drawTo(level, target.BloomShaderResourceView[level - 1].Get());
+            }
+            // 3. 小さい段から、1つ上の段へ拡大して混ぜる。
+            const float scatter = s_bloomParameters.Scatter;
+            const float blendFactor[4] = { scatter, scatter, scatter, scatter };
+            Context()->OMSetBlendState(s_bloomBlendState.Get(), blendFactor, 0xffffffff);
+            Context()->PSSetShader(s_bloomUpsamplePixelShader.Get(), nullptr, 0);
+            for (int level = target.BloomLevelCount - 2; level >= 0; --level) {
+                drawTo(level, target.BloomShaderResourceView[level + 1].Get());
+            }
+            Context()->PSSetShaderResources(0, 1, &none);
+            SetViewport(target.Width, target.Height);
+            return target.BloomShaderResourceView[0].Get();
+        }
     }
 
     bool PostProcessRenderer::Init()
@@ -335,20 +597,21 @@ namespace Engine {
             return false;
         }
         bool succeeded = true;
-        // トーンマップのシェーダーが読む、画面全体へ掛ける効果の値。使っていない間も付けておく（中身は0）。
+        // 後処理のシェーダーが読む値（画面全体へ掛ける効果とブルーム）。使っていない間も付けておく（中身は0）。
         D3D11_BUFFER_DESC bufferDesc{};
-        bufferDesc.ByteWidth = sizeof(ScreenEffectConstants);
+        bufferDesc.ByteWidth = sizeof(PostProcessConstants);
         bufferDesc.Usage = D3D11_USAGE_DEFAULT;
         bufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         bufferDesc.StructureByteStride = sizeof(float);
-        if (FAILED(Device()->CreateBuffer(&bufferDesc, nullptr, s_screenEffectBuffer.GetAddressOf()))) {
-            LogError("Rendererの初期化で作れませんでした: 定数バッファ（ScreenEffect）");
+        if (FAILED(Device()->CreateBuffer(&bufferDesc, nullptr, s_postProcessBuffer.GetAddressOf()))) {
+            LogError("Rendererの初期化で作れませんでした: 定数バッファ（PostProcess）");
             succeeded = false;
         }
         if (!CreateToneMapResources()) {
             succeeded = false;
         }
         CreateFxaaResources();
+        CreateBloomResources();
         return succeeded;
     }
 
@@ -360,10 +623,16 @@ namespace Engine {
         s_fxaaPixelShader.Reset();
         s_postSampler.Reset();
         s_screenEffect = ScreenEffect{};
-        s_screenEffectBuffer.Reset();
+        s_postProcessBuffer.Reset();
         s_screenEffectSampler.Reset();
         s_screenEffectTexture.Reset();
         s_screenEffectEmptyTexture.Reset();
+        s_bloomPrefilterPixelShader.Reset();
+        s_bloomPrefilterMultisamplePixelShader.Reset();
+        s_bloomDownsamplePixelShader.Reset();
+        s_bloomUpsamplePixelShader.Reset();
+        s_bloomBlendState.Reset();
+        s_bloomParameters = BloomParameters{};
     }
 
     bool PostProcessRenderer::IsAvailable() noexcept
@@ -379,6 +648,45 @@ namespace Engine {
     void PostProcessRenderer::Resolve(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget* sourceOwner,
         ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth)
     {
+        // 後処理の値（b11）：画面全体へ掛ける効果と、ブルームのしきい値。ブルームのシェーダーも読むので、先に送る。
+        // 効果が無い間は、トーンマップのシェーダーが最初の分岐で抜ける。
+        PostProcessConstants constants{};
+        constants.Damage = s_screenEffect.Damage;
+        constants.Flash = s_screenEffect.Flash;
+        constants.Desaturation = s_screenEffect.Desaturation;
+        constants.Pulse = s_screenEffect.Pulse;
+        constants.Fade = s_screenEffect.Fade;
+        constants.EdgeWidth = s_screenEffect.EdgeWidth;
+        constants.OverlayWeight = s_screenEffect.OverlayWeight;
+        constants.DirectionStrength = s_screenEffect.DirectionStrength;
+        constants.DirectionX = s_screenEffect.DirectionX;
+        constants.DirectionY = s_screenEffect.DirectionY;
+        constants.Enabled = s_screenEffect.IsActive() ? 1.0f : 0.0f;
+        constants.OverlaySpread = s_screenEffect.OverlaySpread;
+        constants.Tint = s_screenEffect.Tint;
+        constants.EdgeStrength = s_screenEffect.EdgeStrength;
+        constants.EdgeReach = s_screenEffect.EdgeReach;
+        const BloomParameters& bloomParameters = s_bloomParameters;
+        const float knee = (std::max)(bloomParameters.Threshold * bloomParameters.Softness, 1.0e-5f);
+        constants.BloomThreshold = bloomParameters.Threshold;
+        constants.BloomKneeStart = bloomParameters.Threshold - knee;
+        constants.BloomKneeWidth = knee * 2.0f;
+        constants.BloomKneeScale = 0.25f / knee;
+        if (s_postProcessBuffer) {
+            Context()->UpdateSubresource(s_postProcessBuffer.Get(), 0, nullptr, &constants, 0, 0);
+            Context()->PSSetConstantBuffers(PostProcessConstantSlot, 1, s_postProcessBuffer.GetAddressOf());
+        }
+        // ブルーム：描画設定が入で、強さが0より大きい時だけ。トーンマップの前に、縮小した段へにじんだ光を描いておく。
+        // 描けた時だけ、トーンマップが光を足す強さを送り直す（描けなければ0のまま。トーンマップは光を読まない）。
+        ID3D11ShaderResourceView* bloom = nullptr;
+        if (s_postProcessBuffer && GraphicsSettings::Instance().Get().BloomEnabled && bloomParameters.Intensity > 0.0f &&
+            sourceOwner) {
+            bloom = RenderBloom(source, isMultisampled, *sourceOwner);
+            if (bloom) {
+                constants.BloomIntensity = bloomParameters.Intensity;
+                Context()->UpdateSubresource(s_postProcessBuffer.Get(), 0, nullptr, &constants, 0, 0);
+            }
+        }
         // FXAAの時は、トーンマップした後の画像へいったん書き、それを読んで縁をぼかしながら写す先へ書く。
         // MSAAの画像（標本が複数）には使わない（描画設定はどちらか一方）。途中の画像を作れない時は、FXAAなしで写す。
         const bool useFxaa = GraphicsSettings::Instance().Get().AntiAliasing == AntiAliasingMode::Fxaa &&
@@ -392,36 +700,19 @@ namespace Engine {
         Context()->PSSetShader(
             isMultisampled ? s_toneMapMultisamplePixelShader.Get() : s_toneMapPixelShader.Get(), nullptr, 0);
         Context()->PSSetShaderResources(0, 1, &source);
-        // 画面全体へ掛ける効果の値と、重ねる画像（無ければ透明な画像）を付ける。効果が無い間は、シェーダーが最初の分岐で抜ける。
-        if (s_screenEffectBuffer) {
-            ScreenEffectConstants effect{};
-            effect.Damage = s_screenEffect.Damage;
-            effect.Flash = s_screenEffect.Flash;
-            effect.Desaturation = s_screenEffect.Desaturation;
-            effect.Pulse = s_screenEffect.Pulse;
-            effect.Fade = s_screenEffect.Fade;
-            effect.EdgeWidth = s_screenEffect.EdgeWidth;
-            effect.OverlayWeight = s_screenEffect.OverlayWeight;
-            effect.DirectionStrength = s_screenEffect.DirectionStrength;
-            effect.DirectionX = s_screenEffect.DirectionX;
-            effect.DirectionY = s_screenEffect.DirectionY;
-            effect.Enabled = s_screenEffect.IsActive() ? 1.0f : 0.0f;
-            effect.OverlaySpread = s_screenEffect.OverlaySpread;
-            effect.Tint = s_screenEffect.Tint;
-            effect.EdgeStrength = s_screenEffect.EdgeStrength;
-            effect.EdgeReach = s_screenEffect.EdgeReach;
-            Context()->UpdateSubresource(s_screenEffectBuffer.Get(), 0, nullptr, &effect, 0, 0);
-            Context()->PSSetConstantBuffers(11, 1, s_screenEffectBuffer.GetAddressOf());
-        }
+        // 画面全体の効果で重ねる画像（無ければ透明な画像）と、にじんだ光を付ける。
         ID3D11ShaderResourceView* overlay =
             s_screenEffectTexture ? s_screenEffectTexture.Get() : s_screenEffectEmptyTexture.Get();
         Context()->PSSetShaderResources(7, 1, &overlay);
+        Context()->PSSetShaderResources(BloomTextureSlot, 1, &bloom);
         if (s_screenEffectSampler) {
             Context()->PSSetSamplers(4, 1, s_screenEffectSampler.GetAddressOf());
         }
         Context()->Draw(3, 0);
         ID3D11ShaderResourceView* none = nullptr;
         Context()->PSSetShaderResources(7, 1, &none);
+        // にじんだ光の段は、次のフレームで描く先にするので外す。
+        Context()->PSSetShaderResources(BloomTextureSlot, 1, &none);
         if (useFxaa) {
             // トーンマップした後の画像を描画先から外してから読む（同じ画像を、描画先と読む物に同時に付けられない）。
             Context()->PSSetShaderResources(0, 1, &none);
@@ -477,5 +768,27 @@ namespace Engine {
     const ScreenEffect& PostProcessRenderer::GetScreenEffect() noexcept
     {
         return s_screenEffect;
+    }
+
+    void PostProcessRenderer::SetBloomParameters(const BloomParameters& parameters) noexcept
+    {
+        const BloomParameters defaults{};
+        const auto clamp = [](float value, float minimum, float maximum, float fallback) {
+            return std::isfinite(value) ? std::clamp(value, minimum, maximum) : fallback;
+        };
+        s_bloomParameters.Intensity = clamp(parameters.Intensity, 0.0f, 4.0f, defaults.Intensity);
+        s_bloomParameters.Threshold = clamp(parameters.Threshold, 0.0f, 20.0f, defaults.Threshold);
+        s_bloomParameters.Softness = clamp(parameters.Softness, 0.0f, 1.0f, defaults.Softness);
+        s_bloomParameters.Scatter = clamp(parameters.Scatter, 0.0f, 1.0f, defaults.Scatter);
+    }
+
+    const BloomParameters& PostProcessRenderer::GetBloomParameters() noexcept
+    {
+        return s_bloomParameters;
+    }
+
+    bool PostProcessRenderer::IsBloomAvailable() noexcept
+    {
+        return s_bloomPrefilterPixelShader != nullptr;
     }
 } // namespace Engine

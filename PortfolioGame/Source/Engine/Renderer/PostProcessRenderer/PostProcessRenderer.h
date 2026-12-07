@@ -27,7 +27,21 @@ namespace Engine {
 		bool IsActive() const noexcept { return Damage > 0.0f || Flash > 0.0f || Fade > 0.0f; }
 	};
 
+	// 光のにじみ（ブルーム）の調整値。カメラ（CameraController）が毎フレーム渡す（露出と同じ。数値の正本はカメラの調整値）。
+	// 使うかどうかは描画設定（GraphicsSettingsData::BloomEnabled）で決める。
+	// 初期値は、ステージと小物の部屋（--kitpreview）を撮り比べて決めた（2026-12-07）。このゲームは暗く、壁は 0.1 前後、
+	// 照らされた床・小物の小さな灯り・発光する線が 0.3〜1 ほど（露出を掛けた後）なので、しきい値は 0.3 にして、光る所だけをにじませる。
+	struct BloomParameters {
+		float Intensity = 2.0f;		// にじんだ光を足す強さ（0で足さない）
+		float Threshold = 0.3f;		// にじみ始める明るさ（露出を掛けた後のリニアの値。トーンマップの後の画面では、sRGB でおよそ 90）
+		float Softness = 0.5f;		// 0〜1。しきい値の前後を、どれだけなめらかにつなぐか（しきい値に対する割合。0なら、超えた分だけ急に出る）
+		float Scatter = 0.6f;		// 0〜1。どこまで遠くへにじむか（大きいほど、縮小した深い段の、広くぼけた光の割合が増える）
+	};
+
 	// 後処理。3Dを描き終えたHDRの画像を、表示する描画先へ写す時に掛ける処理をまとめる。
+	//   光のにじみ（ブルーム。描画設定で入の時）：明るい所だけを取り出して縮小を重ね、拡大しながら混ぜてぼかす（b11・t9・s4）。
+	//     トーンマップの前のHDRの値へ足すので、MSAA・FXAAのどちらでも同じに掛かる。
+	//     しきい値と足す強さは、画面全体へ掛ける効果と同じ定数バッファ（b11）で渡す（HLSLの定数バッファは b0〜b13 までで、空きが無い）。
 	//   トーンマップ：露出を掛けてから、明るさを画面に収め（Hableの曲線）、sRGBへ直す。MSAAの画像は、標本ごとにトーンマップしてから平均する。
 	//   画面全体へ掛ける効果（ScreenEffect。b11・t7・s4）：トーンマップと同じシェーダーの中で掛ける。
 	//   FXAA（描画設定がFXAAの時）：トーンマップした後の画像の縁を見つけて、ぼかす（s3）。
@@ -35,7 +49,7 @@ namespace Engine {
 	// Renderer::ResolveScene が Resolve を呼ぶ。Init／Dispose も Renderer が呼ぶ。
 	class PostProcessRenderer {
 	public:
-		// シェーダー・サンプラー・効果の値（b11）を作る。トーンマップを作れなかった時だけfalse（MSAA・FXAA・効果の道具は、無くても描ける）。
+		// シェーダー・サンプラー・後処理の値（b11）を作る。トーンマップを作れなかった時だけfalse（MSAA・FXAA・効果・ブルームの道具は、無くても描ける）。
 		static bool Init();
 		static void Dispose() noexcept;
 		// トーンマップのシェーダーがあるか（無ければ、Rendererは写す先へ直接描く）。
@@ -43,9 +57,10 @@ namespace Engine {
 		// MSAAの画像用のトーンマップがあるか（無ければ、RendererはMSAAなしで描く）。
 		static bool IsMultisampleAvailable() noexcept;
 
-		// sourceを、destinationへ写す（トーンマップ → 画面全体の効果 → 描画設定がFXAAならFXAA）。
-		// sourceOwnerは、sourceを持つHDRの画像（FXAAの時、トーンマップした後の画像を借りる）。露出（b9）は呼ぶ前に送っておく。
-		// 描いた後は、t0を外す（シェーダー・ブレンド・深度は呼ぶ側が戻す）。
+		// sourceを、destinationへ写す（ブルーム → トーンマップ → 画面全体の効果 → 描画設定がFXAAならFXAA）。
+		// sourceOwnerは、sourceを持つHDRの画像（FXAAの時はトーンマップした後の画像を、ブルームの時は縮小した段を借りる）。
+		// 露出（b9）は呼ぶ前に送っておく。写す先は、sourceと同じ大きさ。
+		// 描いた後は、t0・t9を外す（シェーダー・ブレンド・深度は呼ぶ側が戻す。ビューポートは写す先の全体）。
 		static void Resolve(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget* sourceOwner,
 			ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth);
 
@@ -55,5 +70,11 @@ namespace Engine {
 		static const ScreenEffect& GetScreenEffect() noexcept;
 		// 効果で重ねる画像（透明度つき。透明度の濃い所から順に現れる）。nullptrなら重ねない。PostProcessRendererが参照を持つ。
 		static void SetScreenEffectTexture(ID3D11ShaderResourceView* texture) noexcept;
+
+		// ブルームの調整値。範囲の外の値は収める（数でない値は、初期値）。次の写す時から効く。
+		static void SetBloomParameters(const BloomParameters& parameters) noexcept;
+		static const BloomParameters& GetBloomParameters() noexcept;
+		// ブルームのシェーダーを用意できたか（できなければ、描画設定が入でもにじませない）。
+		static bool IsBloomAvailable() noexcept;
 	};
 } // namespace Engine
