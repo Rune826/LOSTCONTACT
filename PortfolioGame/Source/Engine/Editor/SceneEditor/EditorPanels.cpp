@@ -1090,6 +1090,11 @@ namespace Engine {
 					"濃さ・半径を決める時に使う。設定ファイルには残らない。");
 			}
 
+			ImGui::SeparatorText("光のにじみ（ブルーム）");
+			isChanged |= ImGui::Checkbox("明るい照明・光る物の周りに光をにじませる", &data.BloomEnabled);
+			ImGui::SetItemTooltip("明るい所だけを取り出して縮小を重ね、拡大しながら混ぜてぼかし、元の絵へ足す。\n"
+				"強さ・にじみ始める明るさ・広がりは、カメラのインスペクターで変える。");
+
 			ImGui::SeparatorText("色");
 			isChanged |= ImGui::Checkbox("描く途中の画像を32ビットにする", &data.HdrCompactFormat);
 			ImGui::SetItemTooltip("3Dを描く途中の、明るさを頭打ちにしない画像の形式。入ならR11G11B10（読み書きが半分）、切ならR16G16B16A16。");
