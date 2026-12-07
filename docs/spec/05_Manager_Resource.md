@@ -353,26 +353,32 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## SceneManager（`Source/Game/Manager/SceneManager/` — 45 / 84 行）
+## SceneManager（`Source/Game/Manager/SceneManager/` — 78 / 178 行）
 
 - **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
   更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
+  切り替えの前に暗転を挟み、作った後に黒から戻す（企画書「画面の切り替わり」。`85ecc3d`）。
 - `NoiseManager`・`NavigationManager`・`CalloutManager` とともに **`Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
 - **公開 API**
   - `static SceneManager& Instance()`
   - `void Init()` / `void Update(float deltaTime)` / `void Draw()` / `void Uninit()`
-  - `void ChangeScene(Scene::SceneType newSceneType)`
+  - `void ChangeScene(Scene::SceneType newSceneType, SceneTransition transition = SceneTransition::Fade)`（`Immediate` は暗転を挟まない）
+  - `void QuitWithFade()`（暗転してから `WM_CLOSE`。タイトル画面の EXIT）/ `bool IsFadingOut() const noexcept`
   - `Engine::Scene::SceneBase* GetCurrentScene() const`
 - **保持するもの**
   - `std::unique_ptr<Engine::Scene::SceneBase> m_currentScene`（`SceneManager.h:34`、
     **8 本中唯一の排他所有**）
   - `Scene::SceneType m_nextScene = SceneType::None`（`None` = 切り替え要求なし）
+  - 暗転: `m_fadePhase`（`None`・`Out` 黒くしていく・`In` 黒から戻す）、`m_fadeAmount`（黒さ 0〜1）、`m_fadeTarget`（黒くしきった時に切り替える Scene）、`m_quitAfterFade`
 - **切り替えプロトコル**（`SceneManager.cpp:18-38`）
-  1. `ChangeScene(type)` は `m_nextScene` に書くだけ。**その場では何も破棄しない**
+  1. `ChangeScene(type)` は暗転を始めるだけ（`m_fadeTarget` に覚えて `Out`。`Immediate` は `m_nextScene` に書くだけ）。**その場では何も破棄しない**
+     暗転は `Update` の中で `ApplyPendingSceneChange` の後に進め（`UpdateFade`。0.35 秒で黒く、1 フレームに 1/30 秒まで）、黒くしきったら `m_nextScene` に書いて `In` にする（`QuitWithFade` の時は `WM_CLOSE` を送る）。
+     黒から戻る途中にもう一度呼ばれたら、今の黒さから黒くしていく。
   2. 次フレームの `Update()` 冒頭で `m_nextScene != None` を見て、
      現 Scene `Uninit()` → `CreateScene()`（`unique_ptr` 代入で旧 Scene が破棄）→ 新 Scene `Init()` →
      `m_nextScene = None`
-  3. その後 `m_currentScene->Update(deltaTime)`
+  3. 暗転を進め（`In` なら 0.45 秒で黒から戻す）、その後 `m_currentScene->Update(deltaTime)`
+  4. 暗転は `Init` で `GameUI::SetTopLayer` へ渡した `DrawFade` が、ゲームUIの一番上（前面の描画先）に黒い四角を描く（黒さは SmoothStep で曲げる）。`Uninit` で外す。
 
   現在 Scene の `Update` 中に自分自身を破棄する事故を防ぐための遅延切り替え（`SceneManager.cpp:20`）。
   複数回呼ばれた場合は**最後の指定が採用される**。
@@ -386,7 +392,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `Ending` | **コメントアウト（未実装）** |
 
   初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:10-21`）。
-- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate`（リトライ = Scene 再生成）と `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）の 3 箇所**（ほかにエディタの作り直し `DocumentScene.cpp:384`）。
+- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate`（リトライ = Scene 再生成）と `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）の 3 箇所**（どれも暗転を挟む。ほかにエディタの作り直し `DocumentScene.cpp:384` は `Immediate`）。
 
 ---
 
