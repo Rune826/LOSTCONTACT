@@ -37,8 +37,12 @@ namespace Game {
 			constexpr float DecideHalfHeight = 26.0f;
 			constexpr float HintY = 668.0f;
 			constexpr float HintFontSize = 17.0f;
-			// 1回の左右・ホイールで変える量。
-			constexpr float Step = 0.02f;
+			// 明るさは、ガンマの値をそのまま見せず、0〜100 の整数で見せる（真ん中の 50 が何もしない 1）。
+			// 0〜50 で下限〜1、50〜100 で 1〜上限へ、それぞれまっすぐ変える。
+			constexpr float LevelMaximum = 100.0f;
+			constexpr float LevelMiddle = 50.0f;
+			// 1回の左右・ホイールで変える量（0〜100 の段で）。
+			constexpr float Step = 2.0f;
 			constexpr float PulseHertz = 1.2f;
 			constexpr float PulseDepth = 0.12f;
 			const ImVec4 TextColor(214.0f / 255.0f, 218.0f / 255.0f, 214.0f / 255.0f, 1.0f);
@@ -63,10 +67,22 @@ namespace Game {
 				drawList.AddText(font, fontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f), color, text);
 			}
 
-			float ToBrightnessRatio(float brightness) noexcept
+			// 明るさ（ガンマ）を、0〜100 の段にする（整数に丸める）。
+			float LevelOf(float brightness) noexcept
 			{
-				return std::clamp((brightness - UserSettings::MinimumBrightness) /
-					(UserSettings::MaximumBrightness - UserSettings::MinimumBrightness), 0.0f, 1.0f);
+				const float level = brightness < 1.0f
+					? LevelMiddle * (brightness - UserSettings::MinimumBrightness) / (1.0f - UserSettings::MinimumBrightness)
+					: LevelMiddle + (LevelMaximum - LevelMiddle) * (brightness - 1.0f) / (UserSettings::MaximumBrightness - 1.0f);
+				return std::clamp(std::round(level), 0.0f, LevelMaximum);
+			}
+
+			// 0〜100 の段（整数に丸める）から、明るさ（ガンマ）を決める。
+			float BrightnessOf(float level) noexcept
+			{
+				level = std::clamp(std::round(level), 0.0f, LevelMaximum);
+				return level < LevelMiddle
+					? UserSettings::MinimumBrightness + (1.0f - UserSettings::MinimumBrightness) * level / LevelMiddle
+					: 1.0f + (UserSettings::MaximumBrightness - 1.0f) * (level - LevelMiddle) / (LevelMaximum - LevelMiddle);
 			}
 		}
 
@@ -155,16 +171,16 @@ namespace Game {
 				return;
 			}
 
-			const float current = UserSettings::Instance().Get().Brightness;
+			const float current = LevelOf(UserSettings::Instance().Get().Brightness);
 			const int direction = m_repeat.Update(deltaTime,
 				input.IsKeyPressed(DIK_LEFT) || input.IsKeyPressed(DIK_A), input.IsKeyPressed(DIK_RIGHT) || input.IsKeyPressed(DIK_D),
 				input.IsKeyTriggered(DIK_LEFT) || input.IsKeyTriggered(DIK_A), input.IsKeyTriggered(DIK_RIGHT) || input.IsKeyTriggered(DIK_D));
 			if (direction != 0) {
-				SetBrightness(current + Step * static_cast<float>(direction));
+				SetBrightness(BrightnessOf(current + Step * static_cast<float>(direction)));
 			}
 			const int wheel = input.GetMouseWheel();
 			if (wheel != 0) {
-				SetBrightness(UserSettings::Instance().Get().Brightness + Step * (wheel > 0 ? 1.0f : -1.0f));
+				SetBrightness(BrightnessOf(LevelOf(UserSettings::Instance().Get().Brightness) + Step * (wheel > 0 ? 1.0f : -1.0f)));
 			}
 
 			const ImVec2 mouse = ComputeWindowLayout().ToCanvas(static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY()));
@@ -184,7 +200,7 @@ namespace Game {
 				}
 				else {
 					const float ratio = std::clamp((mouse.x - SliderLeft()) / (SliderRight() - SliderLeft()), 0.0f, 1.0f);
-					SetBrightness(UserSettings::MinimumBrightness + ratio * (UserSettings::MaximumBrightness - UserSettings::MinimumBrightness));
+					SetBrightness(BrightnessOf(ratio * LevelMaximum));
 				}
 			}
 		}
@@ -211,7 +227,8 @@ namespace Game {
 			DrawCenteredText(drawList, layout, CenterX, InstructionY, InstructionFontSize, ToColor(SubTextColor, opacity), InstructionText);
 
 			// スライダー（左が暗い、右が明るい）。
-			const float ratio = ToBrightnessRatio(brightness);
+			const float level = LevelOf(brightness);
+			const float ratio = level / LevelMaximum;
 			const float knobX = SliderLeft() + (SliderRight() - SliderLeft()) * ratio;
 			drawList.AddRectFilled(layout.ToScreen(SliderLeft(), SliderY - SliderTrackHeight * 0.5f),
 				layout.ToScreen(SliderRight(), SliderY + SliderTrackHeight * 0.5f), ToColor(TrackColor, opacity));
@@ -219,7 +236,7 @@ namespace Game {
 				layout.ToScreen(knobX, SliderY + SliderTrackHeight * 0.5f), ToColor(AccentColor, opacity));
 			drawList.AddCircleFilled(layout.ToScreen(knobX, SliderY), SliderKnobRadius * layout.Scale, ToColor(AccentColor, opacity), 24);
 			char value[16];
-			std::snprintf(value, sizeof(value), "%.2f", brightness);
+			std::snprintf(value, sizeof(value), "%.0f", level);
 			DrawCenteredText(drawList, layout, SliderRight() + 56.0f, SliderY, ValueFontSize, ToColor(SubTextColor, opacity), value);
 
 			// 「決定」（ほかのメニューと同じ、琥珀色の吹き付けの帯の上に黒い字）。

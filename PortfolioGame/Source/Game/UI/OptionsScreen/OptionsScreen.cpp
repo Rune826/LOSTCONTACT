@@ -128,6 +128,28 @@ namespace Game {
 			// 設定の初めの値（R で戻す値）。
 			constexpr float DefaultFieldOfView = 60.0f;
 
+			// マウス感度は、倍率をそのまま見せず、1〜10 の段で見せる（真ん中の 5 が倍率 1）。
+			// 1 段ごとに同じ割合で変わるよう、倍率は段の指数で決める（10 で感度の上限の倍率、1 で約 0.4 倍）。
+			constexpr float SensitivityLevelMinimum = 1.0f;
+			constexpr float SensitivityLevelMaximum = 10.0f;
+			constexpr float SensitivityLevelMiddle = 5.0f;
+
+			float SensitivityFromLevel(float level) noexcept
+			{
+				const float exponent = (level - SensitivityLevelMiddle) / (SensitivityLevelMaximum - SensitivityLevelMiddle);
+				return std::pow(UserSettings::MaximumMouseSensitivity, exponent);
+			}
+
+			float SensitivityLevelOf(float sensitivity) noexcept
+			{
+				if (!(sensitivity > 0.0f)) {
+					return SensitivityLevelMiddle;
+				}
+				const float level = SensitivityLevelMiddle +
+					(SensitivityLevelMaximum - SensitivityLevelMiddle) * std::log(sensitivity) / std::log(UserSettings::MaximumMouseSensitivity);
+				return std::clamp(std::round(level), SensitivityLevelMinimum, SensitivityLevelMaximum);
+			}
+
 			struct WindowSize {
 				std::uint32_t Width = 0;
 				std::uint32_t Height = 0;
@@ -442,7 +464,7 @@ namespace Game {
 		{
 			switch (setting) {
 			case Setting::FieldOfView: return { UserSettings::MinimumFieldOfView, UserSettings::MaximumFieldOfView, 1.0f };
-			case Setting::MouseSensitivity: return { UserSettings::MinimumMouseSensitivity, UserSettings::MaximumMouseSensitivity, 0.05f };
+			case Setting::MouseSensitivity: return { SensitivityLevelMinimum, SensitivityLevelMaximum, 1.0f };	// 倍率ではなく段
 			default: return { 0.0f, 1.0f, 0.05f };
 			}
 		}
@@ -576,7 +598,7 @@ namespace Game {
 		{
 			switch (setting) {
 			case Setting::FieldOfView: return values.User.FieldOfView;
-			case Setting::MouseSensitivity: return values.User.MouseSensitivity;
+			case Setting::MouseSensitivity: return SensitivityLevelOf(values.User.MouseSensitivity);
 			case Setting::MasterVolume: return values.User.MasterVolume;
 			case Setting::EffectsVolume: return values.User.EffectsVolume;
 			default: return 0.0f;
@@ -591,7 +613,7 @@ namespace Game {
 				std::snprintf(text, sizeof(text), "%.0f°", value);
 				break;
 			case Setting::MouseSensitivity:
-				std::snprintf(text, sizeof(text), "%.2f", value);
+				std::snprintf(text, sizeof(text), "%.0f", value);
 				break;
 			default:
 				std::snprintf(text, sizeof(text), "%.0f", value * 100.0f);
@@ -725,7 +747,7 @@ namespace Game {
 			UserSettingsData& user = m_pending.User;
 			switch (setting) {
 			case Setting::FieldOfView: user.FieldOfView = value; break;
-			case Setting::MouseSensitivity: user.MouseSensitivity = value; break;
+			case Setting::MouseSensitivity: user.MouseSensitivity = SensitivityFromLevel(value); break;
 			case Setting::MasterVolume: user.MasterVolume = value; break;
 			case Setting::EffectsVolume: user.EffectsVolume = value; break;
 			default: return;
