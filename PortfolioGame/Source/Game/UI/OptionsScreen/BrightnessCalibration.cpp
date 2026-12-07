@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include "../../Core/UserSettings/UserSettings.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
@@ -60,11 +61,12 @@ namespace Game {
 			// 文字を、中心(x, y)（絵の座標）に置く。
 			void DrawCenteredText(ImDrawList& drawList, const CanvasLayout& layout, float x, float y, float size, ImU32 color, const char* text)
 			{
-				ImFont* font = Engine::GameUI::GetInstructionFont();
+				ImFont* font = Engine::GameUI::GetMenuFont();
 				const float fontSize = size * layout.Scale;
 				const ImVec2 textSize = font ? font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text) : ImVec2(0.0f, 0.0f);
 				const ImVec2 center = layout.ToScreen(x, y);
-				drawList.AddText(font, fontSize, ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f), color, text);
+				// 左上を画面の画素にそろえる（半端な位置だと、字がぼやけて見える）。
+				drawList.AddText(font, fontSize, ImVec2(std::round(center.x - textSize.x * 0.5f), std::round(center.y - textSize.y * 0.5f)), color, text);
 			}
 
 			// 明るさ（ガンマ）を、0〜100 の段にする（整数に丸める）。
@@ -94,6 +96,12 @@ namespace Game {
 				value = std::pow(value, 1.0f / brightness);
 			}
 			return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
+		}
+
+		const char* BrightnessCalibration::GetAllText()
+		{
+			static const std::string text = std::string(TitleText) + InstructionText + DecideText + HintFromOptions + HintFirstRun;
+			return text.c_str();
 		}
 
 		float BrightnessCalibration::SliderLeft() noexcept

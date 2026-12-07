@@ -46,6 +46,8 @@ namespace Game {
 			static constexpr float MarkLevels[3] = { 0.012f, 0.004f, 0.0012f };
 			// 明るさ brightness の時に、トーンマップの後の値 level が画面で何色になるか（0〜1の sRGB の値）。
 			static float ToDisplayValue(float level, float brightness) noexcept;
+			// この画面に出す字を、全部つなげた物（UTF-8）。メニューの太字に作る字へ入れる（OptionsScreen::GetAllText）。
+			static const char* GetAllText();
 
 		private:
 			void Finish(bool accept);

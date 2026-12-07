@@ -58,6 +58,10 @@ namespace Game {
 			// 設定（Settings/Game.json と Settings/Graphics.json）を保存する。自己検証・計測の時は保存しない（→ UserSettings::IsPersistent）。
 			static void SaveSettings();
 
+			// 設定画面と明るさの調整画面に出す字を、全部つなげた物（UTF-8。同じ字が何度あってもよい）。
+			// メニューの太字（GameUI::GetMenuFont）は、この字だけを作る。Game が ImGuiSystem::Init へ渡す。
+			static const char* GetAllText();
+
 		private:
 			enum class Tab {
 				Graphics,

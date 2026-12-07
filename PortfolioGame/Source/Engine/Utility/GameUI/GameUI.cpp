@@ -20,6 +20,11 @@ namespace Engine {
 		constexpr const char* HorrorFontPath = "Assets/Fonts/Nosifer-Regular.ttf";
 		// 字の画像に作る大きさ。画面へはこれ以下に縮めて描く（拡大するとぼやける）。
 		constexpr float HorrorFontSize = 176.0f;
+		// メニュー（設定画面など）の字体（メイリオの太字）。無ければメイリオで作る。
+		constexpr const char* MenuFontPath = "C:\\Windows\\Fonts\\meiryob.ttc";
+		// 字の画像に作る大きさ。1080p で一番大きく描く字（設定画面の項目名）と同じにして、拡大して描かないようにする
+		// （28px の操作案内のFontを拡大していた時は、線が細くぼやけて見えた）。これより小さい字は縮めて描く。
+		constexpr float MenuFontSize = 36.0f;
 
 		// 字体のファイルとして読めそうか（TrueType・OpenTypeの見出しがあり、表の一覧と、どの表もファイルの中に収まっているか）。
 		// ImGuiは、字体でない中身を渡されると、Debugでは表明で止まり、Releaseでは文字の画像を組み立てられない。途中で切れた
@@ -76,14 +81,16 @@ namespace Engine {
 	ImFont* GameUI::m_titleFont = nullptr;
 	ImFont* GameUI::m_instructionFont = nullptr;
 	ImFont* GameUI::m_horrorFont = nullptr;
+	ImFont* GameUI::m_menuFont = nullptr;
 
 	void GameUI::AddFonts(ImFontAtlas& atlas, const ImFontConfig& baseConfig, const ImWchar* japaneseRanges,
-		const char* titleCharacters, const char* horrorCharacters)
+		const char* titleCharacters, const char* horrorCharacters, const char* menuCharacters)
 	{
 		ImFontConfig cfg = baseConfig;
 		m_titleFont = nullptr;
 		m_instructionFont = nullptr;
 		m_horrorFont = nullptr;
+		m_menuFont = nullptr;
 		std::error_code fontError;
 
 		if (std::filesystem::exists(JapaneseFontPath, fontError)) {
@@ -113,6 +120,24 @@ namespace Engine {
 
 			// 操作案内は大見出しより小さい専用Fontで、情報の優先度を見分けやすくする。
 			m_instructionFont = atlas.AddFontFromFileTTF(JapaneseFontPath, 28.0f, &cfg, japaneseRanges);
+
+			// メニューの太字。大見出しと同じく、英数字・ひらがな・カタカナと、渡された字だけを作る（字の画像を大きくしない）。
+			// 解像度の「×」・視野角の「°」のため、Latin-1 の記号も入れる。
+			static const ImWchar menuExtraRanges[] = { 0x00A0, 0x00FF, 0 };
+			static ImVector<ImWchar> menuRanges;
+			menuRanges.clear();
+			ImFontGlyphRangesBuilder menuBuilder;
+			menuBuilder.AddRanges(titleBaseRanges);
+			menuBuilder.AddRanges(menuExtraRanges);
+			if (menuCharacters) {
+				menuBuilder.AddText(menuCharacters);
+			}
+			menuBuilder.BuildRanges(&menuRanges);
+			const bool hasBoldFile = std::filesystem::exists(MenuFontPath, fontError);
+			m_menuFont = atlas.AddFontFromFileTTF(hasBoldFile ? MenuFontPath : JapaneseFontPath, MenuFontSize, &cfg, menuRanges.Data);
+			if (!hasBoldFile) {
+				LogWarning("メイリオの太字（meiryob.ttc）が無いので、メニューの字はメイリオで表示します。");
+			}
 		}
 		else {
 			LogWarning("日本語フォント（meiryo.ttc）が無いので、ImGuiの既定フォントで表示します（日本語は表示できません）。");
@@ -141,6 +166,9 @@ namespace Engine {
 		}
 		if (!m_instructionFont) {
 			m_instructionFont = defaultFont;
+		}
+		if (!m_menuFont) {
+			m_menuFont = m_instructionFont;
 		}
 	}
 
@@ -209,6 +237,7 @@ namespace Engine {
 		m_titleFont = nullptr;
 		m_instructionFont = nullptr;
 		m_horrorFont = nullptr;
+		m_menuFont = nullptr;
 	}
 
 	int GameUI::CountMissingGlyphs(const ImFont* font, const char* text) noexcept

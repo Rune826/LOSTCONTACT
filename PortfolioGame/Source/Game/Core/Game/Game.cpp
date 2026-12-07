@@ -31,6 +31,7 @@
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
+#include "../../UI/OptionsScreen/OptionsScreen.h"
 #include "../../Utility/DiagnosticRun/DiagnosticRun.h"
 #include "../../../Engine/Manager/AnimationManager/AnimationManager.h"
 #include "../../../Engine/Manager/ModelManager/ModelManager.h"
@@ -216,8 +217,9 @@ namespace Game {
 		{
 			ScopedStartupTimer startupTimer("文字の画像の準備（ImGuiの初期化）");
 			// 大見出し（64px）のFontには、結果の表示に出す字だけを持たせる。倒れた時の見出しはホラー調の字体で、その字だけを作る。
+			// メニューの太字には、設定画面（明るさの調整画面を含む）に出す字だけを持たせる。
 			ImGuiSystem::Init(Renderer::GetDevice(), Renderer::GetDeviceContext(), ::Game::Component::StageResultOverlay::GetTitleText(),
-				::Game::Component::StageResultOverlay::GetDownTitleText());
+				::Game::Component::StageResultOverlay::GetDownTitleText(), ::Game::UI::OptionsScreen::GetAllText());
 		}
 
 		// 音の再生。--mute・--selftest・--stagecheck・--perf を付けて起動したら、初期化より前に消音して一度も鳴らさない。

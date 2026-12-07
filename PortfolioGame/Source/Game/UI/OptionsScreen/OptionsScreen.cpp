@@ -220,18 +220,16 @@ namespace Game {
 
 			ImVec2 TextSize(float size, const char* text)
 			{
-				ImFont* font = Engine::GameUI::GetInstructionFont();
+				ImFont* font = Engine::GameUI::GetMenuFont();
 				return font ? font->CalcTextSizeA(size, FLT_MAX, 0.0f, text) : ImVec2(0.0f, 0.0f);
 			}
 
-			// 字を少し太く見せる（横へ少しずらして 2 度描く）。操作案内の字体は 28 px で作ってあり、大きな画面では拡大して描くので、
-			// 線が細く薄く見える。ずらす幅は描く大きさに合わせる（画面の画素で 0.6〜1.5）。wrapWidth は折り返す幅（0 で折り返さない）。
-			void AddBoldText(ImDrawList& drawList, float fontSize, ImVec2 position, ImU32 color, const char* text, float wrapWidth = 0.0f)
+			// メニューの太字で描く。左上を画面の画素にそろえる（半端な位置に置くと、字の画像が隣の画素へにじんで、ぼやけて見える）。
+			// wrapWidth は折り返す幅（0 で折り返さない）。
+			void AddMenuText(ImDrawList& drawList, float fontSize, ImVec2 position, ImU32 color, const char* text, float wrapWidth = 0.0f)
 			{
-				ImFont* font = Engine::GameUI::GetInstructionFont();
-				const float offset = std::clamp(fontSize * 0.03f, 0.6f, 1.5f);
-				drawList.AddText(font, fontSize, position, color, text, nullptr, wrapWidth);
-				drawList.AddText(font, fontSize, ImVec2(position.x + offset, position.y), color, text, nullptr, wrapWidth);
+				drawList.AddText(Engine::GameUI::GetMenuFont(), fontSize, ImVec2(std::round(position.x), std::round(position.y)), color, text,
+					nullptr, wrapWidth);
 			}
 
 			// 文字を置く。align は 0 で左端、0.5 で中央を x に合わせる。y は字の中心。
@@ -240,7 +238,7 @@ namespace Game {
 				const float fontSize = size * layout.Scale;
 				const ImVec2 textSize = TextSize(fontSize, text);
 				const ImVec2 position = layout.ToScreen(x, y);
-				AddBoldText(drawList, fontSize, ImVec2(position.x - textSize.x * align, position.y - textSize.y * 0.5f), color, text);
+				AddMenuText(drawList, fontSize, ImVec2(position.x - textSize.x * align, position.y - textSize.y * 0.5f), color, text);
 			}
 
 			// 左右の矢印（右向きなら direction = 1）。
@@ -262,27 +260,44 @@ namespace Game {
 			}
 			m_brightness.SetBandImage(m_images[static_cast<std::size_t>(Image::SprayBand)]);
 
-			// 画面に出す字が、字体に入っているか（無い字は「?」になる）。足りなければ ImGuiSystem の字の範囲へ足す。
-			if (const ImFont* font = Engine::GameUI::GetInstructionFont()) {
-				std::string text = HintText;
-				for (const char* extra : { ApplyText, DisplayConfirmTitle, DisplayConfirmKeep, DisplayConfirmRevert, "秒で元に戻します",
-					LeaveConfirmTitle, LeaveConfirmDetail, LeaveConfirmApply, LeaveConfirmDiscard }) {
-					text += extra;
-				}
-				const PendingValues applied = ReadApplied();
-				for (int i = 0; i < static_cast<int>(Setting::Count); ++i) {
-					const Setting setting = static_cast<Setting>(i);
-					text += LabelOf(setting);
-					text += DescriptionOf(setting);
-					for (const std::string& choice : ChoicesOf(setting, applied)) {
-						text += choice;
-					}
+			// 画面に出す字が、字体に入っているか（無い字は「?」になる）。メニューの太字は GetAllText の字だけを持つので、
+			// 新しい字を出す時は、GetAllText へ入れる。
+			if (const ImFont* font = Engine::GameUI::GetMenuFont()) {
+				std::string text = GetAllText();
+				for (const std::string& choice : ChoicesOf(Setting::Resolution, ReadApplied())) {
+					text += choice;
 				}
 				const int missing = Engine::GameUI::CountMissingGlyphs(font, text.c_str());
 				if (missing > 0) {
 					Engine::LogWarning("設定画面の字のうち " + std::to_string(missing) + " 字が、字体に入っていません（「?」で出ます）。");
 				}
 			}
+		}
+
+		const char* OptionsScreen::GetAllText()
+		{
+			static const std::string text = [] {
+				std::string all = HintText;
+				for (const char* extra : { ApplyText, DisplayConfirmTitle, DisplayConfirmKeep, DisplayConfirmRevert, "秒で元に戻します",
+					LeaveConfirmTitle, LeaveConfirmDetail, LeaveConfirmApply, LeaveConfirmDiscard, "カスタム", "調整する", "自動 ×°" }) {
+					all += extra;
+				}
+				const PendingValues defaults{};
+				for (int i = 0; i < static_cast<int>(Setting::Count); ++i) {
+					const Setting setting = static_cast<Setting>(i);
+					all += LabelOf(setting);
+					all += DescriptionOf(setting);
+					// 解像度の選択肢は画面の大きさで決まる（数字と「×」「自動」だけなので、上で足してある）。
+					if (setting != Setting::Resolution) {
+						for (const std::string& choice : ChoicesOf(setting, defaults)) {
+							all += choice;
+						}
+					}
+				}
+				all += BrightnessCalibration::GetAllText();
+				return all;
+			}();
+			return text.c_str();
 		}
 
 		void OptionsScreen::Unload() noexcept
@@ -1388,7 +1403,7 @@ namespace Game {
 			// 選んでいる項目の説明（長い時は折り返す）。
 			const float fontSize = DescriptionFontSize * layout.Scale;
 			const ImVec2 position = layout.ToScreen(LabelX, DescriptionTop);
-			AddBoldText(drawList, fontSize, position, ToColor(ValueColor, descriptionOpacity * 0.9f), DescriptionOf(GetSelectedSetting()),
+			AddMenuText(drawList, fontSize, position, ToColor(ValueColor, descriptionOpacity * 0.9f), DescriptionOf(GetSelectedSetting()),
 				(DescriptionRight - LabelX) * layout.Scale);
 			PutText(drawList, layout, HintCenterX, HintY, HintFontSize, ToColor(SubTextColor, opacity), HintText, 0.5f);
 

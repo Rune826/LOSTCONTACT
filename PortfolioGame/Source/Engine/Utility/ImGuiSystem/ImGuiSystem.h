@@ -16,9 +16,9 @@ namespace Engine {
 		static int m_fontAtlasHeight;
 	public:
 		// ImGuiを初期化し、既定Fontとゲームの字体を読んで文字の画像を組み立てる。
-		// titleCharacters・horrorCharactersはGameUI::AddFontsへそのまま渡す（意味はそちらに書いてある）。
+		// titleCharacters・horrorCharacters・menuCharactersはGameUI::AddFontsへそのまま渡す（意味はそちらに書いてある）。
 		static void Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* titleCharacters = nullptr,
-			const char* horrorCharacters = nullptr);
+			const char* horrorCharacters = nullptr, const char* menuCharacters = nullptr);
 
 		// ImGuiの1フレームを作って描く（ゲームUI → デバッグ表示の順）。
 		static void Render();

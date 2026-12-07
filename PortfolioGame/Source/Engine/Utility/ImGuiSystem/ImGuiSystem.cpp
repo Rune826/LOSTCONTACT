@@ -27,7 +27,7 @@ namespace Engine {
 	int ImGuiSystem::m_fontAtlasHeight = 0;
 
 	void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* titleCharacters,
-		const char* horrorCharacters)
+		const char* horrorCharacters, const char* menuCharacters)
 	{
 		// ImGui本体、Win32入力、Direct3D描画Backendを同じContextへ接続する。
 		m_mouseInputEnabled = true;
@@ -97,8 +97,8 @@ namespace Engine {
 			}
 		}
 
-		// ゲームUIの字体（大見出し・操作案内・倒れた時の見出し）。
-		GameUI::AddFonts(*io.Fonts, cfg, japaneseRanges.Data, titleCharacters, horrorCharacters);
+		// ゲームUIの字体（大見出し・操作案内・倒れた時の見出し・メニューの太字）。
+		GameUI::AddFonts(*io.Fonts, cfg, japaneseRanges.Data, titleCharacters, horrorCharacters, menuCharacters);
 
 		// 読めなかったFontは、既定Fontで代わりに表示する（Fontが1つも無いまま組み立てると落ちる）。
 		if (!io.FontDefault) {
