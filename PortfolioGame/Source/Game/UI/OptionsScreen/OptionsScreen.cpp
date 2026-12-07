@@ -39,7 +39,7 @@ namespace Game {
 			constexpr float TabBandPaddingX = 18.0f;
 			constexpr float TabBandHalfHeight = 26.0f;
 			constexpr float TabHitHalfHeight = 22.0f;
-			constexpr float TabKeyFontSize = 17.0f;
+			constexpr float TabKeyFontSize = 18.0f;
 			constexpr float TabKeyGap = 34.0f;				// タブの端から、Q・E の字までの間
 			constexpr float TabLineY = 194.0f;
 			// 行。
@@ -50,8 +50,8 @@ namespace Game {
 			constexpr float RowRight = 1176.0f;
 			constexpr float RowBandHalfHeight = 30.0f;		// 画像の上下には飛沫のための余白があるので、帯そのものは約6割の高さ
 			constexpr float LabelX = 136.0f;
-			constexpr float LabelFontSize = 22.0f;
-			constexpr float ValueFontSize = 21.0f;
+			constexpr float LabelFontSize = 24.0f;
+			constexpr float ValueFontSize = 23.0f;
 			constexpr float ValueCenterX = 940.0f;
 			constexpr float ValueAreaLeft = 780.0f;			// ここより右のクリックで値を変える
 			constexpr float ArrowOffset = 126.0f;			// 値の中心から、左右の矢印までの間
@@ -65,16 +65,22 @@ namespace Game {
 			// 下の説明と、キーの案内。
 			constexpr float FooterLineY = 600.0f;
 			constexpr float DescriptionTop = 618.0f;
-			constexpr float DescriptionFontSize = 19.0f;
+			constexpr float DescriptionFontSize = 21.0f;
 			constexpr float HintY = 684.0f;
-			constexpr float HintFontSize = 17.0f;
-			constexpr float HintCenterX = 600.0f;
+			constexpr float HintFontSize = 18.0f;
+			constexpr float HintCenterX = 640.0f;
 			constexpr const char* HintText = "↑↓ 項目　　←→ 変更　　Q・E タブ　　F 適用　　R 既定に戻す　　Esc 戻る";
-			// 「適用」のボタン（下の右端。変えた値がある時だけ帯を敷いて押せるように見せる）。
-			constexpr float ApplyCenterX = 1100.0f;
-			constexpr float ApplyHalfWidth = 64.0f;
-			constexpr float ApplyHalfHeight = 22.0f;
+			// 「適用」のボタン（説明の右。右端を行の帯の右端にそろえる。変えた値がある時だけ帯を敷いて押せるように見せる）。
+			// キーの案内の行に置くと、案内の一部に見えて気づきにくかったので、下の線のすぐ下へ上げた。
+			constexpr float ApplyHalfWidth = 78.0f;
+			constexpr float ApplyHalfHeight = 24.0f;
+			constexpr float ApplyCenterX = RowRight - ApplyHalfWidth;
+			constexpr float ApplyCenterY = DescriptionTop + DescriptionFontSize * 0.5f; // 説明の 1 行目と高さをそろえる。
+			// 変えた値が無い時の「適用」の濃さ（押せない事は分かり、在る事にも気づける）。
+			constexpr float ApplyIdleOpacity = 0.5f;
 			constexpr const char* ApplyText = "適用";
+			// 説明を折り返す右端（「適用」に掛からない所）。
+			constexpr float DescriptionRight = ApplyCenterX - ApplyHalfWidth - 32.0f;
 			// 適用していない行の印（項目名の左、帯の外の小さな丸）。
 			constexpr float ChangedMarkX = 88.0f;
 			constexpr float ChangedMarkRadius = 4.5f;
@@ -110,7 +116,7 @@ namespace Game {
 			constexpr float BandCapU = 0.075f;
 
 			const ImVec4 BandColor(240.0f / 255.0f, 190.0f / 255.0f, 95.0f / 255.0f, 0.95f);
-			const ImVec4 UnselectedColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 0.85f);
+			const ImVec4 UnselectedColor(186.0f / 255.0f, 193.0f / 255.0f, 198.0f / 255.0f, 0.92f);
 			const ImVec4 SelectedColor(22.0f / 255.0f, 19.0f / 255.0f, 12.0f / 255.0f, 1.0f);
 			const ImVec4 ValueColor(214.0f / 255.0f, 218.0f / 255.0f, 214.0f / 255.0f, 1.0f);
 			const ImVec4 TrackColor(90.0f / 255.0f, 96.0f / 255.0f, 100.0f / 255.0f, 1.0f);
@@ -196,14 +202,23 @@ namespace Game {
 				return font ? font->CalcTextSizeA(size, FLT_MAX, 0.0f, text) : ImVec2(0.0f, 0.0f);
 			}
 
+			// 字を少し太く見せる（横へ少しずらして 2 度描く）。操作案内の字体は 28 px で作ってあり、大きな画面では拡大して描くので、
+			// 線が細く薄く見える。ずらす幅は描く大きさに合わせる（画面の画素で 0.6〜1.5）。wrapWidth は折り返す幅（0 で折り返さない）。
+			void AddBoldText(ImDrawList& drawList, float fontSize, ImVec2 position, ImU32 color, const char* text, float wrapWidth = 0.0f)
+			{
+				ImFont* font = Engine::GameUI::GetInstructionFont();
+				const float offset = std::clamp(fontSize * 0.03f, 0.6f, 1.5f);
+				drawList.AddText(font, fontSize, position, color, text, nullptr, wrapWidth);
+				drawList.AddText(font, fontSize, ImVec2(position.x + offset, position.y), color, text, nullptr, wrapWidth);
+			}
+
 			// 文字を置く。align は 0 で左端、0.5 で中央を x に合わせる。y は字の中心。
 			void PutText(ImDrawList& drawList, const CanvasLayout& layout, float x, float y, float size, ImU32 color, const char* text, float align)
 			{
 				const float fontSize = size * layout.Scale;
 				const ImVec2 textSize = TextSize(fontSize, text);
 				const ImVec2 position = layout.ToScreen(x, y);
-				drawList.AddText(Engine::GameUI::GetInstructionFont(), fontSize,
-					ImVec2(position.x - textSize.x * align, position.y - textSize.y * 0.5f), color, text);
+				AddBoldText(drawList, fontSize, ImVec2(position.x - textSize.x * align, position.y - textSize.y * 0.5f), color, text);
 			}
 
 			// 左右の矢印（右向きなら direction = 1）。
@@ -1050,7 +1065,7 @@ namespace Game {
 
 		bool OptionsScreen::HitTestApply(ImVec2 point)
 		{
-			return std::abs(point.y - HintY) <= ApplyHalfHeight && std::abs(point.x - ApplyCenterX) <= ApplyHalfWidth;
+			return std::abs(point.y - ApplyCenterY) <= ApplyHalfHeight && std::abs(point.x - ApplyCenterX) <= ApplyHalfWidth;
 		}
 
 		void OptionsScreen::HandleConfirmInput()
@@ -1351,16 +1366,16 @@ namespace Game {
 			// 選んでいる項目の説明（長い時は折り返す）。
 			const float fontSize = DescriptionFontSize * layout.Scale;
 			const ImVec2 position = layout.ToScreen(LabelX, DescriptionTop);
-			drawList.AddText(Engine::GameUI::GetInstructionFont(), fontSize, position, ToColor(ValueColor, descriptionOpacity * 0.9f),
-				DescriptionOf(GetSelectedSetting()), nullptr, (RowRight - LabelX) * layout.Scale);
+			AddBoldText(drawList, fontSize, position, ToColor(ValueColor, descriptionOpacity * 0.9f), DescriptionOf(GetSelectedSetting()),
+				(DescriptionRight - LabelX) * layout.Scale);
 			PutText(drawList, layout, HintCenterX, HintY, HintFontSize, ToColor(SubTextColor, opacity), HintText, 0.5f);
 
-			// 「適用」。変えた値がある時は帯を敷いて黒い字、無い時は薄い字だけ。
+			// 「適用」（説明の右）。変えた値がある時は帯を敷いて黒い字、無い時は薄い字だけ。
 			const bool hasChanges = HasChanges();
-			DrawBand(drawList, layout, ApplyCenterX - ApplyHalfWidth, ApplyCenterX + ApplyHalfWidth, HintY, ApplyHalfHeight * 1.3f,
+			DrawBand(drawList, layout, ApplyCenterX - ApplyHalfWidth, ApplyCenterX + ApplyHalfWidth, ApplyCenterY, ApplyHalfHeight * 1.3f,
 				hasChanges ? 1.0f : 0.0f, opacity, hasChanges);
-			PutText(drawList, layout, ApplyCenterX, HintY, ValueFontSize,
-				ToColor(hasChanges ? SelectedColor : SubTextColor, opacity * (hasChanges ? 1.0f : DisabledOpacity)), ApplyText, 0.5f);
+			PutText(drawList, layout, ApplyCenterX, ApplyCenterY, ValueFontSize,
+				ToColor(hasChanges ? SelectedColor : SubTextColor, opacity * (hasChanges ? 1.0f : ApplyIdleOpacity)), ApplyText, 0.5f);
 		}
 
 		void OptionsScreen::DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity,
