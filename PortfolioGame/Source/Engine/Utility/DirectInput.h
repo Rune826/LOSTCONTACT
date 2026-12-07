@@ -180,10 +180,16 @@ namespace Engine {
 			return m_MouseState.lY;
 		}
 
+		// ホイールの1フレームの回転量（奥へ回すと正。1刻みは WHEEL_DELTA = 120）。
+		LONG GetMouseWheelDelta() const noexcept {
+			return m_MouseState.lZ;
+		}
+
 		// カーソル再配置に伴う移動量を捨て、次フレームへ持ち越さない。
 		void ClearMouseDelta() noexcept {
 			m_MouseState.lX = 0;
 			m_MouseState.lY = 0;
+			m_MouseState.lZ = 0;
 		}
 
 		//----------------------------------

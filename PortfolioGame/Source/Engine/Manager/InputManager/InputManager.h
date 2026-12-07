@@ -83,6 +83,10 @@ namespace Engine {
 			int GetMouseDeltaY() const noexcept {
 				return static_cast<int>(DirectInput::Instance().GetMouseDeltaY());
 			}
+			// ホイールを1フレームで回した量（奥へ回すと正。1刻みは120）。
+			int GetMouseWheel() const noexcept {
+				return static_cast<int>(DirectInput::Instance().GetMouseWheelDelta());
+			}
 
 			// カーソルの表示とゲームWindow内への固定を切り替える。
 			// 非Foreground時はロックせず、Focusを失った場合はUpdateで自動解除する。

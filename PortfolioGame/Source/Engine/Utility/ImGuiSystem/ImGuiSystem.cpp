@@ -61,7 +61,7 @@ namespace Engine {
 		{
 			ImFontGlyphRangesBuilder builder;
 			builder.AddRanges(io.Fonts->GetGlyphRangesJapanese());
-			builder.AddText(reinterpret_cast<const char*>(u8"匍匐→※"));
+			builder.AddText(reinterpret_cast<const char*>(u8"匍匐→←↑↓※"));
 			builder.BuildRanges(&japaneseRanges);
 		}
 
