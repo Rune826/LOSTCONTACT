@@ -390,23 +390,23 @@ namespace Game {
 		const char* OptionsScreen::DescriptionOf(Setting setting) noexcept
 		{
 			switch (setting) {
-			case Setting::Quality: return "描画の質をまとめて選ぶ。下の項目を変えると「カスタム」になる。反射の細かさや照明の数の上限は、ここでだけ変わる。";
-			case Setting::Texture: return "模様の細かさ。中は近くで見た模様が少しぼけ、低はさらに面の細かな凹凸が消える。";
-			case Setting::Shadow: return "影の細かさと、縁のなめらかさ。低くするほど軽くなるが、影の縁が粗くなる。";
-			case Setting::AntiAliasing: return "物の縁のギザギザを減らす。FXAA は軽いが少しぼける。MSAA はきれいだが、数を上げるほど重い。";
-			case Setting::AmbientOcclusion: return "部屋の角や物の根元を暗くして、立体感を出す。";
-			case Setting::Bloom: return "明るい照明や光る物の周りに、光をにじませる。";
-			case Setting::Anisotropy: return "斜めに見た床や壁の模様を、奥までくっきり見せる。";
-			case Setting::DisplayMode: return "仮想フルスクリーンは、枠の無い窓で画面を覆う。フルスクリーンは画面を独占する。適用すると、このままにするかを聞く。";
-			case Setting::Resolution: return "ウィンドウの大きさ。ウィンドウの時だけ選べる。";
-			case Setting::VSync: return "画面の書き換えに合わせて表示し、絵のずれ（ティアリング）を防ぐ。";
-			case Setting::FrameRateCap: return "1 秒に描く回数の上限。垂直同期がオフの時だけ選べる。";
-			case Setting::Brightness: return "明るさの調整画面を開く。暗い所の見え方を、使っている画面に合わせる。";
-			case Setting::FieldOfView: return "見える範囲の広さ（縦の角度）。構えた時は、同じ割合で狭くなる。";
-			case Setting::MouseSensitivity: return "マウスで視点を回す速さ。";
-			case Setting::InvertMouseY: return "オンにすると、マウスを上へ動かした時に下を向く。";
-			case Setting::MasterVolume: return "ゲーム全体の音の大きさ。";
-			case Setting::EffectsVolume: return "足音や銃声など、効果音の大きさ。";
+			case Setting::Quality: return "画質に関わる設定を、まとめて切り替えます。個別の項目を変えると「カスタム」になります。";
+			case Setting::Texture: return "物の表面の細かさです。下げると、近くで見た表面がぼやけますが、描画の負荷が少し下がります。";
+			case Setting::Shadow: return "影の細かさと、縁のなめらかさです。下げると動作が軽くなりますが、影の縁が粗くなります。";
+			case Setting::AntiAliasing: return "物の縁のギザギザを抑えます。FXAA は軽いものの少しぼやけます。MSAA はきれいですが、数値が大きいほど重くなります。";
+			case Setting::AmbientOcclusion: return "部屋の隅や物の足元に陰を落とし、立体感を出します。";
+			case Setting::Bloom: return "照明や光る物のまわりに、光のにじみを加えます。";
+			case Setting::Anisotropy: return "斜めから見た床や壁の模様を、遠くまでくっきり表示します。";
+			case Setting::DisplayMode: return "画面の表示方法です。仮想フルスクリーンはほかの画面へすぐ切り替えられ、フルスクリーンは画面を占有します。";
+			case Setting::Resolution: return "ウィンドウの大きさです。画面モードが「ウィンドウ」の時に変更できます。";
+			case Setting::VSync: return "画面の更新に合わせて表示し、映像のずれ（ティアリング）を防ぎます。";
+			case Setting::FrameRateCap: return "1 秒間に表示するフレーム数の上限です。垂直同期がオフの時に変更できます。";
+			case Setting::Brightness: return "明るさの調整画面を開きます。お使いの画面に合わせて、暗い場所の見え方を調整できます。";
+			case Setting::FieldOfView: return "画面に映る範囲の広さ（縦の視野角）です。構えた時も、同じ割合で狭くなります。";
+			case Setting::MouseSensitivity: return "マウスで視点を動かす速さです。";
+			case Setting::InvertMouseY: return "オンにすると、マウスを上に動かした時に視点が下を向きます。";
+			case Setting::MasterVolume: return "ゲーム全体の音量です。";
+			case Setting::EffectsVolume: return "足音や銃声など、効果音の音量です。";
 			default: return "";
 			}
 		}
