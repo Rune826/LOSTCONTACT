@@ -52,6 +52,7 @@ namespace Engine {
     uint32_t Renderer::m_AppliedGraphicsVersion = 0;
     ComPtr<ID3D11SamplerState> Renderer::m_TextureSampler;
     uint32_t Renderer::m_TextureSamplerAnisotropy = 0;
+    float Renderer::m_TextureSamplerMinLod = 0.0f;
     ComPtr<ID3D11Buffer> Renderer::m_LocalLightBuffer;
     bool Renderer::m_IsDebugLayerRequested = false;
     uint32_t Renderer::m_DebugLayerMessageCount = 0;
@@ -659,7 +660,7 @@ namespace Engine {
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
 
         // --- サンプラーステート設定（s0。モデルの画像と粒子の画像が読む） ---
-        check(CreateTextureSampler(GraphicsSettings::Instance().Get().Anisotropy), "SamplerState");
+        check(CreateTextureSampler(GraphicsSettings::Instance().Get().Anisotropy, GraphicsSettings::Instance().Get().GetTextureMinLod()), "SamplerState");
 
 		// HLSLと同じ番号（ShaderSlots.hlsli の表）へ、行列・Material・LightのBufferを登録する。
         D3D11_BUFFER_DESC bufferDesc{};
@@ -795,6 +796,7 @@ namespace Engine {
         ShadowMapRenderer::Dispose();
         m_TextureSampler.Reset();
         m_TextureSamplerAnisotropy = 0;
+        m_TextureSamplerMinLod = 0.0f;
         m_RasterizerState.Reset();
         m_IsShadowPass = false;
         m_MaterialBuffer.Reset();
@@ -1520,14 +1522,14 @@ namespace Engine {
         InvalidateLocalShadows();
         // 影の地図は、大きさが変わった時だけ作り直す。
         ShadowMapRenderer::ApplyGraphicsSettings(data);
-        if (data.Anisotropy != m_TextureSamplerAnisotropy) {
-            CreateTextureSampler(data.Anisotropy);
+        if (data.Anisotropy != m_TextureSamplerAnisotropy || data.GetTextureMinLod() != m_TextureSamplerMinLod) {
+            CreateTextureSampler(data.Anisotropy, data.GetTextureMinLod());
         }
     }
 
-    HRESULT Renderer::CreateTextureSampler(uint32_t anisotropy)
+    HRESULT Renderer::CreateTextureSampler(uint32_t anisotropy, float minLod)
     {
-        // 端は折り返し（画像を繰り返して貼る）。縮小画像は全部の段を使う。
+        // 端は折り返し（画像を繰り返して貼る）。縮小画像は minLod の段から下を使う（テクスチャの品質。0なら全部の段）。
         // 異方性の倍率が1の時は、異方性を使わず、縮小画像の段の間をなめらかにつなぐだけにする（トライリニア）。
         D3D11_SAMPLER_DESC samplerDesc{};
         samplerDesc.Filter = anisotropy > 1 ? D3D11_FILTER_ANISOTROPIC : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1535,6 +1537,7 @@ namespace Engine {
         samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
         samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
         samplerDesc.MaxAnisotropy = (std::clamp)(anisotropy, 1u, 16u);
+        samplerDesc.MinLOD = minLod;
         samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
         ComPtr<ID3D11SamplerState> sampler;
         const HRESULT result = m_Device->CreateSamplerState(&samplerDesc, sampler.GetAddressOf());
@@ -1544,6 +1547,7 @@ namespace Engine {
         }
         m_TextureSampler = std::move(sampler);
         m_TextureSamplerAnisotropy = anisotropy;
+        m_TextureSamplerMinLod = minLod;
         m_DeviceContext->PSSetSamplers(0, 1, m_TextureSampler.GetAddressOf());
         return S_OK;
     }

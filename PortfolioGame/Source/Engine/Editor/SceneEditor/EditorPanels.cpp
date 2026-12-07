@@ -1052,8 +1052,13 @@ namespace Engine {
 			isChanged |= ImGui::SliderInt("計算する明かりの上限", &data.MaxLocalLights, 1, 32);
 
 			ImGui::SeparatorText("材質");
-			isChanged |= ImGui::Checkbox("法線の画像で凹凸を出す", &data.NormalMapsEnabled);
-			ImGui::SetItemTooltip("切ると、法線の画像を使わず、頂点の法線だけで光を計算する（面の細かな凹凸が消える）。");
+			{
+				static const TextureQuality qualities[] = { TextureQuality::Low, TextureQuality::Medium, TextureQuality::High };
+				static const char* const qualityNames[] = { "低", "中", "高" };
+				isChanged |= ChoiceCombo("テクスチャの品質", data.Texture, qualities, qualityNames);
+				ImGui::SetItemTooltip("中：一番細かい縮小画像の段を読まない（近くで見た模様が少しぼける）。\n"
+					"低：それに加えて法線の画像を使わず、頂点の法線だけで光を計算する（面の細かな凹凸が消える）。");
+			}
 			{
 				static const std::uint32_t levels[] = { 1, 2, 4, 8, 16 };
 				static const char* const levelNames[] = { "1x（使わない）", "2x", "4x", "8x", "16x" };

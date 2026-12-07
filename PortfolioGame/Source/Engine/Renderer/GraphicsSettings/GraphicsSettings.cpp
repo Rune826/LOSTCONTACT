@@ -53,6 +53,15 @@ namespace Engine {
 			}
 		}
 
+		const char* TextureQualityKey(TextureQuality quality) noexcept
+		{
+			switch (quality) {
+			case TextureQuality::Low: return "low";
+			case TextureQuality::Medium: return "medium";
+			default: return "high";
+			}
+		}
+
 		const char* DisplayModeKey(DisplayMode mode) noexcept
 		{
 			switch (mode) {
@@ -101,7 +110,7 @@ namespace Engine {
 			data.ThinObjectsCastShadow = false;
 			data.MaxLocalLights = 16;
 			data.HdrCompactFormat = true;
-			data.NormalMapsEnabled = false;
+			data.Texture = TextureQuality::Low;
 			data.ReflectionProbeSize = 64;
 			data.Anisotropy = 4;
 			// 環境光の遮蔽（SSAO）は切る。内蔵GPU（Iris Xe・1920×1080）で、6点でも1フレームが 5.8 ms から 8.9 ms に延びた（2026-11-27）。
@@ -147,6 +156,15 @@ namespace Engine {
 		case AntiAliasingMode::Fxaa: return "FXAA";
 		case AntiAliasingMode::Msaa: return "MSAA";
 		default: return "なし";
+		}
+	}
+
+	const char* GraphicsSettings::GetTextureQualityLabel(TextureQuality quality) noexcept
+	{
+		switch (quality) {
+		case TextureQuality::Low: return "低";
+		case TextureQuality::Medium: return "中";
+		default: return "高";
 		}
 	}
 
@@ -221,6 +239,9 @@ namespace Engine {
 			data.AntiAliasing = AntiAliasingMode::Off;
 		}
 		data.MsaaSamples = SnapMsaaSamples(data.MsaaSamples);
+		if (data.Texture != TextureQuality::Low && data.Texture != TextureQuality::Medium && data.Texture != TextureQuality::High) {
+			data.Texture = TextureQuality::High;
+		}
 		// 6・8・12・16のうち、指定を超えない一番大きい物（6より小さければ6）。
 		data.AmbientOcclusionSamples = data.AmbientOcclusionSamples >= 16 ? 16 : data.AmbientOcclusionSamples >= 12 ? 12 :
 			data.AmbientOcclusionSamples >= 8 ? 8 : 6;
@@ -369,7 +390,23 @@ namespace Engine {
 			readBool("thinObjectsCastShadow", data.ThinObjectsCastShadow);
 			readInt("maxLocalLights", data.MaxLocalLights);
 			readBool("hdrCompactFormat", data.HdrCompactFormat);
-			readBool("normalMapsEnabled", data.NormalMapsEnabled);
+			// テクスチャの品質は文字列で書く。無い時は、前の形（法線の画像の入り切り normalMapsEnabled）を読み、切なら「低」にする。
+			const auto textureQuality = values->find("textureQuality");
+			if (textureQuality != values->end() && textureQuality->is_string()) {
+				const std::string text = textureQuality->get<std::string>();
+				for (const TextureQuality quality : { TextureQuality::Low, TextureQuality::Medium, TextureQuality::High }) {
+					if (text == TextureQualityKey(quality)) {
+						data.Texture = quality;
+					}
+				}
+			}
+			else {
+				bool normalMapsEnabled = data.AreNormalMapsEnabled();
+				readBool("normalMapsEnabled", normalMapsEnabled);
+				if (!normalMapsEnabled) {
+					data.Texture = TextureQuality::Low;
+				}
+			}
 			readUnsigned("anisotropy", data.Anisotropy);
 			readBool("reflectionProbesEnabled", data.ReflectionProbesEnabled);
 			readUnsigned("reflectionProbeSize", data.ReflectionProbeSize);
@@ -407,7 +444,7 @@ namespace Engine {
 		values["thinObjectsCastShadow"] = m_data.ThinObjectsCastShadow;
 		values["maxLocalLights"] = m_data.MaxLocalLights;
 		values["hdrCompactFormat"] = m_data.HdrCompactFormat;
-		values["normalMapsEnabled"] = m_data.NormalMapsEnabled;
+		values["textureQuality"] = TextureQualityKey(m_data.Texture);
 		values["anisotropy"] = m_data.Anisotropy;
 		values["reflectionProbesEnabled"] = m_data.ReflectionProbesEnabled;
 		values["reflectionProbeSize"] = m_data.ReflectionProbeSize;
@@ -458,7 +495,7 @@ namespace Engine {
 		char buffer[1280];
 		std::snprintf(buffer, sizeof(buffer),
 			"描画設定「%s」: 影の地図 %u（ならす数 %d、%.0f より遠くは1）/ 照明の影 %s・地図 %u（ならす数 %d）/ "
-			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / 法線の画像 %s / 異方性 %ux / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s / 環境光の遮蔽（SSAO） %s / 光のにじみ（ブルーム） %s",
+			"人物の影を描き足す明かり：距離 %.0f まで・%s / %.0f 画素より小さい物は描かない / 薄い物の影 %s / 明かりの上限 %d / 描く途中の画像 %s / テクスチャの品質 %s（法線の画像 %s）/ 異方性 %ux / 反射のプローブ %s（一辺 %u）/ アンチエイリアス %s / 環境光の遮蔽（SSAO） %s / 光のにじみ（ブルーム） %s",
 			GetQualityLabel(m_quality), m_data.ShadowMapSize, m_data.ShadowFilterTaps,
 			static_cast<double>(m_data.ShadowFilterFadeDistance),
 			m_data.LocalShadowsEnabled ? "あり" : "なし", m_data.LocalShadowMapSize, m_data.LocalShadowFilterTaps,
@@ -467,7 +504,7 @@ namespace Engine {
 			static_cast<double>(m_data.MinScreenPixels),
 			m_data.ThinObjectsCastShadow ? "あり" : "なし", m_data.MaxLocalLights,
 			m_data.HdrCompactFormat ? "R11G11B10" : "R16G16B16A16",
-			m_data.NormalMapsEnabled ? "あり" : "なし", m_data.Anisotropy,
+			GetTextureQualityLabel(m_data.Texture), m_data.AreNormalMapsEnabled() ? "あり" : "なし", m_data.Anisotropy,
 			m_data.ReflectionProbesEnabled ? "あり" : "なし", m_data.ReflectionProbeSize, antiAliasing, occlusion,
 			m_data.BloomEnabled ? "あり" : "なし");
 		return buffer;

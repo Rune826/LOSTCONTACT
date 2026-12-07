@@ -184,7 +184,8 @@ namespace Engine {
         // モデルの画像と粒子の画像を読むサンプラー（s0）。異方性の倍率は描画設定で決まり、変わったら作り直す。
         static ComPtr<ID3D11SamplerState> m_TextureSampler;
         static uint32_t m_TextureSamplerAnisotropy;
-        static HRESULT CreateTextureSampler(uint32_t anisotropy);
+        static float m_TextureSamplerMinLod;
+        static HRESULT CreateTextureSampler(uint32_t anisotropy, float minLod);
         // 場所ごとの明かり。数と、明かりの並び。ピクセルシェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
         static bool m_IsDebugLayerRequested;

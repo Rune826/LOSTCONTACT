@@ -23,6 +23,13 @@ namespace Engine {
 		Msaa,	// 1画素を複数の点で描き、縁の画素だけ色を混ぜる（きれい。描く途中の画像のメモリが標本の数だけ増える）
 	};
 
+	// 模様の画像（テクスチャ）の細かさ。
+	enum class TextureQuality : int {
+		Low,	// 一番細かい縮小画像の段を読まず、法線の画像も使わない（面の細かな凹凸が消える）
+		Medium,	// 一番細かい縮小画像の段を読まない（近くで見た模様が少しぼける）
+		High,	// 全部の段を読む
+	};
+
 	// 描画の質に関わる値。質を上げ下げする所をコードの定数へ散らさず、ここへ集める。
 	// 新しい描画の機能を足す時は、ここへ項目を足し、MakePresetで段階ごとの値を決め、読む側（Renderer・シェーダー）へ渡す。
 	struct GraphicsSettingsData {
@@ -46,7 +53,7 @@ namespace Engine {
 		int MaxLocalLights = 32;					// 1フレームに計算する明かりの数の上限（1〜32）
 
 		// --- 材質 ---
-		bool NormalMapsEnabled = true;				// 法線の画像で、面の細かな凹凸を光に出すか（切ると、頂点の法線だけで光を計算する）
+		TextureQuality Texture = TextureQuality::High;	// 模様の画像の細かさ。法線の画像を使うか（AreNormalMapsEnabled）も、これで決まる
 		std::uint32_t Anisotropy = 16;				// 異方性フィルタの倍率（1・2・4・8・16）。斜めに見た面の奥を、どこまでくっきり読むか。
 													// 1なら異方性を使わない（縮小画像の段の間をなめらかにつなぐだけ）
 
@@ -70,6 +77,11 @@ namespace Engine {
 		std::uint32_t MsaaSamples = 8;				// MSAAの標本の数（2・4・8）。PCが使えない数なら、使える数まで下げて描く
 
 		bool operator==(const GraphicsSettingsData&) const = default;
+
+		// 法線の画像で、面の細かな凹凸を光に出すか（テクスチャの品質が「低」の時は切り、頂点の法線だけで光を計算する）。
+		bool AreNormalMapsEnabled() const noexcept { return Texture != TextureQuality::Low; }
+		// 模様の画像を読む、一番細かい縮小画像の段（0が元の大きさ。1なら縦横半分の段から読む）。
+		float GetTextureMinLod() const noexcept { return Texture == TextureQuality::High ? 0.0f : 1.0f; }
 	};
 
 	// 今の描画設定を持つ窓口。Rendererとシェーダーへ渡す値は、毎フレームここから読む。
@@ -93,6 +105,8 @@ namespace Engine {
 		static const char* GetQualityLabel(GraphicsQuality quality) noexcept;
 		// アンチエイリアスの方式の表示名（「なし」「FXAA」「MSAA」）。
 		static const char* GetAntiAliasingLabel(AntiAliasingMode mode) noexcept;
+		// テクスチャの品質の表示名（「低」「中」「高」）。
+		static const char* GetTextureQualityLabel(TextureQuality quality) noexcept;
 
 		// 画面への出し方（窓・仮想フルスクリーン・フルスクリーン）。描画の質の段階とは別に持つ（段階を変えても変わらない）。
 		// 初期値は仮想フルスクリーン。変えると、次のフレームの初めに Game が窓と画面の独占を合わせる。
