@@ -97,7 +97,11 @@ namespace Game {
 			constexpr float ConfirmButtonHalfWidth = 100.0f;
 			constexpr float ConfirmButtonHalfHeight = 24.0f;
 			// 動き。
+			// 開く・閉じる・小窓・タブの入れ替わりで薄れる秒数（企画書「画面の切り替わり」）。
 			constexpr float OpenSeconds = 0.2f;
+			constexpr float CloseSeconds = 0.22f;
+			constexpr float DialogFadeSeconds = 0.15f;
+			constexpr float TabFadeSeconds = 0.15f;
 			constexpr float VeilOpacity = 0.82f;
 			constexpr float HighlightSpeed = 22.0f;
 			constexpr float PulseHertz = 1.2f;
@@ -251,18 +255,24 @@ namespace Game {
 			}
 			m_brightness.SetBandImage(nullptr);
 			m_isOpen = false;
+			m_visibility = 0.0f;
+			m_dialogVisibility = 0.0f;
 		}
 
 		void OptionsScreen::Open()
 		{
+			// 閉じて薄れている途中で開き直した時は、今の濃さから戻す。
 			m_isOpen = true;
 			m_closeWithBrightness = false;
+			m_brightnessOnly = false;
+			m_dialogVisibility = 0.0f;
+			m_dialog = Dialog::None;
 			m_confirm = DisplayConfirm{};
 			m_leave = LeaveConfirm{};
 			m_closeAfterConfirm = false;
 			m_pending = ReadApplied();
-			m_openSeconds = 0.0f;
 			SelectTab(static_cast<int>(Tab::Graphics));
+			m_tabFade = 1.0f;
 			for (std::size_t i = 0; i < m_tabHighlight.size(); ++i) {
 				m_tabHighlight[i] = static_cast<int>(i) == m_tab ? 1.0f : 0.0f;
 			}
@@ -272,6 +282,8 @@ namespace Game {
 		{
 			Open();
 			m_closeWithBrightness = true;
+			m_brightnessOnly = true;
+			m_visibility = 1.0f;
 			m_brightness.Open(BrightnessCalibration::Mode::FirstRun);
 		}
 
@@ -871,6 +883,8 @@ namespace Game {
 			m_draggingRow = -1;
 			m_repeat.Reset();
 			SelectRow(0, true);
+			// 行と説明を、ふわっと入れ替える。
+			m_tabFade = 0.0f;
 		}
 
 		void OptionsScreen::SelectRow(int row, bool instant)
@@ -937,20 +951,44 @@ namespace Game {
 			return -1;
 		}
 
+		float OptionsScreen::GetVisibility() const noexcept
+		{
+			return 1.0f - (1.0f - m_visibility) * (1.0f - m_visibility);
+		}
+
 		void OptionsScreen::Update(float deltaTime)
 		{
-			if (!m_isOpen) {
+			if (!IsVisible()) {
 				return;
 			}
 			const bool hasTime = std::isfinite(deltaTime) && deltaTime > 0.0f;
 			if (hasTime) {
 				m_seconds = std::fmod(m_seconds + deltaTime, 3600.0f);
-				m_openSeconds = (std::min)(m_openSeconds + deltaTime, OpenSeconds);
+				m_visibility = m_isOpen ? (std::min)(m_visibility + deltaTime / OpenSeconds, 1.0f)
+					: (std::max)(m_visibility - deltaTime / CloseSeconds, 0.0f);
+				m_tabFade = (std::min)(m_tabFade + deltaTime / TabFadeSeconds, 1.0f);
+				const bool dialogShown = m_confirm.IsActive || m_leave.IsActive;
+				m_dialogVisibility = dialogShown ? (std::min)(m_dialogVisibility + deltaTime / DialogFadeSeconds, 1.0f)
+					: (std::max)(m_dialogVisibility - deltaTime / DialogFadeSeconds, 0.0f);
+			}
+			// 小窓の中身を覚える（答えた後も、薄れきるまで同じ中身を描く）。
+			if (m_confirm.IsActive) {
+				m_dialog = Dialog::Display;
+				m_dialogLeftSelected = m_confirm.KeepSelected;
+				m_dialogSeconds = static_cast<int>(std::ceil((std::max)(m_confirm.RemainingSeconds, 0.0f)));
+			}
+			else if (m_leave.IsActive) {
+				m_dialog = Dialog::Leave;
+				m_dialogLeftSelected = m_leave.ApplySelected;
 			}
 
 			// 明るさの調整画面を出している間は、そちらが入力を受け取る（ESC も、そちらを閉じるだけ）。
-			if (m_brightness.IsOpen()) {
+			// 閉じた後も、薄れきるまで動かす。
+			const bool brightnessWasOpen = m_brightness.IsOpen();
+			if (m_brightness.IsVisible()) {
 				m_brightness.Update(deltaTime);
+			}
+			if (brightnessWasOpen) {
 				if (!m_brightness.IsOpen()) {
 					// 決めた明るさは、調整画面がその場で反映して保存している。設定画面の中の値もそろえる。
 					const UserSettingsData& applied = UserSettings::Instance().Get();
@@ -961,6 +999,10 @@ namespace Game {
 						m_isOpen = false;
 					}
 				}
+				return;
+			}
+			// 閉じた後は、薄れていくだけ。
+			if (!m_isOpen) {
 				return;
 			}
 
@@ -1303,13 +1345,13 @@ namespace Game {
 			}
 		}
 
-		void OptionsScreen::DrawFooter(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const
+		void OptionsScreen::DrawFooter(ImDrawList& drawList, const CanvasLayout& layout, float opacity, float descriptionOpacity) const
 		{
 			drawList.AddRectFilled(layout.ToScreen(RowLeft, FooterLineY), layout.ToScreen(RowRight, FooterLineY + 1.0f), ToColor(LineColor, opacity));
 			// 選んでいる項目の説明（長い時は折り返す）。
 			const float fontSize = DescriptionFontSize * layout.Scale;
 			const ImVec2 position = layout.ToScreen(LabelX, DescriptionTop);
-			drawList.AddText(Engine::GameUI::GetInstructionFont(), fontSize, position, ToColor(ValueColor, opacity * 0.9f),
+			drawList.AddText(Engine::GameUI::GetInstructionFont(), fontSize, position, ToColor(ValueColor, descriptionOpacity * 0.9f),
 				DescriptionOf(GetSelectedSetting()), nullptr, (RowRight - LabelX) * layout.Scale);
 			PutText(drawList, layout, HintCenterX, HintY, HintFontSize, ToColor(SubTextColor, opacity), HintText, 0.5f);
 
@@ -1351,19 +1393,21 @@ namespace Game {
 
 		void OptionsScreen::Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const
 		{
-			if (!m_isOpen) {
+			if (!IsVisible()) {
 				return;
 			}
-			if (m_brightness.IsOpen()) {
+			// 初めての起動は、明るさの調整画面だけ（設定画面の中身は描かない）。
+			if (m_brightnessOnly) {
 				m_brightness.Draw(drawList, layout, viewportMin, viewportMax, opacity);
 				return;
 			}
-			// 開く時に、ふわっと出る。
-			const float open = OpenSeconds > 0.0f ? std::clamp(m_openSeconds / OpenSeconds, 0.0f, 1.0f) : 1.0f;
-			const float alpha = opacity * (1.0f - (1.0f - open) * (1.0f - open));
+			// 開く時にふわっと出て、閉じる時に薄れて消える。明るさの調整画面とは、入れ替わるように薄れる。
+			const float shown = opacity * GetVisibility();
+			const float alpha = shown * (1.0f - m_brightness.GetVisibility());
+			const float tab = m_tabFade * (2.0f - m_tabFade);
 
 			// 後ろの絵（タイトル画面・止めた場面）を暗くする。
-			drawList.AddRectFilled(viewportMin, viewportMax, ToColor(ImVec4(0.0f, 0.0f, 0.0f, VeilOpacity), alpha));
+			drawList.AddRectFilled(viewportMin, viewportMax, ToColor(ImVec4(0.0f, 0.0f, 0.0f, VeilOpacity), shown));
 
 			// 見出し「OPTIONS」。
 			const auto& heading = m_images[static_cast<std::size_t>(Image::Heading)];
@@ -1377,19 +1421,25 @@ namespace Game {
 
 			DrawTabs(drawList, layout, alpha);
 			for (int i = 0; i < static_cast<int>(GetRows().size()); ++i) {
-				DrawRow(drawList, layout, i, alpha);
+				DrawRow(drawList, layout, i, alpha * tab);
 			}
-			DrawFooter(drawList, layout, alpha);
-			if (m_confirm.IsActive) {
+			DrawFooter(drawList, layout, alpha, alpha * tab);
+
+			// 確認の小窓（薄れて出て、薄れて消える）。
+			const float dialog = alpha * m_dialogVisibility * (2.0f - m_dialogVisibility);
+			if (dialog > 0.0f && m_dialog == Dialog::Display) {
 				char count[64];
-				std::snprintf(count, sizeof(count), "%d 秒で元に戻します", static_cast<int>(std::ceil((std::max)(m_confirm.RemainingSeconds, 0.0f))));
-				DrawConfirm(drawList, layout, viewportMin, viewportMax, alpha, DisplayConfirmTitle, count, DisplayConfirmKeep, DisplayConfirmRevert,
-					m_confirm.KeepSelected);
+				std::snprintf(count, sizeof(count), "%d 秒で元に戻します", m_dialogSeconds);
+				DrawConfirm(drawList, layout, viewportMin, viewportMax, dialog, DisplayConfirmTitle, count, DisplayConfirmKeep, DisplayConfirmRevert,
+					m_dialogLeftSelected);
 			}
-			else if (m_leave.IsActive) {
-				DrawConfirm(drawList, layout, viewportMin, viewportMax, alpha, LeaveConfirmTitle, LeaveConfirmDetail, LeaveConfirmApply, LeaveConfirmDiscard,
-					m_leave.ApplySelected);
+			else if (dialog > 0.0f && m_dialog == Dialog::Leave) {
+				DrawConfirm(drawList, layout, viewportMin, viewportMax, dialog, LeaveConfirmTitle, LeaveConfirmDetail, LeaveConfirmApply, LeaveConfirmDiscard,
+					m_dialogLeftSelected);
 			}
+
+			// 明るさの調整画面（設定画面から開いた時）。
+			m_brightness.Draw(drawList, layout, viewportMin, viewportMax, shown);
 		}
 	} // namespace UI
 } // namespace Game

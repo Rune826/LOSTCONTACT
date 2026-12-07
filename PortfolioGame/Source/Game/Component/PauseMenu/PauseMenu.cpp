@@ -24,7 +24,9 @@ namespace Game {
 			constexpr float HeadingCenterY = 252.0f;
 			constexpr float HeadingImageScale = 2.0f;
 			// 開く時に、幕と文字が出切るまでの秒数と、下から上がってくる距離。
+			// 開く・閉じる時に薄れる秒数（企画書「画面の切り替わり」）。
 			constexpr float OpenSeconds = 0.2f;
+			constexpr float CloseSeconds = 0.2f;
 			constexpr float OpenRiseDistance = 8.0f;
 			// 粒状感（タイトル画面と同じ細かさと濃さ）。
 			constexpr float GrainTexturePixels = 256.0f;
@@ -80,17 +82,20 @@ namespace Game {
 		void PauseMenu::Tick(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
-				if (m_isOpen) {
-					m_openSeconds = (std::min)(m_openSeconds + deltaTime, OpenSeconds);
-				}
+				m_visibility = m_isOpen ? (std::min)(m_visibility + deltaTime / OpenSeconds, 1.0f)
+					: (std::max)(m_visibility - deltaTime / CloseSeconds, 0.0f);
 			}
 			m_grainSeed = m_grainSeed * 1664525u + 1013904223u;
 			if (m_isDecided) {
 				return;
 			}
 			// 設定画面を開いている間は、設定画面だけが入力を受け取る（ESC で閉じると、一時停止のメニューへ戻る）。
-			if (m_isOpen && m_options.IsOpen()) {
+			// 閉じた後も、薄れきるまで動かす（閉じたフレームの ESC は、一時停止へ渡さない）。
+			const bool optionsWasOpen = m_isOpen && m_options.IsOpen();
+			if (m_options.IsVisible()) {
 				m_options.Update(deltaTime);
+			}
+			if (optionsWasOpen) {
 				return;
 			}
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
@@ -121,7 +126,7 @@ namespace Game {
 			input.SetMouseLocked(false);
 			// うっかりEnterで、やり直し・タイトルへ戻るを起こさないよう、OPTIONSを選んで開く。
 			m_menu.Select(static_cast<int>(Item::Options), true);
-			m_openSeconds = 0.0f;
+			// 閉じて薄れている途中で開き直した時は、今の濃さから戻す。
 			m_isOpen = true;
 			GamePause::SetPaused(true);
 		}
@@ -161,7 +166,8 @@ namespace Game {
 
 		void PauseMenu::DrawOverlay()
 		{
-			if (!m_isOpen || !ImGui::GetCurrentContext()) {
+			// 閉じた後も、薄れきるまで描く。
+			if ((!m_isOpen && m_visibility <= 0.0f) || !ImGui::GetCurrentContext()) {
 				return;
 			}
 			const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -179,10 +185,11 @@ namespace Game {
 			const auto image = [this](Image kind) -> const std::shared_ptr<Engine::Resource::TextureResource>& {
 				return m_images[static_cast<std::size_t>(kind)];
 			};
-			// 開く時に、少し下からふわっと出る。
-			const float open = OpenSeconds > 0.0f ? std::clamp(m_openSeconds / OpenSeconds, 0.0f, 1.0f) : 1.0f;
-			const float openEased = 1.0f - (1.0f - open) * (1.0f - open);
+			// 開く時に少し下からふわっと出て、閉じる時は薄れて消える。
+			const float openEased = 1.0f - (1.0f - m_visibility) * (1.0f - m_visibility);
 			const float rise = OpenRiseDistance * (1.0f - openEased);
+			// 設定画面の開け閉めの間は、見出し・メニューと設定画面が入れ替わるように薄れる。
+			const float menuOpacity = openEased * (1.0f - m_options.GetVisibility());
 
 			// 止めた場面の上に、暗い幕と周辺減光。
 			drawList->AddRectFilled(viewport->Pos, viewportMax, UI::ToColor(ImVec4(0.0f, 0.0f, 0.0f, VeilOpacity), openEased));
@@ -194,19 +201,19 @@ namespace Game {
 			// 見出し「PAUSED」（壁の塗装と同じ、はげた塗料のステンシル）。
 			const auto& heading = image(Image::Heading);
 			// 設定画面を開いている間は、見出しとメニューの代わりに設定画面を描く。
-			if (const ImTextureID id = m_options.IsOpen() ? ImTextureID{} : UI::ToTextureId(heading)) {
+			if (const ImTextureID id = menuOpacity > 0.0f ? UI::ToTextureId(heading) : ImTextureID{}) {
 				const float width = static_cast<float>(heading->GetWidth()) / HeadingImageScale;
 				const float height = static_cast<float>(heading->GetHeight()) / HeadingImageScale;
 				const float top = HeadingCenterY - height * 0.5f + rise;
 				drawList->AddImage(id, layout.ToScreen(MenuCenterX - width * 0.5f, top), layout.ToScreen(MenuCenterX + width * 0.5f, top + height),
-					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), UI::ToColor(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), openEased));
+					ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), UI::ToColor(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), menuOpacity));
 			}
 
-			if (m_options.IsOpen()) {
-				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, openEased);
+			if (menuOpacity > 0.0f) {
+				m_menu.Draw(*drawList, layout, menuOpacity, rise);
 			}
-			else {
-				m_menu.Draw(*drawList, layout, openEased, rise);
+			if (m_options.IsVisible()) {
+				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, openEased);
 			}
 
 			// 粒状感（タイトル画面と同じ）。

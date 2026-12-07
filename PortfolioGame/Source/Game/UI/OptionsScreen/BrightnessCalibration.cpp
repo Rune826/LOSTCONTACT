@@ -14,6 +14,9 @@ namespace Game {
 	namespace UI {
 		namespace {
 			// 置き方（1280x720の絵の座標）。
+			// 開く・閉じる時に薄れる秒数（企画書「画面の切り替わり」）。
+			constexpr float FadeInSeconds = 0.25f;
+			constexpr float FadeOutSeconds = 0.3f;
 			constexpr float CenterX = 640.0f;
 			constexpr float TitleY = 140.0f;
 			constexpr float TitleFontSize = 34.0f;
@@ -95,6 +98,15 @@ namespace Game {
 			m_repeat.Reset();
 			m_seconds = 0.0f;
 			m_isOpen = true;
+			// 初めての起動は、黒い画面からそのまま出す（タイトルの絵を透かさない）。
+			if (mode == Mode::FirstRun) {
+				m_visibility = 1.0f;
+			}
+		}
+
+		float BrightnessCalibration::GetVisibility() const noexcept
+		{
+			return 1.0f - (1.0f - m_visibility) * (1.0f - m_visibility);
 		}
 
 		void BrightnessCalibration::SetBrightness(float brightness)
@@ -125,11 +137,13 @@ namespace Game {
 
 		void BrightnessCalibration::Update(float deltaTime)
 		{
-			if (!m_isOpen) {
-				return;
-			}
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
 				m_seconds = std::fmod(m_seconds + deltaTime, 3600.0f);
+				m_visibility = m_isOpen ? (std::min)(m_visibility + deltaTime / FadeInSeconds, 1.0f)
+					: (std::max)(m_visibility - deltaTime / FadeOutSeconds, 0.0f);
+			}
+			if (!m_isOpen) {
+				return;
 			}
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
 			if (input.IsKeyTriggered(DIK_ESCAPE)) {
@@ -177,9 +191,10 @@ namespace Game {
 
 		void BrightnessCalibration::Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const
 		{
-			if (!m_isOpen) {
+			if (!IsVisible()) {
 				return;
 			}
+			opacity *= GetVisibility();
 			// 黒い画面（後ろの絵は見せない。マークの見え方が、後ろの明るさに左右されないように）。
 			drawList.AddRectFilled(viewportMin, viewportMax, ToColor(ImVec4(0.0f, 0.0f, 0.0f, 1.0f), opacity));
 

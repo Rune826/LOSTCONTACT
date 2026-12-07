@@ -175,7 +175,7 @@ namespace Game {
 
 		void TitleScreen::Update(float deltaTime)
 		{
-			// 明るさの調整を済ませるまでは、出だしを始めない（決めるか ESC で、出だしへ進む）。
+			// 明るさの調整を済ませるまでは、出だしを始めない（決めるか ESC で、出だしへ進む。調整画面は、出だしの黒の上で薄れて消える）。
 			if (m_isCalibratingBrightness) {
 				m_options.Update(deltaTime);
 				m_isCalibratingBrightness = m_options.IsOpen();
@@ -266,8 +266,12 @@ namespace Game {
 				return;
 			}
 			// 設定画面を開いている間は、設定画面だけが入力を受け取る（ESC で閉じると、メニューへ戻る）。
-			if (m_options.IsOpen()) {
+			// 閉じた後も、薄れきるまで動かす（閉じたフレームの ESC・Enter は、メニューへ渡さない）。
+			const bool optionsWasOpen = m_options.IsOpen();
+			if (m_options.IsVisible()) {
 				m_options.Update(deltaTime);
+			}
+			if (optionsWasOpen) {
 				return;
 			}
 
@@ -421,17 +425,19 @@ namespace Game {
 			const float rise = MenuRiseDistance * (1.0f - revealEased);
 
 			// 設定画面を開いている間は、メニューの代わりに設定画面を重ねる（後ろの絵は動いたまま暗くする）。
-			if (m_options.IsOpen()) {
-				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, 1.0f);
-				return;
+			// 開け閉めの間は、メニューと設定画面が入れ替わるように薄れる。
+			const float menuOpacity = revealEased * (1.0f - m_options.GetVisibility());
+			if (menuOpacity > 0.0f) {
+				// メニューの後ろの暗い帯（左下ほど暗い）。
+				drawList->AddRectFilledMultiColor(layout.ToScreen(MenuShadeLeft, MenuShadeTop), layout.ToScreen(MenuShadeRight, CanvasHeight),
+					IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity), menuOpacity));
+
+				// メニュー。選んでいる項目の見せ方はMenuList。
+				m_menu.Draw(*drawList, layout, menuOpacity, rise);
 			}
-
-			// メニューの後ろの暗い帯（左下ほど暗い）。
-			drawList->AddRectFilledMultiColor(layout.ToScreen(MenuShadeLeft, MenuShadeTop), layout.ToScreen(MenuShadeRight, CanvasHeight),
-				IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), ToColor(ImVec4(0.0f, 0.0f, 0.0f, MenuShadeOpacity), revealEased));
-
-			// メニュー。選んでいる項目の見せ方はMenuList。
-			m_menu.Draw(*drawList, layout, revealEased, rise);
+			if (m_options.IsVisible()) {
+				m_options.Draw(*drawList, layout, viewport->Pos, viewportMax, 1.0f);
+			}
 		}
 
 		void TitleScreen::Reflect(Engine::Reflection::PropertyVisitor& visitor)

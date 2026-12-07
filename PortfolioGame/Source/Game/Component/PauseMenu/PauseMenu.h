@@ -65,10 +65,10 @@ namespace Game {
 			bool m_isOpen = false;
 			// 開いた時に、マウスをゲームへ取り込んでいたか（閉じる時・やり直す時に戻す）。
 			bool m_wasMouseLocked = false;
-			// RESTART・QUITを決めた後は、もう受け付けない（次のフレームでSceneが切り替わる）。
+			// RESTART・QUITを決めた後は、もう受け付けない（暗転してからSceneが切り替わる）。
 			bool m_isDecided = false;
-			// 開いてからの秒数（ふわっと出る動きに使う）。
-			float m_openSeconds = 0.0f;
+			// 出ている度合い（0〜1。開くと増え、閉じると減る。ふわっと出て、薄れて消える動きに使う）。
+			float m_visibility = 0.0f;
 			// 粒状感をずらす乱数の種（毎フレーム変える）。
 			unsigned int m_grainSeed = 1u;
 			std::uint64_t m_uiFunctionId = 0;

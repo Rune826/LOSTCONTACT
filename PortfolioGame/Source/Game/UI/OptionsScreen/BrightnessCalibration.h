@@ -26,11 +26,16 @@ namespace Game {
 				FromOptions,	// 設定画面から（ESC で、開いた時の値へ戻す）
 			};
 
-			// 開く。今の明るさ（UserSettings）を覚えておく。
+			// 開く。今の明るさ（UserSettings）を覚えておく。初めての起動は、ふわっと出さずに出しきる（後ろの絵を見せない）。
 			void Open(Mode mode);
 			bool IsOpen() const noexcept { return m_isOpen; }
+			// 開いているか、閉じてから薄れきるまでの間か。この間は Update と Draw を呼ぶ。
+			bool IsVisible() const noexcept { return m_isOpen || m_visibility > 0.0f; }
+			// 出ている度合い（0〜1。なめらかに曲げた値）。
+			float GetVisibility() const noexcept;
 
-			// 開いている間、毎フレーム呼ぶ。左右キー・スライダーで変え、Enter・クリックで決める（その場で反映して保存する）。ESC で変えずに戻る。
+			// 出ている間、毎フレーム呼ぶ。左右キー・スライダーで変え、Enter・クリックで決める（その場で反映して保存する）。ESC で変えずに戻る。
+			// 閉じた後は、薄れていくだけ。
 			void Update(float deltaTime);
 			void Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const;
 
@@ -56,6 +61,8 @@ namespace Game {
 			bool m_isDragging = false;
 			KeyRepeat m_repeat;
 			float m_seconds = 0.0f;
+			// 出ている度合い（0〜1。開くと増え、閉じると減る）。
+			float m_visibility = 0.0f;
 		};
 	} // namespace UI
 } // namespace Game

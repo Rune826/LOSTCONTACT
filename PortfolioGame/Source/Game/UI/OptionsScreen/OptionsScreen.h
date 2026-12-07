@@ -43,10 +43,15 @@ namespace Game {
 			// 初めての起動の、明るさの調整画面だけを開く（決めるか ESC で、設定画面を通らずに閉じる）。
 			void OpenFirstRunBrightness();
 			bool IsOpen() const noexcept { return m_isOpen; }
+			// 開いているか、閉じてから薄れきるまでの間か（企画書「画面の切り替わり」）。持ち主は、この間 Update と Draw を呼ぶ。
+			bool IsVisible() const noexcept { return m_isOpen || m_visibility > 0.0f || m_brightness.IsVisible(); }
+			// 設定画面が出ている度合い（0〜1。なめらかに曲げた値）。持ち主は、自分のメニューを（1 − これ）で薄くする。
+			float GetVisibility() const noexcept;
 
-			// 開いている間、毎フレーム呼ぶ。入力を読み、選び直しの動きを進める。ESC で閉じる（適用していない変更があれば、先に聞く）。
+			// 出ている間、毎フレーム呼ぶ。入力を読み、選び直しの動きを進める。ESC で閉じる（適用していない変更があれば、先に聞く）。
+			// 閉じた後は、薄れていくだけ（入力は読まない）。
 			void Update(float deltaTime);
-			// 開いている間、持ち主の絵の上に重ねる。opacity は全体の不透明度。
+			// 出ている間、持ち主の絵の上に重ねる。opacity は全体の不透明度。
 			void Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const;
 
 			// 設定（Settings/Game.json と Settings/Graphics.json）を保存する。自己検証・計測の時は保存しない（→ UserSettings::IsPersistent）。
@@ -119,6 +124,12 @@ namespace Game {
 				bool IsActive = false;
 				bool ApplySelected = true;		// 「適用する」を選んでいるか（初めは適用する）
 			};
+			// 出している確認の小窓（答えた後も、薄れきるまで同じ中身を描く）。
+			enum class Dialog {
+				None,
+				Display,
+				Leave,
+			};
 			// 画像。Assets/Texture/Title/<名前>.png（名前は OptionsScreen.cpp の ImageFiles）。
 			enum class Image {
 				Heading,
@@ -190,7 +201,8 @@ namespace Game {
 
 			void DrawTabs(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const;
 			void DrawRow(ImDrawList& drawList, const CanvasLayout& layout, int row, float opacity) const;
-			void DrawFooter(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const;
+			// descriptionOpacity は、選んだ項目の説明の不透明度（タブを替えた時に、行と一緒に入れ替わる）。
+			void DrawFooter(ImDrawList& drawList, const CanvasLayout& layout, float opacity, float descriptionOpacity) const;
 			// 確認の小窓（見出し・その下の字・左右のボタン。leftSelected は左を選んでいるか）。
 			void DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity,
 				const char* title, const char* detail, const char* leftText, const char* rightText, bool leftSelected) const;
@@ -202,6 +214,8 @@ namespace Game {
 			bool m_isOpen = false;
 			// 明るさの調整画面を閉じたら、設定画面も閉じる（初めての起動の時）。
 			bool m_closeWithBrightness = false;
+			// 明るさの調整画面だけを出す（初めての起動。設定画面の中身は、薄れていく間も描かない）。次に Open するまで保つ。
+			bool m_brightnessOnly = false;
 			int m_tab = 0;
 			int m_row = 0;
 			// タブと行ごとの、選んだ見た目への近さ（0〜1。なめらかに動かす）。
@@ -216,9 +230,17 @@ namespace Game {
 			bool m_closeAfterConfirm = false;
 			// 設定画面の中で変えている値（開いた時に、今の値を写す）。
 			PendingValues m_pending;
-			// 明滅に使う秒数と、開いてからの秒数（ふわっと出る動き）。
+			// 明滅に使う秒数。
 			float m_seconds = 0.0f;
-			float m_openSeconds = 0.0f;
+			// 設定画面が出ている度合い（0〜1。開くと増え、閉じると減る）。
+			float m_visibility = 0.0f;
+			// タブを替えてからの、行と説明の出方（0〜1）。
+			float m_tabFade = 1.0f;
+			// 確認の小窓が出ている度合い（0〜1）と、描く中身（答えた後も、薄れきるまで保つ）。
+			float m_dialogVisibility = 0.0f;
+			Dialog m_dialog = Dialog::None;
+			bool m_dialogLeftSelected = false;
+			int m_dialogSeconds = 0;
 		};
 	} // namespace UI
 } // namespace Game
