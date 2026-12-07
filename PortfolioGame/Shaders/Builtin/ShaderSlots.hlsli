@@ -13,18 +13,20 @@
 // --- 付けっぱなしの箱 ---
 #define CB_SLOT_OBJECT 0            // 物ごとの値（ワールド行列・届く明かりの番号・補助光。物を描くたびに 1 回送る。頂点・画素）
 #define CB_SLOT_CAMERA 1            // 描く視点（ビュー・射影の行列、カメラの位置、環境光の遮蔽の使い方。視点を替えるたび。頂点・画素）
-#define CB_SLOT_MATERIAL 3          // 材質（メッシュごと。頂点・画素）
-#define CB_SLOT_LIGHT 4             // 平行光源（頂点・画素）
-#define CB_SLOT_BONE 5              // 骨の行列（骨で動かすモデルを描くたび。頂点）
-#define CB_SLOT_SHADOW 6            // 平行光源の影の値（画素。ShadowMapRenderer）
-#define CB_SLOT_LOCAL_LIGHT 7       // 場所ごとの明かり（フレームごと。画素）
-#define CB_SLOT_PROBE 10            // 反射のプローブ（画素。ReflectionProbeRenderer）
+#define CB_SLOT_MATERIAL 2          // 材質（メッシュごと。頂点・画素）
+#define CB_SLOT_LIGHT 3             // 平行光源（頂点・画素）
+#define CB_SLOT_BONE 4              // 骨の行列（骨で動かすモデルを描くたび。頂点）
+#define CB_SLOT_SHADOW 5            // 平行光源の影の値（画素。ShadowMapRenderer）
+#define CB_SLOT_LOCAL_LIGHT 6       // 場所ごとの明かり（フレームごと。画素）
+#define CB_SLOT_PROBE 7             // 反射のプローブ（画素。ReflectionProbeRenderer）
 
 // --- パス用の箱（1 枠を、画面全体を描くパスどうしで使い回す） ---
 // 使っているパス：後処理（トーンマップ・画面全体の効果・ブルーム。PostProcessRenderer）、
 //                 環境光の遮蔽を計算・ぼかす（AmbientOcclusionRenderer）、反射のプローブを粗さごとにぼかす（ReflectionProbeRenderer）。
 // これらのシェーダーは、この箱だけを読む（付けっぱなしの箱を読まない）ので、モデルの描画の途中で付け替えても、何も壊さない。
-#define CB_SLOT_PASS 11
+#define CB_SLOT_PASS 8
+
+// b9〜b13 は空き。
 
 #ifndef __cplusplus
 // HLSL で番号から register を作る：cbuffer LightBuffer : register(CB_SLOT(CB_SLOT_LIGHT)) → register(b + 表の数)
