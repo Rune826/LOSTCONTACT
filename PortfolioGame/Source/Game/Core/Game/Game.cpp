@@ -17,6 +17,7 @@
 #include "../../../Engine/GameObject/GameObject.h"
 #include "../../../Engine/Renderer/AmbientOcclusionRenderer/AmbientOcclusionRenderer.h"
 #include "../../../Engine/Renderer/GpuTimer/GpuTimer.h"
+#include "../../../Engine/Renderer/PostProcessRenderer/PostProcessRenderer.h"
 #include "../../../Engine/Renderer/GraphicsSettings/GraphicsSettings.h"
 #include "../../../Engine/Renderer/Renderer.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
@@ -107,6 +108,13 @@ namespace Game {
 			if (--s_fullscreenRetryCountdown <= 0 && !Renderer::SetExclusiveFullscreen(true)) {
 				s_fullscreenRetryCountdown = FullscreenRetryFrames;
 			}
+		}
+
+		// 遊ぶ人の設定（Settings/Game.json）のうち、Engine側が持つ値を渡す（毎フレーム。設定画面で変えるとすぐ効く）。
+		void ApplyUserSettings()
+		{
+			const ::Game::UserSettingsData& settings = ::Game::UserSettings::Instance().Get();
+			PostProcessRenderer::SetBrightness(settings.Brightness);
 		}
 
 		// このコマを始めた時刻と、このコマで画面へ出す前までに働いた時間（秒）。出す間隔を決めるのに使う（Engine::DisplayPacer）。
@@ -481,6 +489,8 @@ namespace Game {
 		FrameProfiler::Instance().BeginFrame();
 		// 画面への出し方（エディタの描画設定で変えた時・フルスクリーンでほかのアプリから戻った時）を合わせる。
 		ApplyDisplayMode();
+		// 遊ぶ人の設定（設定画面で変えた値）を、読む側へ渡す。
+		ApplyUserSettings();
 		// ウィンドウの大きさが変わっていれば、更新の前にBackBufferを同じ大きさへ作り直す
 		// （カメラの投影がUpdateの中で新しい縦横比を使えるように）。作り直しに失敗したら、次のフレームで再試行する。
 		static uint32_t s_pendingWidth = 0;

@@ -40,7 +40,8 @@ namespace Engine {
             float BloomKneeWidth;	// つなぐ幅の2倍
             float BloomKneeScale;	// 0.25 ÷ つなぐ幅
             float Exposure;		// HDRの明るさに掛ける倍率（Renderer::GetExposure。カメラが毎フレーム決める）
-            float Padding[3];
+            float Brightness;	// 遊ぶ人が決める明るさ（トーンマップの後に掛けるガンマ。1なら何もしない）
+            float Padding[2];
         };
         static_assert(sizeof(PostProcessConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
         constexpr UINT PostProcessConstantSlot = ShaderSlot::Pass;	// パス用の箱（Resolve が描く直前に付ける）
@@ -55,7 +56,7 @@ namespace Engine {
         "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n" \
         "    float EffectTint; float EffectEdgeStrength; float EffectEdgeReach; float BloomIntensity;\n" \
         "    float BloomThreshold; float BloomKneeStart; float BloomKneeWidth; float BloomKneeScale;\n" \
-        "    float Exposure; float3 PostProcessPadding;\n" \
+        "    float Exposure; float Brightness; float2 PostProcessPadding;\n" \
         "}\n"
         constexpr UINT BloomTextureSlot = 9;	// t9：トーンマップが読む、にじんだ光（ブルームの一番上の段）
 
@@ -85,6 +86,7 @@ namespace Engine {
         ComPtr<ID3D11PixelShader> s_bloomUpsamplePixelShader;
         ComPtr<ID3D11BlendState> s_bloomBlendState;	// 拡大した光を、ブレンド係数（広がり）の割合で混ぜる
         BloomParameters s_bloomParameters;
+        float s_brightness = 1.0f;
 
         ID3D11Device* Device() noexcept { return Renderer::GetDevice(); }
         ID3D11DeviceContext* Context() noexcept { return Renderer::GetDeviceContext(); }
@@ -180,6 +182,9 @@ namespace Engine {
                 "    float3 mapped = ToneMap(max(SceneColor.Load(int3(position.xy, 0)).rgb, 0.0f) * Exposure + bloom);\n"
                 "#endif\n"
                 "    mapped = ApplyScreenEffect(mapped, uv);\n"
+                // 明るさ：トーンマップした後（0〜1）にガンマを掛ける。暗い所ほど持ち上がり、白い所（1）は変わらない。
+                // 1の時は掛けない（絵を変えない）。
+                "    if (Brightness != 1.0f) { mapped = pow(saturate(mapped), 1.0f / Brightness); }\n"
                 "    return float4(LinearToSrgb(mapped), 1.0f);\n"
                 "}\n";
             ComPtr<ID3DBlob> vertexBlob;
@@ -632,6 +637,7 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         s_bloomUpsamplePixelShader.Reset();
         s_bloomBlendState.Reset();
         s_bloomParameters = BloomParameters{};
+        s_brightness = 1.0f;
     }
 
     bool PostProcessRenderer::IsAvailable() noexcept
@@ -672,6 +678,7 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         constants.BloomKneeWidth = knee * 2.0f;
         constants.BloomKneeScale = 0.25f / knee;
         constants.Exposure = Renderer::GetExposure();
+        constants.Brightness = s_brightness;
         if (s_postProcessBuffer) {
             Context()->UpdateSubresource(s_postProcessBuffer.Get(), 0, nullptr, &constants, 0, 0);
             Context()->PSSetConstantBuffers(PostProcessConstantSlot, 1, s_postProcessBuffer.GetAddressOf());
@@ -785,6 +792,16 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
     const BloomParameters& PostProcessRenderer::GetBloomParameters() noexcept
     {
         return s_bloomParameters;
+    }
+
+    void PostProcessRenderer::SetBrightness(float brightness) noexcept
+    {
+        s_brightness = std::isfinite(brightness) ? std::clamp(brightness, MinimumBrightness, MaximumBrightness) : 1.0f;
+    }
+
+    float PostProcessRenderer::GetBrightness() noexcept
+    {
+        return s_brightness;
     }
 
     bool PostProcessRenderer::IsBloomAvailable() noexcept

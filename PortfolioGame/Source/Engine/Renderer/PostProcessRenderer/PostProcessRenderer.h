@@ -77,5 +77,13 @@ namespace Engine {
 		static const BloomParameters& GetBloomParameters() noexcept;
 		// ブルームのシェーダーを用意できたか（できなければ、描画設定が入でもにじませない）。
 		static bool IsBloomAvailable() noexcept;
+
+		// 遊ぶ人が決める明るさ。トーンマップと画面全体の効果の後、sRGBへ直す前に、色を (1 ÷ 明るさ) 乗する。
+		// 1なら何もしない。大きいほど暗い所を持ち上げ、白（1）は白のまま。ImGuiで描く画面の字・メニューには掛からない。
+		// 範囲の外は収める（数でない値は1）。次の写す時から効く。
+		static constexpr float MinimumBrightness = 0.5f;
+		static constexpr float MaximumBrightness = 2.0f;
+		static void SetBrightness(float brightness) noexcept;
+		static float GetBrightness() noexcept;
 	};
 } // namespace Engine
