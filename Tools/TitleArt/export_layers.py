@@ -4,7 +4,8 @@
 # Edge を画面なしで開き、ページが作った画像（data URL）を DOM から取り出して、
 # PortfolioGame/Assets/Texture/Title/ へ保存する。字体は Google Fonts から読むので、ネットにつないで実行する。
 #
-#   python Tools/TitleArt/export_layers.py
+#   python Tools/TitleArt/export_layers.py                 # 全部の層
+#   python Tools/TitleArt/export_layers.py tab_audio ...   # 名前を並べた層だけ（ほかの PNG は書き換えない）
 #
 # 本物の絵に差し替える時は、同じ名前・同じ大きさ（1920x1080。メニューの字と粒の画像は除く）の PNG を置けばよい。
 # ゲーム側の重ね方は docs/spec/09_ゲーム実装.md の「タイトル画面」を見る。
@@ -37,6 +38,12 @@ def main():
     if 'BAKED' not in dom:
         sys.exit('書き出しが終わりませんでした（字体を読めなかった・時間が足りなかった）。')
     layers = re.findall(r'<pre id="bake-([a-z_]+)">data:image/png;base64,([A-Za-z0-9+/=]+)</pre>', dom)
+    only = set(sys.argv[1:])
+    if only:
+        missing = only - {name for name, _ in layers}
+        if missing:
+            sys.exit('ページに無い層です: ' + ', '.join(sorted(missing)))
+        layers = [(name, data) for name, data in layers if name in only]
     os.makedirs(OUT, exist_ok=True)
     for name, data in layers:
         path = os.path.join(OUT, name + '.png')
