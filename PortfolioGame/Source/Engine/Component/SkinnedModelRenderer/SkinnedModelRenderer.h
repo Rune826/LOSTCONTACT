@@ -52,6 +52,16 @@ namespace Engine {
 			void SetColorTint(const Color& color) noexcept { m_colorTint = color; }
 			const Color& GetColorTint() const noexcept { return m_colorTint; }
 
+			// このモデルだけを照らす補助光（影なしの平行光。床や壁は照らさない）。
+			// toLight は面から光へ向かう向き（ワールド）、radiance は色 × 明るさ。暗い所でもプレイヤーの姿が分かるようにするのに使う。
+			void SetFillLight(const Vector3& toLight, const Vector3& radiance) noexcept {
+				m_fillDirection = toLight;
+				m_fillRadiance = radiance;
+				m_hasFillLight = true;
+			}
+			void ClearFillLight() noexcept { m_hasFillLight = false; }
+			bool HasFillLight() const noexcept { return m_hasFillLight; }
+
 			// 骨ごとのスキン行列（骨のOffset × 今の姿勢のモデル空間の行列）を、モデルの骨と同じ並びで渡す。
 			// 数が骨の数と合わない時は受け取らない（前の姿勢のまま描く）。
 			void SetSkinMatrices(const std::vector<Matrix4x4>& matrices);
@@ -68,6 +78,9 @@ namespace Engine {
 			Matrix4x4 m_modelOffset = Matrix4x4::Identity;
 			float m_opacity = 1.0f;
 			Color m_colorTint = Color(1.0f, 1.0f, 1.0f, 1.0f);
+			Vector3 m_fillDirection = Vector3::Zero;
+			Vector3 m_fillRadiance = Vector3::Zero;
+			bool m_hasFillLight = false;
 			std::string m_lastError;
 		};
 	} // namespace Component

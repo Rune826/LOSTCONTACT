@@ -143,9 +143,33 @@ namespace Engine {
             int32_t Count;		// 調べる明かりの数。負なら、全部の明かりを調べる
             int32_t Padding[3];
             int32_t Indices[Renderer::MaxObjectLights];	// 明かりの番号（LocalLightsの添字）
+            Vector4 FillDirection;		// 補助光：xyz 面から光への向き（正規化済み）
+            Vector4 FillRadiance;		// 補助光：rgb 色 × 明るさ（0なら照らさない）
         };
-        // 最後に送った物ごとの明かりの一覧（同じ中身なら送り直さない）。
-        ObjectLightConstants g_lastObjectLights{ -2, {}, {} };
+        // 最後に送った物ごとの明かりの一覧（同じ中身なら送り直さない）。Count が -2 の時は、まだ何も送っていない。
+        ObjectLightConstants g_lastObjectLights{ -2, {}, {}, {}, {} };
+
+        // 補助光を、送る形（向きは正規化、明るさは負やNaNを0）へ直して書く。nullptr・向きが無い時は 0（照らさない）。
+        void WriteFillLight(ObjectLightConstants& constants, const ObjectFillLight* fill)
+        {
+            constants.FillDirection = Vector4::Zero;
+            constants.FillRadiance = Vector4::Zero;
+            if (!fill) {
+                return;
+            }
+            const float lengthSquared = fill->Direction.LengthSquared();
+            if (!(lengthSquared > 1.0e-8f) || !std::isfinite(lengthSquared)) {
+                return;
+            }
+            const auto sanitize = [](float value) { return std::isfinite(value) && value > 0.0f ? value : 0.0f; };
+            const Vector3 radiance(sanitize(fill->Radiance.x), sanitize(fill->Radiance.y), sanitize(fill->Radiance.z));
+            if (radiance.x <= 0.0f && radiance.y <= 0.0f && radiance.z <= 0.0f) {
+                return;
+            }
+            const Vector3 direction = fill->Direction / std::sqrt(lengthSquared);
+            constants.FillDirection = Vector4(direction.x, direction.y, direction.z, 0.0f);
+            constants.FillRadiance = Vector4(radiance.x, radiance.y, radiance.z, 0.0f);
+        }
 
         // 描画先の左上を原点とし、全体を覆うビューポートを設定する。
         // 今のビューポートの高さ（画面上での物の大きさを画素で出すために覚える）。
@@ -1335,13 +1359,19 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // 物ごとの明かりの一覧
     // -----------------------------------------------------------------------------
-    void Renderer::SetAllObjectLights()
+    void Renderer::SetAllObjectLights(const ObjectFillLight* fill)
     {
-        if (!m_ObjectLightBuffer || g_lastObjectLights.Count == -1) {
+        if (!m_ObjectLightBuffer) {
             return;
         }
-        g_lastObjectLights = ObjectLightConstants{};
-        g_lastObjectLights.Count = -1;
+        ObjectLightConstants constants{};
+        constants.Count = -1;
+        WriteFillLight(constants, fill);
+        // 直前と同じ中身（補助光も含めて）なら、送り直さない。
+        if (std::memcmp(&g_lastObjectLights, &constants, sizeof(ObjectLightConstants)) == 0) {
+            return;
+        }
+        g_lastObjectLights = constants;
         m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &g_lastObjectLights, 0, 0);
         m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
     }
@@ -1374,7 +1404,7 @@ namespace Engine {
         return true;
     }
 
-    void Renderer::SetObjectLights(const Vector3& center, float radius)
+    void Renderer::SetObjectLights(const Vector3& center, float radius, const ObjectFillLight* fill)
     {
         if (!m_ObjectLightBuffer) {
             return;
@@ -1386,11 +1416,12 @@ namespace Engine {
             }
             if (constants.Count >= static_cast<int32_t>(MaxObjectLights)) {
                 // 入り切らないので、全部の明かりを調べさせる。
-                SetAllObjectLights();
+                SetAllObjectLights(fill);
                 return;
             }
             constants.Indices[constants.Count++] = static_cast<int32_t>(index);
         }
+        WriteFillLight(constants, fill);
         // 直前の物と同じ一覧なら、送り直さない。
         if (std::memcmp(&g_lastObjectLights, &constants, sizeof(ObjectLightConstants)) == 0) {
             return;

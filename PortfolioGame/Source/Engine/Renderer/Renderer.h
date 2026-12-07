@@ -43,6 +43,14 @@ namespace Engine {
 		Vector4 ShadowParams = Vector4(-1.0f, 0.0f, 0.0f, 0.0f);	// x: 影の地図の番号（負なら影なし）、y・z: 影を描いた時の近い面・遠い面の距離
 	};
 
+	// 1つの物だけを照らす補助光（フィルライト）。影を落とさない平行光で、ほかの物（床・壁）は照らさない。
+	// 暗い所でもプレイヤーの姿が分かるよう、カメラ側から弱く当てるのに使う。
+	struct ObjectFillLight
+	{
+		Vector3 Direction;	// 面から光へ向かう向き（ワールド。長さは問わない）
+		Vector3 Radiance;	// 色 × 明るさ（リニアの値）。0なら照らさない
+	};
+
     /**
      * @enum EBlendState
      * @brief ブレンドステートの種類
@@ -323,12 +331,13 @@ namespace Engine {
         // 今まで：どの画素も、送った全部の明かり（最大32個）を1つずつ調べていた。
         // 変更後：描く物ごとに、その物を包む球へ光が届く明かりの番号だけを選んで渡し（b8）、画素はその分だけ調べる。
         // 選び方は「届くかもしれない物は必ず入れる」ので、絵は変わらない。入り切らない時（9個以上）は、全部を調べさせる。
+        // fill を渡すと、その物だけを照らす補助光も一緒に送る（nullptrなら補助光なし）。
         static constexpr uint32_t MaxObjectLights = 8;
-        static void SetObjectLights(const Vector3& center, float radius);
+        static void SetObjectLights(const Vector3& center, float radius, const ObjectFillLight* fill = nullptr);
         // 明かりの光が、球（中心と半径）へ届くかもしれないか。届く物を「届かない」と答えない（迷ったら届く、と答える）。
         static bool DoesLightReachSphere(const LocalLightData& light, const Vector3& center, float radius) noexcept;
         // 物の大きさが分からない時など、全部の明かりを調べさせる。
-        static void SetAllObjectLights();
+        static void SetAllObjectLights(const ObjectFillLight* fill = nullptr);
 
         // 動かない物の配置が変わった回数。変わったら、明かりが焼いておいた影を描き直す。
         static uint32_t GetStaticSceneVersion() noexcept { return m_StaticSceneVersion; }

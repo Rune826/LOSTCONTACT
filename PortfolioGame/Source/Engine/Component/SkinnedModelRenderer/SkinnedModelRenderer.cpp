@@ -85,7 +85,9 @@ namespace Engine {
 			// 骨で形が変わるので、物を包む球を決めにくい。数が少ない（人物だけ）ので、全部の明かりを調べさせる。
 			const bool isDepthOnly = Renderer::IsDepthOnlyPass();
 			if (!isDepthOnly) {
-				Renderer::SetAllObjectLights();
+				// 補助光を持っていれば、このモデルだけへ一緒に送る（持っていなければ 0 が送られ、前の物の補助光は残らない）。
+				const ObjectFillLight fill{ m_fillDirection, m_fillRadiance };
+				Renderer::SetAllObjectLights(m_hasFillLight ? &fill : nullptr);
 			}
 
 			constexpr UINT stride = sizeof(Resource::SkinnedVertex);

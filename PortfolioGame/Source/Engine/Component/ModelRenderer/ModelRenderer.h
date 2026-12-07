@@ -103,6 +103,16 @@ namespace Engine {
 			float GetMetallicOverride() const noexcept { return m_metallicOverride; }
 			float GetRoughnessOverride() const noexcept { return m_roughnessOverride; }
 
+			// このモデルだけを照らす補助光（影なしの平行光。床や壁は照らさない）。
+			// toLight は面から光へ向かう向き（ワールド）、radiance は色 × 明るさ。プレイヤーが持つ銃を、体と同じに照らすのに使う。
+			void SetFillLight(const Vector3& toLight, const Vector3& radiance) noexcept {
+				m_fillDirection = toLight;
+				m_fillRadiance = radiance;
+				m_hasFillLight = true;
+			}
+			void ClearFillLight() noexcept { m_hasFillLight = false; }
+			bool HasFillLight() const noexcept { return m_hasFillLight; }
+
 			// 任意のシェーダーへ渡す個体ごとの演出パラメータ。
 			// 標準ModelLitは値を使わず、専用シェーダーだけが解釈する。
 			void SetEffectParameters(const Vector4& parameters) noexcept {
@@ -161,6 +171,9 @@ namespace Engine {
 			float m_metallicOverride = Resource::MaterialData::DefaultMetallic;
 			float m_roughnessOverride = Resource::MaterialData::DefaultRoughness;
 			bool m_hasSurfaceOverride = false;
+			Vector3 m_fillDirection = Vector3::Zero;
+			Vector3 m_fillRadiance = Vector3::Zero;
+			bool m_hasFillLight = false;
 			Vector4 m_effectParameters = Vector4::Zero;
 			Vector2 m_effectHeightBounds = Vector2::Zero;
 			std::string m_lastError;

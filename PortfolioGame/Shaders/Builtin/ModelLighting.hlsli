@@ -99,11 +99,14 @@ cbuffer LocalLightBuffer : register(b7)
 
 // Rendererがb8へ設定する、今描いている物へ光が届く明かりの番号。C++側のObjectLightConstantsと同じ並びで宣言する。
 // 数が負の時は、送った全部の明かりを調べる。
+// 後ろの2つは、この物だけを照らす補助光（影なしの平行光。床や壁には0が送られる）。
 cbuffer ObjectLightBuffer : register(b8)
 {
     int ObjectLightCount;
     int3 ObjectLightPadding;
     int4 ObjectLightIndices[2];
+    float4 ObjectFillDirection; // xyz: 面から光への向き（正規化済み）
+    float4 ObjectFillRadiance;  // rgb: 色 × 明るさ（0なら照らさない）
 }
 
 // 明かりごとの影の地図（明かり1つにつき1層）。比較用のサンプラーは、平行光源の影と同じ物（s1）を使う。
@@ -425,6 +428,11 @@ float3 ApplyLighting(SurfaceData surface)
     {
         float shadow = GetShadowVisibility(surface.Position, surface.GeometryNormal);
         color += EvaluateLight(surface, toLight, LightDiffuse.rgb * shadow);
+    }
+    // この物だけを照らす補助光（プレイヤーを暗い所でも見えるようにする）。影は落とさず、遮蔽も掛けない（直接光と同じ）。
+    if (any(ObjectFillRadiance.rgb > 0.0f))
+    {
+        color += EvaluateLight(surface, ObjectFillDirection.xyz, ObjectFillRadiance.rgb);
     }
     return color + GetLocalLighting(surface);
 }

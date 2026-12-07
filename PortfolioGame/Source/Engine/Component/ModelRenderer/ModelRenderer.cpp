@@ -126,12 +126,15 @@ namespace Engine {
 			// 影の地図・深度の下描きへ描いている間は、距離（深度）だけが要る。画像と材質は使われないので、設定しない。
 			const bool isDepthOnly = Renderer::IsDepthOnlyPass();
 			// この物へ光が届く明かりだけを、画素の計算に使わせる。
+			// 補助光を持っていれば、このモデルだけへ一緒に送る。
 			if (!isDepthOnly) {
+				const ObjectFillLight fill{ m_fillDirection, m_fillRadiance };
+				const ObjectFillLight* fillLight = m_hasFillLight ? &fill : nullptr;
 				if (sphereRadius > 0.0f) {
-					Renderer::SetObjectLights(sphereCenter, sphereRadius);
+					Renderer::SetObjectLights(sphereCenter, sphereRadius, fillLight);
 				}
 				else {
-					Renderer::SetAllObjectLights();
+					Renderer::SetAllObjectLights(fillLight);
 				}
 			}
 
