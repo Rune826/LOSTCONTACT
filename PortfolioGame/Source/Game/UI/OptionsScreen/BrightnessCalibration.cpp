@@ -13,10 +13,10 @@
 namespace Game {
 	namespace UI {
 		namespace {
-			// 置き方（1280x720の絵の座標）。
 			// 開く・閉じる時に薄れる秒数（企画書「画面の切り替わり」）。
 			constexpr float FadeInSeconds = 0.25f;
 			constexpr float FadeOutSeconds = 0.3f;
+			// 置き方（1280x720の絵の座標）。
 			constexpr float CenterX = 640.0f;
 			constexpr float TitleY = 140.0f;
 			constexpr float TitleFontSize = 34.0f;

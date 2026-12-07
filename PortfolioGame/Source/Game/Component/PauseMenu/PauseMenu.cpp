@@ -23,8 +23,7 @@ namespace Game {
 			// 見出し「PAUSED」（画像は2倍の大きさで作ってある）の中心の高さ。
 			constexpr float HeadingCenterY = 252.0f;
 			constexpr float HeadingImageScale = 2.0f;
-			// 開く時に、幕と文字が出切るまでの秒数と、下から上がってくる距離。
-			// 開く・閉じる時に薄れる秒数（企画書「画面の切り替わり」）。
+			// 開く時に幕と文字が出切るまでの秒数、閉じる時に薄れきるまでの秒数（企画書「画面の切り替わり」）と、開く時に下から上がってくる距離。
 			constexpr float OpenSeconds = 0.2f;
 			constexpr float CloseSeconds = 0.2f;
 			constexpr float OpenRiseDistance = 8.0f;
