@@ -1,5 +1,6 @@
 #include "ColorSpace.hlsli"
 #include "ShaderSlots.hlsli"
+#include "CameraBuffer.hlsli"
 
 // Rendererが設定する平行光源（CB_SLOT_LIGHT）。光の強さ（Diffuse・Ambient）は、リニアの倍率。C++側のLIGHT構造体と同じ並びで宣言する。
 cbuffer LightBuffer : register(CB_SLOT(CB_SLOT_LIGHT))
@@ -165,12 +166,7 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
 
 // 不透明な物を描く前に、カメラから見た深度だけを先に描き、そこから「角・継ぎ目・物の根元」を見つけた画像。
 // 1：遮られていない、0 に近いほど遮られている。環境光（上下2色と反射のプローブ）だけに掛ける。
-cbuffer ScreenOcclusionBuffer : register(CB_SLOT(CB_SLOT_SCREEN_OCCLUSION))
-{
-    float ScreenOcclusionEnabled; // 1：t8 を読む。0：使わない（半透明の物・反射のプローブを撮る時・用意できなかった時）。
-                                  // 2：t8 を読み、光の計算の代わりに遮蔽の値だけを描く（調整用）
-    float3 ScreenOcclusionPadding;
-}
+// 使うかどうかは、視点の箱（CameraBuffer.hlsli）の ScreenOcclusionEnabled。
 Texture2D<float> ScreenOcclusionMap : register(t8);
 
 // 画素の位置（SV_Position の xy）の遮蔽。画像は画面と同じ大きさなので、同じ画素をそのまま読む。
@@ -191,12 +187,7 @@ bool IsScreenOcclusionView()
 
 // --- 物理ベースの光の計算（Cook-Torrance。金属・粗さの表し方） ---
 
-// Rendererが設定する（CB_SLOT_CAMERA）、このフレームのカメラ。C++側のCameraConstantsと同じ並び（トーンマップも同じ物を読む）。
-cbuffer CameraBuffer : register(CB_SLOT(CB_SLOT_CAMERA))
-{
-    float3 CameraPosition; // カメラの位置（ワールド）。反射の向きを求めるのに使う
-    float CameraExposure;  // 露出（トーンマップだけが使う）
-}
+// カメラの位置（CameraPosition）は、視点の箱（CameraBuffer.hlsli）にある。
 
 #define PBR_PI 3.14159265f
 // 粗さの下限。0に近いと光の点が1画素より小さくなり、ちらつく。

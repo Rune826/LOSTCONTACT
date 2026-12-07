@@ -45,8 +45,6 @@ namespace Engine {
     ComPtr<ID3D11DepthStencilView> Renderer::m_DepthStencilView;
 
     ComPtr<ID3D11Buffer> Renderer::m_ObjectBuffer;
-    ComPtr<ID3D11Buffer> Renderer::m_ViewBuffer;
-    ComPtr<ID3D11Buffer> Renderer::m_ProjectionBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_MaterialBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_LightBuffer;
     ComPtr<ID3D11Buffer> Renderer::m_BoneBuffer;
@@ -100,11 +98,16 @@ namespace Engine {
     HdrColorTarget* Renderer::m_ResolveTarget = nullptr;
 
     namespace {
-        // HLSLのCameraBufferと同じ並び。
+        // HLSLのCameraBuffer（CameraBuffer.hlsli）と同じ並び。描く視点の値。
         struct CameraConstants {
-            Vector3 CameraPosition;		// このフレームのカメラの位置（ワールド）
-            float Exposure;				// HDRの明るさに掛ける倍率（トーンマップの前）
+            Matrix4x4 View;				// 転置して入れる
+            Matrix4x4 Projection;		// 転置して入れる
+            Vector3 CameraPosition;		// 今の視点の位置（ワールド）
+            float ScreenOcclusion;		// 環境光の遮蔽の使い方（0：使わない、1：使う、2：遮蔽の値だけを描く。AmbientOcclusionRenderer が決める）
         };
+        static_assert(sizeof(CameraConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
+        // 今の視点の値。SetViewMatrix・SetProjectionMatrix・SetScreenOcclusionMode が書き、そのたびに送る。
+        CameraConstants g_cameraConstants{};
         // HLSLのLocalLightBufferと同じ並び。
         struct LocalLightConstants {
             int32_t Count;
@@ -667,11 +670,12 @@ namespace Engine {
         bufferDesc.MiscFlags = 0;
         bufferDesc.StructureByteStride = sizeof(float);
 
-        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ViewBuffer.GetAddressOf()), "定数バッファ（View）");
-        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::View, 1, m_ViewBuffer.GetAddressOf());
-
-        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ProjectionBuffer.GetAddressOf()), "定数バッファ（Projection）");
-        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Projection, 1, m_ProjectionBuffer.GetAddressOf());
+        // 描く視点（ビュー・射影の行列、カメラの位置、環境光の遮蔽の使い方）。頂点・ピクセルの両方が読む。
+        bufferDesc.ByteWidth = sizeof(CameraConstants);
+        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_CameraBuffer.GetAddressOf()), "定数バッファ（Camera）");
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Camera, 1, m_CameraBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Camera, 1, m_CameraBuffer.GetAddressOf());
+        g_cameraConstants = CameraConstants{};
 
         // 物ごとの値（ワールド行列と、届く明かりの一覧）。頂点・ピクセルの両方が読む。
         bufferDesc.ByteWidth = sizeof(ObjectConstants);
@@ -709,10 +713,6 @@ namespace Engine {
         check(m_Device->CreateBuffer(&localLightDesc, nullptr, m_LocalLightBuffer.GetAddressOf()), "定数バッファ（LocalLight）");
 
         // --- HDRの色をBackBufferへ写す（トーンマップ） ---
-        bufferDesc.ByteWidth = sizeof(CameraConstants);
-        check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_CameraBuffer.GetAddressOf()), "定数バッファ（Camera）");
-        // モデルのピクセルシェーダー（反射の向き）とトーンマップが読む。ビュー行列を変えるたびに送り直す。
-        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Camera, 1, m_CameraBuffer.GetAddressOf());
         // トーンマップ・画面全体の効果・FXAA（後処理）。
         if (!PostProcessRenderer::Init()) {
             succeeded = false;
@@ -777,8 +777,6 @@ namespace Engine {
         m_DepthStateReadOnly.Reset();
         m_DepthStateDisable.Reset();
         m_ObjectBuffer.Reset();
-        m_ViewBuffer.Reset();
-        m_ProjectionBuffer.Reset();
         m_LightBuffer.Reset();
         m_BoneBuffer.Reset();
         m_LocalLightBuffer.Reset();
@@ -925,8 +923,6 @@ namespace Engine {
         if (!source || !destination) {
             return;
         }
-        // 露出は、カメラのDrawで決まった後なので、ここで送り直す。
-        UploadCameraConstants();
         // トーンマップ → 画面全体の効果 → （描画設定がFXAAなら）FXAA で、写す先へ書く（→ PostProcessRenderer）。
         PostProcessRenderer::Resolve(source, m_IsResolveSourceMultisampled, resolveTarget, destination, depth);
         // シェーダーとt0を変えたので、覚えを捨てる。
@@ -1235,13 +1231,13 @@ namespace Engine {
      */
     void Renderer::SetViewMatrix(Matrix4x4* ViewMatrix)
     {
-		// Cameraが作った行列をHLSLのViewBufferへ渡す。
+		// Cameraが作った行列を、HLSLの視点の箱（CameraBuffer）へ渡す。
         // エディタの自由カメラが上書きしている間は、渡された行列の代わりに上書きの行列を使う。
         m_CurrentViewMatrix = m_HasCameraOverride ? m_OverrideViewMatrix : *ViewMatrix;
         m_IsFrustumDirty = true;
-        Matrix4x4 mat = m_CurrentViewMatrix.Transpose();
-        m_DeviceContext->UpdateSubresource(m_ViewBuffer.Get(), 0, nullptr, &mat, 0, 0);
+        g_cameraConstants.View = m_CurrentViewMatrix.Transpose();
         // 反射の計算に使うカメラの位置も、同じ行列から求めて送る（影の地図へ描く間は光の位置になるが、その間は反射を計算しない）。
+        g_cameraConstants.CameraPosition = m_CurrentViewMatrix.Invert().Translation();
         UploadCameraConstants();
     }
 
@@ -1250,10 +1246,16 @@ namespace Engine {
         if (!m_CameraBuffer) {
             return;
         }
-        CameraConstants constants{};
-        constants.CameraPosition = m_CurrentViewMatrix.Invert().Translation();
-        constants.Exposure = m_Exposure;
-        m_DeviceContext->UpdateSubresource(m_CameraBuffer.Get(), 0, nullptr, &constants, 0, 0);
+        m_DeviceContext->UpdateSubresource(m_CameraBuffer.Get(), 0, nullptr, &g_cameraConstants, 0, 0);
+    }
+
+    void Renderer::SetScreenOcclusionMode(float mode)
+    {
+        if (g_cameraConstants.ScreenOcclusion == mode) {
+            return;
+        }
+        g_cameraConstants.ScreenOcclusion = mode;
+        UploadCameraConstants();
     }
 
     /**
@@ -1272,11 +1274,11 @@ namespace Engine {
 
     void Renderer::SetProjectionMatrix(Matrix4x4* ProjectionMatrix)
     {
-		// Cameraが作った行列をHLSLのProjectionBufferへ渡す。
+		// Cameraが作った行列を、HLSLの視点の箱（CameraBuffer）へ渡す。
         m_CurrentProjectionMatrix = m_HasCameraOverride ? m_OverrideProjectionMatrix : *ProjectionMatrix;
         m_IsFrustumDirty = true;
-        Matrix4x4 mat = m_CurrentProjectionMatrix.Transpose();
-        m_DeviceContext->UpdateSubresource(m_ProjectionBuffer.Get(), 0, nullptr, &mat, 0, 0);
+        g_cameraConstants.Projection = m_CurrentProjectionMatrix.Transpose();
+        UploadCameraConstants();
     }
 
     /**

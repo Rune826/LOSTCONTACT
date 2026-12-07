@@ -17,7 +17,6 @@ using Microsoft::WRL::ComPtr;
 namespace Engine {
 	namespace {
 		// シェーダーのスロット。光の計算のシェーダー（ModelLighting.hlsli）と合わせる（定数バッファの番号は ShaderSlots.hlsli の表）。
-		constexpr UINT LitConstantSlot = ShaderSlot::ScreenOcclusion;	// 遮蔽を使うかどうか
 		constexpr UINT LitTextureSlot = 8;		// t8：遮蔽の画像
 		constexpr UINT PassConstantSlot = ShaderSlot::Pass;	// 遮蔽を計算・ぼかすシェーダーの値（パス用の箱。描く直前に付ける）
 
@@ -25,12 +24,6 @@ namespace Engine {
 		constexpr float AngleBias = 0.1f;
 		// ぼかす時、奥行きがこの割合より違う画素は混ぜない（1 ÷ この値。物の縁をまたいで、暗さがにじまないように）。
 		constexpr float BlurDepthSharpness = 30.0f;
-
-		// 光の計算のシェーダーへ渡す値（b12）。HLSL の ScreenOcclusionBuffer と同じ並び。
-		struct LitConstants {
-			float Enabled;	// 0：使わない、1：使う、2：遮蔽の値だけを描く（調整用）
-			float Padding[3];
-		};
 
 		// 遮蔽を計算・ぼかすシェーダーへ渡す値（パス用の箱）。HLSL の OcclusionPassBuffer と同じ並び。
 		struct PassConstants {
@@ -44,7 +37,6 @@ namespace Engine {
 		ComPtr<ID3D11VertexShader> s_vertexShader;
 		ComPtr<ID3D11PixelShader> s_occlusionPixelShader;
 		ComPtr<ID3D11PixelShader> s_blurPixelShader;
-		ComPtr<ID3D11Buffer> s_litBuffer;
 		ComPtr<ID3D11Buffer> s_passBuffer;
 
 		bool CreateConstantBuffer(ID3D11Device* device, UINT byteWidth, ComPtr<ID3D11Buffer>& buffer)
@@ -71,12 +63,9 @@ namespace Engine {
 		if (!device || !context) {
 			return false;
 		}
-		// b12 は、遮蔽を計算できない時も付けておく（光の計算のシェーダーが、いつも読むため。中身は「使わない」）。
-		if (CreateConstantBuffer(device, sizeof(LitConstants), s_litBuffer)) {
-			context->PSSetConstantBuffers(LitConstantSlot, 1, s_litBuffer.GetAddressOf());
-			UploadLitConstants(false);
-		}
-		s_isAvailable = s_litBuffer && CreateConstantBuffer(device, sizeof(PassConstants), s_passBuffer) && CreateShaders();
+		// 遮蔽の使い方（視点の箱）は、遮蔽を計算できない時も「使わない」にしておく（光の計算のシェーダーが、いつも読むため）。
+		UploadLitConstants(false);
+		s_isAvailable = CreateConstantBuffer(device, sizeof(PassConstants), s_passBuffer) && CreateShaders();
 		if (!s_isAvailable) {
 			LogError("環境光の遮蔽（SSAO）を用意できませんでした。遮蔽なしで描きます。");
 		}
@@ -91,7 +80,6 @@ namespace Engine {
 		s_occlusionPixelShader.Reset();
 		s_vertexShader.Reset();
 		s_passBuffer.Reset();
-		s_litBuffer.Reset();
 	}
 
 	void AmbientOcclusionRenderer::SetParameters(const Parameters& parameters) noexcept
@@ -244,13 +232,8 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 
 	void AmbientOcclusionRenderer::UploadLitConstants(bool enabled)
 	{
-		ID3D11DeviceContext* context = Renderer::GetDeviceContext();
-		if (!context || !s_litBuffer) {
-			return;
-		}
-		LitConstants constants{};
-		constants.Enabled = !enabled ? 0.0f : s_isDebugView ? 2.0f : 1.0f;
-		context->UpdateSubresource(s_litBuffer.Get(), 0, nullptr, &constants, 0, 0);
+		// 光の計算のシェーダーへ、遮蔽の使い方を渡す（Renderer の視点の箱。0：使わない、1：使う、2：遮蔽の値だけを描く）。
+		Renderer::SetScreenOcclusionMode(!enabled ? 0.0f : s_isDebugView ? 2.0f : 1.0f);
 	}
 
 	bool AmbientOcclusionRenderer::BeginDepthPrepass()

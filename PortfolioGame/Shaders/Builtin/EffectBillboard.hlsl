@@ -1,16 +1,8 @@
 #include "ColorSpace.hlsli"
-#include "ShaderSlots.hlsli"
+#include "CameraBuffer.hlsli"
 
 // Engine内蔵の粒子描画。Centerはワールド座標、CornerとSizeはビュー空間で適用する。
-cbuffer ViewBuffer : register(CB_SLOT(CB_SLOT_VIEW))
-{
-    matrix ViewMatrix;
-}
-
-cbuffer ProjectionBuffer : register(CB_SLOT(CB_SLOT_PROJECTION))
-{
-    matrix ProjectionMatrix;
-}
+// ビュー・射影の行列は、視点の箱（CameraBuffer.hlsli）から読む。
 
 Texture2D DiffuseTexture : register(t0);
 SamplerState TextureSampler : register(s0);

@@ -874,6 +874,9 @@
     <None Include="Shaders\Builtin\ShaderSlots.hlsli">
       <Filter>Assets</Filter>
     </None>
+    <None Include="Shaders\Builtin\CameraBuffer.hlsli">
+      <Filter>Assets</Filter>
+    </None>
     <None Include="Shaders\Builtin\ModelLit.hlsl">
       <Filter>Assets</Filter>
     </None>

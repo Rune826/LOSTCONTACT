@@ -8,16 +8,13 @@
 namespace Engine::ShaderSlot {
 	// C++ から付ける時の番号（PSSetConstantBuffers などへ渡す）。意味は ShaderSlots.hlsli を見る。
 	inline constexpr std::uint32_t Object = CB_SLOT_OBJECT;
-	inline constexpr std::uint32_t View = CB_SLOT_VIEW;
-	inline constexpr std::uint32_t Projection = CB_SLOT_PROJECTION;
+	inline constexpr std::uint32_t Camera = CB_SLOT_CAMERA;
 	inline constexpr std::uint32_t Material = CB_SLOT_MATERIAL;
 	inline constexpr std::uint32_t Light = CB_SLOT_LIGHT;
 	inline constexpr std::uint32_t Bone = CB_SLOT_BONE;
 	inline constexpr std::uint32_t Shadow = CB_SLOT_SHADOW;
 	inline constexpr std::uint32_t LocalLight = CB_SLOT_LOCAL_LIGHT;
-	inline constexpr std::uint32_t Camera = CB_SLOT_CAMERA;
 	inline constexpr std::uint32_t Probe = CB_SLOT_PROBE;
-	inline constexpr std::uint32_t ScreenOcclusion = CB_SLOT_SCREEN_OCCLUSION;
 	// パス用の箱。使うパスは、描く直前に自分の箱を付ける。
 	inline constexpr std::uint32_t Pass = CB_SLOT_PASS;
 } // namespace Engine::ShaderSlot

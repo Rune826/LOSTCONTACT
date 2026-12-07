@@ -492,6 +492,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <None Include="Shaders\Builtin\ColorSpace.hlsli" />
     <None Include="Shaders\Builtin\ModelLighting.hlsli" />
     <None Include="Shaders\Builtin\ShaderSlots.hlsli" />
+    <None Include="Shaders\Builtin\CameraBuffer.hlsli" />
     <None Include="Shaders\Builtin\ModelLit.hlsl">
       <FileType>Document</FileType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Vertex</ShaderType>

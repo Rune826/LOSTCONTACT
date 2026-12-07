@@ -175,8 +175,6 @@ namespace Engine {
         // HLSLの行列・材質・平行光源の定数バッファ（番号は ShaderSlots.hlsli の表）へ対応する、CPUからGPUへ毎描画更新する定数バッファ。
         // 物ごとの値（ワールド行列と、届く明かりの一覧。CommitObjectConstants が送る）。
         static ComPtr<ID3D11Buffer> m_ObjectBuffer;
-        static ComPtr<ID3D11Buffer> m_ViewBuffer;
-        static ComPtr<ID3D11Buffer> m_ProjectionBuffer;
         static ComPtr<ID3D11Buffer> m_MaterialBuffer;
         static ComPtr<ID3D11Buffer> m_LightBuffer;
         // スキニング用のボーン行列。頂点シェーダーだけが読む。
@@ -260,8 +258,11 @@ namespace Engine {
         static void SetWorldMatrix(Matrix4x4* WorldMatrix);
         // 物ごとの値（SetWorldMatrix・SetObjectLights・SetAllObjectLights で書いた物）を、変わっていれば送る。物を描く前に呼ぶ。
         static void CommitObjectConstants();
+        // ビュー・射影の行列は、視点の箱（カメラの位置・環境光の遮蔽の使い方と一緒）へ書いて、すぐ送る。
         static void SetViewMatrix(Matrix4x4* ViewMatrix);
         static void SetProjectionMatrix(Matrix4x4* ProjectionMatrix);
+        // 環境光の遮蔽の使い方（0：使わない、1：使う、2：遮蔽の値だけを描く）。視点の箱へ書いて送る。AmbientOcclusionRenderer が呼ぶ。
+        static void SetScreenOcclusionMode(float mode);
         static void SetMaterial(const Resource::MaterialData& Material);
         static void SetLight(LIGHT Light);
         // スキニング用シェーダー（ModelSkinned）のBoneBufferへ、骨ごとのスキン行列を送る。
@@ -397,12 +398,12 @@ namespace Engine {
 		// HDRの描画先へ切り替えて消し、ResolveSceneで写す先を覚える。HDRの画像を作れない時は、写す先へ直接描く。
         static void BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
             uint32_t width, uint32_t height);
-		// このフレームのカメラの位置（今のビュー行列から求める）と露出を、シェーダーへ送る。
+		// 視点の箱（ビュー・射影の行列、カメラの位置、環境光の遮蔽の使い方）を、シェーダーへ送る。
         static void UploadCameraConstants();
 		// 3Dを描くHDRの画像の形式（描画設定で決まる）。
         static DXGI_FORMAT GetSceneColorFormat() noexcept;
 
-		// BackBufferの大きさのHDRの画像と、露出を送る定数バッファ（モデルの光の計算とトーンマップが読む）。
+		// BackBufferの大きさのHDRの画像と、視点の箱（モデル・粒子のシェーダーが読む）。露出は PostProcessRenderer が読む。
 		// トーンマップ・FXAA・画面全体の効果のシェーダーは PostProcessRenderer が持つ。
         static HdrColorTarget m_SceneColor;
         static ComPtr<ID3D11Buffer> m_CameraBuffer;
