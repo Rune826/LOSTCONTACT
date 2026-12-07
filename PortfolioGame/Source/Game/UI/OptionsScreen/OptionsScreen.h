@@ -28,6 +28,7 @@ namespace Game {
 		// 適用していない変更を残して戻る時は、適用するか捨てるかを聞く。適用で画面モードか解像度が変わった時は
 		// 「このままにしますか」と聞き、答えないと元へ戻す。DISPLAY の「明るさ」は明るさの調整画面を開く（決めた明るさは、その場で反映して保存する）。
 		// 持ち主（TitleScreen・PauseMenu）は、開いている間は自分の入力を止めて Update を呼び、自分の絵の上に Draw で重ねる。
+		// 閉じた後も薄れきるまで（IsVisible）は Update と Draw を呼び、自分のメニューは GetVisibility で入れ替わるように薄くする。
 		// 座標は1280x720の絵の座標（MenuCanvas）。
 		class OptionsScreen {
 		public:
