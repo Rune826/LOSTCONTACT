@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "../PlayerController/PlayerController.h"
+#include "../../Core/UserSettings/UserSettings.h"
 #include "../../../Engine/Component/Collider/Collider.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
@@ -177,8 +178,12 @@ namespace Game {
 				if (input.IsKeyTriggered(DIK_F)) {
 					ToggleShoulderSide();
 				}
-				const float deltaX = static_cast<float>(input.GetMouseDeltaX());
-				const float deltaY = static_cast<float>(input.GetMouseDeltaY());
+				// 遊ぶ人の設定（マウス感度の倍率・上下反転）は、調整値の感度に重ねる。調整値そのものは変えない。
+				const UserSettingsData& userSettings = UserSettings::Instance().Get();
+				const float userSensitivity = userSettings.MouseSensitivity;
+				const float deltaX = static_cast<float>(input.GetMouseDeltaX()) * userSensitivity;
+				const float deltaY = static_cast<float>(input.GetMouseDeltaY()) * userSensitivity *
+					(userSettings.InvertMouseY ? -1.0f : 1.0f);
 
 				// マウスは「目標の角度」を動かす。実際の角度は、下で滑らかに追わせる。
 				// カメラは注視点の反対側へ動くため、右入力では軌道角を減らす。
@@ -799,8 +804,13 @@ namespace Game {
 					desiredDistance, m_allowedDistance, hitDistance - WallHardMargin, deltaTime, allowExtend);
 			}
 			// 画角も、構えの寄り具合で、ふだんの画角から構えの画角へ移す（ズーム）。構えていない時は、ふだんの画角へ戻す。
-			SetFieldOfViewOverride(aimEase > 0.0f
-				? GetFieldOfView() + (m_aimFieldOfView - GetFieldOfView()) * aimEase
+			// 遊ぶ人の視野角は、既定（60度）からの割合で、ふだんの画角と構えの画角の両方へ掛ける（構えの寄り方の割合は保つ）。
+			const float userFieldOfViewScale = UserSettings::Instance().Get().FieldOfView / UserSettingsData{}.FieldOfView;
+			const float normalFieldOfView = GetFieldOfView() * userFieldOfViewScale;
+			const float aimFieldOfView = m_aimFieldOfView * userFieldOfViewScale;
+			const bool usesOverride = aimEase > 0.0f || userFieldOfViewScale != 1.0f;
+			SetFieldOfViewOverride(usesOverride
+				? normalFieldOfView + (aimFieldOfView - normalFieldOfView) * aimEase
 				: 0.0f);
 
 			// Playerが旋回しても、世界基準の軌道ベクトルには回転を重ねない。
