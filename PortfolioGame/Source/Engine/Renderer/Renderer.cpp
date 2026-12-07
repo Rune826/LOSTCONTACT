@@ -25,6 +25,7 @@ extern "C" {
 #include "GpuTimer/GpuTimer.h"
 #include "PostProcessRenderer/PostProcessRenderer.h"
 #include "ShadowMapRenderer/ShadowMapRenderer.h"
+#include "ShaderSlots.h"
 #include "../Utility/FrameProfiler/FrameProfiler.h"
 #include "../Utility/Debug/Debug.h"
 #include "../Application/Application.h"
@@ -100,12 +101,12 @@ namespace Engine {
     HdrColorTarget* Renderer::m_ResolveTarget = nullptr;
 
     namespace {
-        // HLSLのCameraBuffer(b9)と同じ並び。
+        // HLSLのCameraBufferと同じ並び。
         struct CameraConstants {
             Vector3 CameraPosition;		// このフレームのカメラの位置（ワールド）
             float Exposure;				// HDRの明るさに掛ける倍率（トーンマップの前）
         };
-        // HLSLのLocalLightBuffer(b7)と同じ並び。
+        // HLSLのLocalLightBufferと同じ並び。
         struct LocalLightConstants {
             int32_t Count;
             int32_t Padding[3];
@@ -138,7 +139,7 @@ namespace Engine {
         // デバッグ層の知らせの受け口（--gpudebug の時だけある）と、もう出した知らせの番号。
         ComPtr<ID3D11InfoQueue> g_debugInfoQueue;
         std::vector<int> g_reportedDebugMessages;
-        // HLSLのObjectLightBuffer(b8)と同じ並び。
+        // HLSLのObjectLightBufferと同じ並び。
         struct ObjectLightConstants {
             int32_t Count;		// 調べる明かりの数。負なら、全部の明かりを調べる
             int32_t Padding[3];
@@ -651,7 +652,7 @@ namespace Engine {
         // --- サンプラーステート設定（s0。モデルの画像と粒子の画像が読む） ---
         check(CreateTextureSampler(GraphicsSettings::Instance().Get().Anisotropy), "SamplerState");
 
-		// HLSLのregister(b0～b4)と同じSlotへ、行列・Material・LightのBufferを登録する。
+		// HLSLと同じ番号（ShaderSlots.hlsli の表）へ、行列・Material・LightのBufferを登録する。
         D3D11_BUFFER_DESC bufferDesc{};
         bufferDesc.ByteWidth = sizeof(Matrix4x4);
         bufferDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -661,13 +662,13 @@ namespace Engine {
         bufferDesc.StructureByteStride = sizeof(float);
 
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_WorldBuffer.GetAddressOf()), "定数バッファ（World）");
-        m_DeviceContext->VSSetConstantBuffers(0, 1, m_WorldBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::World, 1, m_WorldBuffer.GetAddressOf());
 
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ViewBuffer.GetAddressOf()), "定数バッファ（View）");
-        m_DeviceContext->VSSetConstantBuffers(1, 1, m_ViewBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::View, 1, m_ViewBuffer.GetAddressOf());
 
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_ProjectionBuffer.GetAddressOf()), "定数バッファ（Projection）");
-        m_DeviceContext->VSSetConstantBuffers(2, 1, m_ProjectionBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Projection, 1, m_ProjectionBuffer.GetAddressOf());
 
         bufferDesc.ByteWidth = sizeof(Resource::MaterialData);
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_MaterialBuffer.GetAddressOf()), "定数バッファ（Material）");
@@ -683,7 +684,7 @@ namespace Engine {
         boneBufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         check(m_Device->CreateBuffer(&boneBufferDesc, nullptr, m_BoneBuffer.GetAddressOf()), "定数バッファ（Bone）");
 
-        // --- 影（シャドウマップ。平行光源と、場所ごとの明かり。影の値 b6・比べるサンプラー s1 も） ---
+        // --- 影（シャドウマップ。平行光源と、場所ごとの明かり。影の値・比べるサンプラー s1 も） ---
         if (!ShadowMapRenderer::Init()) {
             succeeded = false;
         }
@@ -702,7 +703,7 @@ namespace Engine {
         bufferDesc.ByteWidth = sizeof(CameraConstants);
         check(m_Device->CreateBuffer(&bufferDesc, nullptr, m_CameraBuffer.GetAddressOf()), "定数バッファ（Camera）");
         // モデルのピクセルシェーダー（反射の向き）とトーンマップが読む。ビュー行列を変えるたびに送り直す。
-        m_DeviceContext->PSSetConstantBuffers(9, 1, m_CameraBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Camera, 1, m_CameraBuffer.GetAddressOf());
         // トーンマップ・画面全体の効果・FXAA（後処理）。
         if (!PostProcessRenderer::Init()) {
             succeeded = false;
@@ -729,11 +730,11 @@ namespace Engine {
         material.Ambient = Color(1.0f, 1.0f, 1.0f, 1.0f);
         SetMaterial(material);
 
-        m_DeviceContext->VSSetConstantBuffers(3, 1, m_MaterialBuffer.GetAddressOf());
-        m_DeviceContext->PSSetConstantBuffers(3, 1, m_MaterialBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Material, 1, m_MaterialBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Material, 1, m_MaterialBuffer.GetAddressOf());
 
-        m_DeviceContext->VSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
-        m_DeviceContext->PSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Light, 1, m_LightBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Light, 1, m_LightBuffer.GetAddressOf());
 
         // 明かりも、集めて渡されるまで「無し」。
         SetLocalLights(nullptr, 0);
@@ -1217,7 +1218,7 @@ namespace Engine {
      */
     void Renderer::SetViewMatrix(Matrix4x4* ViewMatrix)
     {
-		// Cameraが作った行列をHLSLのViewBuffer(b1)へ渡す。
+		// Cameraが作った行列をHLSLのViewBufferへ渡す。
         // エディタの自由カメラが上書きしている間は、渡された行列の代わりに上書きの行列を使う。
         m_CurrentViewMatrix = m_HasCameraOverride ? m_OverrideViewMatrix : *ViewMatrix;
         m_IsFrustumDirty = true;
@@ -1254,7 +1255,7 @@ namespace Engine {
 
     void Renderer::SetProjectionMatrix(Matrix4x4* ProjectionMatrix)
     {
-		// Cameraが作った行列をHLSLのProjectionBuffer(b2)へ渡す。
+		// Cameraが作った行列をHLSLのProjectionBufferへ渡す。
         m_CurrentProjectionMatrix = m_HasCameraOverride ? m_OverrideProjectionMatrix : *ProjectionMatrix;
         m_IsFrustumDirty = true;
         Matrix4x4 mat = m_CurrentProjectionMatrix.Transpose();
@@ -1273,7 +1274,7 @@ namespace Engine {
         }
         g_lastMaterial = Material;
         m_HasLastMaterial = true;
-		// C++とHLSLで同じ配置にしたMaterialDataをb3へそのまま転送する。
+		// C++とHLSLで同じ配置にしたMaterialDataをそのまま転送する。
         m_DeviceContext->UpdateSubresource(m_MaterialBuffer.Get(), 0, nullptr, &Material, 0, 0);
     }
 
@@ -1299,7 +1300,7 @@ namespace Engine {
             destination[index] = matrices[index].Transpose();
         }
         m_DeviceContext->Unmap(m_BoneBuffer.Get(), 0);
-        m_DeviceContext->VSSetConstantBuffers(5, 1, m_BoneBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Bone, 1, m_BoneBuffer.GetAddressOf());
     }
 
     /**
@@ -1309,8 +1310,8 @@ namespace Engine {
     void Renderer::SetLight(LIGHT Light)
     {
         m_DeviceContext->UpdateSubresource(m_LightBuffer.Get(), 0, nullptr, &Light, 0, 0);
-        m_DeviceContext->VSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
-        m_DeviceContext->PSSetConstantBuffers(4, 1, m_LightBuffer.GetAddressOf());
+        m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Light, 1, m_LightBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::Light, 1, m_LightBuffer.GetAddressOf());
         m_Light = Light;
     }
 
@@ -1416,7 +1417,7 @@ namespace Engine {
             constants->Lights[index].ShadowViewProjection = lights[index].ShadowViewProjection.Transpose();
         }
         m_DeviceContext->Unmap(m_LocalLightBuffer.Get(), 0);
-        m_DeviceContext->PSSetConstantBuffers(7, 1, m_LocalLightBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::LocalLight, 1, m_LocalLightBuffer.GetAddressOf());
         // 明かりごとの影の地図（t2）と、比較用のサンプラー（s1）。
         ShadowMapRenderer::BindLocalShadowMaps();
         // 物ごとの一覧は、明かりの並びが変わったので「全部を調べる」へ戻しておく（物を描く時に選び直す）。
@@ -1440,7 +1441,7 @@ namespace Engine {
         }
         g_lastObjectLights = constants;
         m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &g_lastObjectLights, 0, 0);
-        m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::ObjectLight, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
     bool Renderer::DoesLightReachSphere(const LocalLightData& light, const Vector3& center, float radius) noexcept
@@ -1495,7 +1496,7 @@ namespace Engine {
         }
         g_lastObjectLights = constants;
         m_DeviceContext->UpdateSubresource(m_ObjectLightBuffer.Get(), 0, nullptr, &constants, 0, 0);
-        m_DeviceContext->PSSetConstantBuffers(8, 1, m_ObjectLightBuffer.GetAddressOf());
+        m_DeviceContext->PSSetConstantBuffers(ShaderSlot::ObjectLight, 1, m_ObjectLightBuffer.GetAddressOf());
     }
 
     void Renderer::ApplyGraphicsSettings()

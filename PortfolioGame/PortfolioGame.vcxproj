@@ -397,6 +397,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Engine\Renderer\ReflectionProbeRenderer\ReflectionProbeRenderer.h" />
     <ClInclude Include="Source\Engine\Component\ReflectionProbe\ReflectionProbe.h" />
     <ClInclude Include="Source\Engine\Renderer\Renderer.h" />
+    <ClInclude Include="Source\Engine\Renderer\ShaderSlots.h" />
     <ClInclude Include="Source\Engine\Resource\Material\MaterialResource.h" />
     <ClInclude Include="Source\Engine\Resource\Model\SkinnedModelResource\SkinnedModelResource.h" />
     <ClInclude Include="Source\Engine\Resource\Model\AssetBinaryFormat.h" />
@@ -490,6 +491,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <None Include="Shaders\Builtin\ModelSkinned.hlsl" />
     <None Include="Shaders\Builtin\ColorSpace.hlsli" />
     <None Include="Shaders\Builtin\ModelLighting.hlsli" />
+    <None Include="Shaders\Builtin\ShaderSlots.hlsli" />
     <None Include="Shaders\Builtin\ModelLit.hlsl">
       <FileType>Document</FileType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Vertex</ShaderType>

@@ -1,22 +1,22 @@
-// Rendererがb0～b4へ設定する行列・材質・平行光源。register番号はC++側のSlotと一致させる。
+// Rendererが設定する行列・材質・平行光源。register番号は ShaderSlots.hlsli の番号表で決める（C++側も同じ表を読む）。
 #include "ModelLighting.hlsli"
 
-cbuffer WorldBuffer : register(b0)
+cbuffer WorldBuffer : register(CB_SLOT(CB_SLOT_WORLD))
 {
     matrix WorldMatrix;
 }
 
-cbuffer ViewBuffer : register(b1)
+cbuffer ViewBuffer : register(CB_SLOT(CB_SLOT_VIEW))
 {
     matrix ViewMatrix;
 }
 
-cbuffer ProjectionBuffer : register(b2)
+cbuffer ProjectionBuffer : register(CB_SLOT(CB_SLOT_PROJECTION))
 {
     matrix ProjectionMatrix;
 }
 
-cbuffer MaterialBuffer : register(b3)
+cbuffer MaterialBuffer : register(CB_SLOT(CB_SLOT_MATERIAL))
 {
     float4 MaterialAmbient;
     float4 MaterialDiffuse;

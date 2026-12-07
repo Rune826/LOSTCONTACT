@@ -9,6 +9,7 @@
 
 #include "../GraphicsSettings/GraphicsSettings.h"
 #include "../Renderer.h"
+#include "../ShaderSlots.h"
 #include "../../Utility/Debug/Debug.h"
 
 using Microsoft::WRL::ComPtr;
@@ -40,7 +41,7 @@ namespace Engine {
             float BloomKneeScale;	// 0.25 ÷ つなぐ幅
         };
         static_assert(sizeof(PostProcessConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
-        constexpr UINT PostProcessConstantSlot = 11;	// b11
+        constexpr UINT PostProcessConstantSlot = ShaderSlot::PostProcess;	// 定数バッファの番号は ShaderSlots.hlsli の表
         constexpr UINT BloomTextureSlot = 9;	// t9：トーンマップが読む、にじんだ光（ブルームの一番上の段）
 
         float Clamp01(float value) noexcept
@@ -81,8 +82,8 @@ namespace Engine {
             // MSAAの画像（MULTISAMPLE）は、標本ごとにトーンマップしてから平均する。先に平均すると（ResolveSubresource）、
             // 明るい照明の前の縁は、平均した値もトーンマップで白へ飛び、ギザギザが残る。sRGBへ直すのは、平均した後。
             static const char source[] =
-                "cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }\n"
-                "cbuffer PostProcessBuffer : register(b11) {\n"
+                "cbuffer CameraBuffer : " HLSL_CBUFFER_REGISTER(CB_SLOT_CAMERA) " { float3 CameraPosition; float Exposure; }\n"
+                "cbuffer PostProcessBuffer : " HLSL_CBUFFER_REGISTER(CB_SLOT_POST_PROCESS) " {\n"
                 "    float EffectDamage; float EffectFlash; float EffectDesaturation; float EffectPulse;\n"
                 "    float EffectFade; float EffectEdgeWidth; float EffectOverlayWeight; float EffectDirectionStrength;\n"
                 "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n"
@@ -365,8 +366,8 @@ namespace Engine {
             //    混ぜる割合は「広がり」（ブレンド係数）。大きいほど、深い段（広くぼけた光）の割合が増え、遠くまでにじむ。
             // 一番上の段が、にじんだ光になる。トーンマップのシェーダーが、なめらかに拡大して読み、露出を掛けた後の値へ足す。
             static const char source[] = R"(
-cbuffer CameraBuffer : register(b9) { float3 CameraPosition; float Exposure; }
-cbuffer PostProcessBuffer : register(b11)
+cbuffer CameraBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_CAMERA) R"( { float3 CameraPosition; float Exposure; }
+cbuffer PostProcessBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_POST_PROCESS) R"(
 {
     float4 ScreenEffectValues[3]; // 画面全体の効果の値（トーンマップが読む）
     float3 ScreenEffectRest;

@@ -1,12 +1,13 @@
 #include "ColorSpace.hlsli"
+#include "ShaderSlots.hlsli"
 
 // Engine内蔵の粒子描画。Centerはワールド座標、CornerとSizeはビュー空間で適用する。
-cbuffer ViewBuffer : register(b1)
+cbuffer ViewBuffer : register(CB_SLOT(CB_SLOT_VIEW))
 {
     matrix ViewMatrix;
 }
 
-cbuffer ProjectionBuffer : register(b2)
+cbuffer ProjectionBuffer : register(CB_SLOT(CB_SLOT_PROJECTION))
 {
     matrix ProjectionMatrix;
 }

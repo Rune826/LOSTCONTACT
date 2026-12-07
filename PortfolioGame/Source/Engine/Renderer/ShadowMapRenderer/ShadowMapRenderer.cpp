@@ -11,13 +11,14 @@
 
 #include "../GraphicsSettings/GraphicsSettings.h"
 #include "../Renderer.h"
+#include "../ShaderSlots.h"
 #include "../../Utility/Debug/Debug.h"
 
 using Microsoft::WRL::ComPtr;
 
 namespace Engine {
 	namespace {
-		// HLSLのShadowBuffer(b6)と同じ並び。
+		// HLSLのShadowBufferと同じ並び。
 		struct ShadowConstants {
 			Matrix4x4 LightViewProjection;	// ワールドの位置を、光から見た画面の位置へ直す行列
 			float Enable;					// 1なら影を付ける。0ならシャドウマップを読まない
@@ -38,7 +39,7 @@ namespace Engine {
 		constexpr float ShadowLightMargin = 200.0f;
 		constexpr uint32_t MaxLocalShadows = ShadowMapRenderer::MaxLocalShadows;
 
-		// 影（b6）。光から見た行列と、影の設定。ピクセルシェーダーだけが読む。
+		// 影の値。光から見た行列と、影の設定。ピクセルシェーダーだけが読む。
 		ComPtr<ID3D11Buffer> s_shadowBuffer;
 		// シャドウマップ（光から見た距離だけを書いた画像）。書く時は深度の描画先、読む時はテクスチャ（t1）として使う。
 		ComPtr<ID3D11Texture2D> s_shadowTexture;
@@ -93,7 +94,7 @@ namespace Engine {
 		ID3D11Device* Device() noexcept { return Renderer::GetDevice(); }
 		ID3D11DeviceContext* Context() noexcept { return Renderer::GetDeviceContext(); }
 
-		// 影のシェーダー用の値（b6）を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
+		// 影のシェーダー用の値を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
 		void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange)
 		{
 			if (!s_shadowBuffer) {
@@ -116,7 +117,7 @@ namespace Engine {
 			// カメラの位置は、直前に描いた時の物（この後のカメラの描画で1フレーム分だけ新しくなる。ならしを減らす境目にしか使わない）。
 			constants.CameraPosition = Renderer::GetCurrentViewMatrix().Invert().Translation();
 			Context()->UpdateSubresource(s_shadowBuffer.Get(), 0, nullptr, &constants, 0, 0);
-			Context()->PSSetConstantBuffers(6, 1, s_shadowBuffer.GetAddressOf());
+			Context()->PSSetConstantBuffers(ShaderSlot::Shadow, 1, s_shadowBuffer.GetAddressOf());
 			// 影なしの時は、シャドウマップを外しておく（シェーダーも読まない）。
 			ID3D11ShaderResourceView* shadowMap = enabled ? s_shadowResourceView.Get() : nullptr;
 			s_isShadowMapBound = enabled;
@@ -356,7 +357,7 @@ namespace Engine {
 				succeeded = false;
 			}
 		};
-		// 影の値（b6）。
+		// 影の値。
 		D3D11_BUFFER_DESC bufferDesc{};
 		bufferDesc.ByteWidth = sizeof(ShadowConstants);
 		bufferDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -686,7 +687,7 @@ namespace Engine {
 
 	void ShadowMapRenderer::SetStaticShadowMapsOnly(bool staticOnly)
 	{
-		// 影の値（b6・b7の行列や番号）は、焼いた地図と使う地図で同じなので、読む画像だけを替える。
+		// 影の値（影の値・場所ごとの明かりの行列や番号）は、焼いた地図と使う地図で同じなので、読む画像だけを替える。
 		// 影を付けていない時（平行光源の影が無効）は、t1は外したままにする。
 		ID3D11ShaderResourceView* directional = nullptr;
 		if (s_isShadowMapBound) {

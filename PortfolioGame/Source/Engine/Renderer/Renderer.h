@@ -32,7 +32,7 @@ namespace Engine {
         Color AmbientGround;   ///< 環境光の色（下から来る分。リニアの値）。面の向きと反射の向きで、上の色と混ぜる
     };
 
-	// 場所ごとの明かり（点光源・スポットライト）1つぶん。HLSLのLocalLightBuffer(b7)の要素と同じ並び。
+	// 場所ごとの明かり（点光源・スポットライト）1つぶん。HLSLのLocalLightBufferの要素と同じ並び。
 	struct LocalLightData
 	{
 		Vector4 PositionRange;		// xyz: 位置、w: 届く距離
@@ -172,13 +172,13 @@ namespace Engine {
         static ComPtr<ID3D11RenderTargetView> m_RenderTargetView;
         static ComPtr<ID3D11DepthStencilView> m_DepthStencilView;
 
-        // HLSLのb0～b4へ対応する、CPUからGPUへ毎描画更新する定数バッファ。
+        // HLSLの行列・材質・平行光源の定数バッファ（番号は ShaderSlots.hlsli の表）へ対応する、CPUからGPUへ毎描画更新する定数バッファ。
         static ComPtr<ID3D11Buffer> m_WorldBuffer;
         static ComPtr<ID3D11Buffer> m_ViewBuffer;
         static ComPtr<ID3D11Buffer> m_ProjectionBuffer;
         static ComPtr<ID3D11Buffer> m_MaterialBuffer;
         static ComPtr<ID3D11Buffer> m_LightBuffer;
-        // スキニング用のボーン行列（b5）。頂点シェーダーだけが読む。
+        // スキニング用のボーン行列。頂点シェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_BoneBuffer;
         static ComPtr<ID3D11RasterizerState> m_RasterizerState;
         static uint32_t m_AppliedGraphicsVersion;
@@ -186,13 +186,13 @@ namespace Engine {
         static ComPtr<ID3D11SamplerState> m_TextureSampler;
         static uint32_t m_TextureSamplerAnisotropy;
         static HRESULT CreateTextureSampler(uint32_t anisotropy);
-        // 場所ごとの明かり（b7）。数と、明かりの並び。ピクセルシェーダーだけが読む。
+        // 場所ごとの明かり。数と、明かりの並び。ピクセルシェーダーだけが読む。
         static ComPtr<ID3D11Buffer> m_LocalLightBuffer;
         static bool m_IsDebugLayerRequested;
         static uint32_t m_DebugLayerMessageCount;
         // デバッグ層の知らせを受け取ってログへ出す（Endから毎フレーム呼ぶ）。
         static void ReportDebugLayerMessages();
-        // 物ごとの明かりの一覧（b8）と、今のフレームに送った明かり（物ごとに選ぶ時に読む）。
+        // 物ごとの明かりの一覧と、今のフレームに送った明かり（物ごとに選ぶ時に読む）。
         static ComPtr<ID3D11Buffer> m_ObjectLightBuffer;
         static std::array<LocalLightData, 32> m_LocalLights;
         static uint32_t m_LocalLightCount;
@@ -261,7 +261,7 @@ namespace Engine {
         static void SetProjectionMatrix(Matrix4x4* ProjectionMatrix);
         static void SetMaterial(const Resource::MaterialData& Material);
         static void SetLight(LIGHT Light);
-        // スキニング用シェーダー（ModelSkinned）のBoneBuffer(b5)へ、骨ごとのスキン行列を送る。
+        // スキニング用シェーダー（ModelSkinned）のBoneBufferへ、骨ごとのスキン行列を送る。
         // countがMaxBoneMatricesを超えた分は送らない。matricesがnullptrなら何もしない。
         static constexpr uint32_t MaxBoneMatrices = 128;
         static void SetBoneMatrices(const Matrix4x4* matrices, uint32_t count);
@@ -324,7 +324,7 @@ namespace Engine {
         static double GetDisplayRefreshRate();
 
         // --- 場所ごとの明かり（点光源・スポットライト） ---
-        // 1フレームに描く明かりを、まとめてシェーダー（b7）へ送る。countがMaxLocalLightsを超えた分は送らない。
+        // 1フレームに描く明かりを、まとめてシェーダーへ送る。countがMaxLocalLightsを超えた分は送らない。
         // lightsがnullptrかcountが0なら、明かり無しにする。
         static constexpr uint32_t MaxLocalLights = 32;
         static void SetLocalLights(const LocalLightData* lights, uint32_t count);
@@ -342,7 +342,7 @@ namespace Engine {
 
         // --- 物ごとの明かりの一覧 ---
         // 今まで：どの画素も、送った全部の明かり（最大32個）を1つずつ調べていた。
-        // 変更後：描く物ごとに、その物を包む球へ光が届く明かりの番号だけを選んで渡し（b8）、画素はその分だけ調べる。
+        // 変更後：描く物ごとに、その物を包む球へ光が届く明かりの番号だけを選んで渡し、画素はその分だけ調べる。
         // 選び方は「届くかもしれない物は必ず入れる」ので、絵は変わらない。入り切らない時（9個以上）は、全部を調べさせる。
         // fill を渡すと、その物だけを照らす補助光も一緒に送る（nullptrなら補助光なし）。
         static constexpr uint32_t MaxObjectLights = 8;
@@ -394,12 +394,12 @@ namespace Engine {
 		// HDRの描画先へ切り替えて消し、ResolveSceneで写す先を覚える。HDRの画像を作れない時は、写す先へ直接描く。
         static void BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
             uint32_t width, uint32_t height);
-		// このフレームのカメラの位置（今のビュー行列から求める）と露出を、b9へ送る。
+		// このフレームのカメラの位置（今のビュー行列から求める）と露出を、シェーダーへ送る。
         static void UploadCameraConstants();
 		// 3Dを描くHDRの画像の形式（描画設定で決まる）。
         static DXGI_FORMAT GetSceneColorFormat() noexcept;
 
-		// BackBufferの大きさのHDRの画像と、露出を送る定数バッファb9（モデルの光の計算とトーンマップが読む）。
+		// BackBufferの大きさのHDRの画像と、露出を送る定数バッファ（モデルの光の計算とトーンマップが読む）。
 		// トーンマップ・FXAA・画面全体の効果のシェーダーは PostProcessRenderer が持つ。
         static HdrColorTarget m_SceneColor;
         static ComPtr<ID3D11Buffer> m_CameraBuffer;

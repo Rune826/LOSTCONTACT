@@ -7,6 +7,7 @@
 
 #include "../GraphicsSettings/GraphicsSettings.h"
 #include "../Renderer.h"
+#include "../ShaderSlots.h"
 #include "../../Utility/Debug/Debug.h"
 
 namespace Engine {
@@ -36,7 +37,7 @@ namespace Engine {
 	namespace {
 		// シェーダーのスロット。モデル用のシェーダー（ModelLighting.hlsli）と合わせる。
 		constexpr UINT ProbeTextureSlot = 6;	// t6 プローブの配列
-		constexpr UINT ProbeBufferSlot = 10;	// b10 プローブの値
+		constexpr UINT ProbeBufferSlot = ShaderSlot::Probe;	// プローブの値（定数バッファの番号は ShaderSlots.hlsli の表）
 		constexpr UINT ProbeSamplerSlot = 2;	// s2 プローブを読むサンプラー（なめらか・端で折り返さない）
 		// 粗さごとに入れる段の数（128 なら 128・64・32・16・8）。一番下の段（粗さ 1）は、拡散の環境光にも使う。
 		constexpr uint32_t ProbeMipCount = 5;
@@ -233,7 +234,7 @@ namespace Engine {
 		static const char source[] = R"(
 TextureCube Source : register(t0);
 SamplerState LinearSampler : register(s2);
-cbuffer PrefilterBuffer : register(b0) { float Roughness; float SourceSize; uint Face; float Padding; }
+cbuffer PrefilterBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_PROBE_PREFILTER) R"( { float Roughness; float SourceSize; uint Face; float Padding; }
 struct VSOut { float4 Position : SV_Position; float2 Uv : TEXCOORD0; };
 static const float PI = 3.14159265f;
 VSOut VS(uint id : SV_VertexID)
@@ -418,7 +419,7 @@ float4 PS(VSOut input) : SV_Target
 		context->PSSetShader(s_prefilterPixelShader.Get(), nullptr, 0);
 		context->PSSetShaderResources(0, 1, s_captureResourceView.GetAddressOf());
 		context->PSSetSamplers(ProbeSamplerSlot, 1, s_sampler.GetAddressOf());
-		context->PSSetConstantBuffers(0, 1, s_prefilterBuffer.GetAddressOf());
+		context->PSSetConstantBuffers(ShaderSlot::ProbePrefilter, 1, s_prefilterBuffer.GetAddressOf());
 		for (uint32_t mip = 0; mip < s_mipCount; ++mip) {
 			const uint32_t mipSize = (std::max)(s_size >> mip, 1u);
 			D3D11_VIEWPORT viewport{};

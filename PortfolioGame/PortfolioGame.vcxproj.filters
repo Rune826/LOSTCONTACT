@@ -590,6 +590,9 @@
     <ClInclude Include="Source\Engine\Renderer\Renderer.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Engine\Renderer\ShaderSlots.h">
+      <Filter>Engine</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Engine\Utility\CommonTypes.h">
       <Filter>Engine</Filter>
     </ClInclude>
@@ -866,6 +869,9 @@
       <Filter>Assets</Filter>
     </None>
     <None Include="Shaders\Builtin\ModelLighting.hlsli">
+      <Filter>Assets</Filter>
+    </None>
+    <None Include="Shaders\Builtin\ShaderSlots.hlsli">
       <Filter>Assets</Filter>
     </None>
     <None Include="Shaders\Builtin\ModelLit.hlsl">

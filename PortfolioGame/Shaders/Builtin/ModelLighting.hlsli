@@ -1,7 +1,8 @@
 #include "ColorSpace.hlsli"
+#include "ShaderSlots.hlsli"
 
-// Rendererがb4へ設定する平行光源。光の強さ（Diffuse・Ambient）は、リニアの倍率。C++側のLIGHT構造体と同じ並びで宣言する。
-cbuffer LightBuffer : register(b4)
+// Rendererが設定する平行光源（CB_SLOT_LIGHT）。光の強さ（Diffuse・Ambient）は、リニアの倍率。C++側のLIGHT構造体と同じ並びで宣言する。
+cbuffer LightBuffer : register(CB_SLOT(CB_SLOT_LIGHT))
 {
     bool LightEnable;
     bool3 LightDummy;
@@ -11,8 +12,8 @@ cbuffer LightBuffer : register(b4)
     float4 LightAmbientGround; // 環境光（下から来る分）
 }
 
-// Rendererがb6へ設定する、平行光源の影の値。C++側のShadowConstantsと同じ並びで宣言する。
-cbuffer ShadowBuffer : register(b6)
+// Rendererが設定する、平行光源の影の値（CB_SLOT_SHADOW）。C++側のShadowConstantsと同じ並びで宣言する。
+cbuffer ShadowBuffer : register(CB_SLOT(CB_SLOT_SHADOW))
 {
     matrix ShadowViewProjection; // ワールドの位置を、光から見た画面の位置へ直す行列
     float ShadowEnable;          // 1なら影を付ける
@@ -79,7 +80,7 @@ float GetShadowVisibility(float3 worldPosition, float3 worldNormal)
     return lerp(1.0f, visibility, ShadowStrength);
 }
 
-// Rendererがb7へ設定する、場所ごとの明かり（点光源・スポットライト）。C++側のLocalLightConstantsと同じ並びで宣言する。
+// Rendererが設定する（CB_SLOT_LOCAL_LIGHT）、場所ごとの明かり（点光源・スポットライト）。C++側のLocalLightConstantsと同じ並びで宣言する。
 #define MAX_LOCAL_LIGHTS 32
 struct LocalLight
 {
@@ -90,17 +91,17 @@ struct LocalLight
     matrix ShadowViewProjection; // ワールドの位置を、この明かりから見た画面の位置へ直す行列
     float4 ShadowParams;      // x: 影の地図の番号（負なら影なし）、y・z: 影を描いた時の近い面・遠い面の距離
 };
-cbuffer LocalLightBuffer : register(b7)
+cbuffer LocalLightBuffer : register(CB_SLOT(CB_SLOT_LOCAL_LIGHT))
 {
     int LocalLightCount;
     int3 LocalLightPadding;
     LocalLight LocalLights[MAX_LOCAL_LIGHTS];
 }
 
-// Rendererがb8へ設定する、今描いている物へ光が届く明かりの番号。C++側のObjectLightConstantsと同じ並びで宣言する。
+// Rendererが設定する（CB_SLOT_OBJECT_LIGHT）、今描いている物へ光が届く明かりの番号。C++側のObjectLightConstantsと同じ並びで宣言する。
 // 数が負の時は、送った全部の明かりを調べる。
 // 後ろの2つは、この物だけを照らす補助光（影なしの平行光。床や壁には0が送られる）。
-cbuffer ObjectLightBuffer : register(b8)
+cbuffer ObjectLightBuffer : register(CB_SLOT(CB_SLOT_OBJECT_LIGHT))
 {
     int ObjectLightCount;
     int3 ObjectLightPadding;
@@ -110,7 +111,7 @@ cbuffer ObjectLightBuffer : register(b8)
 }
 
 // 明かりごとの影の地図（明かり1つにつき1層）。比較用のサンプラーは、平行光源の影と同じ物（s1）を使う。
-// 地図1画素の幅と、縁をならす数は、平行光源の影と同じ定数バッファ（b6）から読む。
+// 地図1画素の幅と、縁をならす数は、平行光源の影と同じ定数バッファ（CB_SLOT_SHADOW）から読む。
 Texture2DArray LocalShadowMaps : register(t2);
 // 自分の面を自分の影にしないための余裕（ワールド単位）。面の外向きへずらす距離と、比べる距離から引く量。
 #define LOCAL_SHADOW_NORMAL_OFFSET 1.5f
@@ -162,7 +163,7 @@ float GetLocalShadowVisibility(LocalLight light, float3 worldPosition, float3 no
 
 // 不透明な物を描く前に、カメラから見た深度だけを先に描き、そこから「角・継ぎ目・物の根元」を見つけた画像。
 // 1：遮られていない、0 に近いほど遮られている。環境光（上下2色と反射のプローブ）だけに掛ける。
-cbuffer ScreenOcclusionBuffer : register(b12)
+cbuffer ScreenOcclusionBuffer : register(CB_SLOT(CB_SLOT_SCREEN_OCCLUSION))
 {
     float ScreenOcclusionEnabled; // 1：t8 を読む。0：使わない（半透明の物・反射のプローブを撮る時・用意できなかった時）。
                                   // 2：t8 を読み、光の計算の代わりに遮蔽の値だけを描く（調整用）
@@ -188,8 +189,8 @@ bool IsScreenOcclusionView()
 
 // --- 物理ベースの光の計算（Cook-Torrance。金属・粗さの表し方） ---
 
-// Rendererがb9へ設定する、このフレームのカメラ。C++側のCameraConstantsと同じ並び（トーンマップも同じ物を読む）。
-cbuffer CameraBuffer : register(b9)
+// Rendererが設定する（CB_SLOT_CAMERA）、このフレームのカメラ。C++側のCameraConstantsと同じ並び（トーンマップも同じ物を読む）。
+cbuffer CameraBuffer : register(CB_SLOT(CB_SLOT_CAMERA))
 {
     float3 CameraPosition; // カメラの位置（ワールド）。反射の向きを求めるのに使う
     float CameraExposure;  // 露出（トーンマップだけが使う）
@@ -291,7 +292,7 @@ struct ReflectionProbe
     float4 ExtentsBlend;    // xyz: 箱の半分の大きさ、w: 箱の縁で混ぜる幅
     float4 Params;          // x: 配列の中の番号
 };
-cbuffer ProbeBuffer : register(b10)
+cbuffer ProbeBuffer : register(CB_SLOT(CB_SLOT_PROBE))
 {
     int ProbeCount;
     float ProbeMaxMip; // 一番ぼけた段（粗さ1）の番号

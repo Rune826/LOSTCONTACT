@@ -1,23 +1,23 @@
 // 骨で動かすモデル（スキンメッシュ）の描画。頂点シェーダーで、頂点を最大4本の骨の行列で動かしてから描く。
-// 定数バッファb0～b4と色の決め方はModelLit.hlslと同じ。ボーン行列のb5だけが増える。
+// 定数バッファと色の決め方はModelLit.hlslと同じ。ボーン行列の箱だけが増える（番号は ShaderSlots.hlsli）。
 #include "ModelLighting.hlsli"
 
-cbuffer WorldBuffer : register(b0)
+cbuffer WorldBuffer : register(CB_SLOT(CB_SLOT_WORLD))
 {
     matrix WorldMatrix;
 }
 
-cbuffer ViewBuffer : register(b1)
+cbuffer ViewBuffer : register(CB_SLOT(CB_SLOT_VIEW))
 {
     matrix ViewMatrix;
 }
 
-cbuffer ProjectionBuffer : register(b2)
+cbuffer ProjectionBuffer : register(CB_SLOT(CB_SLOT_PROJECTION))
 {
     matrix ProjectionMatrix;
 }
 
-cbuffer MaterialBuffer : register(b3)
+cbuffer MaterialBuffer : register(CB_SLOT(CB_SLOT_MATERIAL))
 {
     float4 MaterialAmbient;
     float4 MaterialDiffuse;
@@ -35,7 +35,7 @@ cbuffer MaterialBuffer : register(b3)
 // Renderer::SetBoneMatricesが送る、骨ごとのスキン行列（頂点をバインド姿勢の骨の座標へ移してから、今の姿勢の骨で戻す）。
 // 数はC++側のRenderer::MaxBoneMatricesと一致させる。
 #define MAX_BONE_MATRICES 128
-cbuffer BoneBuffer : register(b5)
+cbuffer BoneBuffer : register(CB_SLOT(CB_SLOT_BONE))
 {
     matrix BoneMatrices[MAX_BONE_MATRICES];
 }
