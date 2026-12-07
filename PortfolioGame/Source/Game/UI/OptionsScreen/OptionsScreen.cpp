@@ -86,6 +86,8 @@ namespace Game {
 			constexpr float HighlightSpeed = 22.0f;
 			constexpr float PulseHertz = 1.2f;
 			constexpr float PulseDepth = 0.12f;
+			// 吹き付けの帯の画像の、左右の端のかすれの幅（画像の幅に対する割合。spray_band.png は 640x128 で、かすれは端から約 30 画素）。
+			constexpr float BandCapU = 0.075f;
 
 			const ImVec4 BandColor(240.0f / 255.0f, 190.0f / 255.0f, 95.0f / 255.0f, 0.95f);
 			const ImVec4 UnselectedColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 0.85f);
@@ -1015,15 +1017,40 @@ namespace Game {
 		void OptionsScreen::DrawBand(ImDrawList& drawList, const CanvasLayout& layout, float left, float right, float centerY, float halfHeight,
 			float amount, float opacity, bool pulse) const
 		{
-			const ImTextureID band = ToTextureId(m_images[static_cast<std::size_t>(Image::SprayBand)]);
-			if (!band || amount <= 0.01f) {
+			const auto& image = m_images[static_cast<std::size_t>(Image::SprayBand)];
+			const ImTextureID band = ToTextureId(image);
+			if (!band || amount <= 0.01f || right <= left) {
 				return;
 			}
 			// 左から吹き付けるように伸びる（MenuList と同じ）。伸びた分だけ画像を切り出すので、かすれは伸び縮みしない。
 			const float sweep = amount * amount * (3.0f - 2.0f * amount);
 			const float flicker = pulse ? 1.0f - PulseDepth * (0.5f - 0.5f * std::cos(m_seconds * PulseHertz * 6.2831853f)) : 1.0f;
-			drawList.AddImage(band, layout.ToScreen(left, centerY - halfHeight), layout.ToScreen(left + (right - left) * sweep, centerY + halfHeight),
-				ImVec2(0.0f, 0.0f), ImVec2(sweep, 1.0f), ToColor(BandColor, flicker * opacity));
+			const ImU32 color = ToColor(BandColor, flicker * opacity);
+			const float visibleRight = left + (right - left) * sweep;
+
+			// 両端のかすれは、画像の縦横の比のまま描き、真ん中だけを伸ばす（行のように長い帯でも、かすれが字の下まで伸びない）。
+			const float aspect = image->GetHeight() > 0 ? static_cast<float>(image->GetWidth()) / static_cast<float>(image->GetHeight()) : 1.0f;
+			const float capWidth = (std::min)(BandCapU * aspect * halfHeight * 2.0f, (right - left) * 0.5f);
+			const struct {
+				float Left;
+				float Right;
+				float U0;
+				float U1;
+			} slices[] = {
+				{ left, left + capWidth, 0.0f, BandCapU },
+				{ left + capWidth, right - capWidth, BandCapU, 1.0f - BandCapU },
+				{ right - capWidth, right, 1.0f - BandCapU, 1.0f },
+			};
+			for (const auto& slice : slices) {
+				if (slice.Right <= slice.Left || visibleRight <= slice.Left) {
+					continue;
+				}
+				// 伸びている途中は、見えている所までを切り出す。
+				const float sliceRight = (std::min)(slice.Right, visibleRight);
+				const float u1 = slice.U0 + (slice.U1 - slice.U0) * (sliceRight - slice.Left) / (slice.Right - slice.Left);
+				drawList.AddImage(band, layout.ToScreen(slice.Left, centerY - halfHeight), layout.ToScreen(sliceRight, centerY + halfHeight),
+					ImVec2(slice.U0, 0.0f), ImVec2(u1, 1.0f), color);
+			}
 		}
 
 		void OptionsScreen::DrawTabs(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const
