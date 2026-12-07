@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../../Utility/Debug/Debug.h"
+#include "../../Utility/FrameRateLimit.h"
 
 namespace Engine {
 	namespace {
@@ -170,6 +171,26 @@ namespace Engine {
 		m_windowHeight = height;
 	}
 
+	void GraphicsSettings::SetFrameRate(bool vsyncEnabled, int frameRateCap) noexcept
+	{
+		m_isVSyncEnabled = vsyncEnabled;
+		// 0（上限なし）か、FrameRateLimit が受け付ける範囲。
+		m_frameRateCap = frameRateCap <= 0 ? 0 : (std::clamp)(frameRateCap, FrameRateLimit::MinimumFps, FrameRateLimit::MaximumFps);
+	}
+
+	void GraphicsSettings::ApplyFrameRateLimit() const noexcept
+	{
+		if (m_isVSyncEnabled) {
+			FrameRateLimit::SetMatchDisplay();
+		}
+		else if (m_frameRateCap > 0) {
+			FrameRateLimit::SetFixed(m_frameRateCap);
+		}
+		else {
+			FrameRateLimit::SetUnlimited();
+		}
+	}
+
 	const char* GraphicsSettings::GetDisplayModeLabel(DisplayMode mode) noexcept
 	{
 		switch (mode) {
@@ -298,6 +319,18 @@ namespace Engine {
 			}
 		}
 		SetWindowSize(windowWidth, windowHeight);
+		// コマを進める速さ。書いていない・型の違う値なら、初めの値（垂直同期・上限なし）。
+		bool vsyncEnabled = true;
+		int frameRateCap = 0;
+		const auto vsyncValue = root.find("vsync");
+		if (vsyncValue != root.end() && vsyncValue->is_boolean()) {
+			vsyncEnabled = vsyncValue->get<bool>();
+		}
+		const auto capValue = root.find("frameRateCap");
+		if (capValue != root.end() && capValue->is_number_integer()) {
+			frameRateCap = capValue->get<int>();
+		}
+		SetFrameRate(vsyncEnabled, frameRateCap);
 		const auto values = root.find("values");
 		if (values != root.end() && values->is_object()) {
 			const auto readUnsigned = [&](const char* key, std::uint32_t& target) {
@@ -388,6 +421,8 @@ namespace Engine {
 		root["displayMode"] = DisplayModeKey(m_displayMode);
 		root["windowSize"] = m_windowWidth > 0 && m_windowHeight > 0
 			? std::to_string(m_windowWidth) + "x" + std::to_string(m_windowHeight) : std::string("auto");
+		root["vsync"] = m_isVSyncEnabled;
+		root["frameRateCap"] = m_frameRateCap;
 		// 「個別」の時は、近い段階を土台として書かず、全部の値を書く（読む時は「標準」を土台に、全項目を上書きする）。
 		root["quality"] = m_quality == GraphicsQuality::Custom ? "standard" : QualityKey(m_quality);
 		root["values"] = values;

@@ -104,6 +104,12 @@ namespace Engine {
 		std::uint32_t GetWindowWidth() const noexcept { return m_windowWidth; }
 		std::uint32_t GetWindowHeight() const noexcept { return m_windowHeight; }
 		void SetWindowSize(std::uint32_t width, std::uint32_t height) noexcept;
+		// コマを進める速さ。垂直同期が入なら画面のリフレッシュレートに合わせ、切なら上限（毎秒のコマ。0なら上限なし）まで進める。
+		// 出し方と同じく、段階とは別に持つ。ApplyFrameRateLimit で FrameRateLimit へ渡す（起動引数 --fps・--perf の時は渡さない）。
+		bool IsVSyncEnabled() const noexcept { return m_isVSyncEnabled; }
+		int GetFrameRateCap() const noexcept { return m_frameRateCap; }
+		void SetFrameRate(bool vsyncEnabled, int frameRateCap) noexcept;
+		void ApplyFrameRateLimit() const noexcept;
 
 		// 設定ファイル（実行フォルダの Settings/Graphics.json）。素材（Assets）とは分ける（遊ぶ人ごとの設定なので）。
 		// 読めない・無い時は「標準」のままfalse。知らない項目は読み飛ばし、無い項目は段階の値を使う。
@@ -125,5 +131,7 @@ namespace Engine {
 		DisplayMode m_displayMode = DisplayMode::Borderless;
 		std::uint32_t m_windowWidth = 0;
 		std::uint32_t m_windowHeight = 0;
+		bool m_isVSyncEnabled = true;
+		int m_frameRateCap = 0;
 	};
 } // namespace Engine

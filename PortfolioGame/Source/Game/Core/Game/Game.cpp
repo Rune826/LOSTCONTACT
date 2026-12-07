@@ -11,6 +11,7 @@
 #include "Game.h"
 #include "../FrameTime.h"
 #include "../GamePause.h"
+#include "../UserSettings/UserSettings.h"
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Editor/SceneEditor/SceneEditor.h"
 #include "../../../Engine/GameObject/GameObject.h"
@@ -122,6 +123,13 @@ namespace Game {
 		// 起動引数 --quality=high / standard / low があれば、その段階にする（設定ファイルより優先。性能を段階ごとに測る時にも使う）。
 		if (!LaunchOptions::Has(L"--selftest") && !LaunchOptions::Has(L"--stagecheck")) {
 			GraphicsSettings::Instance().Load();
+		}
+		// 遊ぶ人の設定（明るさ・マウス・視野角・音量。Settings/Game.json）。自己検証・ステージの検査・性能の計測は、
+		// 撮った絵と動きが設定に左右されないよう読まない（初めの値で動かす）。コマを進める速さも、計測の時は設定から渡さない。
+		const bool isMeasuring = LaunchOptions::Has(L"--selftest") || LaunchOptions::Has(L"--stagecheck") || LaunchOptions::Has(L"--perf");
+		if (!isMeasuring) {
+			::Game::UserSettings::Instance().Load();
+			GraphicsSettings::Instance().ApplyFrameRateLimit();
 		}
 		// --perf --uncapped：垂直同期と60FPSの待ちを切って、1フレームに掛かる本当の時間を測る。
 		// --gpudebug：Direct3Dのデバッグ層を付ける（使い方の間違いをログへ出す。重くなるので、調べる時だけ）。

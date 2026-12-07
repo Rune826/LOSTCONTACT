@@ -317,6 +317,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Component\PlayerController\PlayerController.cpp" />
     <ClCompile Include="Source\Game\Core\Game\Game.cpp" />
     <ClCompile Include="Source\Game\Core\RenderPreparation\RenderPreparation.cpp" />
+    <ClCompile Include="Source\Game\Core\UserSettings\UserSettings.cpp" />
     <ClCompile Include="Source\Engine\Application\Application.cpp" />
     <ClCompile Include="Source\Library\Imgui\imgui.cpp" />
     <ClCompile Include="Source\Library\Imgui\imgui_demo.cpp" />
@@ -460,6 +461,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Component\PlayerController\PlayerController.h" />
     <ClInclude Include="Source\Game\Core\Game\Game.h" />
     <ClInclude Include="Source\Game\Core\RenderPreparation\RenderPreparation.h" />
+    <ClInclude Include="Source\Game\Core\UserSettings\UserSettings.h" />
     <ClInclude Include="Source\Game\Core\FrameTime.h" />
     <ClInclude Include="Source\Engine\Application\Application.h" />
     <ClInclude Include="Source\Engine\Application\DisplayMode.h" />
