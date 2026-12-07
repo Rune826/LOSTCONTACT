@@ -72,6 +72,7 @@ namespace Engine {
 	// -----------------------------------------------------------------------------
 	std::vector<GameUI::FunctionEntry> GameUI::m_functions;
 	GameUIFunctionId GameUI::m_nextFunctionId = 1;
+	std::function<void()> GameUI::m_topLayer;
 	ImFont* GameUI::m_titleFont = nullptr;
 	ImFont* GameUI::m_instructionFont = nullptr;
 	ImFont* GameUI::m_horrorFont = nullptr;
@@ -188,6 +189,10 @@ namespace Engine {
 			std::function<void()> function = m_functions[index].Function;
 			function();
 		}
+		// 一番上に重ねる物は、登録した関数の後に描く（同じ前面の描画リストへ描いても、後から描く方が上になる）。
+		if (m_topLayer) {
+			m_topLayer();
+		}
 		RemoveInactiveFunctions();
 	}
 
@@ -200,6 +205,7 @@ namespace Engine {
 	{
 		// Sceneより先に終了しても、破棄済みComponentを次回参照しないよう登録を消す。
 		m_functions.clear();
+		m_topLayer = {};
 		m_titleFont = nullptr;
 		m_instructionFont = nullptr;
 		m_horrorFont = nullptr;

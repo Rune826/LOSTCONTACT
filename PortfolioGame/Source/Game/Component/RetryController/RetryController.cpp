@@ -51,7 +51,7 @@ namespace Game {
 				return;
 			}
 
-			// Sceneの切り替えは次のUpdateの冒頭で行われるので、ここでは予約だけして実行中のSceneを壊さない。
+			// Sceneの切り替えは暗転しきった後のUpdateの冒頭で行われるので、ここでは予約だけして実行中のSceneを壊さない。
 			m_retryRequested = true;
 			Game::Manager::SceneManager::Instance().ChangeScene(Game::Scene::SceneType::Game);
 		}

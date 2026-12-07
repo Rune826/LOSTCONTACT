@@ -290,7 +290,7 @@ namespace Game {
 		{
 			switch (item) {
 			case MenuItem::GameStart:
-				// 切り替えは次のフレームの冒頭（今のSceneを、更新の途中で壊さない）。
+				// 暗転してから切り替える（今のSceneを、更新の途中で壊さない）。
 				Manager::SceneManager::Instance().ChangeScene(Scene::SceneType::Game);
 				m_isDecided = true;
 				break;
@@ -298,8 +298,8 @@ namespace Game {
 				m_options.Open();
 				break;
 			case MenuItem::Exit:
-				// 窓の閉じるボタンと同じ経路で終える。
-				PostMessage(Engine::Application::GetWindowHandle(), WM_CLOSE, 0, 0);
+				// 暗転してから、窓の閉じるボタンと同じ経路で終える。
+				Manager::SceneManager::Instance().QuitWithFade();
 				m_isDecided = true;
 				break;
 			default:

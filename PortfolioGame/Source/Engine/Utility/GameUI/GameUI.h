@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include "../../../Library/Imgui/imgui.h"
@@ -23,6 +24,7 @@ namespace Engine {
 
 		static std::vector<FunctionEntry> m_functions;
 		static GameUIFunctionId m_nextFunctionId;
+		static std::function<void()> m_topLayer;
 		static ImFont* m_titleFont;
 		static ImFont* m_instructionFont;
 		static ImFont* m_horrorFont;
@@ -52,6 +54,10 @@ namespace Engine {
 		// 登録された関数を、登録順に呼ぶ（ImGuiのフレームの中でImGuiSystemが呼ぶ）。
 		// 描画中に足された登録は次のフレームから描く。
 		static void Render();
+
+		// 登録した関数を全部描いた後に呼ぶ関数（シーンの切り替えの暗転など、どの絵よりも上に重ねる物）を決める。1 つだけ持つ。
+		// 空の関数を渡すと外す。
+		static void SetTopLayer(std::function<void()> function) { m_topLayer = std::move(function); }
 
 		// 描かないフレームに呼ぶ。Sceneの作り直しで解除された登録を溜めない。
 		static void SkipFrame();

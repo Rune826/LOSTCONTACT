@@ -380,8 +380,8 @@ namespace Game {
 
 		void DocumentScene::RequestRebuild()
 		{
-			// リトライと同じ経路。次のフレームの冒頭で、このSceneを終了してマップから作り直す。
-			Game::Manager::SceneManager::Instance().ChangeScene(m_type);
+			// リトライと同じ切り替え口。次のフレームの冒頭で、このSceneを終了してマップから作り直す（エディタの作り直しなので、暗転は挟まない）。
+			Game::Manager::SceneManager::Instance().ChangeScene(m_type, Game::Manager::SceneTransition::Immediate);
 		}
 
 		bool DocumentScene::SaveScene()

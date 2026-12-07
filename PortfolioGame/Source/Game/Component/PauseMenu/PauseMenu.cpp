@@ -143,7 +143,7 @@ namespace Game {
 				if (m_wasMouseLocked) {
 					Engine::Manager::InputManager::Instance().SetMouseLocked(true);
 				}
-				// 切り替えは次のフレームの冒頭（今のSceneを、更新の途中で壊さない）。止める旗はUninitで下ろす。
+				// 暗転してから切り替える（今のSceneを、更新の途中で壊さない）。止める旗はUninitで下ろす。
 				Manager::SceneManager::Instance().ChangeScene(Scene::SceneType::Game);
 				m_isDecided = true;
 				break;
