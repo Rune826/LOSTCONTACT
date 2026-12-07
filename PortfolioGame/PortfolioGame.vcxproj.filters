@@ -132,6 +132,9 @@
     <ClCompile Include="Source\Game\Component\PlayerDamageScreen\PlayerDamageScreen.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\PlayerFillLight\PlayerFillLight.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\PlayerHealth\PlayerHealth.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -546,6 +549,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerDamageScreen\PlayerDamageScreen.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\PlayerFillLight\PlayerFillLight.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerHealth\PlayerHealth.h">

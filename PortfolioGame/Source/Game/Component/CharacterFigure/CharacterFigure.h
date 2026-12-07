@@ -157,6 +157,10 @@ namespace Game {
 			// 直前のLateUpdateで、左の手のひらが、銃の上の添える点からどれだけ離れていたか（ワールドの長さ）。左手を添えていない間は負。
 			// 自己検証が、左手が銃へ届いている事を確かめる（銃・モーション・持ち方の値を変えた時に、手が銃から離れていないか）。
 			float GetWeaponSupportGap() const noexcept { return m_weaponSupportGap; }
+			// 人型のモデルと、手に持つ銃の描画（同じGameObjectが所有する）。銃を読めなかった時はnullptr。
+			// 主人公だけを照らす補助光（PlayerFillLight）を、体と銃の両方へ当てるのに使う。
+			Engine::Component::SkinnedModelRenderer* GetModelRenderer() const noexcept { return m_model; }
+			Engine::Component::ModelRenderer* GetWeaponRenderer() const noexcept { return m_weapon; }
 
 			// 直前のLateUpdateでの、頭の上の高さ（Transformの位置から、ワールド単位）。
 			float GetHeadTopHeight() const noexcept { return m_headTopHeight; }

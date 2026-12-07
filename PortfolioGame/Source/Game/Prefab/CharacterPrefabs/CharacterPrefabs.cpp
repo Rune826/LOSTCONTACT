@@ -22,6 +22,7 @@
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerCover/PlayerCover.h"
 #include "../../Component/PlayerDamageScreen/PlayerDamageScreen.h"
+#include "../../Component/PlayerFillLight/PlayerFillLight.h"
 #include "../../Component/PlayerFootsteps/PlayerFootsteps.h"
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
@@ -391,6 +392,11 @@ namespace Game {
 			tranquilizer->SetSleepSeconds(TranquilizerSleepSeconds);
 			tranquilizer->SetNoiseRadii(TranquilizerShotNoiseRadius, TranquilizerImpactNoiseRadius);
 			tranquilizer->SetShotSound(TranquilizerSoundPath);
+			// 暗い所でも姿が分かるよう、カメラ側から主人公の体と銃だけを弱く照らす。押し戻し後のカメラの向きを読むので、カバーより後ろに追加する。
+			if (playerFigure) {
+				parts.Player->AddComponent<Game::Component::PlayerFillLight>(
+					playerCamera, playerFigure->GetModelRenderer(), playerFigure->GetWeaponRenderer());
+			}
 			return parts;
 		}
 
