@@ -167,8 +167,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   `GetModel()` / `SetModelOffset(matrix)`（見た目だけの縮尺・向きの補正）/ `SetOpacity` / `SetColorTint`（材質と画像の色へ掛ける色）/
   `SetSkinMatrices(matrices)`（数が骨の数と違えば受け取らない）/ `IsReady()` / `GetLastError()`
 - **`Draw()` の手順**: シェーダー（キー `__engine_builtin_model_skinned`）を Bind → `World = ModelOffset × Transform` を物ごとの箱へ書き（`SetWorldMatrix`）→
-  `Renderer::SetBoneMatrices` でスキン行列を b5 へ → 補助光つきで全部の明かりを物ごとの箱へ書き、`Renderer::CommitObjectConstants` で 1 回送る → メッシュごとに、材質の画像を t0 へ Bind（無ければ `Unbind`）、
-  `MaterialData` へ色と透明度を差し込んで b3 へ、`DrawIndexed`。
+  `Renderer::SetBoneMatrices` でスキン行列を b4 へ → 補助光つきで全部の明かりを物ごとの箱へ書き、`Renderer::CommitObjectConstants` で 1 回送る → メッシュごとに、材質の画像を t0 へ Bind（無ければ `Unbind`）、
+  `MaterialData` へ色と透明度を差し込んで材質の箱（b2）へ、`DrawIndexed`。
 - **依存**: `AnimationManager`（モデル）/ `ShaderManager` / `Renderer` / `Transform` / `TextureResource`
 - **被参照**: `Animator`（`SetSkinMatrices`）、`Game::Component::CharacterFigure`（縮尺・表示・暗くする色）、`CharacterPrefabs.cpp`
 - **設計意図 / 注意点**:
@@ -317,7 +317,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 ## CameraController（`Component/CameraController/` — 85 / 212 行）
 
 - **役割**: `GameObject` の Transform から View / Projection 行列を作り、`Draw()` で
-  `Renderer` の b1 / b2 へ転送する。注視点方式と Transform 回転方式を切り替えられる。
+  `Renderer` の視点の箱（b1）へ転送する。注視点方式と Transform 回転方式を切り替えられる。
 - **公開 API**
   - `CameraController() noexcept = default` /
     `CameraController(const Vector3& lookAt, float fieldOfView, float nearPlane, float farPlane) noexcept`

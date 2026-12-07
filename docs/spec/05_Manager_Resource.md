@@ -501,7 +501,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 - **役割**: モデル表面の色・光沢・テクスチャ使用状態を保持する CPU 側のみのリソース。
   **4 Resource 中唯一 DX11 オブジェクトを何もラップしない。**
-- **`struct MaterialData`（`MaterialResource.h:11-25`）** — HLSL の `cbuffer MaterialBuffer : register(b3)`
+- **`struct MaterialData`（`MaterialResource.h:11-25`）** — HLSL の `cbuffer MaterialBuffer : register(CB_SLOT(CB_SLOT_MATERIAL))`（今は b2）
   と 1 対 1 のメモリレイアウト
 
   | オフセット | 型 | フィールド | 意味 |
