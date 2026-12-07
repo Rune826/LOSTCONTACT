@@ -68,9 +68,25 @@ namespace Game {
 			constexpr float DescriptionFontSize = 19.0f;
 			constexpr float HintY = 684.0f;
 			constexpr float HintFontSize = 17.0f;
-			constexpr const char* HintText = "↑↓ 項目　　←→ 変更　　Q・E タブ　　R 既定に戻す　　Esc 戻る";
-			// 「このままにしますか」の小窓。
+			constexpr float HintCenterX = 600.0f;
+			constexpr const char* HintText = "↑↓ 項目　　←→ 変更　　Q・E タブ　　F 適用　　R 既定に戻す　　Esc 戻る";
+			// 「適用」のボタン（下の右端。変えた値がある時だけ帯を敷いて押せるように見せる）。
+			constexpr float ApplyCenterX = 1100.0f;
+			constexpr float ApplyHalfWidth = 64.0f;
+			constexpr float ApplyHalfHeight = 22.0f;
+			constexpr const char* ApplyText = "適用";
+			// 適用していない行の印（項目名の左、帯の外の小さな丸）。
+			constexpr float ChangedMarkX = 88.0f;
+			constexpr float ChangedMarkRadius = 4.5f;
+			// 確認の小窓（「このままにしますか」「変更を適用しますか」）。
 			constexpr float ConfirmSeconds = 15.0f;
+			constexpr const char* DisplayConfirmTitle = "この表示のままにしますか？";
+			constexpr const char* DisplayConfirmKeep = "このままにする";
+			constexpr const char* DisplayConfirmRevert = "元に戻す";
+			constexpr const char* LeaveConfirmTitle = "変更を適用しますか？";
+			constexpr const char* LeaveConfirmDetail = "Esc で設定へ戻る";
+			constexpr const char* LeaveConfirmApply = "適用する";
+			constexpr const char* LeaveConfirmDiscard = "捨てる";
 			constexpr float ConfirmHalfWidth = 280.0f;
 			constexpr float ConfirmTop = 270.0f;
 			constexpr float ConfirmBottom = 460.0f;
@@ -107,7 +123,8 @@ namespace Game {
 				std::uint32_t Height = 0;
 			};
 			// 解像度（ウィンドウの大きさ）の選択肢。エディタの描画設定と同じ候補から、窓が乗っている画面に入る物だけ。
-			std::vector<WindowSize> GetWindowSizes()
+			// current（設定画面の中の値）が候補に無ければ、後ろへ足す。
+			std::vector<WindowSize> GetWindowSizes(WindowSize current)
 			{
 				static constexpr WindowSize Candidates[] = {
 					{ 1280, 720 }, { 1440, 810 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3200, 1800 }, { 3840, 2160 },
@@ -122,8 +139,6 @@ namespace Game {
 						sizes.push_back(candidate);
 					}
 				}
-				const GraphicsSettings& settings = GraphicsSettings::Instance();
-				const WindowSize current{ settings.GetWindowWidth(), settings.GetWindowHeight() };
 				if (std::none_of(sizes.begin(), sizes.end(), [&current](const WindowSize& size) {
 					return size.Width == current.Width && size.Height == current.Height; })) {
 					sizes.push_back(current);
@@ -135,6 +150,17 @@ namespace Game {
 			constexpr std::uint32_t AnisotropyLevels[] = { 1, 2, 4, 8, 16 };
 			constexpr Engine::DisplayMode DisplayModes[] = { Engine::DisplayMode::Windowed, Engine::DisplayMode::Borderless, Engine::DisplayMode::Fullscreen };
 			constexpr GraphicsQuality Qualities[] = { GraphicsQuality::Low, GraphicsQuality::Standard, GraphicsQuality::High };
+
+			// 描画の値が、どの段階（Qualities の何番目）と同じか。どれとも違えば -1（カスタム）。GraphicsSettings::Set と同じ決め方。
+			int FindQuality(const GraphicsSettingsData& data) noexcept
+			{
+				for (int i = 0; i < static_cast<int>(std::size(Qualities)); ++i) {
+					if (data == GraphicsSettings::MakePreset(Qualities[i])) {
+						return i;
+					}
+				}
+				return -1;
+			}
 
 			// 影の品質は、影の値を段階（低・標準・高）の値からまとめて入れる。
 			void CopyShadowValues(GraphicsSettingsData& target, const GraphicsSettingsData& source) noexcept
@@ -198,11 +224,16 @@ namespace Game {
 			// 画面に出す字が、字体に入っているか（無い字は「?」になる）。足りなければ ImGuiSystem の字の範囲へ足す。
 			if (const ImFont* font = Engine::GameUI::GetInstructionFont()) {
 				std::string text = HintText;
+				for (const char* extra : { ApplyText, DisplayConfirmTitle, DisplayConfirmKeep, DisplayConfirmRevert, "秒で元に戻します",
+					LeaveConfirmTitle, LeaveConfirmDetail, LeaveConfirmApply, LeaveConfirmDiscard }) {
+					text += extra;
+				}
+				const PendingValues applied = ReadApplied();
 				for (int i = 0; i < static_cast<int>(Setting::Count); ++i) {
 					const Setting setting = static_cast<Setting>(i);
 					text += LabelOf(setting);
 					text += DescriptionOf(setting);
-					for (const std::string& choice : ChoicesOf(setting)) {
+					for (const std::string& choice : ChoicesOf(setting, applied)) {
 						text += choice;
 					}
 				}
@@ -227,6 +258,9 @@ namespace Game {
 			m_isOpen = true;
 			m_closeWithBrightness = false;
 			m_confirm = DisplayConfirm{};
+			m_leave = LeaveConfirm{};
+			m_closeAfterConfirm = false;
+			m_pending = ReadApplied();
 			m_openSeconds = 0.0f;
 			SelectTab(static_cast<int>(Tab::Graphics));
 			for (std::size_t i = 0; i < m_tabHighlight.size(); ++i) {
@@ -250,12 +284,41 @@ namespace Game {
 			GraphicsSettings::Instance().Save();
 		}
 
-		void OptionsScreen::Close()
+		void OptionsScreen::RequestClose()
 		{
-			SaveSettings();
-			m_isOpen = false;
+			if (!HasChanges()) {
+				Close();
+				return;
+			}
+			m_leave = LeaveConfirm{};
+			m_leave.IsActive = true;
 			m_draggingRow = -1;
 			m_repeat.Reset();
+		}
+
+		void OptionsScreen::Close()
+		{
+			m_isOpen = false;
+			m_leave = LeaveConfirm{};
+			m_closeAfterConfirm = false;
+			m_draggingRow = -1;
+			m_repeat.Reset();
+		}
+
+		void OptionsScreen::FinishLeaveConfirm(bool apply)
+		{
+			m_leave = LeaveConfirm{};
+			if (!apply) {
+				m_pending = ReadApplied();
+				Close();
+				return;
+			}
+			// 適用で表示の確認が出た時は、答えてから閉じる。
+			m_closeAfterConfirm = true;
+			Apply();
+			if (!m_confirm.IsActive) {
+				Close();
+			}
 		}
 
 		// ---------------------------------------------------------------------------------------------
@@ -334,7 +397,7 @@ namespace Game {
 			case Setting::AmbientOcclusion: return "部屋の角や物の根元を暗くして、立体感を出す。";
 			case Setting::Bloom: return "明るい照明や光る物の周りに、光をにじませる。";
 			case Setting::Anisotropy: return "斜めに見た床や壁の模様を、奥までくっきり見せる。";
-			case Setting::DisplayMode: return "仮想フルスクリーンは、枠の無い窓で画面を覆う。フルスクリーンは画面を独占する。変えると、このままにするかを聞く。";
+			case Setting::DisplayMode: return "仮想フルスクリーンは、枠の無い窓で画面を覆う。フルスクリーンは画面を独占する。適用すると、このままにするかを聞く。";
 			case Setting::Resolution: return "ウィンドウの大きさ。ウィンドウの時だけ選べる。";
 			case Setting::VSync: return "画面の書き換えに合わせて表示し、絵のずれ（ティアリング）を防ぐ。";
 			case Setting::FrameRateCap: return "1 秒に描く回数の上限。垂直同期がオフの時だけ選べる。";
@@ -357,7 +420,7 @@ namespace Game {
 			}
 		}
 
-		std::vector<std::string> OptionsScreen::ChoicesOf(Setting setting)
+		std::vector<std::string> OptionsScreen::ChoicesOf(Setting setting, const PendingValues& values)
 		{
 			switch (KindOf(setting)) {
 			case RowKind::Toggle:
@@ -376,7 +439,7 @@ namespace Game {
 			case Setting::DisplayMode: return { "ウィンドウ", "仮想フルスクリーン", "フルスクリーン" };
 			case Setting::Resolution: {
 				std::vector<std::string> labels;
-				for (const WindowSize& size : GetWindowSizes()) {
+				for (const WindowSize& size : GetWindowSizes({ values.WindowWidth, values.WindowHeight })) {
 					char label[32];
 					if (size.Width == 0) {
 						std::snprintf(label, sizeof(label), "自動");
@@ -393,19 +456,12 @@ namespace Game {
 			}
 		}
 
-		int OptionsScreen::CurrentChoice(Setting setting)
+		int OptionsScreen::ChoiceOf(Setting setting, const PendingValues& values)
 		{
-			const GraphicsSettings& graphics = GraphicsSettings::Instance();
-			const GraphicsSettingsData& data = graphics.Get();
-			const UserSettingsData& user = UserSettings::Instance().Get();
+			const GraphicsSettingsData& data = values.Graphics;
 			switch (setting) {
 			case Setting::Quality:
-				for (int i = 0; i < static_cast<int>(std::size(Qualities)); ++i) {
-					if (graphics.GetQuality() == Qualities[i]) {
-						return i;
-					}
-				}
-				return -1;
+				return FindQuality(data);
 			case Setting::Texture:
 				return static_cast<int>(data.Texture);
 			case Setting::Shadow:
@@ -436,67 +492,66 @@ namespace Game {
 				return -1;
 			case Setting::DisplayMode:
 				for (int i = 0; i < static_cast<int>(std::size(DisplayModes)); ++i) {
-					if (graphics.GetDisplayMode() == DisplayModes[i]) {
+					if (values.Mode == DisplayModes[i]) {
 						return i;
 					}
 				}
 				return -1;
 			case Setting::Resolution: {
-				const std::vector<WindowSize> sizes = GetWindowSizes();
+				const std::vector<WindowSize> sizes = GetWindowSizes({ values.WindowWidth, values.WindowHeight });
 				for (int i = 0; i < static_cast<int>(sizes.size()); ++i) {
-					if (sizes[static_cast<std::size_t>(i)].Width == graphics.GetWindowWidth() &&
-						sizes[static_cast<std::size_t>(i)].Height == graphics.GetWindowHeight()) {
+					if (sizes[static_cast<std::size_t>(i)].Width == values.WindowWidth &&
+						sizes[static_cast<std::size_t>(i)].Height == values.WindowHeight) {
 						return i;
 					}
 				}
 				return -1;
 			}
 			case Setting::VSync:
-				return graphics.IsVSyncEnabled() ? 1 : 0;
+				return values.VSyncEnabled ? 1 : 0;
 			case Setting::FrameRateCap:
 				for (int i = 0; i < static_cast<int>(std::size(FrameRateCaps)); ++i) {
-					if (graphics.GetFrameRateCap() == FrameRateCaps[i]) {
+					if (values.FrameRateCap == FrameRateCaps[i]) {
 						return i;
 					}
 				}
 				return -1;
 			case Setting::InvertMouseY:
-				return user.InvertMouseY ? 1 : 0;
+				return values.User.InvertMouseY ? 1 : 0;
 			default:
 				return -1;
 			}
 		}
 
-		std::string OptionsScreen::CurrentText(Setting setting)
+		std::string OptionsScreen::TextOf(Setting setting, const PendingValues& values)
 		{
 			switch (KindOf(setting)) {
 			case RowKind::Slider:
-				return FormatSliderValue(setting, GetSliderValue(setting));
+				return FormatSliderValue(setting, SliderValueOf(setting, values));
 			case RowKind::Open:
 				return "調整する";
 			default:
 				break;
 			}
-			const int current = CurrentChoice(setting);
-			const std::vector<std::string> choices = ChoicesOf(setting);
+			const int current = ChoiceOf(setting, values);
+			const std::vector<std::string> choices = ChoicesOf(setting, values);
 			if (current >= 0 && current < static_cast<int>(choices.size())) {
 				return choices[static_cast<std::size_t>(current)];
 			}
 			// どの選択肢とも違う値（ファイルへ手で書いた値など）。
 			if (setting == Setting::FrameRateCap) {
-				return std::to_string(GraphicsSettings::Instance().GetFrameRateCap());
+				return std::to_string(values.FrameRateCap);
 			}
 			return "カスタム";
 		}
 
-		float OptionsScreen::GetSliderValue(Setting setting)
+		float OptionsScreen::SliderValueOf(Setting setting, const PendingValues& values)
 		{
-			const UserSettingsData& user = UserSettings::Instance().Get();
 			switch (setting) {
-			case Setting::FieldOfView: return user.FieldOfView;
-			case Setting::MouseSensitivity: return user.MouseSensitivity;
-			case Setting::MasterVolume: return user.MasterVolume;
-			case Setting::EffectsVolume: return user.EffectsVolume;
+			case Setting::FieldOfView: return values.User.FieldOfView;
+			case Setting::MouseSensitivity: return values.User.MouseSensitivity;
+			case Setting::MasterVolume: return values.User.MasterVolume;
+			case Setting::EffectsVolume: return values.User.EffectsVolume;
 			default: return 0.0f;
 			}
 		}
@@ -518,13 +573,45 @@ namespace Game {
 			return text;
 		}
 
-		bool OptionsScreen::IsEnabled(Setting setting)
+		bool OptionsScreen::IsEnabledFor(Setting setting, const PendingValues& values)
+		{
+			switch (setting) {
+			case Setting::Resolution: return values.Mode == Engine::DisplayMode::Windowed;
+			case Setting::FrameRateCap: return !values.VSyncEnabled;
+			default: return true;
+			}
+		}
+
+		OptionsScreen::PendingValues OptionsScreen::ReadApplied()
 		{
 			const GraphicsSettings& graphics = GraphicsSettings::Instance();
-			switch (setting) {
-			case Setting::Resolution: return graphics.GetDisplayMode() == Engine::DisplayMode::Windowed;
-			case Setting::FrameRateCap: return !graphics.IsVSyncEnabled();
-			default: return true;
+			PendingValues values;
+			values.Graphics = graphics.Get();
+			values.Mode = graphics.GetDisplayMode();
+			values.WindowWidth = graphics.GetWindowWidth();
+			values.WindowHeight = graphics.GetWindowHeight();
+			values.VSyncEnabled = graphics.IsVSyncEnabled();
+			values.FrameRateCap = graphics.GetFrameRateCap();
+			values.User = UserSettings::Instance().Get();
+			return values;
+		}
+
+		bool OptionsScreen::HasChanges() const
+		{
+			return !(m_pending == ReadApplied());
+		}
+
+		bool OptionsScreen::IsChanged(Setting setting) const
+		{
+			const PendingValues applied = ReadApplied();
+			switch (KindOf(setting)) {
+			case RowKind::Open:
+				return m_pending.User.Brightness != applied.User.Brightness;
+			case RowKind::Slider:
+				return SliderValueOf(setting, m_pending) != SliderValueOf(setting, applied);
+			default:
+				// 出す字が変わった行（全体の品質がカスタムのまま中身だけ違う時は、変えた下の行に印が付く）。
+				return TextOf(setting, m_pending) != TextOf(setting, applied);
 			}
 		}
 
@@ -534,24 +621,22 @@ namespace Game {
 
 		void OptionsScreen::SetChoice(Setting setting, int index)
 		{
-			GraphicsSettings& graphics = GraphicsSettings::Instance();
-			GraphicsSettingsData data = graphics.Get();
-			UserSettingsData user = UserSettings::Instance().Get();
+			GraphicsSettingsData& data = m_pending.Graphics;
 			const std::size_t at = static_cast<std::size_t>((std::max)(index, 0));
 			switch (setting) {
 			case Setting::Quality:
 				if (at < std::size(Qualities)) {
-					graphics.SetQuality(Qualities[at]);
+					data = GraphicsSettings::MakePreset(Qualities[at]);
 				}
 				return;
 			case Setting::Texture:
 				data.Texture = static_cast<Engine::TextureQuality>(std::clamp(index, 0, 2));
-				break;
+				return;
 			case Setting::Shadow:
 				if (at < std::size(Qualities)) {
 					CopyShadowValues(data, GraphicsSettings::MakePreset(Qualities[at]));
 				}
-				break;
+				return;
 			case Setting::AntiAliasing:
 				if (index <= 0) {
 					data.AntiAliasing = Engine::AntiAliasingMode::Off;
@@ -563,51 +648,45 @@ namespace Game {
 					data.AntiAliasing = Engine::AntiAliasingMode::Msaa;
 					data.MsaaSamples = index >= 4 ? 8u : index == 3 ? 4u : 2u;
 				}
-				break;
+				return;
 			case Setting::AmbientOcclusion:
 				data.AmbientOcclusionEnabled = index == 1;
-				break;
+				return;
 			case Setting::Bloom:
 				data.BloomEnabled = index == 1;
-				break;
+				return;
 			case Setting::Anisotropy:
 				if (at < std::size(AnisotropyLevels)) {
 					data.Anisotropy = AnisotropyLevels[at];
 				}
-				break;
+				return;
 			case Setting::DisplayMode:
-				if (at < std::size(DisplayModes) && DisplayModes[at] != graphics.GetDisplayMode()) {
-					BeginDisplayChange();
-					graphics.SetDisplayMode(DisplayModes[at]);
+				if (at < std::size(DisplayModes)) {
+					m_pending.Mode = DisplayModes[at];
 				}
 				return;
 			case Setting::Resolution: {
-				const std::vector<WindowSize> sizes = GetWindowSizes();
-				if (at < sizes.size() && (sizes[at].Width != graphics.GetWindowWidth() || sizes[at].Height != graphics.GetWindowHeight())) {
-					BeginDisplayChange();
-					graphics.SetWindowSize(sizes[at].Width, sizes[at].Height);
+				const std::vector<WindowSize> sizes = GetWindowSizes({ m_pending.WindowWidth, m_pending.WindowHeight });
+				if (at < sizes.size()) {
+					m_pending.WindowWidth = sizes[at].Width;
+					m_pending.WindowHeight = sizes[at].Height;
 				}
 				return;
 			}
 			case Setting::VSync:
-				graphics.SetFrameRate(index == 1, graphics.GetFrameRateCap());
-				graphics.ApplyFrameRateLimit();
+				m_pending.VSyncEnabled = index == 1;
 				return;
 			case Setting::FrameRateCap:
 				if (at < std::size(FrameRateCaps)) {
-					graphics.SetFrameRate(graphics.IsVSyncEnabled(), FrameRateCaps[at]);
-					graphics.ApplyFrameRateLimit();
+					m_pending.FrameRateCap = FrameRateCaps[at];
 				}
 				return;
 			case Setting::InvertMouseY:
-				user.InvertMouseY = index == 1;
-				UserSettings::Instance().Set(user);
+				m_pending.User.InvertMouseY = index == 1;
 				return;
 			default:
 				return;
 			}
-			// 描画の値を1項目変えた時は、どの段階とも違えば「カスタム」になる（GraphicsSettings::Set が決める）。
-			graphics.Set(data);
 		}
 
 		void OptionsScreen::SetSliderValue(Setting setting, float value)
@@ -616,7 +695,7 @@ namespace Game {
 			// 刻みに合わせる（キーで動かした時に、0.30000001 のような半端を残さない）。
 			value = std::round(value / range.Step) * range.Step;
 			value = std::clamp(value, range.Minimum, range.Maximum);
-			UserSettingsData user = UserSettings::Instance().Get();
+			UserSettingsData& user = m_pending.User;
 			switch (setting) {
 			case Setting::FieldOfView: user.FieldOfView = value; break;
 			case Setting::MouseSensitivity: user.MouseSensitivity = value; break;
@@ -624,7 +703,6 @@ namespace Game {
 			case Setting::EffectsVolume: user.EffectsVolume = value; break;
 			default: return;
 			}
-			UserSettings::Instance().Set(user);
 		}
 
 		void OptionsScreen::Step(Setting setting, int direction)
@@ -635,14 +713,14 @@ namespace Game {
 			switch (KindOf(setting)) {
 			case RowKind::Toggle:
 				// 入り切りは、左右どちらでも切り替える。
-				SetChoice(setting, CurrentChoice(setting) == 1 ? 0 : 1);
+				SetChoice(setting, ChoiceOf(setting, m_pending) == 1 ? 0 : 1);
 				return;
 			case RowKind::Slider:
-				SetSliderValue(setting, GetSliderValue(setting) + RangeOf(setting).Step * static_cast<float>(direction));
+				SetSliderValue(setting, SliderValueOf(setting, m_pending) + RangeOf(setting).Step * static_cast<float>(direction));
 				return;
 			case RowKind::Choice: {
-				const int count = static_cast<int>(ChoicesOf(setting).size());
-				int current = CurrentChoice(setting);
+				const int count = static_cast<int>(ChoicesOf(setting, m_pending).size());
+				int current = ChoiceOf(setting, m_pending);
 				// どの選択肢とも違う時（「カスタム」）は、一番後ろの選択肢の後ろにいるものとして動かす。
 				if (current < 0) {
 					current = count;
@@ -669,9 +747,9 @@ namespace Game {
 				return;
 			case RowKind::Choice: {
 				// Enter では、次の選択肢へ回す（最後の次は最初）。
-				const int count = static_cast<int>(ChoicesOf(setting).size());
+				const int count = static_cast<int>(ChoicesOf(setting, m_pending).size());
 				if (count > 0) {
-					SetChoice(setting, (CurrentChoice(setting) + 1 + count) % count);
+					SetChoice(setting, (ChoiceOf(setting, m_pending) + 1 + count) % count);
 				}
 				return;
 			}
@@ -688,36 +766,63 @@ namespace Game {
 
 		void OptionsScreen::ResetTab()
 		{
-			GraphicsSettings& graphics = GraphicsSettings::Instance();
-			UserSettingsData user = UserSettings::Instance().Get();
+			// 設定画面の中の値だけを戻す（反映は適用の時）。
 			const UserSettingsData defaults;
+			UserSettingsData& user = m_pending.User;
 			switch (static_cast<Tab>(m_tab)) {
 			case Tab::Graphics:
-				graphics.SetQuality(GraphicsQuality::Standard);
+				m_pending.Graphics = GraphicsSettings::MakePreset(GraphicsQuality::Standard);
 				return;
 			case Tab::Display:
-				if (graphics.GetDisplayMode() != Engine::DisplayMode::Borderless || graphics.GetWindowWidth() != 0 || graphics.GetWindowHeight() != 0) {
-					BeginDisplayChange();
-					graphics.SetDisplayMode(Engine::DisplayMode::Borderless);
-					graphics.SetWindowSize(0, 0);
-				}
-				graphics.SetFrameRate(true, 0);
-				graphics.ApplyFrameRateLimit();
+				m_pending.Mode = Engine::DisplayMode::Borderless;
+				m_pending.WindowWidth = 0;
+				m_pending.WindowHeight = 0;
+				m_pending.VSyncEnabled = true;
+				m_pending.FrameRateCap = 0;
 				user.Brightness = defaults.Brightness;
 				user.FieldOfView = DefaultFieldOfView;
-				break;
+				return;
 			case Tab::Controls:
 				user.MouseSensitivity = defaults.MouseSensitivity;
 				user.InvertMouseY = defaults.InvertMouseY;
-				break;
+				return;
 			case Tab::Audio:
 				user.MasterVolume = defaults.MasterVolume;
 				user.EffectsVolume = defaults.EffectsVolume;
-				break;
+				return;
 			default:
 				return;
 			}
+		}
+
+		void OptionsScreen::Apply()
+		{
+			if (!HasChanges()) {
+				return;
+			}
+			GraphicsSettings& graphics = GraphicsSettings::Instance();
+			// 描画の値。どれかの段階と同じなら、その段階になる（GraphicsSettings::Set が決める）。
+			graphics.Set(m_pending.Graphics);
+			graphics.SetFrameRate(m_pending.VSyncEnabled, m_pending.FrameRateCap);
+			graphics.ApplyFrameRateLimit();
+			UserSettingsData user = m_pending.User;
+			// 明るさの調整を済ませたかは、設定画面では変えない。
+			user.BrightnessCalibrated = UserSettings::Instance().Get().BrightnessCalibrated;
 			UserSettings::Instance().Set(user);
+
+			const bool displayChanged = m_pending.Mode != graphics.GetDisplayMode() ||
+				m_pending.WindowWidth != graphics.GetWindowWidth() || m_pending.WindowHeight != graphics.GetWindowHeight();
+			if (displayChanged) {
+				// 前の出し方と大きさを覚えてから変える（次のフレームの初めに Game が窓へ合わせる）。
+				BeginDisplayChange();
+				graphics.SetDisplayMode(m_pending.Mode);
+				graphics.SetWindowSize(m_pending.WindowWidth, m_pending.WindowHeight);
+			}
+			// 収めた後の値を、設定画面の中の値にする（範囲の外の値は、適用で収まる）。
+			m_pending = ReadApplied();
+			if (!displayChanged) {
+				SaveSettings();
+			}
 		}
 
 		void OptionsScreen::BeginDisplayChange()
@@ -742,8 +847,16 @@ namespace Game {
 				GraphicsSettings& graphics = GraphicsSettings::Instance();
 				graphics.SetDisplayMode(m_confirm.PreviousMode);
 				graphics.SetWindowSize(m_confirm.PreviousWidth, m_confirm.PreviousHeight);
+				m_pending.Mode = graphics.GetDisplayMode();
+				m_pending.WindowWidth = graphics.GetWindowWidth();
+				m_pending.WindowHeight = graphics.GetWindowHeight();
 			}
 			m_confirm.IsActive = false;
+			// 答えた後の出し方で、ほかの適用した値と一緒に保存する。
+			SaveSettings();
+			if (m_closeAfterConfirm) {
+				Close();
+			}
 		}
 
 		// ---------------------------------------------------------------------------------------------
@@ -838,9 +951,15 @@ namespace Game {
 			// 明るさの調整画面を出している間は、そちらが入力を受け取る（ESC も、そちらを閉じるだけ）。
 			if (m_brightness.IsOpen()) {
 				m_brightness.Update(deltaTime);
-				if (!m_brightness.IsOpen() && m_closeWithBrightness) {
-					m_closeWithBrightness = false;
-					m_isOpen = false;
+				if (!m_brightness.IsOpen()) {
+					// 決めた明るさは、調整画面がその場で反映して保存している。設定画面の中の値もそろえる。
+					const UserSettingsData& applied = UserSettings::Instance().Get();
+					m_pending.User.Brightness = applied.Brightness;
+					m_pending.User.BrightnessCalibrated = applied.BrightnessCalibrated;
+					if (m_closeWithBrightness) {
+						m_closeWithBrightness = false;
+						m_isOpen = false;
+					}
 				}
 				return;
 			}
@@ -866,7 +985,30 @@ namespace Game {
 				HandleConfirmInput();
 				return;
 			}
+			if (m_leave.IsActive) {
+				HandleLeaveInput();
+				return;
+			}
 			HandleInput(deltaTime);
+		}
+
+		int OptionsScreen::HitTestConfirmButton(ImVec2 point)
+		{
+			if (std::abs(point.y - ConfirmButtonY) > ConfirmButtonHalfHeight) {
+				return -1;
+			}
+			if (std::abs(point.x - (CanvasWidth * 0.5f - ConfirmButtonOffset)) <= ConfirmButtonHalfWidth) {
+				return 0;
+			}
+			if (std::abs(point.x - (CanvasWidth * 0.5f + ConfirmButtonOffset)) <= ConfirmButtonHalfWidth) {
+				return 1;
+			}
+			return -1;
+		}
+
+		bool OptionsScreen::HitTestApply(ImVec2 point)
+		{
+			return std::abs(point.y - HintY) <= ApplyHalfHeight && std::abs(point.x - ApplyCenterX) <= ApplyHalfWidth;
 		}
 
 		void OptionsScreen::HandleConfirmInput()
@@ -889,20 +1031,42 @@ namespace Game {
 			// マウス：左が「このままにする」、右が「元に戻す」。
 			const ImVec2 point = MouseCanvasPosition();
 			const bool mouseMoved = input.GetMouseDeltaX() != 0 || input.GetMouseDeltaY() != 0;
-			int hovered = -1;
-			if (std::abs(point.y - ConfirmButtonY) <= ConfirmButtonHalfHeight) {
-				if (std::abs(point.x - (CanvasWidth * 0.5f - ConfirmButtonOffset)) <= ConfirmButtonHalfWidth) {
-					hovered = 1;
-				}
-				else if (std::abs(point.x - (CanvasWidth * 0.5f + ConfirmButtonOffset)) <= ConfirmButtonHalfWidth) {
-					hovered = 0;
-				}
-			}
+			const int hovered = HitTestConfirmButton(point);
 			if (hovered >= 0 && mouseMoved) {
-				m_confirm.KeepSelected = hovered == 1;
+				m_confirm.KeepSelected = hovered == 0;
 			}
 			if (hovered >= 0 && input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
-				FinishDisplayConfirm(hovered == 1);
+				FinishDisplayConfirm(hovered == 0);
+			}
+		}
+
+		void OptionsScreen::HandleLeaveInput()
+		{
+			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
+			// ESC は、何もせずに設定画面へ戻る。
+			if (input.IsKeyTriggered(DIK_ESCAPE)) {
+				m_leave = LeaveConfirm{};
+				return;
+			}
+			if (input.IsKeyTriggered(DIK_LEFT) || input.IsKeyTriggered(DIK_A)) {
+				m_leave.ApplySelected = true;
+			}
+			if (input.IsKeyTriggered(DIK_RIGHT) || input.IsKeyTriggered(DIK_D)) {
+				m_leave.ApplySelected = false;
+			}
+			if (input.IsKeyTriggered(DIK_RETURN) || input.IsKeyTriggered(DIK_NUMPADENTER) || input.IsKeyTriggered(DIK_SPACE)) {
+				FinishLeaveConfirm(m_leave.ApplySelected);
+				return;
+			}
+			// マウス：左が「適用する」、右が「捨てる」。
+			const ImVec2 point = MouseCanvasPosition();
+			const bool mouseMoved = input.GetMouseDeltaX() != 0 || input.GetMouseDeltaY() != 0;
+			const int hovered = HitTestConfirmButton(point);
+			if (hovered >= 0 && mouseMoved) {
+				m_leave.ApplySelected = hovered == 0;
+			}
+			if (hovered >= 0 && input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
+				FinishLeaveConfirm(hovered == 0);
 			}
 		}
 
@@ -911,7 +1075,11 @@ namespace Game {
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
 			using Engine::Manager::InputManager;
 			if (input.IsKeyTriggered(DIK_ESCAPE)) {
-				Close();
+				RequestClose();
+				return;
+			}
+			if (input.IsKeyTriggered(DIK_F)) {
+				Apply();
 				return;
 			}
 			if (input.IsKeyTriggered(DIK_Q)) {
@@ -924,6 +1092,10 @@ namespace Game {
 			}
 			const ImVec2 point = MouseCanvasPosition();
 			const bool clicked = input.IsMouseTriggered(InputManager::LEFT);
+			if (clicked && HitTestApply(point)) {
+				Apply();
+				return;
+			}
 			if (clicked) {
 				const int tab = HitTestTab(point);
 				if (tab >= 0) {
@@ -1084,6 +1256,10 @@ namespace Game {
 			const float amount = row < static_cast<int>(m_rowHighlight.size()) ? m_rowHighlight[static_cast<std::size_t>(row)] : 0.0f;
 			const float rowOpacity = opacity * (IsEnabled(setting) ? 1.0f : DisabledOpacity);
 			DrawBand(drawList, layout, RowLeft, RowRight, y, RowBandHalfHeight, amount, opacity, row == m_row);
+			// 変えてまだ適用していない行の印（帯の外の、項目名の左）。
+			if (IsChanged(setting)) {
+				drawList.AddCircleFilled(layout.ToScreen(ChangedMarkX, y), ChangedMarkRadius * layout.Scale, ToColor(BandColor, opacity), 12);
+			}
 
 			// 帯の上では、字も値も黒っぽいインクの色にする。
 			const ImU32 labelColor = ToColor(Lerp(UnselectedColor, SelectedColor, amount), rowOpacity);
@@ -1093,10 +1269,10 @@ namespace Game {
 			switch (KindOf(setting)) {
 			case RowKind::Choice:
 			case RowKind::Toggle: {
-				PutText(drawList, layout, ValueCenterX, y, ValueFontSize, valueColor, CurrentText(setting).c_str(), 0.5f);
+				PutText(drawList, layout, ValueCenterX, y, ValueFontSize, valueColor, TextOf(setting, m_pending).c_str(), 0.5f);
 				// 端の選択肢では、その先の矢印を薄くする（入り切りは、どちらでも切り替わるので薄くしない）。
-				const int current = CurrentChoice(setting);
-				const int count = static_cast<int>(ChoicesOf(setting).size());
+				const int current = ChoiceOf(setting, m_pending);
+				const int count = static_cast<int>(ChoicesOf(setting, m_pending).size());
 				const bool isToggle = KindOf(setting) == RowKind::Toggle;
 				const bool canLeft = isToggle || current != 0;
 				const bool canRight = isToggle || (current >= 0 && current < count - 1);
@@ -1107,7 +1283,7 @@ namespace Game {
 			}
 			case RowKind::Slider: {
 				const SliderRange range = RangeOf(setting);
-				const float value = GetSliderValue(setting);
+				const float value = SliderValueOf(setting, m_pending);
 				const float ratio = range.Maximum > range.Minimum ? std::clamp((value - range.Minimum) / (range.Maximum - range.Minimum), 0.0f, 1.0f) : 0.0f;
 				const float knobX = SliderLeft + (SliderRight - SliderLeft) * ratio;
 				const ImVec4 fill = Lerp(BandColor, SelectedColor, amount);
@@ -1121,7 +1297,7 @@ namespace Game {
 				break;
 			}
 			case RowKind::Open:
-				PutText(drawList, layout, ValueCenterX, y, ValueFontSize, valueColor, CurrentText(setting).c_str(), 0.5f);
+				PutText(drawList, layout, ValueCenterX, y, ValueFontSize, valueColor, TextOf(setting, m_pending).c_str(), 0.5f);
 				DrawArrow(drawList, layout, ValueCenterX + ArrowOffset, y, 1, ToColor(Lerp(BandColor, SelectedColor, amount), rowOpacity));
 				break;
 			}
@@ -1135,10 +1311,18 @@ namespace Game {
 			const ImVec2 position = layout.ToScreen(LabelX, DescriptionTop);
 			drawList.AddText(Engine::GameUI::GetInstructionFont(), fontSize, position, ToColor(ValueColor, opacity * 0.9f),
 				DescriptionOf(GetSelectedSetting()), nullptr, (RowRight - LabelX) * layout.Scale);
-			PutText(drawList, layout, CanvasWidth * 0.5f, HintY, HintFontSize, ToColor(SubTextColor, opacity), HintText, 0.5f);
+			PutText(drawList, layout, HintCenterX, HintY, HintFontSize, ToColor(SubTextColor, opacity), HintText, 0.5f);
+
+			// 「適用」。変えた値がある時は帯を敷いて黒い字、無い時は薄い字だけ。
+			const bool hasChanges = HasChanges();
+			DrawBand(drawList, layout, ApplyCenterX - ApplyHalfWidth, ApplyCenterX + ApplyHalfWidth, HintY, ApplyHalfHeight * 1.3f,
+				hasChanges ? 1.0f : 0.0f, opacity, hasChanges);
+			PutText(drawList, layout, ApplyCenterX, HintY, ValueFontSize,
+				ToColor(hasChanges ? SelectedColor : SubTextColor, opacity * (hasChanges ? 1.0f : DisabledOpacity)), ApplyText, 0.5f);
 		}
 
-		void OptionsScreen::DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const
+		void OptionsScreen::DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity,
+			const char* title, const char* detail, const char* leftText, const char* rightText, bool leftSelected) const
 		{
 			drawList.AddRectFilled(viewportMin, viewportMax, ToColor(ImVec4(0.0f, 0.0f, 0.0f, 0.5f), opacity));
 			const float centerX = CanvasWidth * 0.5f;
@@ -1146,18 +1330,16 @@ namespace Game {
 				ToColor(PanelColor, opacity));
 			drawList.AddRect(layout.ToScreen(centerX - ConfirmHalfWidth, ConfirmTop), layout.ToScreen(centerX + ConfirmHalfWidth, ConfirmBottom),
 				ToColor(LineColor, opacity));
-			PutText(drawList, layout, centerX, ConfirmTitleY, LabelFontSize, ToColor(ValueColor, opacity), "この表示のままにしますか？", 0.5f);
-			char count[64];
-			std::snprintf(count, sizeof(count), "%d 秒で元に戻します", static_cast<int>(std::ceil((std::max)(m_confirm.RemainingSeconds, 0.0f))));
-			PutText(drawList, layout, centerX, ConfirmCountY, DescriptionFontSize, ToColor(SubTextColor, opacity), count, 0.5f);
+			PutText(drawList, layout, centerX, ConfirmTitleY, LabelFontSize, ToColor(ValueColor, opacity), title, 0.5f);
+			PutText(drawList, layout, centerX, ConfirmCountY, DescriptionFontSize, ToColor(SubTextColor, opacity), detail, 0.5f);
 
 			const struct {
 				float X;
 				const char* Text;
 				bool Selected;
 			} buttons[] = {
-				{ centerX - ConfirmButtonOffset, "このままにする", m_confirm.KeepSelected },
-				{ centerX + ConfirmButtonOffset, "元に戻す", !m_confirm.KeepSelected },
+				{ centerX - ConfirmButtonOffset, leftText, leftSelected },
+				{ centerX + ConfirmButtonOffset, rightText, !leftSelected },
 			};
 			for (const auto& button : buttons) {
 				DrawBand(drawList, layout, button.X - ConfirmButtonHalfWidth, button.X + ConfirmButtonHalfWidth, ConfirmButtonY, RowBandHalfHeight,
@@ -1199,7 +1381,14 @@ namespace Game {
 			}
 			DrawFooter(drawList, layout, alpha);
 			if (m_confirm.IsActive) {
-				DrawConfirm(drawList, layout, viewportMin, viewportMax, alpha);
+				char count[64];
+				std::snprintf(count, sizeof(count), "%d 秒で元に戻します", static_cast<int>(std::ceil((std::max)(m_confirm.RemainingSeconds, 0.0f))));
+				DrawConfirm(drawList, layout, viewportMin, viewportMax, alpha, DisplayConfirmTitle, count, DisplayConfirmKeep, DisplayConfirmRevert,
+					m_confirm.KeepSelected);
+			}
+			else if (m_leave.IsActive) {
+				DrawConfirm(drawList, layout, viewportMin, viewportMax, alpha, LeaveConfirmTitle, LeaveConfirmDetail, LeaveConfirmApply, LeaveConfirmDiscard,
+					m_leave.ApplySelected);
 			}
 		}
 	} // namespace UI

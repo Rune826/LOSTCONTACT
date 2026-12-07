@@ -9,7 +9,9 @@
 #include "BrightnessCalibration.h"
 #include "KeyRepeat.h"
 #include "../MenuCanvas/MenuCanvas.h"
+#include "../../Core/UserSettings/UserSettings.h"
 #include "../../../Engine/Application/DisplayMode.h"
+#include "../../../Engine/Renderer/GraphicsSettings/GraphicsSettings.h"
 
 namespace Engine {
 	namespace Resource {
@@ -21,8 +23,10 @@ namespace Game {
 	namespace UI {
 		// 設定画面（企画書「設定画面（OPTIONS）」「設定画面の項目」）。タイトル画面と一時停止の OPTIONS から開く。
 		// 上に GRAPHICS・DISPLAY・CONTROLS・AUDIO のタブ、下に行（左に項目名、右に値）、一番下に選んだ項目の説明とキーの案内を出す。
-		// 値は変えるとすぐ反映し（描画設定は GraphicsSettings、それ以外は UserSettings）、閉じる時に保存する。
-		// 画面モードと解像度を変えた時は「このままにしますか」と聞き、答えないと元へ戻す。DISPLAY の「明るさ」は明るさの調整画面を開く。
+		// 値は変えただけでは反映せず、設定画面の中の値（PendingValues）だけを変える。F キーか「適用」で、まとめて反映し
+		// （描画設定は GraphicsSettings、それ以外は UserSettings）、保存する。適用していない行には、項目名の左に印を付ける。
+		// 適用していない変更を残して戻る時は、適用するか捨てるかを聞く。適用で画面モードか解像度が変わった時は
+		// 「このままにしますか」と聞き、答えないと元へ戻す。DISPLAY の「明るさ」は明るさの調整画面を開く（決めた明るさは、その場で反映して保存する）。
 		// 持ち主（TitleScreen・PauseMenu）は、開いている間は自分の入力を止めて Update を呼び、自分の絵の上に Draw で重ねる。
 		// 座標は1280x720の絵の座標（MenuCanvas）。
 		class OptionsScreen {
@@ -40,7 +44,7 @@ namespace Game {
 			void OpenFirstRunBrightness();
 			bool IsOpen() const noexcept { return m_isOpen; }
 
-			// 開いている間、毎フレーム呼ぶ。入力を読み、選び直しの動きを進める。ESC で閉じる（その時に保存する）。
+			// 開いている間、毎フレーム呼ぶ。入力を読み、選び直しの動きを進める。ESC で閉じる（適用していない変更があれば、先に聞く）。
 			void Update(float deltaTime);
 			// 開いている間、持ち主の絵の上に重ねる。opacity は全体の不透明度。
 			void Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const;
@@ -89,7 +93,19 @@ namespace Game {
 				float Maximum = 1.0f;
 				float Step = 0.05f;
 			};
-			// 画面モード・解像度を変えた後の「このままにしますか」。答えないと、残りの秒数が尽きた時に元へ戻す。
+			// 設定画面の中で変えている値（適用するまでは、ゲームへ反映しない）。
+			struct PendingValues {
+				Engine::GraphicsSettingsData Graphics;
+				Engine::DisplayMode Mode = Engine::DisplayMode::Borderless;
+				std::uint32_t WindowWidth = 0;
+				std::uint32_t WindowHeight = 0;
+				bool VSyncEnabled = true;
+				int FrameRateCap = 0;
+				UserSettingsData User;
+
+				bool operator==(const PendingValues&) const = default;
+			};
+			// 適用で画面モード・解像度が変わった後の「このままにしますか」。答えないと、残りの秒数が尽きた時に元へ戻す。
 			struct DisplayConfirm {
 				bool IsActive = false;
 				float RemainingSeconds = 0.0f;
@@ -97,6 +113,11 @@ namespace Game {
 				Engine::DisplayMode PreviousMode = Engine::DisplayMode::Borderless;
 				std::uint32_t PreviousWidth = 0;
 				std::uint32_t PreviousHeight = 0;
+			};
+			// 適用していない変更を残して戻る時の「変更を適用しますか？」。
+			struct LeaveConfirm {
+				bool IsActive = false;
+				bool ApplySelected = true;		// 「適用する」を選んでいるか（初めは適用する）
 			};
 			// 画像。Assets/Texture/Title/<名前>.png（名前は OptionsScreen.cpp の ImageFiles）。
 			enum class Image {
@@ -113,14 +134,21 @@ namespace Game {
 			static const char* LabelOf(Setting setting) noexcept;
 			static const char* DescriptionOf(Setting setting) noexcept;
 			static SliderRange RangeOf(Setting setting) noexcept;
-			static std::vector<std::string> ChoicesOf(Setting setting);
-			// 今の値が、選択肢の何番目か（どれでもない時は -1。表示は CurrentText）。
-			static int CurrentChoice(Setting setting);
-			static std::string CurrentText(Setting setting);
-			static float GetSliderValue(Setting setting);
+			static std::vector<std::string> ChoicesOf(Setting setting, const PendingValues& values);
+			// values の値が、選択肢の何番目か（どれでもない時は -1。表示は TextOf）。
+			static int ChoiceOf(Setting setting, const PendingValues& values);
+			static std::string TextOf(Setting setting, const PendingValues& values);
+			static float SliderValueOf(Setting setting, const PendingValues& values);
 			static std::string FormatSliderValue(Setting setting, float value);
-			// 今は変えられない行（解像度はウィンドウの時だけ、フレームレートの上限は垂直同期がオフの時だけ）。
-			static bool IsEnabled(Setting setting);
+			// 変えられない行（解像度はウィンドウの時だけ、フレームレートの上限は垂直同期がオフの時だけ）。
+			static bool IsEnabledFor(Setting setting, const PendingValues& values);
+			// 今ゲームに反映している値。
+			static PendingValues ReadApplied();
+
+			// 適用していない変更があるか。行ごとには IsChanged。
+			bool HasChanges() const;
+			bool IsChanged(Setting setting) const;
+			bool IsEnabled(Setting setting) const { return IsEnabledFor(setting, m_pending); }
 
 			const std::vector<Setting>& GetRows() const;
 			Setting GetSelectedSetting() const;
@@ -134,7 +162,12 @@ namespace Game {
 			// Enter・クリックで決めた時（入り切りは切り替え、別の画面を開く行は開く）。
 			void Activate(Setting setting);
 			void ResetTab();
+			// 変えた値をまとめて反映し、保存する（画面モード・解像度が変わった時は、確認に答えてから保存する）。
+			void Apply();
+			// ESC で戻る時。適用していない変更があれば、先に聞く。
+			void RequestClose();
 			void Close();
+			void FinishLeaveConfirm(bool apply);
 
 			// 画面モード・解像度を変える前の値を覚えて、確認を出す。
 			void BeginDisplayChange();
@@ -142,11 +175,15 @@ namespace Game {
 
 			void HandleInput(float deltaTime);
 			void HandleConfirmInput();
+			void HandleLeaveInput();
+			// 確認の小窓の 2 つのボタンのうち、指している方（左 0・右 1。どちらでもなければ -1）。
+			static int HitTestConfirmButton(ImVec2 point);
 
 			// 窓の中の画素を、絵の座標へ。
 			static ImVec2 MouseCanvasPosition();
 			int HitTestTab(ImVec2 point) const;
 			int HitTestRow(ImVec2 point) const;
+			static bool HitTestApply(ImVec2 point);
 			float GetRowCenterY(int row) const noexcept;
 			float GetTabLeft(int tab) const;
 			float GetTabWidth(int tab) const;
@@ -154,7 +191,9 @@ namespace Game {
 			void DrawTabs(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const;
 			void DrawRow(ImDrawList& drawList, const CanvasLayout& layout, int row, float opacity) const;
 			void DrawFooter(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const;
-			void DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const;
+			// 確認の小窓（見出し・その下の字・左右のボタン。leftSelected は左を選んでいるか）。
+			void DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity,
+				const char* title, const char* detail, const char* leftText, const char* rightText, bool leftSelected) const;
 			void DrawBand(ImDrawList& drawList, const CanvasLayout& layout, float left, float right, float centerY, float halfHeight,
 				float amount, float opacity, bool pulse) const;
 
@@ -172,6 +211,11 @@ namespace Game {
 			int m_draggingRow = -1;
 			KeyRepeat m_repeat;
 			DisplayConfirm m_confirm;
+			LeaveConfirm m_leave;
+			// 「変更を適用しますか？」で適用した後、表示の確認に答えたら閉じる。
+			bool m_closeAfterConfirm = false;
+			// 設定画面の中で変えている値（開いた時に、今の値を写す）。
+			PendingValues m_pending;
 			// 明滅に使う秒数と、開いてからの秒数（ふわっと出る動き）。
 			float m_seconds = 0.0f;
 			float m_openSeconds = 0.0f;

@@ -115,7 +115,8 @@ namespace Game {
 				data.BrightnessCalibrated = true;
 			}
 			UserSettings::Instance().Set(data);
-			if (m_mode == Mode::FirstRun && UserSettings::Instance().IsPersistent()) {
+			// 決めた時（設定画面から開いた時も、設定画面の適用を待たない）と、初めての起動の時は、その場で保存する。
+			if ((accept || m_mode == Mode::FirstRun) && UserSettings::Instance().IsPersistent()) {
 				UserSettings::Instance().Save();
 			}
 			m_isDragging = false;

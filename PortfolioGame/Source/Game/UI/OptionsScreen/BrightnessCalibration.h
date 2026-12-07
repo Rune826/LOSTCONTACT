@@ -30,7 +30,7 @@ namespace Game {
 			void Open(Mode mode);
 			bool IsOpen() const noexcept { return m_isOpen; }
 
-			// 開いている間、毎フレーム呼ぶ。左右キー・スライダーで変え、Enter・クリックで決める。ESC で変えずに戻る。
+			// 開いている間、毎フレーム呼ぶ。左右キー・スライダーで変え、Enter・クリックで決める（その場で反映して保存する）。ESC で変えずに戻る。
 			void Update(float deltaTime);
 			void Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const;
 
