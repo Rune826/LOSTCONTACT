@@ -397,15 +397,19 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `bool Init()` / `void Uninit() noexcept` / `void Update()` /
   `shared_ptr<SoundResource> Load(path)`（同じファイルは一度だけ読む）/
   `bool Play(sound, volume = 1)`（0〜1 にクランプ。実際に鳴らし始めたら true）/
-  `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` /
+  `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` / `SetVolumes(全体, 効果音)` / `GetMasterVolume()` / `GetEffectsVolume()` /
   `GetPlayRequestCount()` / `GetPlayedCount()` / `GetActiveVoiceCount()` / `GetLastError()`
 - **再生**（`Play`）: 要求回数を数えてから、消音中・未初期化・未読み込みなら何もせず false。
-  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM)` → `SetVolume` → `Start`。
+  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM)` → `SetVolume(volume × 効果音の音量)` → `Start`。
   **再生中は `SoundResource` の `shared_ptr` をボイスと一緒に保持**し、波形が先に解放されないようにする。
 - **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。
 - **消音**（`SetMuted`）: true にすると鳴っているボイスを全て止めて破棄し、マスターボイスの音量も 0 にする。
   **`Init` より前に呼んでもよく**、`Game::Init` は `--mute`・`--selftest`・`--stagecheck` のどれかが起動引数にあれば `Init` の前に消音する
   （一度も鳴らさないことを保証するため）。消音中も `Play` の要求回数は数えるので、自己検証で「鳴らそうとしたが鳴らしていない」を確かめられる。
+- **音量**（`SetVolumes`）: 遊ぶ人が設定画面で決める全体と効果音の音量（0〜1。範囲の外は端へ、数でない値は 1）。
+  全体はマスターボイスの音量にするので、鳴っている音にもすぐ効く。効果音は `Play` で鳴らす時の大きさへ掛ける（今の音は全部効果音）。
+  マスターボイスの音量は `ApplyMasterVolume` が「消音なら 0、でなければ全体の音量」で決めるので、**消音の指定が最優先**。
+  `Game.cpp` の `ApplyUserSettings` が毎フレーム `UserSettings` の値を渡す。
 - **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
 - **COM**: `main.cpp` の `CoInitializeEx(COINIT_MULTITHREADED)` の後で `Init` される。
 - **解放順**: `Game::Uninit` で `SceneManager::Uninit` の後に `Uninit`（Scene のコンポーネントが音を持たなくなってから）。

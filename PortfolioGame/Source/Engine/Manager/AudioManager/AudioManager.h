@@ -41,13 +41,18 @@ namespace Engine {
 			// WAVを読み込む。同じファイルは一度だけ読み、以後は同じResourceを返す。失敗したらnullptr。
 			std::shared_ptr<Resource::SoundResource> Load(const std::filesystem::path& filePath);
 
-			// 音を1回鳴らす。volumeは0～1（1が元の大きさ）。実際に鳴らし始めたらtrue。
+			// 音を1回鳴らす。volumeは0～1（1が元の大きさ）。実際の大きさは、これに効果音の音量を掛けた物。実際に鳴らし始めたらtrue。
 			// 消音中・初期化失敗・未読み込みの時はfalseを返すが、要求の回数は数える。
 			bool Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume = 1.0f);
 
 			// trueにすると鳴っている音を止め、以後は鳴らさない。Initより前に呼んでもよい。
 			void SetMuted(bool muted);
 			bool IsMuted() const noexcept { return m_isMuted; }
+			// 遊ぶ人が設定画面で決める音量（0～1）。全体は出力（マスター）へ、効果音は鳴らす時の大きさへ掛ける。
+			// 鳴っている音にも、全体の音量はすぐ効く。消音の指定は、この値より優先する。
+			void SetVolumes(float masterVolume, float effectsVolume) noexcept;
+			float GetMasterVolume() const noexcept { return m_masterVolume; }
+			float GetEffectsVolume() const noexcept { return m_effectsVolume; }
 			bool IsAvailable() const noexcept { return m_masteringVoice != nullptr; }
 
 			// 再生の要求回数と、実際に鳴らし始めた回数。消音の確認に使う。
@@ -66,6 +71,8 @@ namespace Engine {
 			};
 
 			void StopAllVoices() noexcept;
+			// 出力（マスター）の音量を、消音と全体の音量から決め直す。
+			void ApplyMasterVolume() noexcept;
 			static std::wstring CreateKey(const std::filesystem::path& filePath);
 
 			IXAudio2* m_xaudio = nullptr;
@@ -73,6 +80,8 @@ namespace Engine {
 			std::vector<ActiveVoice> m_activeVoices;
 			std::unordered_map<std::wstring, std::shared_ptr<Resource::SoundResource>> m_sounds;
 			bool m_isMuted = false;
+			float m_masterVolume = 1.0f;
+			float m_effectsVolume = 1.0f;
 			std::uint64_t m_playRequestCount = 0;
 			std::uint64_t m_playedCount = 0;
 			std::string m_lastError;

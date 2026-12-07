@@ -36,7 +36,7 @@ namespace Engine {
 				return false;
 			}
 			// 消音中に初期化した場合も、出力の音量を0にして二重に守る。
-			m_masteringVoice->SetVolume(m_isMuted ? 0.0f : 1.0f);
+			ApplyMasterVolume();
 			return true;
 		}
 
@@ -112,7 +112,7 @@ namespace Engine {
 				return false;
 			}
 			const float clampedVolume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
-			voice->SetVolume(clampedVolume);
+			voice->SetVolume(clampedVolume * m_effectsVolume);
 			voice->Start(0);
 			m_activeVoices.push_back({ voice, sound });
 			++m_playedCount;
@@ -125,8 +125,26 @@ namespace Engine {
 			if (m_isMuted) {
 				StopAllVoices();
 			}
+			ApplyMasterVolume();
+		}
+
+		void AudioManager::SetVolumes(float masterVolume, float effectsVolume) noexcept
+		{
+			const auto clampVolume = [](float volume) {
+				return std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
+			};
+			const float master = clampVolume(masterVolume);
+			m_effectsVolume = clampVolume(effectsVolume);
+			if (master != m_masterVolume) {
+				m_masterVolume = master;
+				ApplyMasterVolume();
+			}
+		}
+
+		void AudioManager::ApplyMasterVolume() noexcept
+		{
 			if (m_masteringVoice) {
-				m_masteringVoice->SetVolume(m_isMuted ? 0.0f : 1.0f);
+				m_masteringVoice->SetVolume(m_isMuted ? 0.0f : m_masterVolume);
 			}
 		}
 

@@ -115,6 +115,7 @@ namespace Game {
 		{
 			const ::Game::UserSettingsData& settings = ::Game::UserSettings::Instance().Get();
 			PostProcessRenderer::SetBrightness(settings.Brightness);
+			AudioManager::Instance().SetVolumes(settings.MasterVolume, settings.EffectsVolume);
 		}
 
 		// このコマを始めた時刻と、このコマで画面へ出す前までに働いた時間（秒）。出す間隔を決めるのに使う（Engine::DisplayPacer）。
