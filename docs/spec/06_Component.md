@@ -125,6 +125,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    人型が構えた時に持つ麻酔銃は、`CharacterFigure` が毎フレーム「銃の形 × 持ち方 × 右手の骨の行列 × 縮尺」を設定して手に付けている
    （Transform の Scale は 1 のまま）。1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、人型は 1 体で 17〜19 個を持つ。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
+   影の地図・深度の下描きでなければ、物を包む球へ光が届く明かりを選んで物ごとの箱へ書き（`Renderer::SetObjectLights`）、
+   ワールド行列と一緒に `Renderer::CommitObjectConstants` で 1 回送る（`7bdf136`）。
 3. **メッシュごとに、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）を貼る。**
    無ければ `TextureResource::Unbind(0)` で前の物体の画像を外し、材質の色だけで描く。
    貼った時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。
@@ -164,8 +166,8 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **公開 API**: `explicit SkinnedModelRenderer(path)` / `Init` / `Draw` / `Uninit` / `GetRenderPass`（透明度 1 未満で `Transparent`）/
   `GetModel()` / `SetModelOffset(matrix)`（見た目だけの縮尺・向きの補正）/ `SetOpacity` / `SetColorTint`（材質と画像の色へ掛ける色）/
   `SetSkinMatrices(matrices)`（数が骨の数と違えば受け取らない）/ `IsReady()` / `GetLastError()`
-- **`Draw()` の手順**: シェーダー（キー `__engine_builtin_model_skinned`）を Bind → `World = ModelOffset × Transform` を b0 へ →
-  `Renderer::SetBoneMatrices` でスキン行列を b5 へ → メッシュごとに、材質の画像を t0 へ Bind（無ければ `Unbind`）、
+- **`Draw()` の手順**: シェーダー（キー `__engine_builtin_model_skinned`）を Bind → `World = ModelOffset × Transform` を物ごとの箱へ書き（`SetWorldMatrix`）→
+  `Renderer::SetBoneMatrices` でスキン行列を b5 へ → 補助光つきで全部の明かりを物ごとの箱へ書き、`Renderer::CommitObjectConstants` で 1 回送る → メッシュごとに、材質の画像を t0 へ Bind（無ければ `Unbind`）、
   `MaterialData` へ色と透明度を差し込んで b3 へ、`DrawIndexed`。
 - **依存**: `AnimationManager`（モデル）/ `ShaderManager` / `Renderer` / `Transform` / `TextureResource`
 - **被参照**: `Animator`（`SetSkinMatrices`）、`Game::Component::CharacterFigure`（縮尺・表示・暗くする色）、`CharacterPrefabs.cpp`
