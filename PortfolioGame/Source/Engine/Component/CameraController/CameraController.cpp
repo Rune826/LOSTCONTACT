@@ -7,6 +7,7 @@
 #include "../../Reflection/PropertyVisitor.h"
 #include "../../GameObject/GameObject.h"
 #include "../../Renderer/Renderer.h"
+#include "../../Renderer/PostProcessRenderer/PostProcessRenderer.h"
 
 namespace Engine {
 		namespace Component {
@@ -82,6 +83,8 @@ namespace Engine {
 			Renderer::SetProjectionMatrix(&m_projectionMatrix);
 			// 露出は、このカメラで描いた3Dを画面に収める時（Renderer::ResolveScene）に掛かる。
 			Renderer::SetExposure(m_exposure);
+			// 光のにじみ（ブルーム）の調整値も、露出と同じ時に掛かる（使うかどうかは描画設定）。
+			PostProcessRenderer::SetBloomParameters(m_bloom);
 		}
 
 		void CameraController::Uninit()
@@ -145,6 +148,11 @@ namespace Engine {
 				SetPerspective(fieldOfView, nearPlane, farPlane);
 			}
 			visitor.Float("exposure", "露出（明るさの倍率）", m_exposure, { 0.05f, 8.0f, "%.2f" });
+			// 光のにじみ（ブルーム）。にじませるかどうかは描画設定で切り替える（ここは、にじませる時の見え方）。
+			visitor.Float("bloomIntensity", "光のにじみ：強さ", m_bloom.Intensity, { 0.0f, 4.0f, "%.2f" });
+			visitor.Float("bloomThreshold", "光のにじみ：にじみ始める明るさ", m_bloom.Threshold, { 0.0f, 20.0f, "%.2f" });
+			visitor.Float("bloomSoftness", "光のにじみ：しきい値のなめらかさ", m_bloom.Softness, { 0.0f, 1.0f, "%.2f" });
+			visitor.Float("bloomScatter", "光のにじみ：広がり", m_bloom.Scatter, { 0.0f, 1.0f, "%.2f" });
 		}
 
 		void CameraController::ResolveTransform()

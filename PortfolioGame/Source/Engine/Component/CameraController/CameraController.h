@@ -2,6 +2,7 @@
 
 #include "../Component.h"
 #include "../../Utility/CommonTypes.h"
+#include "../../Renderer/PostProcessRenderer/PostProcessRenderer.h"
 
 // CameraControllerはGameObjectのTransformから3D描画用のView・Projection行列を作る。
 // 注視点方式とTransform回転方式を選択でき、Transformがなければ自動で追加する。
@@ -80,6 +81,7 @@ namespace Engine {
 			float m_nearPlane = 0.1f;									// 近くの描画距離
 			float m_farPlane = 100.0f;									// 遠くの描画距離
 			float m_exposure = 1.0f;									// 露出：HDRの明るさを画面に収める前に掛ける倍率
+			BloomParameters m_bloom;									// 光のにじみ（ブルーム）の調整値。露出と同じく、Drawで渡す
 			bool m_useTransformRotation = false;						// trueにすると注視点ではなく、Transformの回転からカメラの向きを決める
 		};
 	} // namespace Component
