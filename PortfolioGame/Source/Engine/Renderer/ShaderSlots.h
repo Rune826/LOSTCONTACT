@@ -19,9 +19,8 @@ namespace Engine::ShaderSlot {
 	inline constexpr std::uint32_t Camera = CB_SLOT_CAMERA;
 	inline constexpr std::uint32_t Probe = CB_SLOT_PROBE;
 	inline constexpr std::uint32_t ScreenOcclusion = CB_SLOT_SCREEN_OCCLUSION;
-	inline constexpr std::uint32_t PostProcess = CB_SLOT_POST_PROCESS;
-	inline constexpr std::uint32_t OcclusionPass = CB_SLOT_OCCLUSION_PASS;
-	inline constexpr std::uint32_t ProbePrefilter = CB_SLOT_PROBE_PREFILTER;
+	// パス用の箱。使うパスは、描く直前に自分の箱を付ける。
+	inline constexpr std::uint32_t Pass = CB_SLOT_PASS;
 } // namespace Engine::ShaderSlot
 
 // C++ の文字列で書いたシェーダーで、番号表の番号から register を作る（文字列をつなげるだけなので、実行時の手間は無い）。

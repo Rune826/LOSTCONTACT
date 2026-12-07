@@ -16,8 +16,8 @@ using Microsoft::WRL::ComPtr;
 
 namespace Engine {
     namespace {
-        // HLSLのPostProcessBuffer(b11)と同じ並び。トーンマップのシェーダー（画面全体の効果・にじんだ光を足す強さ）と、
-        // ブルームのシェーダー（しきい値）が読む。HLSLの定数バッファは b0〜b13 の14個までで、空きが無いので、後処理の値は1つにまとめる。
+        // 後処理の値（パス用の箱）。HLSLの PostProcessBufferHlsl と同じ並び。トーンマップのシェーダー（露出・画面全体の効果・
+        // にじんだ光を足す強さ）と、ブルームのシェーダー（露出・しきい値）が読む。後処理のシェーダーは、この箱だけを読む。
         struct PostProcessConstants {
             float Damage;
             float Flash;
@@ -39,9 +39,24 @@ namespace Engine {
             float BloomKneeStart;	// なめらかにつなぎ始める明るさ（しきい値 − つなぐ幅）
             float BloomKneeWidth;	// つなぐ幅の2倍
             float BloomKneeScale;	// 0.25 ÷ つなぐ幅
+            float Exposure;		// HDRの明るさに掛ける倍率（Renderer::GetExposure。カメラが毎フレーム決める）
+            float Padding[3];
         };
         static_assert(sizeof(PostProcessConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
-        constexpr UINT PostProcessConstantSlot = ShaderSlot::PostProcess;	// 定数バッファの番号は ShaderSlots.hlsli の表
+        constexpr UINT PostProcessConstantSlot = ShaderSlot::Pass;	// パス用の箱（Resolve が描く直前に付ける）
+
+        // PostProcessConstants の HLSL の宣言。トーンマップとブルームのシェーダーの文字列が、同じこの宣言をつなげて使う
+        // （並びを書くのは、C++ の構造体とここの 2 か所だけ）。
+#define POST_PROCESS_BUFFER_HLSL \
+        "cbuffer PostProcessBuffer : " HLSL_CBUFFER_REGISTER(CB_SLOT_PASS) "\n" \
+        "{\n" \
+        "    float EffectDamage; float EffectFlash; float EffectDesaturation; float EffectPulse;\n" \
+        "    float EffectFade; float EffectEdgeWidth; float EffectOverlayWeight; float EffectDirectionStrength;\n" \
+        "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n" \
+        "    float EffectTint; float EffectEdgeStrength; float EffectEdgeReach; float BloomIntensity;\n" \
+        "    float BloomThreshold; float BloomKneeStart; float BloomKneeWidth; float BloomKneeScale;\n" \
+        "    float Exposure; float3 PostProcessPadding;\n" \
+        "}\n"
         constexpr UINT BloomTextureSlot = 9;	// t9：トーンマップが読む、にじんだ光（ブルームの一番上の段）
 
         float Clamp01(float value) noexcept
@@ -56,9 +71,9 @@ namespace Engine {
         // FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）。
         ComPtr<ID3D11PixelShader> s_fxaaPixelShader;
         ComPtr<ID3D11SamplerState> s_postSampler;	// なめらかに読む・端で折り返さない（s3。FXAAが使う）
-        // 後処理の値（b11。画面全体の効果とブルーム）。
+        // 後処理の値（パス用の箱。露出・画面全体の効果・ブルーム）。
         ComPtr<ID3D11Buffer> s_postProcessBuffer;
-        // 画面全体へ掛ける効果（b11・t7・s4。トーンマップのシェーダーが読む）。重ねる画像が無い時は、1×1の透明な画像を付ける。
+        // 画面全体へ掛ける効果（後処理の値・t7・s4。トーンマップのシェーダーが読む）。重ねる画像が無い時は、1×1の透明な画像を付ける。
         ScreenEffect s_screenEffect;
         ComPtr<ID3D11SamplerState> s_screenEffectSampler;
         ComPtr<ID3D11ShaderResourceView> s_screenEffectTexture;
@@ -82,14 +97,7 @@ namespace Engine {
             // MSAAの画像（MULTISAMPLE）は、標本ごとにトーンマップしてから平均する。先に平均すると（ResolveSubresource）、
             // 明るい照明の前の縁は、平均した値もトーンマップで白へ飛び、ギザギザが残る。sRGBへ直すのは、平均した後。
             static const char source[] =
-                "cbuffer CameraBuffer : " HLSL_CBUFFER_REGISTER(CB_SLOT_CAMERA) " { float3 CameraPosition; float Exposure; }\n"
-                "cbuffer PostProcessBuffer : " HLSL_CBUFFER_REGISTER(CB_SLOT_POST_PROCESS) " {\n"
-                "    float EffectDamage; float EffectFlash; float EffectDesaturation; float EffectPulse;\n"
-                "    float EffectFade; float EffectEdgeWidth; float EffectOverlayWeight; float EffectDirectionStrength;\n"
-                "    float2 EffectDirection; float EffectEnabled; float EffectOverlaySpread;\n"
-                "    float EffectTint; float EffectEdgeStrength; float EffectEdgeReach; float BloomIntensity;\n"
-                "    float4 BloomCurve;\n"
-                "}\n"
+                POST_PROCESS_BUFFER_HLSL
                 "#if MULTISAMPLE\n"
                 "Texture2DMS<float4> SceneColor : register(t0);\n"
                 "#else\n"
@@ -366,17 +374,7 @@ namespace Engine {
             //    混ぜる割合は「広がり」（ブレンド係数）。大きいほど、深い段（広くぼけた光）の割合が増え、遠くまでにじむ。
             // 一番上の段が、にじんだ光になる。トーンマップのシェーダーが、なめらかに拡大して読み、露出を掛けた後の値へ足す。
             static const char source[] = R"(
-cbuffer CameraBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_CAMERA) R"( { float3 CameraPosition; float Exposure; }
-cbuffer PostProcessBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_POST_PROCESS) R"(
-{
-    float4 ScreenEffectValues[3]; // 画面全体の効果の値（トーンマップが読む）
-    float3 ScreenEffectRest;
-    float BloomIntensity;
-    float BloomThreshold;  // にじみ始める明るさ
-    float BloomKneeStart;  // なめらかにつなぎ始める明るさ
-    float BloomKneeWidth;  // つなぐ幅の2倍
-    float BloomKneeScale;  // 0.25 ÷ つなぐ幅
-}
+)" POST_PROCESS_BUFFER_HLSL R"(
 #if MULTISAMPLE
 Texture2DMS<float4> Source : register(t0);
 #else
@@ -649,7 +647,7 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
     void PostProcessRenderer::Resolve(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget* sourceOwner,
         ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth)
     {
-        // 後処理の値（b11）：画面全体へ掛ける効果と、ブルームのしきい値。ブルームのシェーダーも読むので、先に送る。
+        // 後処理の値（パス用の箱）：露出・画面全体へ掛ける効果・ブルームのしきい値。ブルームのシェーダーも読むので、先に送る。
         // 効果が無い間は、トーンマップのシェーダーが最初の分岐で抜ける。
         PostProcessConstants constants{};
         constants.Damage = s_screenEffect.Damage;
@@ -673,6 +671,7 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         constants.BloomKneeStart = bloomParameters.Threshold - knee;
         constants.BloomKneeWidth = knee * 2.0f;
         constants.BloomKneeScale = 0.25f / knee;
+        constants.Exposure = Renderer::GetExposure();
         if (s_postProcessBuffer) {
             Context()->UpdateSubresource(s_postProcessBuffer.Get(), 0, nullptr, &constants, 0, 0);
             Context()->PSSetConstantBuffers(PostProcessConstantSlot, 1, s_postProcessBuffer.GetAddressOf());

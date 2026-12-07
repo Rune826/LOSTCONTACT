@@ -39,17 +39,18 @@ namespace Engine {
 	};
 
 	// 後処理。3Dを描き終えたHDRの画像を、表示する描画先へ写す時に掛ける処理をまとめる。
-	//   光のにじみ（ブルーム。描画設定で入の時）：明るい所だけを取り出して縮小を重ね、拡大しながら混ぜてぼかす（b11・t9・s4）。
+	//   光のにじみ（ブルーム。描画設定で入の時）：明るい所だけを取り出して縮小を重ね、拡大しながら混ぜてぼかす（後処理の値・t9・s4）。
 	//     トーンマップの前のHDRの値へ足すので、MSAA・FXAAのどちらでも同じに掛かる。
-	//     しきい値と足す強さは、画面全体へ掛ける効果と同じ定数バッファ（b11）で渡す（HLSLの定数バッファは b0〜b13 までで、空きが無い）。
+	//     しきい値と足す強さは、画面全体へ掛ける効果と同じ「後処理の値」で渡す。
+	//   後処理の値（露出・効果・ブルーム）は、パス用の箱（ShaderSlots.hlsli の CB_SLOT_PASS）へ、Resolve が描く直前に付ける。
 	//   トーンマップ：露出を掛けてから、明るさを画面に収め（Hableの曲線）、sRGBへ直す。MSAAの画像は、標本ごとにトーンマップしてから平均する。
-	//   画面全体へ掛ける効果（ScreenEffect。b11・t7・s4）：トーンマップと同じシェーダーの中で掛ける。
+	//   画面全体へ掛ける効果（ScreenEffect。後処理の値・t7・s4）：トーンマップと同じシェーダーの中で掛ける。
 	//   FXAA（描画設定がFXAAの時）：トーンマップした後の画像の縁を見つけて、ぼかす（s3）。
-	// どの画像からどこへ写すか（HDRの画像・描画先・深度）と、露出の値（b9。モデルの光の計算も読む）は Renderer が持ち、
+	// どの画像からどこへ写すか（HDRの画像・描画先・深度）と、露出の値（Renderer::GetExposure）は Renderer が持ち、
 	// Renderer::ResolveScene が Resolve を呼ぶ。Init／Dispose も Renderer が呼ぶ。
 	class PostProcessRenderer {
 	public:
-		// シェーダー・サンプラー・後処理の値（b11）を作る。トーンマップを作れなかった時だけfalse（MSAA・FXAA・効果・ブルームの道具は、無くても描ける）。
+		// シェーダー・サンプラー・後処理の値を作る。トーンマップを作れなかった時だけfalse（MSAA・FXAA・効果・ブルームの道具は、無くても描ける）。
 		static bool Init();
 		static void Dispose() noexcept;
 		// トーンマップのシェーダーがあるか（無ければ、Rendererは写す先へ直接描く）。
@@ -59,7 +60,7 @@ namespace Engine {
 
 		// sourceを、destinationへ写す（ブルーム → トーンマップ → 画面全体の効果 → 描画設定がFXAAならFXAA）。
 		// sourceOwnerは、sourceを持つHDRの画像（FXAAの時はトーンマップした後の画像を、ブルームの時は縮小した段を借りる）。
-		// 露出（b9）は呼ぶ前に送っておく。写す先は、sourceと同じ大きさ。
+		// 露出は Renderer::GetExposure を読む。写す先は、sourceと同じ大きさ。
 		// 描いた後は、t0・t9を外す（シェーダー・ブレンド・深度は呼ぶ側が戻す。ビューポートは写す先の全体）。
 		static void Resolve(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget* sourceOwner,
 			ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth);

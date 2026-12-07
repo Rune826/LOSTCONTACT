@@ -24,10 +24,11 @@
 #define CB_SLOT_PROBE 10            // 反射のプローブ（画素。ReflectionProbeRenderer）
 #define CB_SLOT_SCREEN_OCCLUSION 12 // 環境光の遮蔽を使うか（画素。AmbientOcclusionRenderer）
 
-// --- パス用の箱 ---
-#define CB_SLOT_POST_PROCESS 11     // 後処理（トーンマップ・画面全体の効果・ブルーム。PostProcessRenderer）
-#define CB_SLOT_OCCLUSION_PASS 13   // 環境光の遮蔽を計算・ぼかす（AmbientOcclusionRenderer）
-#define CB_SLOT_PROBE_PREFILTER 0   // 反射のプローブを粗さごとにぼかす（ReflectionProbeRenderer。画素の b0 は、モデルのシェーダーが使っていない）
+// --- パス用の箱（1 枠を、画面全体を描くパスどうしで使い回す） ---
+// 使っているパス：後処理（トーンマップ・画面全体の効果・ブルーム。PostProcessRenderer）、
+//                 環境光の遮蔽を計算・ぼかす（AmbientOcclusionRenderer）、反射のプローブを粗さごとにぼかす（ReflectionProbeRenderer）。
+// これらのシェーダーは、この箱だけを読む（付けっぱなしの箱を読まない）ので、モデルの描画の途中で付け替えても、何も壊さない。
+#define CB_SLOT_PASS 11
 
 #ifndef __cplusplus
 // HLSL で番号から register を作る：cbuffer WorldBuffer : register(CB_SLOT(CB_SLOT_WORLD)) → register(b0)

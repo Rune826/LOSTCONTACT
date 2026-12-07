@@ -19,7 +19,7 @@ namespace Engine {
 		// シェーダーのスロット。光の計算のシェーダー（ModelLighting.hlsli）と合わせる（定数バッファの番号は ShaderSlots.hlsli の表）。
 		constexpr UINT LitConstantSlot = ShaderSlot::ScreenOcclusion;	// 遮蔽を使うかどうか
 		constexpr UINT LitTextureSlot = 8;		// t8：遮蔽の画像
-		constexpr UINT PassConstantSlot = ShaderSlot::OcclusionPass;	// 遮蔽を計算・ぼかすシェーダーの値
+		constexpr UINT PassConstantSlot = ShaderSlot::Pass;	// 遮蔽を計算・ぼかすシェーダーの値（パス用の箱。描く直前に付ける）
 
 		// 面とほぼ平らな向きの点は、遮る物として数えない（面の向きを深度から求める時の誤差で、平らな面が暗くならないように）。
 		constexpr float AngleBias = 0.1f;
@@ -32,7 +32,7 @@ namespace Engine {
 			float Padding[3];
 		};
 
-		// 遮蔽を計算・ぼかすシェーダーへ渡す値（b13）。HLSL の OcclusionPassBuffer と同じ並び。
+		// 遮蔽を計算・ぼかすシェーダーへ渡す値（パス用の箱）。HLSL の OcclusionPassBuffer と同じ並び。
 		struct PassConstants {
 			float Projection[4];	// 射影行列の _11・_22・_33・_43（深度からカメラ空間の位置へ戻すのに使う）
 			float ScreenSize[4];	// xy：画素の数、zw：その逆数
@@ -109,7 +109,7 @@ namespace Engine {
 		static const char source[] = R"(
 Texture2D<float> InputA : register(t0); // PSOcclusion：深度の下描き。PSBlur：遮蔽の画像
 Texture2D<float> InputB : register(t1); // PSBlur：深度の下描き
-cbuffer OcclusionPassBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_OCCLUSION_PASS) R"(
+cbuffer OcclusionPassBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_PASS) R"(
 {
     float4 Projection; // 射影行列の _11・_22・_33・_43
     float4 ScreenSize; // xy：画素の数、zw：その逆数

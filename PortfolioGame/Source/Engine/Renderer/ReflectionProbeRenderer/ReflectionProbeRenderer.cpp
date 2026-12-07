@@ -234,7 +234,7 @@ namespace Engine {
 		static const char source[] = R"(
 TextureCube Source : register(t0);
 SamplerState LinearSampler : register(s2);
-cbuffer PrefilterBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_PROBE_PREFILTER) R"( { float Roughness; float SourceSize; uint Face; float Padding; }
+cbuffer PrefilterBuffer : )" HLSL_CBUFFER_REGISTER(CB_SLOT_PASS) R"( { float Roughness; float SourceSize; uint Face; float Padding; }
 struct VSOut { float4 Position : SV_Position; float2 Uv : TEXCOORD0; };
 static const float PI = 3.14159265f;
 VSOut VS(uint id : SV_VertexID)
@@ -419,7 +419,7 @@ float4 PS(VSOut input) : SV_Target
 		context->PSSetShader(s_prefilterPixelShader.Get(), nullptr, 0);
 		context->PSSetShaderResources(0, 1, s_captureResourceView.GetAddressOf());
 		context->PSSetSamplers(ProbeSamplerSlot, 1, s_sampler.GetAddressOf());
-		context->PSSetConstantBuffers(ShaderSlot::ProbePrefilter, 1, s_prefilterBuffer.GetAddressOf());
+		context->PSSetConstantBuffers(ShaderSlot::Pass, 1, s_prefilterBuffer.GetAddressOf());
 		for (uint32_t mip = 0; mip < s_mipCount; ++mip) {
 			const uint32_t mipSize = (std::max)(s_size >> mip, 1u);
 			D3D11_VIEWPORT viewport{};
