@@ -622,16 +622,24 @@ namespace Engine {
 
 		void Animator::RotateBoneAroundUp(int bone, float radians)
 		{
-			if (!m_model || !m_renderer || !std::isfinite(radians) || radians == 0.0f) {
+			// 行ベクトルの流儀なので、+Y軸まわりの回転は+Zを+Xの側へ回す（Transformのヨーと同じ向き）。
+			// モデルの前は-Zだが、ModelOffsetのY軸まわりの半回転と、Y軸まわりの回転は入れ替えても同じなので、ワールドでも同じ向きに回る。
+			RotateBoneAroundAxis(bone, Vector3::UnitY, radians);
+		}
+
+		void Animator::RotateBoneAroundAxis(int bone, const Vector3& axis, float radians)
+		{
+			if (!m_model || !m_renderer || !std::isfinite(radians) || radians == 0.0f ||
+				!std::isfinite(axis.x) || !std::isfinite(axis.y) || !std::isfinite(axis.z) || axis.LengthSquared() <= 1.0e-8f) {
 				return;
 			}
 			const std::size_t boneCount = m_model->GetBones().size();
 			if (bone < 0 || static_cast<std::size_t>(bone) >= boneCount || m_modelMatrices.size() != boneCount) {
 				return;
 			}
-			// 行ベクトルの流儀なので、CreateRotationYは+Zを+Xの側へ回す（Transformのヨーと同じ向き）。
-			// モデルの前は-Zだが、ModelOffsetのY軸まわりの半回転と、Y軸まわりの回転は入れ替えても同じなので、ワールドでも同じ向きに回る。
-			RotateSubtree(bone, m_modelMatrices[static_cast<std::size_t>(bone)].Translation(), Matrix4x4::CreateRotationY(radians));
+			Vector3 unitAxis = axis;
+			unitAxis.Normalize();
+			RotateSubtree(bone, m_modelMatrices[static_cast<std::size_t>(bone)].Translation(), Matrix4x4::CreateFromAxisAngle(unitAxis, radians));
 			m_renderer->SetSkinMatrices(m_skinMatrices);
 		}
 

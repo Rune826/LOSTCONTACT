@@ -92,6 +92,10 @@ namespace Engine {
 			// ReachWithLimbと同じく、直前に作った姿勢（骨の行列）を直接直してSkinnedModelRendererへ渡し直すので、次に姿勢を作り直すと消える。
 			// 効かせたい間は、姿勢を作った後に毎回呼ぶ。脚はそのままに、上半身・首・頭だけを横へ向ける時に使う。
 			void RotateBoneAroundUp(int bone, float radians);
+			// boneと、その先の全部の骨を、boneの位置を通るaxis（モデルの座標の向き。長さ1）の軸まわりにradiansだけ回す。
+			// 回る向きはMatrix4x4::CreateFromAxisAngleと同じ。RotateBoneAroundUpと同じく、直前に作った姿勢を直接直すので、
+			// 効かせたい間は、姿勢を作った後に毎回呼ぶ。上半身を前後へ曲げる（狙う上下に合わせる）時などに使う。
+			void RotateBoneAroundAxis(int bone, const Vector3& axis, float radians);
 
 			// 時間を進めずに、今の状態で姿勢を作り直してSkinnedModelRendererへ渡す。
 			// Playの直後、次のLateUpdateを待たずに姿勢を反映したい時に呼ぶ。
