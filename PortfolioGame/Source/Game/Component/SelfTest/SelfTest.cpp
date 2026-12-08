@@ -1123,6 +1123,13 @@ namespace Game {
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
+			// 構えたまま、止まる・前・止まる・後ろ・止まる・右・後ろ・前・止まるの順に入力を替え、替えた直後に銃の向きがかくっと変わらないか。
+			m_cases.push_back({ "構えたまま歩き出す・止まる・前後左右へ替えても、銃の向きがかくっと変わらない", CaseKind::AimSteadyArms, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_targets.Tranquilizer->SetScriptedAim(true);
+				m_weaponDirectionHistory.clear();
+			} });
 			// 構えたまま視点を下の端（80°）へ向け、続けて上へ大きく回す。どちらも上半身の曲がる範囲で止まるか。離すと上の端まで回るか。
 			m_cases.push_back({ "構え中は視点の上下が上半身の曲がる範囲で止まり、離すとふだんの範囲まで動く", CaseKind::CameraAimPitchLimit, [this]() {
 				PlacePlayer(ShooterPosition, false);
@@ -3444,6 +3451,50 @@ namespace Game {
 						Format("、歩くモーションの再生の速さの揺れ %.3f（%.2f 以内）", m_recordedSide, MaximumSpeedChange) +
 						Format("、後ろを向いて構え直した次のフレームの差 %.1f 度（%.0f 度以上）", m_minimumDistance, MinimumStartGapDegrees) +
 						Format("、%.1f 秒後 %.2f 度（%.1f 度以内）", RealignSeconds, realigned, MaximumRealignedDegrees));
+				}
+				break;
+			}
+			case CaseKind::AimSteadyArms: {
+				// 入力の並び（カメラの向きを基準にした前・右）と、1つの入力を続ける秒数。最初の止まっている間に構えが落ち着く。
+				struct Step { float Forward; float Right; const char* Name; };
+				static constexpr Step Steps[] = {
+					{ 0.0f, 0.0f, "止まる" }, { 1.0f, 0.0f, "前" }, { 0.0f, 0.0f, "止まる" }, { -1.0f, 0.0f, "後ろ" }, { 0.0f, 0.0f, "止まる" },
+					{ 0.0f, 1.0f, "右" }, { -1.0f, 0.0f, "後ろ" }, { 1.0f, 0.0f, "前" }, { 0.0f, 0.0f, "止まる" },
+				};
+				constexpr int StepCount = static_cast<int>(sizeof(Steps) / sizeof(Steps[0]));
+				constexpr float StepSeconds = 0.8f;
+				// 銃の向きの変わり方を見る間隔（秒）と、その間に変わってよい角度の上限（度）。
+				// 直す前は、後ろ歩きから止まる時に約13°、右から後ろへ替える時に約7°変わっていた。直した後は約1°。
+				constexpr float WindowSeconds = 0.06f;
+				constexpr float MaximumTurnDegrees = 2.5f;
+				CharacterFigure* figure = m_targets.PlayerFigure;
+				if (!figure) {
+					FinishCase(false, "主人公の見た目（CharacterFigure）が無い");
+					break;
+				}
+				const int stepIndex = (std::min)(static_cast<int>(m_caseTime / StepSeconds), StepCount - 1);
+				const Step& step = Steps[stepIndex];
+				m_targets.PlayerControl->SetScriptedInput(step.Forward, step.Right, false, false);
+				if (m_caseTime >= StepSeconds) {
+					// 最初の止まっている間（構えが落ち着くまで）は測らない。
+					const Engine::Vector3 direction = figure->GetWeaponDirection();
+					m_weaponDirectionHistory.emplace_back(m_caseTime, direction);
+					while (m_weaponDirectionHistory.size() > 1 && m_caseTime - m_weaponDirectionHistory.front().first > WindowSeconds) {
+						m_weaponDirectionHistory.erase(m_weaponDirectionHistory.begin());
+					}
+					for (const auto& entry : m_weaponDirectionHistory) {
+						const float turn = DirectX::XMConvertToDegrees(std::acos(std::clamp(entry.second.Dot(direction), -1.0f, 1.0f)));
+						if (turn > m_maximumAwareness) {
+							m_maximumAwareness = turn;
+							m_note = Steps[(std::max)(stepIndex - 1, 0)].Name + std::string("から") + step.Name;
+						}
+					}
+				}
+				if (m_caseTime >= StepSeconds * StepCount) {
+					m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, false);
+					FinishCase(m_maximumAwareness <= MaximumTurnDegrees,
+						Format("%.2f 秒の間に銃の向きが変わった角度の最大 %.2f 度（", WindowSeconds, m_maximumAwareness) + m_note +
+						Format(" の時。%.1f 度以内で合格）", MaximumTurnDegrees));
 				}
 				break;
 			}

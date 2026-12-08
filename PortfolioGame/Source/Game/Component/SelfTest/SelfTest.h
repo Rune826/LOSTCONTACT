@@ -166,6 +166,7 @@ namespace Game {
 				WeaponModel,	// 構えると麻酔銃が手に出て前を向き、左手が添えられ、離すと消える。警備兵はライフルを両手で持つ
 				WeaponAimPitch,	// 構えて視点を下・上へ向けると、上半身が曲がって銃口も下・上を向き、視点の向きに近いことを確かめる。
 				AimFastTurn,	// 構えたまま歩いて視点を速く回しても、体がカメラの向きから遅れず、構え始めは今までどおりの速さで向き直ることを確かめる。
+				AimSteadyArms,	// 構えたまま歩き出す・止まる・前後左右へ向きを変えても、銃の向きがかくっと変わらないことを確かめる。
 				CameraAimPitchLimit,	// 構え中は視点の上下が上半身の曲がる範囲で止まり、銃口も視点を向き、離すとふだんの範囲まで動くことを確かめる。
 				CameraAimFraming,	// 構えると視点が上がって画角が狭まり（ズーム）、離すと戻ることを確かめる。
 			CameraPosture,	// 見る高さが、立ち→しゃがみ→匍匐の順に低くなり、しゃがんで構えるとしゃがんだ構えの高さになり、
@@ -294,6 +295,8 @@ namespace Game {
 			float m_warmupTime = 0.0f;
 			// カメラの滑らかさの項目。回す前の視点の向き、動かした量、ここまでの確認が全部通っているか。
 			float m_cameraStartYaw = 0.0f;
+			// 構えの腕の項目。直近のフレームの時刻と銃の向き（古い順）。
+			std::vector<std::pair<float, Engine::Vector3>> m_weaponDirectionHistory;
 			float m_cameraMoved = 0.0f;
 			bool m_isCameraSmoothOk = true;
 			// カバーで向きを変える滑らかさの項目。直前のフレームの値（寄せる側、または見た目の体のヨー）、1秒あたりの変化の最大、
