@@ -300,6 +300,9 @@
     <ClCompile Include="Source\Game\Component\ClearScreen\ClearScreen.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\ResultPreview\ResultPreview.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\TitleScreen\TitleScreen.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -546,6 +549,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\ClearScreen\ClearScreen.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\ResultPreview\ResultPreview.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\SelfTest\SelfTest.h">

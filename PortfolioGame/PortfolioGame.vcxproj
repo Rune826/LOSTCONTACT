@@ -256,6 +256,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Scene\TitleScene\TitleScene.cpp" />
     <ClCompile Include="Source\Game\Scene\ClearScene\ClearScene.cpp" />
     <ClCompile Include="Source\Game\Component\ClearScreen\ClearScreen.cpp" />
+    <ClCompile Include="Source\Game\Component\ResultPreview\ResultPreview.cpp" />
     <ClCompile Include="Source\Game\Utility\DiagnosticRun\DiagnosticRun.cpp" />
     <ClCompile Include="Source\Engine\Utility\ResourcePath\ResourcePath.cpp" />
     <ClCompile Include="Source\Engine\Utility\DebugUI\DebugUI.cpp" />
@@ -447,6 +448,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Scene\TitleScene\TitleScene.h" />
     <ClInclude Include="Source\Game\Scene\ClearScene\ClearScene.h" />
     <ClInclude Include="Source\Game\Component\ClearScreen\ClearScreen.h" />
+    <ClInclude Include="Source\Game\Component\ResultPreview\ResultPreview.h" />
     <ClInclude Include="Source\Game\Component\SelfTest\SelfTest.h" />
     <ClInclude Include="Source\Game\Manager\NoiseManager\NoiseManager.h" />
     <ClInclude Include="Source\Game\Manager\FlashLightManager\FlashLightManager.h" />

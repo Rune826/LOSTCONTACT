@@ -1,5 +1,5 @@
 // GameSceneの、自己検証（--selftest）・ステージの検査（--stagecheck）・性能の計測（--perf）・
-// キャラクターの確認（--charpreview）の設置。
+// キャラクターの確認（--charpreview）・結果の画面の確認（--resultpreview）の設置。
 // 遊ぶための組み立て（GameScene.cpp）と分けておく。どれも組み立てた物を全て参照するので、OnBuildの最後に作る。
 #include "GameScene.h"
 
@@ -24,6 +24,7 @@
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
+#include "../../Component/ResultPreview/ResultPreview.h"
 #include "../../Component/SelfTest/SelfTest.h"
 #include "../../Component/StageCheck/StageCheck.h"
 #include "../../Prefab/CharacterPrefabs/CharacterPrefabs.h"
@@ -54,13 +55,24 @@ namespace Game {
 			{
 				return Engine::LaunchOptions::Has(KitPreviewArgument);
 			}
+
+			// 結果の画面の確認（--resultpreview=down|clear）はDebugビルドだけ。
+			bool IsResultPreviewRequested() noexcept
+			{
+#ifdef _DEBUG
+				return Game::Component::ResultPreview::IsRequested();
+#else
+				return false;
+#endif
+			}
 		}
 
 		bool GameScene::IsDiagnosticRunRequested() noexcept
 		{
 			return Utility::DiagnosticRun::GetRequestedResultFile() != nullptr ||
 				Game::Component::CharacterPreview::IsRequested() ||
-				IsKitPreviewRequested();
+				IsKitPreviewRequested() ||
+				IsResultPreviewRequested();
 		}
 
 		void GameScene::InstallDiagnostics(const StageParts& parts)
@@ -235,6 +247,15 @@ namespace Game {
 				auto stageCheck = std::make_unique<GameObject>();
 				stageCheck->AddComponent<Game::Component::StageCheck>(std::move(targets));
 				m_diagnostics = Own(std::move(stageCheck));
+				return;
+			}
+			// Debugビルドを --resultpreview=down|clear 付きで起動した時だけ、少し後に決着を起こす（結果の画面を目で確かめる）。
+			// 起こすのは起動して最初のゲームのSceneだけ（RETRYで作り直した後は置かない）。
+			if (IsResultPreviewRequested()) {
+				auto resultPreview = std::make_unique<GameObject>();
+				resultPreview->AddComponent<Game::Component::ResultPreview>(Game::Component::ResultPreview::GetRequestedMode(),
+					m_player->GetComponent<Game::Component::PlayerHealth>(), playerTransform, parts.GoalCenter);
+				m_diagnostics = Own(std::move(resultPreview));
 				return;
 			}
 #endif
