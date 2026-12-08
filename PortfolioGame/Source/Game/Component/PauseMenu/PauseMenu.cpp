@@ -101,7 +101,9 @@ namespace Game {
 			// エディタを出している間（Debug）は、ESCをエディタの窓に任せる。
 			const bool escPressed = input.IsKeyTriggered(DIK_ESCAPE) && !Engine::DebugUI::IsEditing();
 			if (!m_isOpen) {
-				if (escPressed) {
+				// 暗転して次のSceneへ向かう途中（R のやり直しなど）は開かない。開くとマウスの取り込みを解いたままSceneが替わり、
+				// 作り直したカメラが取り込み直さない。
+				if (escPressed && !Manager::SceneManager::Instance().IsFadingOut()) {
 					Open();
 				}
 				return;
