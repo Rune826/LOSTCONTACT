@@ -43,6 +43,10 @@ namespace Game {
 			constexpr float LookBoneShares[] = { 0.10f, 0.15f, 0.15f, 0.25f, 0.35f };
 			// これより小さい頭の向きは回さない（ラジアン）。
 			constexpr float LookYawEpsilon = 1.0e-4f;
+			// プレイヤーの構えの上下で、背骨3本（LookBoneNamesの先頭3本）がそれぞれ受け持つ割合（根の側から順。合わせて1）。
+			// 胸に近いほど多く曲げ、腰の付け根は少しだけにする（腰から折れて見えないように）。
+			constexpr int AimPitchBoneCount = 3;
+			constexpr float AimPitchBoneShares[AimPitchBoneCount] = { 0.2f, 0.3f, 0.5f };
 
 			// これより速く動いていれば歩いているとみなす（units/s）。押し合いでわずかに動いた時は歩かない。
 			constexpr float MovingSpeedThreshold = 8.0f;
@@ -505,7 +509,27 @@ namespace Game {
 
 			ApplyVisibility();
 			ApplyLookYaw();
+			ApplyAimPitch();
 			UpdateAttachments();
+		}
+
+		void CharacterFigure::ApplyAimPitch()
+		{
+			if (!m_player || !m_animator || !(m_aim > 0.0f)) {
+				return;
+			}
+			const float limit = (std::max)(m_tuning.AimPitchLimit, 0.0f);
+			const float pitch = std::clamp(m_player->GetViewPitch() * m_tuning.AimPitchScale, -limit, limit) * (std::min)(m_aim, 1.0f);
+			if (!std::isfinite(pitch) || std::abs(pitch) < LookYawEpsilon) {
+				return;
+			}
+			// 体の横（モデルの座標で+X＝体の左）の軸まわりに正へ回すと、体の前（-Z）が上へ起きる（行ベクトルの流儀）。
+			// 根の側から順に回すので、胸では割合の合計（1）だけ曲がる。首・頭・腕・銃は、背骨ごと付いて来る。
+			for (int i = 0; i < AimPitchBoneCount; ++i) {
+				if (m_lookBones[i] >= 0) {
+					m_animator->RotateBoneAroundAxis(m_lookBones[i], ModelLeft, pitch * AimPitchBoneShares[i]);
+				}
+			}
 		}
 
 		void CharacterFigure::ApplyLookYaw()
@@ -596,6 +620,7 @@ namespace Game {
 			m_animator->Evaluate();
 			ApplyVisibility();
 			ApplyLookYaw();
+			ApplyAimPitch();
 			UpdateAttachments();
 		}
 
@@ -1124,6 +1149,11 @@ namespace Game {
 			// その場で向きを変えるモーションを持つ人型（警備兵）だけ出す。
 			if (m_clips.TurnLeft || m_clips.TurnRight) {
 				visitor.Angle("turnClipMinAngle", "足を踏み替えて回る最小の角度", m_tuning.TurnClipMinAngle, 0.0f, 180.0f);
+			}
+			// 構えた上半身を視点の上下に合わせて曲げるのは、プレイヤーだけ。
+			if (m_player) {
+				visitor.Float("aimPitchScale", "構えで上半身を視点の上下に合わせる割合", m_tuning.AimPitchScale, { 0.0f, 1.5f, "%.2f" });
+				visitor.Angle("aimPitchLimit", "構えで上半身を上下へ曲げる上限", m_tuning.AimPitchLimit, 0.0f, 90.0f);
 			}
 			// 銃を持つ人型だけ、持ち方を出す（プレイヤーは麻酔銃、警備兵はライフル）。
 			if (m_weapon && visitor.BeginGroup("銃の持ち方")) {

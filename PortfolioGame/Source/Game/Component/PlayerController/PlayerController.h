@@ -152,6 +152,9 @@ namespace Game {
 			// 麻酔銃を構えているか。構え中は走れず、止まっていてもカメラの向きへ向き直る（横歩きになる）。
 			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
 			bool IsAiming() const noexcept { return m_isAiming; }
+			// カメラが見ている向きの上下の角度（ラジアン。水平が0、上を見ると正）。カメラが無ければ0。
+			// 構えた上半身を、狙う上下に合わせて曲げるのに使う（CharacterFigure）。
+			float GetViewPitch() const noexcept;
 			// カバー（壁に肩を付けている）。wallNormalは壁の外向きの水平な向き、facingは壁に沿って向く向き。
 			// カバー中は走れず、移動入力のうち壁に沿った成分だけでsideSpeedの速さで動き、動いた向きを向く（構え中はカメラの向き）。
 			// 入る・出るの判定、壁の端で止める処理、端や低い物陰からの構えはPlayerCoverが行う。

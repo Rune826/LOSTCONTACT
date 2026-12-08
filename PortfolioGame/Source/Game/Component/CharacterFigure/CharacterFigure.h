@@ -114,6 +114,10 @@ namespace Game {
 				float TurnClipMinAngle = Engine::PI * 45.0f / 180.0f;
 				// 倒れるモーションの再生の速さ（1で元の速さ。元は、よろけてから約3秒で床に倒れる）。
 				float DeathSpeed = 1.3f;
+				// プレイヤーが構えている間、視点の上下に合わせて上半身（背骨）を前後へ曲げる割合（1で視点と同じ角度。0で曲げない）と、
+				// 曲げる角度の上限（ラジアン）。カメラは上下に大きく動くが、背骨をそこまで曲げると不自然なので、上限で止める。
+				float AimPitchScale = 1.0f;
+				float AimPitchLimit = Engine::PI * 60.0f / 180.0f;
 			};
 
 			// modelとanimatorは同じGameObjectが所有する（animatorはmodelの後に追加済みであること）。
@@ -272,6 +276,10 @@ namespace Game {
 			// 警備兵の頭の向き（EnemyController::GetLookYaw）を、上半身・首・頭へ配分して、上向きの軸まわりに回す。
 			// 姿勢を作った後、手に持つ物を付ける前（UpdateAttachments）に呼ぶ。銃と左手は上半身ごと付いて来る。脚・腰は回さない。
 			void ApplyLookYaw();
+			// プレイヤーが構えている間、視点の上下（PlayerController::GetViewPitch）に合わせて、背骨3本を体の横の軸まわりに曲げる。
+			// 構えの度合い（m_aim）を掛けるので、構え始め・やめる時はなめらかに戻る。ApplyLookYawと同じく、UpdateAttachmentsの前に呼ぶ
+			// （銃と左手は上半身ごと付いて来る）。脚・腰は曲げない。
+			void ApplyAimPitch();
 			// 見た目の体をTransformの向きから回す角度（m_coverYaw）と、壁へ寄せる向きを、1フレームぶん進める。
 			// isCoverPoseは、背中を壁に付けた姿勢のモーションを再生しているか。turnSecondsは体を回す秒数（0より大きい値）。
 			void UpdateCoverYaw(bool isCoverPose, float turnSeconds, float deltaTime);
@@ -306,7 +314,7 @@ namespace Game {
 			int m_leftArmBone = -1;
 			int m_leftForeArmBone = -1;
 			int m_leftHandBone = -1;
-			// 警備兵の頭の向きを配分して回す骨（背骨3本・首・頭。根の側から順）。
+			// 警備兵の頭の向きを配分して回す骨（背骨3本・首・頭。根の側から順）。プレイヤーの構えの上下も、このうち背骨3本を曲げる。
 			static constexpr int LookBoneCount = 5;
 			int m_lookBones[LookBoneCount] = { -1, -1, -1, -1, -1 };
 			int m_aimBlendLayer = -1;		// 構えたまま歩く時、2本目のモーションを全身に重ねるレイヤー

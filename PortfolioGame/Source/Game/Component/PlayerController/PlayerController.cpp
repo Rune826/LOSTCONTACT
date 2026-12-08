@@ -720,6 +720,19 @@ namespace Game {
 			}
 		}
 
+		float PlayerController::GetViewPitch() const noexcept
+		{
+			if (!m_camera) {
+				return 0.0f;
+			}
+			Engine::Vector3 forward = m_camera->GetForward();
+			if (!(forward.LengthSquared() > MovementEpsilon)) {
+				return 0.0f;
+			}
+			forward.Normalize();
+			return std::asin(std::clamp(forward.y, -1.0f, 1.0f));
+		}
+
 		void PlayerController::SetTurnSpeed(
 			float radiansPerSecond) noexcept
 		{
