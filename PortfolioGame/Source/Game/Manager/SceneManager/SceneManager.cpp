@@ -1,6 +1,7 @@
 ﻿#include "SceneManager.h"
 
 // 各シーンのヘッダーファイルをインクルード
+#include "../../Scene/ClearScene/ClearScene.h"
 #include "../../Scene/GameScene/GameScene.h"
 #include "../../Scene/TitleScene/TitleScene.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
@@ -167,6 +168,9 @@ namespace Game {
 				break;
 			case Scene::SceneType::Game:
 				targetScene = std::make_unique<Scene::GameScene>();
+				break;
+			case Scene::SceneType::Clear:
+				targetScene = std::make_unique<Scene::ClearScene>();
 				break;
 			case Scene::SceneType::Ending:
 				// targetScene = std::make_unique<Scene::Ending>();
