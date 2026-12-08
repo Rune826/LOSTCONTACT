@@ -283,6 +283,8 @@ namespace Game {
 			// カメラの注視点と主人公の位置の、水平なずれの許容。
 			constexpr float CameraFollowTolerance = 0.01f;
 			constexpr float ResultFadeWait = 0.6f;
+			// クリアしてからクリア画面へ切り替え始めるまでの秒数を、前後どれだけ離して確かめるか。
+			constexpr float ClearSceneCheckMargin = 0.1f;
 			// 企画書「麻酔銃（初版の値）」。
 			constexpr int SpecTranquilizerAmmo = 3;
 			constexpr float SpecSleepSeconds = 30.0f;
@@ -614,6 +616,12 @@ namespace Game {
 				std::erase_if(m_cases, [&only](const Case& item) { return item.Name.find(only) == std::string::npos; });
 				Engine::LogInfo("自己検証を、名前に「" + only + "」を含む " + std::to_string(m_cases.size()) + " 項目に絞ります。");
 			}
+			// 決着の後に、クリア画面などへSceneを切り替えさせない（検証の途中で、このSceneを壊さない）。
+			if (Engine::GameObject* flowOwner = m_targets.Stage->GetOwner()) {
+				if (StageResultOverlay* overlay = flowOwner->GetComponent<StageResultOverlay>()) {
+					overlay->SetSceneChangeSuppressed(true);
+				}
+			}
 			// 検証の間は、手で触ったキーボード・マウスの入力を読まない（主人公の操作は検証側の差し替え入力だけで決める）。
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			// 開始直後から鬼を止め、検証の配置を始めるまで勝手に動かないようにする。
@@ -676,8 +684,8 @@ namespace Game {
 			m_cases.push_back({ "連携：声は決めた遅れの後に、半径の内側にだけ届き、届いたフレームの間だけ読める", CaseKind::CalloutDelivery, nullptr });
 			m_cases.push_back({ "連携：知ってからの時間で推定の半径が広がり、上限で止まる", CaseKind::MemoryUncertainty, nullptr });
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
-			// 大見出しのFontは、メモリを減らすために字を絞っている。出す文言の字が全部入っている事を確かめる。
-			m_cases.push_back({ "表示：結果の見出しと案内の字を、Fontが全部持っている", CaseKind::OverlayGlyphs, nullptr });
+			// 倒れた時の見出しとメニューは画像で描く。読めないと黙って描かれないので確かめる。
+			m_cases.push_back({ "表示：倒れた時の見出しとメニューの画像を、全部読めている", CaseKind::OverlayImages, nullptr });
 			// 法線・ORM・発光の画像は、色の画像の名前から探して読む。素材の名前や置き場所が変わると、黙って使われなくなるので確かめる。
 			m_cases.push_back({ "描画：材質の法線・ORM・発光の画像と、金属・粗さを読めている", CaseKind::MaterialTextures, nullptr });
 			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
@@ -1202,12 +1210,12 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
 			// 目標地点。クリアを確かめた後は決着を取り消し、残りの項目を続ける。
-			m_cases.push_back({ "目標地点に触れるとクリアになる", CaseKind::Clear, [this]() {
+			m_cases.push_back({ "目標地点に触れるとクリアになり、間を置いてクリア画面へ切り替え始める", CaseKind::Clear, [this]() {
 				PlacePlayer(ClearStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			// 体力が尽きた時の決着。確かめた後は決着を取り消し、残りの項目を続ける。
-			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「GAME OVER」が出て、間を置いてリトライの案内が出る", CaseKind::Down, [this]() {
+			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「GAME OVER」が出て、間を置いてメニューが出る", CaseKind::Down, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 				m_targets.Health->SetInvulnerable(false);
 			} });
@@ -1462,7 +1470,7 @@ namespace Game {
 			if (current.Kind != CaseKind::MuteCheck && current.Kind != CaseKind::BehaviorTreeSwitch &&
 				current.Kind != CaseKind::CalloutDelivery && current.Kind != CaseKind::MemoryUncertainty &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
-				current.Kind != CaseKind::OverlayGlyphs) {
+				current.Kind != CaseKind::OverlayImages) {
 				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
 				if (m_enemyDefaults.empty()) {
 					for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -2213,7 +2221,7 @@ namespace Game {
 			case CaseKind::Clear: {
 				if (m_phase == 0) {
 					if (m_targets.Stage->GetResult() == StageFlow::Result::Cleared) {
-						// 触れた瞬間の位置（Z）を覚え、表示が暗くなり終わるのを待つ。
+						// 触れた瞬間の位置（Z）を覚え、クリア画面へ切り替え始めるのを待つ。
 						m_recordedDistance = m_targets.Player->GetPosition().z;
 						m_phase = 1;
 						m_phaseTime = 0.0f;
@@ -2231,16 +2239,30 @@ namespace Game {
 					break;
 				}
 				m_phaseTime += deltaTime;
-				if (m_phaseTime >= ResultFadeWait) {
-					Engine::GameObject* owner = m_targets.Stage->GetOwner();
-					const StageResultOverlay* overlay = owner ? owner->GetComponent<StageResultOverlay>() : nullptr;
-					const bool fadeComplete = overlay && overlay->IsFadeComplete();
+				Engine::GameObject* owner = m_targets.Stage->GetOwner();
+				const StageResultOverlay* overlay = owner ? owner->GetComponent<StageResultOverlay>() : nullptr;
+				if (!overlay) {
+					FinishCase(false, "結果の扱い（StageResultOverlay）が無い");
+					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
+					m_targets.Stage->ResetResult();
+					break;
+				}
+				if (m_phase == 1) {
+					// 待つ秒数の少し手前：まだクリア画面へ切り替えていない（少し間を置く）。
+					if (m_phaseTime >= overlay->GetClearDelaySeconds() - ClearSceneCheckMargin) {
+						m_note = overlay->IsClearSceneRequested() ? "決めた秒数より前にクリア画面へ切り替え始めた。" : "";
+						m_phase = 2;
+					}
+					break;
+				}
+				if (m_phaseTime >= overlay->GetClearDelaySeconds() + ClearSceneCheckMargin) {
+					const bool requested = overlay->IsClearSceneRequested();
 					const bool stopped = !m_targets.PlayerControl->IsControlEnabled();
 					const bool touchOk = std::abs(m_recordedDistance - SpecGoalTouchZ) <= GoalTouchTolerance;
-					FinishCase(touchOk && stopped && fadeComplete,
+					FinishCase(touchOk && stopped && requested && m_note.empty(),
 						Format("Z=%.1f で触れてクリア（期待 Z=%.1f）", m_recordedDistance, SpecGoalTouchZ) +
-						(stopped ? "、操作は止まった" : "、操作が止まっていない") +
-						(fadeComplete ? "、結果が出た" : "、結果の表示が出ていない"));
+						(stopped ? "、操作は止まった" : "、操作が止まっていない") + m_note +
+						(requested ? Format("、%.2f 秒置いてクリア画面へ切り替え始めた", overlay->GetClearDelaySeconds()) : "、クリア画面へ切り替え始めていない"));
 					// 目標地点に立ったまま決着を取り消すと、次のフレームにまたクリアになるので、先に離れた所へ移す。
 					PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 					m_targets.Stage->ResetResult();
@@ -2290,27 +2312,33 @@ namespace Game {
 					break;
 				}
 				if (m_phase == 3) {
-					// 暗転し終わった直後：結果は出ているが、リトライの案内はまだ出ていない（間を置く）。
+					// 暗転し終わった直後：結果は出ているが、メニューはまだ出ていない（間を置く）。見回しもまだできる。
 					if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait) {
 						if (!overlay->IsFadeComplete()) {
 							m_note += "結果の表示が出ていない。";
 						}
-						if (overlay->IsInstructionShown()) {
-							m_note += "暗転し終わってすぐに案内が出た。";
+						if (overlay->IsMenuShown()) {
+							m_note += "暗転し終わってすぐにメニューが出た。";
+						}
+						if (!m_targets.Camera->IsLookEnabled()) {
+							m_note += "メニューが出る前に見回しが止まった。";
 						}
 						m_phase = 4;
 					}
 					break;
 				}
-				if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait + overlay->GetInstructionDelaySeconds()) {
-					const bool instructionShown = overlay->IsInstructionShown();
+				if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait + overlay->GetMenuDelaySeconds()) {
+					// メニューが出た：カーソルを出し、見回しを止めている。
+					const bool menuShown = overlay->IsMenuShown();
+					const bool mouseReleased = !Engine::Manager::InputManager::Instance().IsMouseLocked() && !m_targets.Camera->IsLookEnabled();
 					const bool lying = m_recordedDistance <= DownMaxHeadHeight;
 					const bool screenFaded = m_healthMark >= DownMinScreenFade;
-					FinishCase(m_note.empty() && instructionShown && lying && screenFaded,
+					FinishCase(m_note.empty() && menuShown && mouseReleased && lying && screenFaded,
 						Format("倒れて %.2f 秒後の頭の高さ %.1f（%.0f 以下で合格）", overlay->GetDownDelaySeconds() - DownCheckMargin,
 							m_recordedDistance, DownMaxHeadHeight) +
 						Format("、画面の暗い赤 %.2f（%.2f 以上で合格）", m_healthMark, DownMinScreenFade) + m_note +
-						(instructionShown ? "、待ってから結果が出て、間を置いてリトライの案内が出た" : "、リトライの案内が出ていない"));
+						(menuShown ? "、待ってから結果が出て、間を置いてメニューが出た" : "、メニューが出ていない") +
+						(mouseReleased ? "、カーソルを出して見回しを止めた" : "、カーソルが出ていないか、見回しが止まっていない"));
 					m_targets.Stage->ResetResult();
 				}
 				break;
@@ -5734,29 +5762,13 @@ namespace Game {
 					Format("。包む球の半径は届く距離の %.2f 倍まで", worstSphereRatio));
 				break;
 			}
-			case CaseKind::OverlayGlyphs: {
-				// 見出し（64px。字を絞ったFont）と案内（28px）について、出す文言の字のうち、Fontが持っていない字を数える。
-				// 持っていない字は、画面では代わりの字（?）になる。あわせて、見出しのFontが「絞れている」事（使わない漢字を
-				// 持っていない事）も確かめる。何でも持っているFontでは、メモリを減らせていないので不合格にする。
-				const ImFont* titleFont = Engine::GameUI::GetTitleFont();
-				const ImFont* instructionFont = Engine::GameUI::GetInstructionFont();
-				const int missingTitle = Engine::GameUI::CountMissingGlyphs(titleFont, StageResultOverlay::GetTitleText());
-				const int missingInstruction = Engine::GameUI::CountMissingGlyphs(instructionFont, StageResultOverlay::GetInstructionText());
-				// 倒れた時の見出しのホラー調の字体（Assets/Fonts/Nosifer-Regular.ttf）が読めていて、「GAME OVER」の字を全部持つ事。
-				const ImFont* horrorFont = Engine::GameUI::GetHorrorFont();
-				const int missingHorror = horrorFont
-					? Engine::GameUI::CountMissingGlyphs(horrorFont, StageResultOverlay::GetDownTitleText())
-					: -1;
-				// 見出しに使っていない漢字（3字）。見出しのFontには無く、案内のFontにはある。
-				constexpr const char* UnusedKanji = "\xE9\xBA\xBB\xE9\x85\x94\xE9\x8A\x83";	// 麻酔銃
-				const int unusedInTitle = 3 - Engine::GameUI::CountMissingGlyphs(titleFont, UnusedKanji);
-				const int missingKanjiInInstruction = Engine::GameUI::CountMissingGlyphs(instructionFont, UnusedKanji);
-				FinishCase(titleFont && instructionFont && titleFont != instructionFont &&
-					missingTitle == 0 && missingInstruction == 0 && unusedInTitle == 0 && missingKanjiInInstruction == 0 && missingHorror == 0,
-					Format("見出しに足りない字 %.0f・案内に足りない字 %.0f", static_cast<double>(missingTitle), static_cast<double>(missingInstruction)) +
-					Format("・倒れた時の見出しの字体に足りない字 %.0f（-1 は字体を読めていない）", static_cast<double>(missingHorror)) +
-					Format("。見出しのFontが持つ「使わない漢字」 %.0f / 3（0 なら絞れている）、案内のFontに無い漢字 %.0f / 3",
-						static_cast<double>(unusedInTitle), static_cast<double>(missingKanjiInInstruction)));
+			case CaseKind::OverlayImages: {
+				// 倒れた時の見出し・メニューの項目・吹き付けの帯・周辺減光・粒状感の画像を、全部読めている事。
+				// 読めない物があると、その絵は描かれない（見出しが出ない、メニューが空になる）。
+				Engine::GameObject* owner = m_targets.Stage->GetOwner();
+				const StageResultOverlay* overlay = owner ? owner->GetComponent<StageResultOverlay>() : nullptr;
+				const bool loaded = overlay && overlay->AreImagesLoaded();
+				FinishCase(loaded, overlay ? (loaded ? "画像を全部読めた" : "読めない画像がある（ログの「結果の表示」を見る）") : "結果の扱い（StageResultOverlay）が無い");
 				break;
 			}
 			case CaseKind::MaterialTextures: {

@@ -13,7 +13,6 @@
 #include "../../../Engine/Resource/Model/ModelResource.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
-#include "../../Component/RetryController/RetryController.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Component/StageResultOverlay/StageResultOverlay.h"
 
@@ -316,9 +315,8 @@ namespace Game {
 			for (Game::Component::EnemyController* enemy : enemies) {
 				stageFlow->AddEnemy(enemy);
 			}
-			// 表示とリトライはInitでStageFlowを参照するため、StageFlowの後に追加する。
+			// 決着の後の扱い（倒れた時の表示とメニュー・クリア画面への切り替え）はInitでStageFlowを参照するため、StageFlowの後に追加する。
 			flow->AddComponent<Game::Component::StageResultOverlay>(ResultFadeSeconds);
-			flow->AddComponent<Game::Component::RetryController>();
 			return flow;
 		}
 
