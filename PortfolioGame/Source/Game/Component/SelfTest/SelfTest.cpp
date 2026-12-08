@@ -1116,6 +1116,12 @@ namespace Game {
 				m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
+			// 構えたまま視点を下の端（80°）へ向け、続けて上へ大きく回す。どちらも上半身の曲がる範囲で止まるか。離すと上の端まで回るか。
+			m_cases.push_back({ "構え中は視点の上下が上半身の曲がる範囲で止まり、離すとふだんの範囲まで動く", CaseKind::CameraAimPitchLimit, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, DirectX::XMConvertToRadians(80.0f));
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
 			m_cases.push_back({ "構えると視点が上がってズームし、離すと戻る", CaseKind::CameraAimFraming, [this]() {
 				PlacePlayer(ShooterPosition, false);
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
@@ -3359,6 +3365,57 @@ namespace Game {
 						Format("下を向くと銃口の傾き %.2f・視点との内積 %.2f", m_recordedDistance, m_minimumDistance) +
 						Format("、上を向くと銃口の傾き %.2f・視点との内積 %.2f", upTilt, upDot) +
 						Format("（傾きは ±%.1f 以上、内積は %.2f 以上で合格）", MinimumTilt, MinimumViewDot));
+				}
+				break;
+			}
+			case CaseKind::CameraAimPitchLimit: {
+				// 視点が止まる角度へ着き、構えの姿勢へ混ざり切るのを待ってから見る秒数。
+				constexpr float SettleSeconds = 0.6f;
+				// 視線の上下（前の向きのy）と、止まるはずの角度のsinとの差の上限と、銃口の向きと視点の向きの内積の下限（約25°以内）。
+				constexpr float TiltTolerance = 0.03f;
+				constexpr float MinimumViewDot = 0.9f;
+				// 上へ回す量（ラジアン）。下の端（軌道の角度で最大 +80°）から回しても、上の端を越える大きさ。
+				constexpr float LookUpAmount = -3.0f;
+				CharacterFigure* figure = m_targets.PlayerFigure;
+				PlayerCamera* camera = m_targets.Camera;
+				if (!figure) {
+					FinishCase(false, "主人公の見た目（CharacterFigure）が無い");
+					break;
+				}
+				const float limit = figure->GetAimViewPitchLimit();
+				if (m_phase == 0 && m_caseTime >= SettleSeconds) {
+					// 段階0: 下の端へ向けて構えた時、視線は曲がる範囲の下の端で止まり、銃口も視点を向くか。
+					m_recordedDistance = camera->GetForward().y;
+					m_minimumDistance = figure->GetWeaponDirection().Dot(camera->GetForward());
+					camera->AddLookInput(0.0f, LookUpAmount);
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= SettleSeconds * 2.0f) {
+					// 段階1: 上へ大きく回しても、曲がる範囲の上の端で止まるか。
+					m_recordedSide = camera->GetForward().y;
+					m_maximumAwareness = figure->GetWeaponDirection().Dot(camera->GetForward());
+					m_targets.Tranquilizer->SetScriptedAim(false);
+					m_phase = 2;
+				}
+				else if (m_phase == 2 && m_caseTime >= SettleSeconds * 3.0f) {
+					// 構えを離した後（カメラが構えていないと知った後）に、上へ大きく回す。
+					camera->AddLookInput(0.0f, LookUpAmount);
+					m_phase = 3;
+				}
+				else if (m_phase == 3 && m_caseTime >= SettleSeconds * 4.0f) {
+					// 段階3: 離した後は、ふだんの上の端（下限の軌道角）まで回るか。
+					const float releasedTilt = camera->GetForward().y;
+					const float expectedTilt = std::sin(limit);
+					const float expectedReleased = std::sin(-camera->GetMinPitch());
+					const bool hasLimit = limit >= 0.0f && limit < -camera->GetMinPitch();
+					const bool downOk = std::abs(m_recordedDistance + expectedTilt) <= TiltTolerance && m_minimumDistance >= MinimumViewDot;
+					const bool upOk = std::abs(m_recordedSide - expectedTilt) <= TiltTolerance && m_maximumAwareness >= MinimumViewDot;
+					const bool releasedOk = std::abs(releasedTilt - expectedReleased) <= TiltTolerance;
+					FinishCase(hasLimit && downOk && upOk && releasedOk,
+						Format("止まる角度 %.1f 度（視線の傾き ±%.2f）", DirectX::XMConvertToDegrees(limit), expectedTilt) +
+						Format("、構えて下の端 %.2f・銃口と視点の内積 %.2f", m_recordedDistance, m_minimumDistance) +
+						Format("、構えて上へ回す %.2f・内積 %.2f", m_recordedSide, m_maximumAwareness) +
+						Format("、離して上へ回す %.2f（期待 %.2f）", releasedTilt, expectedReleased));
 				}
 				break;
 			}
