@@ -1108,6 +1108,14 @@ namespace Game {
 				m_viewPitch = 0.0f;
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
+			// 構えたまま視点を下へ30°、続けて上へ30°向ける。銃口がそれぞれ下・上を向き、視点の向きに近いか。
+			m_cases.push_back({ "構えて視点を下・上へ向けると、上半身が曲がって銃口も視点の向きへ向く", CaseKind::WeaponAimPitch, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_viewYaw = FaceForward;
+				m_viewPitch = DirectX::XMConvertToRadians(30.0f);	// 軌道の角度。正はカメラが上から見下ろす（下を向く）
+				m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
 			m_cases.push_back({ "構えると視点が上がってズームし、離すと戻る", CaseKind::CameraAimFraming, [this]() {
 				PlacePlayer(ShooterPosition, false);
 				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
@@ -3312,6 +3320,45 @@ namespace Game {
 						(guardHolds ? "、警備兵はライフルを持っている" : "、警備兵がライフルを持っていない") +
 						Format("、左手と銃の距離 プレイヤー %.2f・警備兵 %.2f（0〜%.1f で合格）", m_recordedSide, guardGap, MaximumSupportGap) +
 						(releasedAfter ? "、離すと左手も離れた" : "、離しても左手が添えられたまま"));
+				}
+				break;
+			}
+			case CaseKind::WeaponAimPitch: {
+				// 構えの姿勢へ混ざり切るのを待ってから見る秒数。
+				constexpr float SettleSeconds = 0.6f;
+				// 銃口の上下の傾き（向きのy）の下限（30°は0.5。モーションの銃の傾きのぶん余裕を見る）と、
+				// 銃口の向きと視点の向きの内積の下限（約25°以内）。
+				constexpr float MinimumTilt = 0.3f;
+				constexpr float MinimumViewDot = 0.9f;
+				CharacterFigure* figure = m_targets.PlayerFigure;
+				if (!figure) {
+					FinishCase(false, "主人公の見た目（CharacterFigure）が無い");
+					break;
+				}
+				// 検証中にマウスでカメラが回っても、毎フレームそろえ直す。
+				m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
+				if (m_phase == 0 && m_caseTime >= SettleSeconds) {
+					// 段階0: 下を向いた時の、銃口の上下の傾きと、視点の向きとの内積。
+					const Engine::Vector3 direction = figure->GetWeaponDirection();
+					m_recordedDistance = direction.y;
+					m_minimumDistance = direction.Dot(m_targets.Camera->GetForward());
+					m_viewPitch = -m_viewPitch;
+					m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
+					m_phase = 1;
+				}
+				else if (m_phase == 1 && m_caseTime >= SettleSeconds * 2.0f) {
+					// 段階1: 上を向いた時も同じく見る。
+					const Engine::Vector3 direction = figure->GetWeaponDirection();
+					const float upTilt = direction.y;
+					const float upDot = direction.Dot(m_targets.Camera->GetForward());
+					m_targets.Tranquilizer->SetScriptedAim(false);
+					m_viewPitch = 0.0f;
+					m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
+					FinishCase(figure->IsWeaponShown() && m_recordedDistance <= -MinimumTilt && upTilt >= MinimumTilt &&
+						m_minimumDistance >= MinimumViewDot && upDot >= MinimumViewDot,
+						Format("下を向くと銃口の傾き %.2f・視点との内積 %.2f", m_recordedDistance, m_minimumDistance) +
+						Format("、上を向くと銃口の傾き %.2f・視点との内積 %.2f", upTilt, upDot) +
+						Format("（傾きは ±%.1f 以上、内積は %.2f 以上で合格）", MinimumTilt, MinimumViewDot));
 				}
 				break;
 			}
