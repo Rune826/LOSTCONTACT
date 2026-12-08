@@ -364,6 +364,8 @@ namespace Game {
 			auto* playerFigure = AddCharacterFigure(*parts.Player, PlayerAssets, PlayerWeapon);
 			if (playerFigure) {
 				playerFigure->SetPlayerSource(pController);
+				// 構え中の視点の上下は、構えた上半身が曲がる範囲までにする（上限は見た目の調整値から読む）。
+				playerCamera->SetAimPitchSource(playerFigure);
 				// 伏せた体の前後の長さを、見た目の体から測って渡す（壁へ頭から這い寄った時に、壁の手前で止めるため）。
 				Game::Component::CharacterFigure::CoverExtent proneExtent;
 				if (playerFigure->GetProneExtent(proneExtent)) {

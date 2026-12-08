@@ -13,6 +13,7 @@ namespace Engine {
 
 namespace Game {
 	namespace Component {
+		class CharacterFigure;
 		class PlayerController;
 
 		// Playerの位置へ追従し、Playerの旋回から独立して世界空間を周回するカメラ。
@@ -128,6 +129,9 @@ namespace Game {
 			float GetAimFieldOfView() const noexcept { return m_aimFieldOfView; }
 			// 見る高さを姿勢で変えるために、姿勢を読むPlayerController。Sceneが所有し、このComponentより長く生存させる。nullptrなら立ちのまま。
 			void SetPostureSource(const PlayerController* posture) noexcept { m_posture = posture; }
+			// 構え中の視点の上下を、構えた上半身が曲がる範囲（CharacterFigure::GetAimViewPitchLimit）までに止めるための見た目。
+			// Sceneが所有し、このComponentより長く生存させる。nullptrなら、構え中もふだんの上下角の範囲のまま。
+			void SetAimPitchSource(const CharacterFigure* figure) noexcept { m_aimPitchSource = figure; }
 			// 姿勢ごとの見る高さ（プレイヤーの足元から）。ふだんの立ちはSetLookAtOffsetの高さ、立って構えた時はSetAimFramingの高さ。
 			// 伏せている間は構えられないので、構えの高さはしゃがみの物を使う。
 			void SetPostureLookAtHeights(float crouch, float prone, float crouchAim) noexcept;
@@ -200,6 +204,8 @@ namespace Game {
 				float deltaTime, bool allowExtend) noexcept;
 			// 実際の角度を、目標の角度へ滑らかに近づける。
 			void AdvanceViewAngles(float deltaTime) noexcept;
+			// 今の上下角の範囲（軌道の角度）。ふだんはm_minPitch〜m_maxPitch。構え中は、構えた上半身が曲がる範囲との重なり。
+			void GetPitchRange(float& outMin, float& outMax) const noexcept;
 			// カメラの距離を決め直す（滑らかに移している途中の状態も捨てる）。
 			void ResetDistance(float distance) noexcept;
 			// resolveOcclusionがfalseなら追従距離を変えず、角度の変更だけを反映する。
@@ -247,6 +253,7 @@ namespace Game {
 			float m_aimFieldOfView = DirectX::XMConvertToRadians(50.0f);
 			// 姿勢ごとの見る高さ（足元から）。しゃがんだ背丈55・伏せた体の高さ約22に合わせ、立ち（70／構え83）と同じ割合くらいにしてある。
 			const PlayerController* m_posture = nullptr;	// 所有権は持たない。
+			const CharacterFigure* m_aimPitchSource = nullptr;	// 所有権は持たない。
 			float m_crouchLookAtHeight = 45.0f;
 			float m_proneLookAtHeight = 25.0f;
 			float m_crouchAimLookAtHeight = 52.0f;

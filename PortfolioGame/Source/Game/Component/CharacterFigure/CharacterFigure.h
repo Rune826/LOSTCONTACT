@@ -166,6 +166,11 @@ namespace Game {
 			Engine::Component::SkinnedModelRenderer* GetModelRenderer() const noexcept { return m_model; }
 			Engine::Component::ModelRenderer* GetWeaponRenderer() const noexcept { return m_weapon; }
 
+			// 構えた上半身が視点の上下に付いて行ける、視点の上下の角度の上限（ラジアン、0以上）。曲げる上限÷合わせる割合。
+			// 上半身を曲げない（プレイヤーでない・合わせる割合が0）なら負（止めない）。PlayerCameraが、構え中の視点の上下をここで止める
+			// （企画書「麻酔銃（初版の値）」の「上下」）。
+			float GetAimViewPitchLimit() const noexcept;
+
 			// 直前のLateUpdateでの、頭の上の高さ（Transformの位置から、ワールド単位）。
 			float GetHeadTopHeight() const noexcept { return m_headTopHeight; }
 			// 直前のLateUpdateで再生していた全身のモーションが、足を滑らせずに進む速さ（ワールド単位/秒）。

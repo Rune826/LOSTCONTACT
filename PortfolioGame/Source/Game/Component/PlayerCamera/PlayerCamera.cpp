@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "../CharacterFigure/CharacterFigure.h"
 #include "../PlayerController/PlayerController.h"
 #include "../../Core/UserSettings/UserSettings.h"
 #include "../../../Engine/Component/Collider/Collider.h"
@@ -195,11 +196,14 @@ namespace Game {
 					m_targetYaw - deltaX * m_mouseSensitivity);
 
 				// マウスを上へ動かすとカメラが注視点より下へ回り、視線は上を向く。
-				m_targetPitch = std::clamp(
-					m_targetPitch + deltaY * m_mouseSensitivity,
-					m_minPitch,
-					m_maxPitch);
+				m_targetPitch += deltaY * m_mouseSensitivity;
 			}
+			// 構え中は、構えた上半身が曲がる範囲までに止める（企画書「麻酔銃（初版の値）」の「上下」）。
+			// 範囲の外で構え始めた時も、ここで目標を範囲へ戻すので、実際の角度は滑らかに範囲へ入る。
+			float minPitch = m_minPitch;
+			float maxPitch = m_maxPitch;
+			GetPitchRange(minPitch, maxPitch);
+			m_targetPitch = std::clamp(m_targetPitch, minPitch, maxPitch);
 			AdvanceViewAngles(deltaTime);
 
 			if (!m_cameraTransform) {
@@ -276,6 +280,7 @@ namespace Game {
 			m_isRegistered = false;
 			m_target = nullptr;
 			m_posture = nullptr;
+			m_aimPitchSource = nullptr;
 			m_hasPostureLevel = false;
 			m_cameraTransform = nullptr;
 			m_hasReportedMissingTarget = false;
@@ -382,7 +387,26 @@ namespace Game {
 			}
 			// マウスと同じ向き：右へ回すと、軌道角は減る。上を向くと、軌道の上下角は増える。
 			m_targetYaw = DirectX::XMScalarModAngle(m_targetYaw - yaw);
-			m_targetPitch = std::clamp(m_targetPitch + pitch, m_minPitch, m_maxPitch);
+			float minPitch = m_minPitch;
+			float maxPitch = m_maxPitch;
+			GetPitchRange(minPitch, maxPitch);
+			m_targetPitch = std::clamp(m_targetPitch + pitch, minPitch, maxPitch);
+		}
+
+		void PlayerCamera::GetPitchRange(float& outMin, float& outMax) const noexcept
+		{
+			outMin = m_minPitch;
+			outMax = m_maxPitch;
+			if (!m_isAiming || !m_aimPitchSource) {
+				return;
+			}
+			const float limit = m_aimPitchSource->GetAimViewPitchLimit();
+			if (!(limit >= 0.0f) || !std::isfinite(limit)) {
+				return;
+			}
+			// 軌道の上下角は、視線の上下と逆向き（カメラが上へ回ると、視線は下を向く）だが、範囲は上下で同じなので、そのまま重ねる。
+			outMin = std::clamp(-limit, m_minPitch, m_maxPitch);
+			outMax = std::clamp(limit, m_minPitch, m_maxPitch);
 		}
 
 		void PlayerCamera::AdvanceViewAngles(float deltaTime) noexcept

@@ -532,6 +532,14 @@ namespace Game {
 			}
 		}
 
+		float CharacterFigure::GetAimViewPitchLimit() const noexcept
+		{
+			if (!m_player || !(m_tuning.AimPitchScale > 0.0f) || !std::isfinite(m_tuning.AimPitchScale)) {
+				return -1.0f;
+			}
+			return (std::max)(m_tuning.AimPitchLimit, 0.0f) / m_tuning.AimPitchScale;
+		}
+
 		void CharacterFigure::ApplyLookYaw()
 		{
 			if (!m_enemy || !m_animator || m_isSleeping) {
