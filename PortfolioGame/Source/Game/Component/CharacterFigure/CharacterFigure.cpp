@@ -462,7 +462,11 @@ namespace Game {
 			// 全身のモーションは慣性補間で移り、始めのうちは前の姿勢（歩きの、腕を下ろした姿勢）が多く残るので、
 			// その間に上半身の構えを抜くと、銃が一瞬下がって見える（構えて横へ歩く所から止まる・キーを替えると、手が約9下がっていた）。
 			// 別の全身の構えへ移る時も、全身のモーションが移り終わってから抜く。重ねる時は、抜く時の倍の速さで重ねる。
-			const bool dropsUpper = isAimPose && baseClip != m_clips.Aim;
+			// プレイヤーが立って構えている間は、全身の構え（前・後ろへ構えて歩く）でも上半身の構えを重ねたままにし、替わるのは脚だけにする。
+			// 構えて歩くモーションは、止まった構えと腕の構え方が少しずつ違うので、歩き出す・止まる・向きを変えるたびに
+			// 腕と銃がかくっとずれて見えた（後ろ歩きから止まると、銃が0.06秒で約10°上下した）。しゃがんだ構えは片膝を突いた別の姿勢なので、今までどおり抜く。
+			const bool keepsUpperForAim = m_player && !targets.IsCrouching;
+			const bool dropsUpper = isAimPose && baseClip != m_clips.Aim && !keepsUpperForAim;
 			m_aimPoseElapsed = dropsUpper ? m_aimPoseElapsed + deltaTime : 0.0f;
 			const float upperTarget = dropsUpper && m_aimPoseElapsed >= options.FadeSeconds ? 0.0f : targets.Aim;
 			const float upperStep = (isCrouchAimMoveChange
