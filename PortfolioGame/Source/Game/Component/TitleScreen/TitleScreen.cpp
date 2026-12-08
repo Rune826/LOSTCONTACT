@@ -389,7 +389,8 @@ namespace Game {
 				}
 				m_additive.Begin(*drawList);
 				m_particles.Draw(*drawList, layout.Scale, layout.OriginX, layout.OriginY, glow, light, dripPhase, m_elapsedSeconds);
-				const float flickerTime = std::fmod(m_elapsedSeconds, (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval)) - FlickerStartSeconds;
+				// 火花を出す所（EmitParticles）と同じく、点き切ってからの秒数で数える（閃きだけが先に出ないように）。
+				const float flickerTime = std::fmod(m_cycleSeconds, (std::max)(m_flickerIntervalSeconds, MinimumFlickerInterval)) - FlickerStartSeconds;
 				for (const float sparkTime : SparkTimes) {
 					const float sinceSpark = flickerTime - sparkTime;
 					if (sinceSpark >= 0.0f && sinceSpark <= SparkFlashSeconds) {
