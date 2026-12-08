@@ -596,7 +596,7 @@ function layer(fn){const c=mkc(BW,BH),g=c.getContext('2d');g.setTransform(BK,0,0
 function masked(maskFn){const L=layer(g=>sideScene(g,true));const M=layer(g=>maskFn(g));const g=L.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='destination-in';g.drawImage(M,0,0);return L;}
 function out(name,c){const t=document.createElement('pre');t.id='bake-'+name;t.textContent=c.toDataURL('image/png');document.body.appendChild(t);}
 async function bake(){
-  try{await Promise.all(["800 134px 'Big Shoulders Stencil Display'","600 36px 'Barlow Condensed'"].map(f=>document.fonts.load(f,'LOST CONTACTB1-07GAMESTARTOPIONSEXRUQDGHCLYAU')));}catch(e){}
+  try{await Promise.all(["800 134px 'Big Shoulders Stencil Display'","600 36px 'Barlow Condensed'"].map(f=>document.fonts.load(f,'LOST CONTACTB1-07GAMESTARTOPIONSEXRUQDGHCLYAUV')));}catch(e){}
   buildTitles();
   out('dark',layer(g=>sideScene(g,false)));
   out('lit_fixture',masked(g=>fixtureLight(g,1)));
@@ -606,14 +606,14 @@ async function bake(){
   out('foreground',layer(g=>fgA(g)));
   out('vignette',layer(g=>vignette(g,.6)));
   // メニューの項目と、設定画面のタブの名前（白。ゲーム側で色を掛ける）。
-  for(const [name,text] of [['menu_game_start','GAME START'],['menu_options','OPTIONS'],['menu_exit','EXIT'],['menu_restart','RESTART'],['menu_quit','QUIT'],
+  for(const [name,text] of [['menu_game_start','GAME START'],['menu_options','OPTIONS'],['menu_exit','EXIT'],['menu_restart','RESTART'],['menu_quit','QUIT'],['menu_retry','RETRY'],['menu_title','TITLE'],
     ['tab_graphics','GRAPHICS'],['tab_display','DISPLAY'],['tab_controls','CONTROLS'],['tab_audio','AUDIO']]){
     const S=3,f="600 36px 'Barlow Condensed', 'Arial Narrow', sans-serif",m=mkc(8,8).getContext('2d');m.font=f;m.letterSpacing='4px';
     const w=Math.ceil(m.measureText(text).width)+4,h=46,c=mkc(w*S,h*S),g=c.getContext('2d');g.scale(S,S);g.font=f;g.letterSpacing='4px';g.textBaseline='middle';g.fillStyle='#ffffff';g.fillText(text,2,h/2);out(name,c);}
   {const c=mkc(128,128),g=c.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.35,'rgba(255,255,255,.45)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,128,128);out('glow_soft',c);}
-  // 一時停止・設定画面の見出し（タイトルの壁の文字と同じ、はげた塗料のステンシル）。2 倍の大きさで、字の周りに余白を付ける。
+  // 一時停止・設定画面・クリア画面の見出し（タイトルの壁の文字と同じ、はげた塗料のステンシル）。2 倍の大きさで、字の周りに余白を付ける。
   // 垂れと剥げの位置は、見出しごとの種（seed）で決める。
-  for(const [name,text,seed] of [['pause_heading','PAUSED',29],['options_heading','OPTIONS',31]])
+  for(const [name,text,seed] of [['pause_heading','PAUSED',29],['options_heading','OPTIONS',31],['clear_heading','MISSION COMPLETE',47]])
   {const S=2,size=132,pad=24,f="800 "+size+"px 'Big Shoulders Stencil Display', 'Arial Narrow', Impact, sans-serif",col='#d8d2c2',r=rng(seed);
    const m=mkc(8,8).getContext('2d');m.font=f;m.letterSpacing='8px';const w=Math.ceil(m.measureText(text).width),cw=w+pad*2,ch=Math.round(size*1.2)+pad*2,base=pad+Math.round(size*0.86);
    const c=mkc(cw*S,ch*S),g=c.getContext('2d');g.scale(S,S);g.font=f;g.letterSpacing='8px';g.textBaseline='alphabetic';
@@ -626,6 +626,15 @@ async function bake(){
    g.globalAlpha=.92;for(let k=0;k<60;k++){const x=pad+r()*w,y=base-size*.72+r()*size*.74,z=1.2+r()*r()*8;g.beginPath();g.moveTo(x,y);g.lineTo(x+z,y+r()*z*.6);g.lineTo(x+z*.6,y+z);g.lineTo(x-r()*z*.5,y+z*.5);g.closePath();g.fill();}
    g.globalAlpha=.4;for(let k=0;k<5;k++)g.fillRect(pad+r()*w*.85,base-size*.68+r()*size*.66,24+r()*110,1+r()*2);
    out(name,c);}
+  // ゲームオーバーの見出し。同じステンシルとはげだが、白で垂れを付けない（ゲーム側で赤い塗料の色を上下にぼかして掛け、叩きつける）。
+  {const S=2,size=150,pad=24,f="800 "+size+"px 'Big Shoulders Stencil Display', 'Arial Narrow', Impact, sans-serif",r=rng(43);
+   const m=mkc(8,8).getContext('2d');m.font=f;m.letterSpacing='10px';const w=Math.ceil(m.measureText('GAME OVER').width),cw=w+pad*2,ch=Math.round(size*1.2)+pad*2,base=pad+Math.round(size*0.86);
+   const c=mkc(cw*S,ch*S),g=c.getContext('2d');g.scale(S,S);g.font=f;g.letterSpacing='10px';g.textBaseline='alphabetic';g.fillStyle='#ffffff';g.fillText('GAME OVER',pad,base);
+   g.globalCompositeOperation='destination-out';
+   g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=.5;g.fillStyle=g.createPattern(specks,'repeat');g.fillRect(0,0,c.width,c.height);g.restore();
+   g.globalAlpha=.92;for(let k=0;k<70;k++){const x=pad+r()*w,y=base-size*.72+r()*size*.74,z=1.2+r()*r()*8;g.beginPath();g.moveTo(x,y);g.lineTo(x+z,y+r()*z*.6);g.lineTo(x+z*.6,y+z);g.lineTo(x-r()*z*.5,y+z*.5);g.closePath();g.fill();}
+   g.globalAlpha=.4;for(let k=0;k<6;k++)g.fillRect(pad+r()*w*.85,base-size*.68+r()*size*.66,24+r()*110,1+r()*2);
+   out('gameover_heading',c);}
   // 選んだ項目の後ろに敷く、吹き付けの帯（白。ゲーム側で色を掛け、項目の幅へ伸ばす）。ふちはかすれ、周りに飛沫が散る。
   {const S=2,cw=320,ch=64,r=rng(37),c=mkc(cw*S,ch*S),g=c.getContext('2d');g.scale(S,S);
    // 横に吹いた 1 本ずつの筋を重ねる。上下のふちほど薄く、左右の端は筋ごとに長さを変えて、がさがさに終わらせる。
