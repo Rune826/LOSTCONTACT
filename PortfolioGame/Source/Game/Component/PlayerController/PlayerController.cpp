@@ -134,6 +134,9 @@ namespace Game {
 			// 向き直る先のYaw。構え中はカメラの向き、それ以外は移動する向き。
 			bool hasTargetYaw = false;
 			float targetYaw = 0.0f;
+			// 構え中、このフレームにカメラが水平に回った角度（ラジアン）。体もこの分だけ一緒に回す。
+			float aimCameraTurn = 0.0f;
+			bool hasAimCameraYaw = false;
 			// 構え中はカメラの向き、カバー中は壁に沿って進む向きを向く（肩を壁に付ける）。
 			if (m_isInCover && !m_isAiming) {
 				targetYaw = std::atan2(m_coverFacing.x, m_coverFacing.z);
@@ -145,8 +148,15 @@ namespace Game {
 				if (cameraForward.LengthSquared() > MovementEpsilon) {
 					targetYaw = std::atan2(cameraForward.x, cameraForward.z);
 					hasTargetYaw = true;
+					hasAimCameraYaw = true;
+					if (m_hasLastAimCameraYaw) {
+						aimCameraTurn = DirectX::XMScalarModAngle(targetYaw - m_lastAimCameraYaw);
+					}
 				}
 			}
+			// 構えていない間・向きを変えられない間は、カメラの向きを覚え直す（構え始めたフレームは、一緒に回さない）。
+			m_hasLastAimCameraYaw = hasAimCameraYaw && !isPostureLocked;
+			m_lastAimCameraYaw = targetYaw;
 			if (!isPostureLocked && (forwardInput != 0.0f || rightInput != 0.0f)) {
 				// カメラの上下角を除外し、XZ平面に沿う前方向を作る。
 				// 世界基準の差し替え入力なら+Zを前とし、それ以外はカメラの向きを前とする。
@@ -263,6 +273,10 @@ namespace Game {
 						currentForward.x,
 						currentForward.z);
 				}
+				// 構え中は、まずカメラが回った分だけ体も一緒に回し、残りのずれ（構え始めの向き直り）だけを、下の速さの上限で詰める。
+				// 一緒に回さないと、視点を速さの上限（毎秒540°）より速く回した時に体が遅れ、遅れが半周を越えると逆回りに回り、
+				// 動く向きと体の向きがずれて、構えて歩くモーションが前・横へ切り替わり、かくついて見えた。
+				currentYaw = DirectX::XMScalarModAngle(currentYaw + aimCameraTurn);
 
 				float yawDelta = DirectX::XMScalarModAngle(
 					targetYaw - currentYaw);

@@ -223,6 +223,9 @@ namespace Game {
 			float m_turnSpeed = Engine::PI * 3.0f; // 1秒あたり540度。
 			// 伏せている間に向きを変える速さ（ラジアン/秒）。体が長く床に付いているので、ふだんより遅く回る。
 			float m_proneTurnSpeed = Engine::PI;
+			// 構え中、前のフレームのカメラの水平の向き（ラジアン）。体をカメラが回った分だけ一緒に回すのに使う。
+			float m_lastAimCameraYaw = 0.0f;
+			bool m_hasLastAimCameraYaw = false;
 			// Ctrlをこれ以上押し続けると長押し（伏せる）とみなす秒数。
 			float m_proneHoldSeconds = 0.3f;
 			// 伏せる・しゃがみへ起きる・立ち上がるのにかける秒数（その間は動けない）。
