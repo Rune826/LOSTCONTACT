@@ -120,7 +120,8 @@ namespace Game {
 				// 黒くしきったフレームを描いてから、次のUpdateの冒頭で切り替える（作るのに時間が掛かっても、黒いまま待つ）。
 				if (m_quitAfterFade) {
 					m_quitAfterFade = false;
-					m_fadePhase = FadePhase::None;
+					// 閉じるのをやめた時（Debug のエディタの保存の確認で断った時）に、黒いまま確認の窓を覆わないよう、黒から戻していく。
+					m_fadePhase = FadePhase::In;
 					PostMessage(Engine::Application::GetWindowHandle(), WM_CLOSE, 0, 0);
 					return;
 				}

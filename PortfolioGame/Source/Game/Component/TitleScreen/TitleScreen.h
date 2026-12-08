@@ -96,6 +96,8 @@ namespace Game {
 			unsigned int m_grainSeed = 1u;
 			// GAME START・EXITを決めた後は、もう受け付けない（次のフレームで切り替わる・閉じる）。
 			bool m_isDecided = false;
+			// EXIT を決めて、閉じるのを待っているか（閉じるのをやめた時に、メニューを受け付け直すため）。
+			bool m_isQuitting = false;
 			std::uint64_t m_uiFunctionId = 0;
 		};
 	} // namespace Component

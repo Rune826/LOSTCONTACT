@@ -263,7 +263,12 @@ namespace Game {
 		void TitleScreen::UpdateMenu(float deltaTime)
 		{
 			if (m_isDecided) {
-				return;
+				// EXIT の後に閉じるのをやめた時（Debug のエディタの保存の確認で断った時）は、黒から戻った所でメニューを受け付け直す。
+				if (!m_isQuitting || Manager::SceneManager::Instance().IsFadingOut()) {
+					return;
+				}
+				m_isDecided = false;
+				m_isQuitting = false;
 			}
 			// 設定画面を開いている間は、設定画面だけが入力を受け取る（ESC で閉じると、メニューへ戻る）。
 			// 閉じた後も、薄れきるまで動かす（閉じたフレームの ESC・Enter は、メニューへ渡さない）。
@@ -305,6 +310,7 @@ namespace Game {
 				// 暗転してから、窓の閉じるボタンと同じ経路で終える。
 				Manager::SceneManager::Instance().QuitWithFade();
 				m_isDecided = true;
+				m_isQuitting = true;
 				break;
 			default:
 				break;
