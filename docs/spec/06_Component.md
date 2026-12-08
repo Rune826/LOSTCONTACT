@@ -184,7 +184,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   `Play(clip, PlayOptions, layer = 0)` / `SetSpeed` / `SetTime(seconds, layer = 0)`（再生位置を秒で決める。繰り返すクリップは 0〜長さへ折り返す。
   別のレイヤーの再生位置に合わせる時に使う）/ `GetClip` / `GetNormalizedTime` / `IsFinished` /
   `FindBone(name)` / `GetBoneModelMatrix(bone)` / `Evaluate()` / `ReachWithLimb(upperBone, middleBone, endBone, target, weight)` /
-  `RotateBoneAroundUp(bone, radians)`
+  `RotateBoneAroundUp(bone, radians)` / `RotateBoneAroundAxis(bone, axis, radians)`
 - **`PlayOptions`**: `FadeSeconds`（切り替える直前の姿勢との差を 0 まで縮める秒数。既定 0.1。0 なら即座）/ `Loop`（既定 true）/ `Speed`（既定 1）/
   `KeepPhase`（前のクリップと同じ割合の位置から始める。歩き→走りで出ている足の左右を合わせる）/ `Restart`（同じクリップでも頭から）
 - **`Play` の動き**: 同じクリップを再生中なら、速さと繰り返しだけを更新して続ける（毎フレーム呼んでも頭へ戻らない）。
@@ -234,10 +234,12 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
     ある骨とその先の全部の骨を、1 点を中心に回す）。クリップの姿勢・レイヤーの姿勢は変えないので、次に姿勢を作ると消える。**効かせたい間は、毎フレーム姿勢を作った後に呼ぶ。**
   - 回す向き（右ねじか左ねじか）は、行列の作り方の決まりに頼らず、実際に両方へ回して、目標へ近い方を選ぶ。
   - 使うのは `CharacterFigure`（左手を銃へ添える）。銃の位置は右手の骨の行列から決まるので、姿勢を作った後でないと目標が分からない。そのため、クリップの評価の中ではなく後処理にした。
-- **骨から先を横へ回す**（`RotateBoneAroundUp(bone, radians)`）: `bone` とその先の全部の骨を、`bone` の位置を通るモデルの上向き（+Y）の軸まわりに `radians` だけ回す
-  （`RotateSubtree(bone, 骨の位置, CreateRotationY(radians))` の後に `SetSkinMatrices` をやり直す）。`ReachWithLimb` と同じく後処理で、次に姿勢を作ると消える。
+- **骨から先を回す**（`RotateBoneAroundAxis(bone, axis, radians)`）: `bone` とその先の全部の骨を、`bone` の位置を通る `axis`（モデルの座標の向き。中で長さ 1 にする）の軸まわりに
+  `radians` だけ回す（`RotateSubtree(bone, 骨の位置, CreateFromAxisAngle(axis, radians))` の後に `SetSkinMatrices` をやり直す）。`ReachWithLimb` と同じく後処理で、次に姿勢を作ると消える。
+  - 番号が範囲外・角度が 0 や非有限・軸の長さが 0 や非有限・姿勢をまだ作っていない時は何もしない。
+  - 使うのは `CharacterFigure`（プレイヤーの構えで、背骨を体の横の軸まわりに曲げて、視点の上下に合わせる。→ [09](09_ゲーム実装.md)）。
+- **骨から先を横へ回す**（`RotateBoneAroundUp(bone, radians)`）: `RotateBoneAroundAxis(bone, +Y, radians)` を呼ぶ（モデルの上向きの軸まわりにねじる）。
   - 向きは `Transform` のヨーと同じ（+Z から +X へ回すと正）。モデルの前は -Z だが、`ModelOffset` の Y 軸まわりの半回転と、Y 軸まわりの回転は入れ替えても同じなので、ワールドでも同じ向きに回る。
-  - 番号が範囲外・角度が 0 や非有限・姿勢をまだ作っていない時は何もしない。
   - 使うのは `CharacterFigure`（警備兵の頭の向きを、背骨・首・頭へ配分して回す。→ [09](09_ゲーム実装.md)）。脚と腰はモーションのまま。
 - **依存**: `SkinnedModelRenderer` / `SkinnedModelResource` / `AnimationClipResource`
 - **被参照**: `Game::Component::CharacterFigure`（プレイヤーと警備兵）、`Game::Component::CharacterPreview`
