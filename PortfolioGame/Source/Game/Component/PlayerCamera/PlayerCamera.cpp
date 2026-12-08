@@ -170,7 +170,10 @@ namespace Game {
 			auto& input = Engine::Manager::InputManager::Instance();
 
 			// Escはゲーム中の設定画面（PauseMenu）が受け持つ。開くとマウスの取り込みを解き、閉じると戻す。
-			if (!input.IsMouseLocked()) {
+			if (!m_isLookEnabled) {
+				// 見回しを止めている間（結果のメニューを出している間）は、マウスを取り込まず、角度の目標も動かさない。
+			}
+			else if (!input.IsMouseLocked()) {
 				// デバッグUIを操作するクリックでは、ゲーム側へマウスを取り込まない。
 				if (input.IsMouseTriggered(
 					Engine::Manager::InputManager::MouseButton::LEFT) &&
@@ -287,6 +290,7 @@ namespace Game {
 			ResetDistance(m_orbitDistance);
 			m_isAiming = false;
 			m_aimBlend = 0.0f;
+			m_isLookEnabled = true;
 			m_hasFollowPosition = false;
 			m_lateralOffset = 0.0f;
 			m_lateralVelocity = 0.0f;

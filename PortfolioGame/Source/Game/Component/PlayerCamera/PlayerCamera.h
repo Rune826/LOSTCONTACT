@@ -99,6 +99,9 @@ namespace Game {
 			// 構えの肩越し視点へ寄るか。切り替えは一定の秒数をかけて滑らかに行う。
 			void SetAiming(bool aiming) noexcept { m_isAiming = aiming; }
 			bool IsAiming() const noexcept { return m_isAiming; }
+			// マウスで見回すか（結果のメニューを出している間は止める）。止めている間は、クリックでマウスを取り込み直さず、Fの肩の切り替えも受けない。
+			void SetLookEnabled(bool enabled) noexcept { m_isLookEnabled = enabled; }
+			bool IsLookEnabled() const noexcept { return m_isLookEnabled; }
 			// 肩越し視点への寄り具合（0＝通常、1＝構え）。
 			float GetAimBlend() const noexcept { return m_aimBlend; }
 			// 肩越しに寄せる側（+1＝右、-1＝左）の、向かう先を変える。今の側からは、ゆっくり滑らかに移る
@@ -242,6 +245,8 @@ namespace Game {
 			float m_maxPitch = DirectX::XMConvertToRadians(80.0f);
 			bool m_hasReportedMissingTarget = false;
 			bool m_isOcclusionAvoidanceEnabled = true;
+			// マウスで見回すか（SetLookEnabled）。
+			bool m_isLookEnabled = true;
 			// 構えの肩越し視点。
 			bool m_isAiming = false;
 			float m_aimBlend = 0.0f;
