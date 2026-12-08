@@ -1116,6 +1116,13 @@ namespace Game {
 				m_targets.Camera->SetViewAngles(m_viewYaw, m_viewPitch);
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			} });
+			// 構えたまま前へ歩き、体の向きを変える速さの上限（毎秒540°）より速く視点を回す。体がカメラから遅れず、歩くモーションも替わらないか。
+			// 続けて、構えを離して後ろを向き、構え直した時は、今までどおりの速さで向き直るか（一瞬で振り向かないか）。
+			m_cases.push_back({ "構えたまま歩いて視点を速く回しても体がカメラから遅れず、構え始めは決まった速さで向き直る", CaseKind::AimFastTurn, [this]() {
+				PlacePlayer(ShooterPosition, false);
+				m_targets.Camera->SetViewAngles(FaceForward, 0.0f);
+				m_targets.Tranquilizer->SetScriptedAim(true);
+			} });
 			// 構えたまま視点を下の端（80°）へ向け、続けて上へ大きく回す。どちらも上半身の曲がる範囲で止まるか。離すと上の端まで回るか。
 			m_cases.push_back({ "構え中は視点の上下が上半身の曲がる範囲で止まり、離すとふだんの範囲まで動く", CaseKind::CameraAimPitchLimit, [this]() {
 				PlacePlayer(ShooterPosition, false);
@@ -3365,6 +3372,78 @@ namespace Game {
 						Format("下を向くと銃口の傾き %.2f・視点との内積 %.2f", m_recordedDistance, m_minimumDistance) +
 						Format("、上を向くと銃口の傾き %.2f・視点との内積 %.2f", upTilt, upDot) +
 						Format("（傾きは ±%.1f 以上、内積は %.2f 以上で合格）", MinimumTilt, MinimumViewDot));
+				}
+				break;
+			}
+			case CaseKind::AimFastTurn: {
+				// 構えの寄りと歩き出しが落ち着くのを待つ秒数と、視点を回し続ける秒数。
+				constexpr float SettleSeconds = 0.5f;
+				constexpr float SpinSeconds = 1.5f;
+				// 視点を回す速さ（ラジアン/秒）。体の向きを変える速さの上限（毎秒540°）の2倍。
+				constexpr float SpinSpeed = Engine::PI * 6.0f;
+				// 回している間の、体とカメラの水平の向きの差の上限（度）と、再生の速さの揺れの上限。
+				constexpr float MaximumLagDegrees = 1.0f;
+				constexpr float MaximumSpeedChange = 0.02f;
+				// 構えを離して後ろを向き、構え直すまで待つ秒数と、構え直して向き直るのを待つ秒数。
+				constexpr float ReleaseSeconds = 0.3f;
+				constexpr float RealignSeconds = 0.6f;
+				// 構え直した次のフレームに、まだ残っているはずの差の下限（度）と、向き直った後の差の上限（度）。
+				constexpr float MinimumStartGapDegrees = 90.0f;
+				constexpr float MaximumRealignedDegrees = 1.0f;
+				PlayerController* player = m_targets.PlayerControl;
+				PlayerCamera* camera = m_targets.Camera;
+				CharacterFigure* figure = m_targets.PlayerFigure;
+				if (!figure) {
+					FinishCase(false, "主人公の見た目（CharacterFigure）が無い");
+					break;
+				}
+				// 体（Transform）とカメラの水平の向きの差（度）。
+				const auto bodyCameraGap = [this, camera]() {
+					const Engine::Vector3 body = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+					const Engine::Vector3 view = camera->GetForward();
+					return std::abs(DirectX::XMConvertToDegrees(DirectX::XMScalarModAngle(
+						std::atan2(body.x, body.z) - std::atan2(view.x, view.z))));
+				};
+				if (m_phase == 0) {
+					player->SetScriptedInput(1.0f, 0.0f, false, false);
+					if (m_caseTime >= SettleSeconds) {
+						m_recordedDistance = figure->GetPlaybackSpeed();	// 回し始めの再生の速さ
+						m_recordedSide = 0.0f;	// 回している間の、再生の速さの揺れの最大
+						m_phase = 1;
+					}
+				}
+				else if (m_phase == 1) {
+					// 回している間：前のフレームに足した回転が、このフレームの体に表れているので、ここで差を測ってから次の分を足す。
+					m_maximumAwareness = (std::max)(m_maximumAwareness, bodyCameraGap());
+					m_recordedSide = (std::max)(m_recordedSide, std::abs(figure->GetPlaybackSpeed() - m_recordedDistance));
+					camera->AddLookInput(SpinSpeed * deltaTime, 0.0f);
+					if (m_caseTime >= SettleSeconds + SpinSeconds) {
+						player->SetScriptedInput(0.0f, 0.0f, false, false);
+						m_targets.Tranquilizer->SetScriptedAim(false);
+						m_phase = 2;
+					}
+				}
+				else if (m_phase == 2 && m_caseTime >= SettleSeconds + SpinSeconds + ReleaseSeconds) {
+					// 構えていない間に、体の後ろを向く。
+					const Engine::Vector3 body = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_targets.Player->GetRotation());
+					camera->SetViewAngles(DirectX::XMScalarModAngle(std::atan2(body.x, body.z) + Engine::PI), 0.0f);
+					m_targets.Tranquilizer->SetScriptedAim(true);
+					m_phase = 3;
+				}
+				else if (m_phase == 3) {
+					// 構え直した次のフレーム：一瞬で振り向かず、まだ大きく差が残っているか。
+					m_minimumDistance = bodyCameraGap();
+					m_phase = 4;
+				}
+				else if (m_phase == 4 && m_caseTime >= SettleSeconds + SpinSeconds + ReleaseSeconds + RealignSeconds) {
+					const float realigned = bodyCameraGap();
+					const bool spinOk = m_maximumAwareness <= MaximumLagDegrees && m_recordedSide <= MaximumSpeedChange;
+					const bool realignOk = m_minimumDistance >= MinimumStartGapDegrees && realigned <= MaximumRealignedDegrees;
+					FinishCase(spinOk && realignOk,
+						Format("毎秒 %.0f 度で回す間の体とカメラの差 最大 %.2f 度（%.1f 度以内で合格）", DirectX::XMConvertToDegrees(SpinSpeed), m_maximumAwareness, MaximumLagDegrees) +
+						Format("、歩くモーションの再生の速さの揺れ %.3f（%.2f 以内）", m_recordedSide, MaximumSpeedChange) +
+						Format("、後ろを向いて構え直した次のフレームの差 %.1f 度（%.0f 度以上）", m_minimumDistance, MinimumStartGapDegrees) +
+						Format("、%.1f 秒後 %.2f 度（%.1f 度以内）", RealignSeconds, realigned, MaximumRealignedDegrees));
 				}
 				break;
 			}
