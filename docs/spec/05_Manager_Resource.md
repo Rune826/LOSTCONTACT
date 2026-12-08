@@ -7,6 +7,7 @@
 「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
 `TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
 `760ef4a..45d149e`（2026-11-24。5 回目の全体デバッグの修正）に合わせて直した所: `TextureResource` の節（画像を探す側も圧縮画像だけで「ある」とする `Engine::ExistsAsTexture`、元のファイルの更新日時は 2 秒以内の違いなら同じとみなす `IsSameSourceForLoading`）と、`EffectResource`・`AssetBinaryFormat.h` の行数。
+`4e0d222`・`e02ec81`（2026-12-08。クリア画面の Scene と、R でのやり直しをやめた事）に合わせて直した所: `SceneManager` の節（ファクトリの `Clear`、`ChangeScene` を呼ぶ所、行数と行番号）。
 
 Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -353,7 +354,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## SceneManager（`Source/Game/Manager/SceneManager/` — 78 / 179 行）
+## SceneManager（`Source/Game/Manager/SceneManager/` — 78 / 183 行）
 
 - **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
   更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
@@ -382,17 +383,18 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
   現在 Scene の `Update` 中に自分自身を破棄する事故を防ぐための遅延切り替え（`SceneManager.cpp:20`）。
   複数回呼ばれた場合は**最後の指定が採用される**。
-- **ファクトリの実装状況**（`CreateScene`、`SceneManager.cpp:64-82`）
+- **ファクトリの実装状況**（`CreateScene`、`SceneManager.cpp:160-181`）
 
   | `SceneType` | 生成 |
   | --- | --- |
   | `None` | 切り替え要求なしを表す番兵 |
   | `Title` | `std::make_unique<Scene::TitleScene>()`（`ead06a6`） |
   | `Game` | `std::make_unique<Scene::GameScene>()` |
+  | `Clear` | `std::make_unique<Scene::ClearScene>()`（`4e0d222`。クリア画面） |
   | `Ending` | **コメントアウト（未実装）** |
 
-  初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:10-21`）。
-- **`ChangeScene` の外部呼び出しは `RetryController::LateUpdate`（リトライ = Scene 再生成）と `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）の 3 箇所**（どれも暗転を挟む。ほかにエディタの作り直し `DocumentScene.cpp:384` は `Immediate`）。
+  初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:24-34`）。
+- **`ChangeScene` の外部呼び出しは `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）と `StageResultOverlay`（倒れた時のメニューの RETRY・TITLE を決めた時の `Decide`、クリアして間を置いた時の `UpdateCleared` で `Clear`）と `ClearScreen::Decide`（RETRY・TITLE）の 4 つ**（どれも暗転を挟む。ほかにエディタの作り直し `DocumentScene.cpp:384` は `Immediate`）。
 
 ---
 
