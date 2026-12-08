@@ -292,6 +292,9 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 
 		ID3D11ShaderResourceView* const none[2] = { nullptr, nullptr };
 		ID3D11ShaderResourceView* depth = target->PrepassDepthResourceView.Get();
+		// ぼかしは t1 も使う。t1 は本番の光の計算が読む平行光源の影の地図（描く前の準備で付けた物）なので、覚えておいて最後に付け直す。
+		ComPtr<ID3D11ShaderResourceView> directionalShadowMap;
+		context->PSGetShaderResources(1, 1, directionalShadowMap.GetAddressOf());
 		// 1. 遮蔽を計算する：深度 → 遮蔽の画像[0]。描画先を替えると、下描きの深度が描画先から外れて、読めるようになる。
 		ID3D11RenderTargetView* renderTarget = target->OcclusionRenderTargetView[0].Get();
 		context->OMSetRenderTargets(1, &renderTarget, nullptr);
@@ -328,6 +331,7 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		// 描画先を HDR の画像へ戻し、光の計算のシェーダーが遮蔽の画像を読めるようにする。
 		// シェーダーと t0 を自前で変えたので、Renderer の「直前と同じなら設定しない」覚えを捨てる。
 		context->PSSetShaderResources(0, 2, none);
+		context->PSSetShaderResources(1, 1, directionalShadowMap.GetAddressOf());
 		Renderer::InvalidateStateCache();
 		Renderer::BindSceneTarget();
 		ID3D11ShaderResourceView* occlusion = target->OcclusionShaderResourceView[0].Get();
