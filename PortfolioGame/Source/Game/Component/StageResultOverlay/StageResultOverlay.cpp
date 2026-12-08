@@ -138,6 +138,7 @@ namespace Game {
 			m_clearElapsed = 0.0f;
 			m_isVisible = false;
 			m_hasReleasedMouse = false;
+			m_hasStoppedLook = false;
 			m_isDecided = false;
 			m_isClearSceneRequested = false;
 		}
@@ -146,7 +147,7 @@ namespace Game {
 		{
 			if (!m_stageFlow || !m_stageFlow->IsFinished()) {
 				// Scene生成直後は必ず非表示から始め、古いSceneの進行率を持ち越さない（自己検証が結果を戻した時も）。
-				if (m_hasReleasedMouse) {
+				if (m_hasStoppedLook) {
 					if (PlayerCamera* camera = PlayerCamera::GetActive()) {
 						camera->SetLookEnabled(true);
 					}
@@ -165,6 +166,13 @@ namespace Game {
 		void StageResultOverlay::UpdateDown(float deltaTime)
 		{
 			const bool hasTime = IsPositiveFinite(deltaTime);
+			// 倒れた瞬間から見回しを止め、倒れる様子をその向きのまま見せる（企画書「体力とリトライ」）。
+			if (!m_hasStoppedLook) {
+				m_hasStoppedLook = true;
+				if (PlayerCamera* camera = PlayerCamera::GetActive()) {
+					camera->SetLookEnabled(false);
+				}
+			}
 			// 倒れる動きと赤く暗くなる画面を先に見せてから、結果を出し始める。
 			if (m_delayElapsed < m_downDelaySeconds) {
 				if (hasTime) {
@@ -195,12 +203,9 @@ namespace Game {
 			}
 
 			if (!m_hasReleasedMouse) {
-				// メニューをマウスでも選べるよう、カーソルを出し、見回しを止める（止めないと、クリックで取り込み直して視点が回る）。
+				// メニューをマウスでも選べるよう、カーソルを出す（見回しは倒れた瞬間に止めてあるので、クリックで取り込み直さない）。
 				m_hasReleasedMouse = true;
 				Engine::Manager::InputManager::Instance().SetMouseLocked(false);
-				if (PlayerCamera* camera = PlayerCamera::GetActive()) {
-					camera->SetLookEnabled(false);
-				}
 				m_menu.Select(static_cast<int>(Item::Retry), true);
 			}
 			m_menu.Update(deltaTime);

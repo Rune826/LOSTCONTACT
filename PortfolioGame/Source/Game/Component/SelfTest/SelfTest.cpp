@@ -1215,7 +1215,7 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
 			// 体力が尽きた時の決着。確かめた後は決着を取り消し、残りの項目を続ける。
-			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「GAME OVER」が出て、間を置いてメニューが出る", CaseKind::Down, [this]() {
+			m_cases.push_back({ "体力が尽きると倒れて決着し、倒れる動きと赤く暗くなる画面を見せてから「GAME OVER」が出て、間を置いてメニューが出る（見回しは倒れた瞬間に止まる）", CaseKind::Down, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 				m_targets.Health->SetInvulnerable(false);
 			} });
@@ -2287,12 +2287,13 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
-					// 決着した次のフレーム：倒れた・操作が止まった・伏せた姿勢・結果はまだ出ていない。
+					// 決着した次のフレーム：倒れた・操作が止まった・伏せた姿勢・見回しが止まった・結果はまだ出ていない。
 					const bool isDown = m_targets.Stage->GetResult() == StageFlow::Result::Down && health->IsDown();
 					const bool stopped = !m_targets.PlayerControl->IsControlEnabled() && m_targets.PlayerControl->IsProne();
-					if (!isDown || !stopped || overlay->IsFadeComplete()) {
+					const bool lookStopped = !m_targets.Camera->IsLookEnabled();
+					if (!isDown || !stopped || !lookStopped || overlay->IsFadeComplete()) {
 						FinishCase(false, std::string(isDown ? "" : "倒れた決着になっていない。") + (stopped ? "" : "操作が止まっていないか、伏せていない。") +
-							(overlay->IsFadeComplete() ? "待たずに結果が出た。" : ""));
+							(lookStopped ? "" : "倒れても見回しが止まっていない。") + (overlay->IsFadeComplete() ? "待たずに結果が出た。" : ""));
 						m_targets.Stage->ResetResult();
 						break;
 					}
@@ -2312,7 +2313,7 @@ namespace Game {
 					break;
 				}
 				if (m_phase == 3) {
-					// 暗転し終わった直後：結果は出ているが、メニューはまだ出ていない（間を置く）。見回しもまだできる。
+					// 暗転し終わった直後：結果は出ているが、メニューはまだ出ていない（間を置く）。
 					if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait) {
 						if (!overlay->IsFadeComplete()) {
 							m_note += "結果の表示が出ていない。";
@@ -2320,15 +2321,12 @@ namespace Game {
 						if (overlay->IsMenuShown()) {
 							m_note += "暗転し終わってすぐにメニューが出た。";
 						}
-						if (!m_targets.Camera->IsLookEnabled()) {
-							m_note += "メニューが出る前に見回しが止まった。";
-						}
 						m_phase = 4;
 					}
 					break;
 				}
 				if (m_phaseTime >= overlay->GetDownDelaySeconds() + ResultFadeWait + overlay->GetMenuDelaySeconds()) {
-					// メニューが出た：カーソルを出し、見回しを止めている。
+					// メニューが出た：カーソルを出し、見回しは止めたまま。
 					const bool menuShown = overlay->IsMenuShown();
 					const bool mouseReleased = !Engine::Manager::InputManager::Instance().IsMouseLocked() && !m_targets.Camera->IsLookEnabled();
 					const bool lying = m_recordedDistance <= DownMaxHeadHeight;
@@ -2338,7 +2336,8 @@ namespace Game {
 							m_recordedDistance, DownMaxHeadHeight) +
 						Format("、画面の暗い赤 %.2f（%.2f 以上で合格）", m_healthMark, DownMinScreenFade) + m_note +
 						(menuShown ? "、待ってから結果が出て、間を置いてメニューが出た" : "、メニューが出ていない") +
-						(mouseReleased ? "、カーソルを出して見回しを止めた" : "、カーソルが出ていないか、見回しが止まっていない"));
+						"、倒れた瞬間に見回しを止めた" +
+							(mouseReleased ? "、カーソルを出した" : "、カーソルが出ていないか、見回しが止まっていない"));
 					m_targets.Stage->ResetResult();
 				}
 				break;

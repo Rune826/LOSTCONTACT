@@ -21,7 +21,7 @@ namespace Game {
 		// ステージの決着後の扱い（企画書「体力とリトライ」「クリア条件」）。同じGameObjectのStageFlowを読むだけで、結果は変えない。
 		// 倒れた時：倒れる動きと赤く暗くなる画面を先に見せてから、画面を暗くし、壁の塗装と同じステンシルの「GAME OVER」を
 		// 赤い塗料で叩きつける（大きい所から縮んで止まり、後ろへ塗料が飛び散る）。間を置いてから、RETRY・TITLE のメニューを
-		// ふわっと出す（一時停止と同じ作り。周辺減光と粒状感も同じ）。メニューが出たらカーソルを出し、見回しを止める。
+		// ふわっと出す（一時停止と同じ作り。周辺減光と粒状感も同じ）。倒れた瞬間に見回しを止め、メニューが出たらカーソルを出す。
 		// クリアした時：何も描かず、少し間を置いてから、暗転してクリアのSceneへ切り替える。
 		// 同じGameObjectへStageFlowを先に追加しておく。
 		class StageResultOverlay final : public Engine::Component::Component {
@@ -100,8 +100,10 @@ namespace Game {
 			// クリアしてからの秒数。
 			float m_clearElapsed = 0.0f;
 			bool m_isVisible = false;
-			// メニューを出し始めた時に、カーソルを出して見回しを止めたか。
+			// メニューを出し始めた時に、カーソルを出したか。
 			bool m_hasReleasedMouse = false;
+			// 倒れた瞬間に、カメラの見回しを止めたか（決着前へ戻った時に、見回しを戻すため）。
+			bool m_hasStoppedLook = false;
 			// RETRY・TITLEを決めた後は、もう受け付けない（暗転してからSceneが切り替わる）。
 			bool m_isDecided = false;
 			bool m_isClearSceneRequested = false;
