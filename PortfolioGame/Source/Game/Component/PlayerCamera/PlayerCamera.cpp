@@ -13,6 +13,7 @@
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
+#include "../../../Engine/Utility/DebugUI/DebugUI.h"
 #include "../../../Engine/Utility/ImGuiSystem/ImGuiSystem.h"
 #include "../../../Engine/Utility/Easing.h"
 
@@ -106,10 +107,13 @@ namespace Game {
 
 			s_activeCamera = this;
 			m_isRegistered = true;
-			// 作り直しの前にマウスを捕まえていたら（リトライ）、クリックし直さなくても視点を回せるよう捕まえ直す。
+			// 作り直しの前にマウスを捕まえていた時（リトライ）と、タイトル画面から始めた時は、クリックしなくても視点を回せるよう捕まえる。
+			// エディタを出している間（Debug）は、カーソルをエディタに使うので捕まえない。
 			if (s_shouldRelockMouse) {
 				s_shouldRelockMouse = false;
-				Engine::Manager::InputManager::Instance().SetMouseLocked(true);
+				if (!Engine::DebugUI::IsEditing()) {
+					Engine::Manager::InputManager::Instance().SetMouseLocked(true);
+				}
 			}
 
 			// 初期オフセットを、現在のPlayerの向きに合わせた世界軌道角へ変換する。

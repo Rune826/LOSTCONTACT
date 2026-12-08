@@ -7,6 +7,7 @@
 
 #include <Windows.h>
 
+#include "../PlayerCamera/PlayerCamera.h"
 #include "../../Core/UserSettings/UserSettings.h"
 #include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Scene/SceneType.h"
@@ -300,6 +301,8 @@ namespace Game {
 			switch (item) {
 			case MenuItem::GameStart:
 				// 暗転してから切り替える（今のSceneを、更新の途中で壊さない）。
+				// ステージが始まった時から、クリックせずにマウスで視点を回せるよう、作られるカメラに取り込みを頼む（企画書「プレイヤーの操作」）。
+				PlayerCamera::RequestMouseLockOnNextInit();
 				Manager::SceneManager::Instance().ChangeScene(Scene::SceneType::Game);
 				m_isDecided = true;
 				break;

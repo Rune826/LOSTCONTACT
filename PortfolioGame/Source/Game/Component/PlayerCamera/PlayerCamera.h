@@ -300,6 +300,10 @@ namespace Game {
 			static PlayerCamera* GetActive() noexcept {
 				return s_activeCamera;
 			}
+			// 次に作られるカメラに、マウスを取り込ませる（タイトル画面から始める時。クリックせずに視点を回せるように）。
+			static void RequestMouseLockOnNextInit() noexcept {
+				s_shouldRelockMouse = true;
+			}
 		};
 	} // namespace Component
 } // namespace Game
