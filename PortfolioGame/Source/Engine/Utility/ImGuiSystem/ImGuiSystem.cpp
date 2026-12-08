@@ -26,8 +26,7 @@ namespace Engine {
 	int ImGuiSystem::m_fontAtlasWidth = 0;
 	int ImGuiSystem::m_fontAtlasHeight = 0;
 
-	void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* titleCharacters,
-		const char* horrorCharacters, const char* menuCharacters)
+	void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* menuCharacters)
 	{
 		// ImGui本体、Win32入力、Direct3D描画Backendを同じContextへ接続する。
 		m_mouseInputEnabled = true;
@@ -69,7 +68,7 @@ namespace Engine {
 		// Unityは、Editor/Data/Resources/fontsettings.txt の「Japanese|Inter-Regular=Yu Gothic UI Regular, Meiryo UI, …」の順に、
 		// PCに入っている最初の書体を使う。同じ順で探す。.ttc は1つのファイルに複数の書体が入っているので、何番目かも指定する
 		// （Yu Gothic UI Regular は YuGothM.ttc の2番目、Meiryo UI は meiryo.ttc の3番目）。
-		// ゲームUIの字（大見出しと操作案内。GameUI::AddFonts）は、今までどおりメイリオのまま変えない。
+		// ゲームUIの字（操作案内とメニュー。GameUI::AddFonts）は、今までどおりメイリオのまま変えない。
 		struct EditorFontCandidate {
 			const char* Path;
 			int FaceIndex;
@@ -97,8 +96,8 @@ namespace Engine {
 			}
 		}
 
-		// ゲームUIの字体（大見出し・操作案内・倒れた時の見出し・メニューの太字）。
-		GameUI::AddFonts(*io.Fonts, cfg, japaneseRanges.Data, titleCharacters, horrorCharacters, menuCharacters);
+		// ゲームUIの字体（操作案内・メニューの太字）。
+		GameUI::AddFonts(*io.Fonts, cfg, japaneseRanges.Data, menuCharacters);
 
 		// 読めなかったFontは、既定Fontで代わりに表示する（Fontが1つも無いまま組み立てると落ちる）。
 		if (!io.FontDefault) {

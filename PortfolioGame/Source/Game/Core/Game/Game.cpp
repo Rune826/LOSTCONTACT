@@ -215,9 +215,8 @@ namespace Game {
 		// ImGuiの初期化（ゲームUIとデバッグ表示の土台と、文字の画像の準備）
 		{
 			ScopedStartupTimer startupTimer("文字の画像の準備（ImGuiの初期化）");
-			// 結果の表示の見出しは画像で描くので、大見出しとホラー調の字体の字は作らない。
 			// メニューの太字には、設定画面（明るさの調整画面を含む）に出す字だけを持たせる。
-			ImGuiSystem::Init(Renderer::GetDevice(), Renderer::GetDeviceContext(), nullptr, nullptr, ::Game::UI::OptionsScreen::GetAllText());
+			ImGuiSystem::Init(Renderer::GetDevice(), Renderer::GetDeviceContext(), ::Game::UI::OptionsScreen::GetAllText());
 		}
 
 		// 音の再生。--mute・--selftest・--stagecheck・--perf を付けて起動したら、初期化より前に消音して一度も鳴らさない。
