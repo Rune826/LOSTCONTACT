@@ -9,8 +9,8 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace Engine {
-    constexpr auto ClassName = TEXT("バージョン：0.4.0");        // ウィンドウクラス名
-    constexpr auto WindowName = TEXT("バージョン：0.4.0");       // ウィンドウ名
+    constexpr auto ClassName = TEXT("バージョン：0.5.0");        // ウィンドウクラス名
+    constexpr auto WindowName = TEXT("バージョン：0.5.0");       // ウィンドウ名
 
     HINSTANCE  Application::m_hInstance;        // インスタンスハンドル
     IApplicationClient* Application::m_client = nullptr;
