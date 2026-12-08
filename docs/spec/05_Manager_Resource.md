@@ -353,7 +353,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## SceneManager（`Source/Game/Manager/SceneManager/` — 78 / 178 行）
+## SceneManager（`Source/Game/Manager/SceneManager/` — 78 / 179 行）
 
 - **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
   更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
@@ -372,7 +372,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - 暗転: `m_fadePhase`（`None`・`Out` 黒くしていく・`In` 黒から戻す）、`m_fadeAmount`（黒さ 0〜1）、`m_fadeTarget`（黒くしきった時に切り替える Scene）、`m_quitAfterFade`
 - **切り替えプロトコル**（`SceneManager.cpp:18-38`）
   1. `ChangeScene(type)` は暗転を始めるだけ（`m_fadeTarget` に覚えて `Out`。`Immediate` は `m_nextScene` に書くだけ）。**その場では何も破棄しない**
-     暗転は `Update` の中で `ApplyPendingSceneChange` の後に進め（`UpdateFade`。0.35 秒で黒く、1 フレームに 1/30 秒まで）、黒くしきったら `m_nextScene` に書いて `In` にする（`QuitWithFade` の時は `WM_CLOSE` を送る）。
+     暗転は `Update` の中で `ApplyPendingSceneChange` の後に進め（`UpdateFade`。0.35 秒で黒く、1 フレームに 1/30 秒まで）、黒くしきったら `m_nextScene` に書いて `In` にする（`QuitWithFade` の時は `WM_CLOSE` を送り、`In` にする。閉じるのをやめた時に、黒いまま確認の窓を覆わないように。`6d53d47`）。
      黒から戻る途中にもう一度呼ばれたら、今の黒さから黒くしていく。
   2. 次フレームの `Update()` 冒頭で `m_nextScene != None` を見て、
      現 Scene `Uninit()` → `CreateScene()`（`unique_ptr` 代入で旧 Scene が破棄）→ 新 Scene `Init()` →
