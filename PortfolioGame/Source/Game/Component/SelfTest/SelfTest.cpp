@@ -111,8 +111,6 @@ namespace Game {
 			constexpr float ProneBackMinTurnDegrees = 60.0f;
 			constexpr float SpecWalkNoiseRadius = 100.0f;
 			constexpr float SpecRunNoiseRadius = 250.0f;
-			constexpr float SpecWalkStepInterval = 0.5f;
-			constexpr float SpecRunStepInterval = 0.3f;
 			constexpr float SpecHearingReactSeconds = 0.5f;
 
 			// 実時間のフレームで測るため、2フレームぶんの誤差を許す。
@@ -257,6 +255,8 @@ namespace Game {
 			constexpr float NoiseRangeMargin = 5.0f;
 			constexpr float NoiseCheckDelay = 0.2f;
 			constexpr float StepMeasureSeconds = 1.6f;
+			// 倒れる音を鳴らした時刻の、許す誤差（秒。3フレームぶん）。
+			constexpr float CollapseSoundTolerance = 0.05f;
 			constexpr float InvestigateTimeout = 30.0f;
 			constexpr float InvestigateArriveTolerance = 25.0f;
 			// 隠れ場所の検証は、西の外壁の前で東を向く隠れ場所（中心(-45,300)）を使う。正面の立ち位置は(-5,300)。
@@ -1017,15 +1017,15 @@ namespace Game {
 			m_cases.push_back({ "足音・止まっていると鳴らない", CaseKind::NoiseSilent, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 			} });
-			// 鳴らす回数は、動き出しの1歩目＋間隔ごと。消音中なので実際には鳴らない。
-			m_cases.push_back({ "足音の間隔・歩き0.5秒（消音のまま）", CaseKind::StepCount, [this]() {
+			// 鳴らすのは、見た目の足が床に着いたフレーム。消音中なので実際には鳴らない。
+			m_cases.push_back({ "足音は足が床に着く時に鳴る・歩き（消音のまま）", CaseKind::StepCount, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
-			}, SpecWalkStepInterval });
-			m_cases.push_back({ "足音の間隔・走り0.3秒（消音のまま）", CaseKind::StepCount, [this]() {
+			} });
+			m_cases.push_back({ "足音は足が床に着く時に鳴る・走り（消音のまま）", CaseKind::StepCount, [this]() {
 				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
-			}, SpecRunStepInterval });
+			} });
 			// 鬼Bの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
 			// 鬼は北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（主人公の後ろから北向き）に頭上の「？」が映る。
 			m_cases.push_back({ "物音を聞いた鬼は音の地点へ捜索しに行き、見回して巡回へ戻る", CaseKind::Investigate, [this]() {
@@ -1168,7 +1168,7 @@ namespace Game {
 				m_viewPitch = 0.0f;
 				m_targets.Tranquilizer->SetScriptedAim(true);
 			}, SpecShotNoiseRadius });
-			m_cases.push_back({ "眠った鬼は30秒で起き、撃たれた方を向いて警戒になる", CaseKind::TranqWake, [this]() {
+			m_cases.push_back({ "眠った鬼は30秒で起き、撃たれた方を向いて警戒になる（倒れる音は膝と体が床に着く時に鳴る）", CaseKind::TranqWake, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
 				PlacePlayer(ShooterPosition, false);
 				m_viewYaw = FaceForward;
@@ -1519,6 +1519,9 @@ namespace Game {
 			Game::Manager::NavigationManager::Instance().RebuildIfChanged();
 			m_startPosition = m_targets.Player->GetPosition();
 			m_startStepCount = m_targets.Footsteps->GetStepCount();
+			m_startFootContacts = m_targets.PlayerFigure ? m_targets.PlayerFigure->GetFootContactCount() : 0;
+			m_soundMarks[0] = m_soundMarks[1] = 0;
+			m_soundTimes[0] = m_soundTimes[1] = -1.0f;
 			m_startPlayRequests = Engine::Manager::AudioManager::Instance().GetPlayRequestCount();
 			m_startPlayed = Engine::Manager::AudioManager::Instance().GetPlayedCount();
 			m_minimumDistance = 1.0e9f;
@@ -1702,6 +1705,10 @@ namespace Game {
 						// 弾倉を撃ち切った。替え始めているはず。
 						m_note = gun->IsReloading() ? "" : "撃ち切っても弾倉を替え始めない。";
 						m_recordedDistance = enemy.Controller->GetMoveSpeed();
+						// 弾倉を外す音・入れる音を鳴らした時刻を、ここから測る。
+						m_soundMarks[0] = gun->GetMagazineOutSoundCount();
+						m_soundMarks[1] = gun->GetMagazineInSoundCount();
+						m_soundTimes[0] = m_soundTimes[1] = -1.0f;
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
@@ -1712,7 +1719,21 @@ namespace Game {
 					break;
 				}
 				m_phaseTime += deltaTime;
+				if (m_soundTimes[0] < 0.0f && gun->GetMagazineOutSoundCount() > m_soundMarks[0]) {
+					m_soundTimes[0] = m_phaseTime;
+				}
+				if (m_soundTimes[1] < 0.0f && gun->GetMagazineInSoundCount() > m_soundMarks[1]) {
+					m_soundTimes[1] = m_phaseTime;
+				}
 				if (!gun->IsReloading()) {
+					// 弾倉の音は、弾倉を替えるモーションで左手が弾倉を抜く時・入れる時（替える秒数に対する割合）に、1回ずつ鳴らす。
+					const float outExpected = gun->GetMagazineOutRatio() * gun->GetReloadSeconds();
+					const float inExpected = gun->GetMagazineInRatio() * gun->GetReloadSeconds();
+					const bool magazineSoundOk =
+						gun->GetMagazineOutSoundCount() == m_soundMarks[0] + 1 && gun->GetMagazineInSoundCount() == m_soundMarks[1] + 1 &&
+						std::abs(m_soundTimes[0] - outExpected) <= GunTimingTolerance &&
+						std::abs(m_soundTimes[1] - inExpected) <= GunTimingTolerance &&
+						outExpected > 0.0f && inExpected > outExpected;
 					const int burst = gun->GetBurstCount();
 					const float burstSeconds = static_cast<float>(burst - 1) * gun->GetShotInterval();
 					const float bursts = static_cast<float>(magazineSize) / static_cast<float>(burst);
@@ -1725,9 +1746,11 @@ namespace Game {
 					const bool damageVaries = m_gun.MaxDamage - m_gun.MinDamage > 0.5f && m_gun.MinDamage > 0.0f;
 					const bool stood = m_recordedDistance <= 0.01f && gun->GetMagazine() >= gun->GetMagazineSize() - burst;
 					const bool surfaceOk = m_gun.SurfaceHits > 0 && m_gun.BadNormals == 0;
-					FinishCase(m_note.empty() && spanOk && reloadOk && hitsOk && damageVaries && stood && surfaceOk,
+					FinishCase(m_note.empty() && spanOk && reloadOk && hitsOk && damageVaries && stood && surfaceOk && magazineSoundOk,
 						Format("%.0f 発を %.2f 秒で撃った（期待 %.2f 秒）", static_cast<double>(magazineSize), span, expectedSpan) +
 						Format("、弾倉の交換 %.2f 秒（期待 %.2f 秒）、当たり %.0f 発", m_phaseTime, gun->GetReloadSeconds(), hits) +
+						Format("、弾倉を外す音 %.2f 秒・入れる音 %.2f 秒", m_soundTimes[0], m_soundTimes[1]) +
+						Format("（期待 %.2f 秒・%.2f 秒）", outExpected, inExpected) +
 						Format("（狙いの良さの合計 %.2f）、ダメージ %.1f〜%.1f", m_gun.QualitySum, m_gun.MinDamage, m_gun.MaxDamage) + m_note +
 						(stood ? "" : "、止まっていないか弾倉が戻っていない") +
 						Format("、外れて壁・床に当たった %.0f 発（面の向きがおかしい %.0f）", m_gun.SurfaceHits, m_gun.BadNormals));
@@ -1984,13 +2007,25 @@ namespace Game {
 						Engine::Manager::AudioManager::Instance().GetPlayRequestCount() - m_startPlayRequests;
 					const std::uint64_t played =
 						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
-					// 動き出しの1歩目と、その後の間隔ごと。測る長さ（1.6秒）は、どちらの間隔でも次の1歩まで0.1秒以上の余裕がある
-					// ので、フレームの区切りで数がずれない。間隔が少しでも違えば数が変わるよう、ちょうどの数を求める。
-					const double expected = std::floor(m_caseTime / current.Expected) + 1.0;
-					const bool countOk = static_cast<double>(steps) == expected;
+					// 足音は、見た目の足が床に着いたフレームに鳴らす。足が着いた数と同じだけ、鳴らそうとしているか
+					// （項目を始めた直後、動き出す前のフレームに着いた足は鳴らさないので、その1歩だけ少なくてもよい）。
+					const std::uint64_t contacts = m_targets.PlayerFigure
+						? m_targets.PlayerFigure->GetFootContactCount() - m_startFootContacts : 0;
+					const bool contactOk = steps >= 2 && steps <= contacts && contacts - steps <= 1;
+					// 1歩の間隔は、再生している進むモーションの半周（左右の足で1周）を、再生の速さで割った秒数。
+					// 歩き出し（最初に足が着くまで）の分だけずれるので、1歩の差は許す。
+					const Engine::GameObject* figureOwner = m_targets.PlayerFigure ? m_targets.PlayerFigure->GetOwner() : nullptr;
+					const auto* animator = figureOwner ? figureOwner->GetComponent<Engine::Component::Animator>() : nullptr;
+					float stepSeconds = 0.0f;
+					if (animator && animator->GetClip(0) && std::abs(animator->GetSpeed(0)) > 0.0f) {
+						stepSeconds = animator->GetClip(0)->GetDuration() / std::abs(animator->GetSpeed(0)) * 0.5f;
+					}
+					const double expected = stepSeconds > 0.0f ? m_caseTime / stepSeconds : 0.0;
+					const bool countOk = contactOk && stepSeconds > 0.0f && std::abs(static_cast<double>(steps) - expected) <= 1.0;
 					const bool muted = Engine::Manager::AudioManager::Instance().IsMuted();
 					FinishCase(countOk && requests == steps && played == 0 && muted,
-						Format("%.2f 秒で %.0f 歩（期待 %.0f 歩）", m_caseTime, static_cast<double>(steps), expected) +
+						Format("%.2f 秒で足が床に着いた %.0f 回・足音 %.0f 歩", m_caseTime, static_cast<double>(contacts), static_cast<double>(steps)) +
+						Format("（モーションの1歩は %.3f 秒。その間隔なら %.1f 歩）", stepSeconds, expected) +
 						Format("、再生の要求 %.0f 回・実際に鳴らした回数 %.0f 回", static_cast<double>(requests), static_cast<double>(played)) +
 						(muted ? "（消音中）" : "（消音になっていない）"));
 				}
@@ -3222,6 +3257,9 @@ namespace Game {
 						// 眠りの時間を数えさせるため止めるのをやめる。起きた後に主人公を見ないよう、視界の相手は外す。
 						enemy.Controller->SetHalted(false);
 						enemy.Vision->SetTarget(nullptr);
+						// 倒れる音（膝・体）を鳴らした時刻を、ここから測る。
+						m_soundMarks[0] = enemy.Controller->GetCollapseSoundPlayCount();
+						m_soundTimes[0] = m_soundTimes[1] = -1.0f;
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
@@ -3229,6 +3267,13 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
+					const std::uint32_t collapseSounds = enemy.Controller->GetCollapseSoundPlayCount() - m_soundMarks[0];
+					if (m_soundTimes[0] < 0.0f && collapseSounds >= 1) {
+						m_soundTimes[0] = m_phaseTime;
+					}
+					if (m_soundTimes[1] < 0.0f && collapseSounds >= 2) {
+						m_soundTimes[1] = m_phaseTime;
+					}
 					if (!enemy.Controller->IsSleeping()) {
 						// 起きたフレーム。警戒で、視認係数は起きた時の値（このフレームの下がる分だけ下がっている）。
 						m_shotTime = m_phaseTime;
@@ -3255,9 +3300,19 @@ namespace Game {
 					const bool suspiciousOk = m_note.find("警戒になった") != std::string::npos &&
 						m_maximumAwareness >= SpecWakeVisibility - 5.0f && m_maximumAwareness <= SpecWakeVisibility + 1.0f;
 					const bool facingOk = yawError <= WakeFacingTolerance;
-					FinishCase(wakeOk && suspiciousOk && facingOk,
+					// 倒れる音は、倒れるモーションで膝が床に着く時刻と、体が床に着く時刻に、1回ずつ鳴らす（眠った瞬間には鳴らさない）。
+					const float kneeSeconds = enemy.Controller->GetCollapseKneeSeconds();
+					const float bodySeconds = enemy.Controller->GetCollapseBodySeconds();
+					const bool collapseOk =
+						enemy.Controller->GetCollapseSoundPlayCount() - m_soundMarks[0] == 2 &&
+						kneeSeconds > 0.0f && bodySeconds > kneeSeconds &&
+						std::abs(m_soundTimes[0] - kneeSeconds) <= CollapseSoundTolerance &&
+						std::abs(m_soundTimes[1] - bodySeconds) <= CollapseSoundTolerance;
+					FinishCase(wakeOk && suspiciousOk && facingOk && collapseOk,
 						m_note + Format("、起き上がってから %.1f 秒後に撃たれた方とのずれ %.1f 度", WakeTurnCheckSeconds,
-							DirectX::XMConvertToDegrees(yawError)));
+							DirectX::XMConvertToDegrees(yawError)) +
+						Format("、倒れる音は眠ってから %.2f 秒と %.2f 秒", m_soundTimes[0], m_soundTimes[1]) +
+						Format("（期待 %.2f 秒・%.2f 秒）", kneeSeconds, bodySeconds));
 				}
 				break;
 			}

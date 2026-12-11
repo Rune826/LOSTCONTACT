@@ -211,7 +211,7 @@ namespace Game {
 				std::string Name;
 				CaseKind Kind = CaseKind::Fill;
 				std::function<void()> Setup;
-				float Expected = 0.0f;	// Speedは速さ、NoiseRangeは半径、StepCountは間隔。Fillは配置から計算する。
+				float Expected = 0.0f;	// Speedは速さ、NoiseRangeは半径。Fillは配置から計算する。
 				float Tolerance = 0.0f;
 			};
 
@@ -260,6 +260,12 @@ namespace Game {
 			float m_recordedSide = 0.0f;		// 構えた時の、視点の肩の側（右が正）
 			Engine::Vector3 m_startPosition = Engine::Vector3::Zero;
 			std::uint64_t m_startStepCount = 0;
+			// 音をモーションに合わせる項目。項目を始めた時の、見た目の足が床に着いた回数。
+			std::uint32_t m_startFootContacts = 0;
+			// 測り始めた時の、音を鳴らそうとした回数（[0]1つ目の音、[1]2つ目の音）と、鳴らした時刻（まだなら負）。
+			// 弾倉は[0]外す音・[1]入れる音、倒れる音は[0]膝・[1]体。
+			std::uint32_t m_soundMarks[2] = {};
+			float m_soundTimes[2] = { -1.0f, -1.0f };
 			std::uint64_t m_startPlayRequests = 0;
 			std::uint64_t m_startPlayed = 0;
 			float m_minimumDistance = 0.0f;
