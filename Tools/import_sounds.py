@@ -70,10 +70,10 @@ def normalize(samples, peak):
     return samples * (peak / top) if top > 0.0 else samples
 
 
-def trim_silence(samples, rate, tail):
+def trim_silence(samples, rate, tail, attack=0.3):
     """前後を切る。
 
-    出だし: 5ms ごとの大きさ（RMS）が、その音の一番大きい所の 30% に初めて届いた所の 2ms 前から残す。
+    出だし: 5ms ごとの大きさ（RMS）が、その音の一番大きい所の attack（既定 30%）に初めて届いた所の 2ms 前から残す。
             小さい前置き（衣擦れ・息・かすかな雑音）を切り、鳴らした瞬間から音の本体が聞こえるようにする。
     終わり: 一番大きい所の 5% より大きい最後の所から、tail 秒だけ余韻を残す。
     """
@@ -83,25 +83,21 @@ def trim_silence(samples, rate, tail):
         return samples
     window = max(1, int(round(0.005 * rate)))
     envelope = np.sqrt(np.convolve(samples * samples, np.ones(window) / window, mode="same"))
-    start = max(0, int(np.argmax(envelope >= envelope.max() * 0.3)) - int(round(0.002 * rate)))
+    start = max(0, int(np.argmax(envelope >= envelope.max() * attack)) - int(round(0.002 * rate)))
     end = min(len(samples), loud[-1] + int(round(tail * rate)))
     print("  頭を %.1f ms 切った（前の切り方より %.1f ms 多く）" % (start * 1000.0 / rate,
           (start - max(0, loud[0] - int(round(0.003 * rate)))) * 1000.0 / rate))
     return samples[start:end]
 
 
-def one_shot(peak, tail, length=None):
+def one_shot(peak, tail, attack=0.3):
     """1 回だけ鳴らす音の直し方。peak は最大の大きさ、tail は残す余韻（秒）。
 
-    length を渡すと、出だしから length 秒で切り、後ろの半分を消えていくようにする（長く響く音を短く聞かせる）。
+    attack は、出だしをどこから残すか（一番大きい所に対する割合）。前置きの音の後に本体が来る音は、大きくして本体の手前から残す。
     """
     def recipe(samples, rate):
-        mono = trim_silence(to_mono(samples), rate, tail)
-        fade_out = min(tail, 0.1)
-        if length is not None and len(mono) > int(round(length * rate)):
-            mono = mono[:int(round(length * rate))]
-            fade_out = length * 0.5
-        return normalize(fade(mono, rate, 0.002, fade_out), peak)
+        mono = trim_silence(to_mono(samples), rate, tail, attack)
+        return normalize(fade(mono, rate, 0.002, min(tail, 0.1)), peak)
     return recipe
 
 
@@ -124,7 +120,8 @@ RECIPES = [
     ("Hit", "Hit", one_shot(0.85, 0.1)),
     ("EnemyCollapse", "EnemyCollapse", one_shot(0.7, 0.2)),
     # 選択音と決定音は、作った物を入れ替えて使う（低い 140 Hz の音を選択音に、240 Hz の音を決定音に）。
-    ("UI_Confirm", "UI_Move", one_shot(0.5, 0.1, 0.3)),
+    # 選択音は、出だしの 40ms ほどの小さい音の後に本体が来るので、本体（一番大きい所の 80%）の手前から残す。
+    ("UI_Confirm", "UI_Move", one_shot(0.5, 0.1, 0.8)),
     ("UI_Move", "UI_Confirm", one_shot(0.5, 0.1)),
     # 設定の値を切り替える音。最初に作った選択音（高いクリック）を使う。
     ("UI_Change", "UI_Change", one_shot(0.5, 0.05)),
