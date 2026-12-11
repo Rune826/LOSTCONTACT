@@ -21,6 +21,7 @@ namespace Engine {
 
 	namespace Manager {
 		// XAudio2で効果音を鳴らす。音は鳴らしたら放っておけばよく、鳴り終わった音はUpdateで片付ける。
+		// 環境音のように繰り返す音はPlayLoopで鳴らし、返った番号をStopへ渡して止める（止めるまで鳴り続ける）。
 		// 消音中は再生の要求を数えるだけで、音声を一切出さない（自己検証や、音を出せない場所での確認用）。
 		// 音声デバイスが無いなどで初期化できなくても、ゲームは音なしで続けられる。
 		class AudioManager : public NonCopyable {
@@ -44,12 +45,16 @@ namespace Engine {
 			// 音を1回鳴らす。volumeは0～1（1が元の大きさ）。実際の大きさは、これに効果音の音量を掛けた物。実際に鳴らし始めたらtrue。
 			// 消音中・初期化失敗・未読み込みの時はfalseを返すが、要求の回数は数える。
 			bool Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume = 1.0f);
+			// 音を止めるまで繰り返し鳴らす。止めるための番号（1以上）を返す。鳴らせなかったら0（Playと同じく要求の回数は数える）。
+			std::uint64_t PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume = 1.0f);
+			// PlayLoop（またはPlay）で鳴らした音を止める。鳴り終わった・知らない・0の番号なら何もしない。
+			void Stop(std::uint64_t id) noexcept;
 
 			// trueにすると鳴っている音を止め、以後は鳴らさない。Initより前に呼んでもよい。
 			void SetMuted(bool muted);
 			bool IsMuted() const noexcept { return m_isMuted; }
 			// 遊ぶ人が設定画面で決める音量（0～1）。全体は出力（マスター）へ、効果音は鳴らす時の大きさへ掛ける。
-			// 鳴っている音にも、全体の音量はすぐ効く。消音の指定は、この値より優先する。
+			// 鳴っている音（繰り返す音も）にも、どちらの音量もすぐ効く。消音の指定は、この値より優先する。
 			void SetVolumes(float masterVolume, float effectsVolume) noexcept;
 			float GetMasterVolume() const noexcept { return m_masterVolume; }
 			float GetEffectsVolume() const noexcept { return m_effectsVolume; }
@@ -66,11 +71,17 @@ namespace Engine {
 
 			struct ActiveVoice {
 				IXAudio2SourceVoice* Voice = nullptr;
+				std::uint64_t Id = 0;		// 止めるための番号（1から順に振る）
+				float Volume = 1.0f;		// 鳴らす時に指定された大きさ（効果音の音量を掛ける前）
 				// XAudio2は再生中に波形を直接読むため、鳴り終わるまでResourceを持っておく。
 				std::shared_ptr<Resource::SoundResource> Sound;
 			};
 
+			// ボイスを作って鳴らし始め、番号を返す。loopなら止めるまで繰り返す。鳴らせなかったら0。
+			std::uint64_t StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop);
 			void StopAllVoices() noexcept;
+			// 鳴っているボイスの大きさを、指定された大きさと効果音の音量から決め直す。
+			void ApplyEffectsVolume() noexcept;
 			// 出力（マスター）の音量を、消音と全体の音量から決め直す。
 			void ApplyMasterVolume() noexcept;
 			static std::wstring CreateKey(const std::filesystem::path& filePath);
@@ -84,6 +95,7 @@ namespace Engine {
 			float m_effectsVolume = 1.0f;
 			std::uint64_t m_playRequestCount = 0;
 			std::uint64_t m_playedCount = 0;
+			std::uint64_t m_nextVoiceId = 1;
 			std::string m_lastError;
 		};
 	} // namespace Manager

@@ -90,33 +90,62 @@ namespace Engine {
 
 		bool AudioManager::Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume)
 		{
+			return StartVoice(sound, volume, false) != 0;
+		}
+
+		std::uint64_t AudioManager::PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume)
+		{
+			return StartVoice(sound, volume, true);
+		}
+
+		void AudioManager::Stop(std::uint64_t id) noexcept
+		{
+			if (id == 0) {
+				return;
+			}
+			for (auto voice = m_activeVoices.begin(); voice != m_activeVoices.end(); ++voice) {
+				if (voice->Id == id) {
+					voice->Voice->Stop(0);
+					// DestroyVoiceは鳴らし終わるまで待つので、この後に波形（Sound）を手放してよい。
+					voice->Voice->DestroyVoice();
+					m_activeVoices.erase(voice);
+					return;
+				}
+			}
+		}
+
+		std::uint64_t AudioManager::StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop)
+		{
 			++m_playRequestCount;
 			if (m_isMuted || !m_xaudio || !m_masteringVoice || !sound || !sound->IsLoaded()) {
-				return false;
+				return 0;
 			}
 
 			IXAudio2SourceVoice* voice = nullptr;
 			if (FAILED(m_xaudio->CreateSourceVoice(&voice, sound->GetFormat())) || !voice) {
 				m_lastError = "音を鳴らすボイスを作れません: " + sound->GetFilePath().string();
 				LogError(m_lastError);
-				return false;
+				return 0;
 			}
 			XAUDIO2_BUFFER buffer{};
 			buffer.AudioBytes = static_cast<UINT32>(sound->GetData().size());
 			buffer.pAudioData = sound->GetData().data();
 			buffer.Flags = XAUDIO2_END_OF_STREAM;
+			// 繰り返す音は、波形の全体を止めるまで繰り返す（止めない限り、Updateでの片付けにも掛からない）。
+			buffer.LoopCount = loop ? XAUDIO2_LOOP_INFINITE : 0;
 			if (FAILED(voice->SubmitSourceBuffer(&buffer))) {
 				voice->DestroyVoice();
 				m_lastError = "音の波形を渡せません: " + sound->GetFilePath().string();
 				LogError(m_lastError);
-				return false;
+				return 0;
 			}
 			const float clampedVolume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
 			voice->SetVolume(clampedVolume * m_effectsVolume);
 			voice->Start(0);
-			m_activeVoices.push_back({ voice, sound });
+			const std::uint64_t id = m_nextVoiceId++;
+			m_activeVoices.push_back({ voice, id, clampedVolume, sound });
 			++m_playedCount;
-			return true;
+			return id;
 		}
 
 		void AudioManager::SetMuted(bool muted)
@@ -134,7 +163,11 @@ namespace Engine {
 				return std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
 			};
 			const float master = clampVolume(masterVolume);
-			m_effectsVolume = clampVolume(effectsVolume);
+			const float effects = clampVolume(effectsVolume);
+			if (effects != m_effectsVolume) {
+				m_effectsVolume = effects;
+				ApplyEffectsVolume();
+			}
 			if (master != m_masterVolume) {
 				m_masterVolume = master;
 				ApplyMasterVolume();
@@ -145,6 +178,15 @@ namespace Engine {
 		{
 			if (m_masteringVoice) {
 				m_masteringVoice->SetVolume(m_isMuted ? 0.0f : m_masterVolume);
+			}
+		}
+
+		void AudioManager::ApplyEffectsVolume() noexcept
+		{
+			for (ActiveVoice& voice : m_activeVoices) {
+				if (voice.Voice) {
+					voice.Voice->SetVolume(voice.Volume * m_effectsVolume);
+				}
 			}
 		}
 
