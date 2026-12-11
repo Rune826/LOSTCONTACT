@@ -107,7 +107,7 @@ RECIPES = [
     ("SetSubMachineGun", "SetSubMachineGun", one_shot(0.7, 0.1)),
     ("Hit", "Hit", one_shot(0.85, 0.1)),
     ("EnemyCollapse", "EnemyCollapse", one_shot(0.7, 0.2)),
-    ("UI_Move", "UI_Move", one_shot(0.5, 0.05)),
+    ("UI_Move", "UI_Move", one_shot(0.5, 0.1)),
     ("UI_Confirm", "UI_Confirm", one_shot(0.5, 0.1)),
     ("Ambience_Facility", "Ambience_Facility", loop(0.35)),
 ]
