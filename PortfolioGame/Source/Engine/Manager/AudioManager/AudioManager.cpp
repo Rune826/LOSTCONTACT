@@ -88,14 +88,15 @@ namespace Engine {
 			return sound;
 		}
 
-		bool AudioManager::Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume)
+		bool AudioManager::Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume, SoundCategory category)
 		{
-			return StartVoice(sound, volume, false) != 0;
+			return StartVoice(sound, volume, false, category) != 0;
 		}
 
-		std::uint64_t AudioManager::PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume)
+		std::uint64_t AudioManager::PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume,
+			SoundCategory category)
 		{
-			return StartVoice(sound, volume, true);
+			return StartVoice(sound, volume, true, category);
 		}
 
 		void AudioManager::Stop(std::uint64_t id) noexcept
@@ -114,7 +115,8 @@ namespace Engine {
 			}
 		}
 
-		std::uint64_t AudioManager::StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop)
+		std::uint64_t AudioManager::StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop,
+			SoundCategory category)
 		{
 			++m_playRequestCount;
 			if (m_isMuted || !m_xaudio || !m_masteringVoice || !sound || !sound->IsLoaded()) {
@@ -140,10 +142,10 @@ namespace Engine {
 				return 0;
 			}
 			const float clampedVolume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
-			voice->SetVolume(clampedVolume * m_effectsVolume);
+			voice->SetVolume(clampedVolume * CategoryVolume(category));
 			voice->Start(0);
 			const std::uint64_t id = m_nextVoiceId++;
-			m_activeVoices.push_back({ voice, id, clampedVolume, sound });
+			m_activeVoices.push_back({ voice, id, clampedVolume, category, sound });
 			++m_playedCount;
 			return id;
 		}
@@ -157,16 +159,18 @@ namespace Engine {
 			ApplyMasterVolume();
 		}
 
-		void AudioManager::SetVolumes(float masterVolume, float effectsVolume) noexcept
+		void AudioManager::SetVolumes(float masterVolume, float effectsVolume, float ambienceVolume) noexcept
 		{
 			const auto clampVolume = [](float volume) {
 				return std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
 			};
 			const float master = clampVolume(masterVolume);
 			const float effects = clampVolume(effectsVolume);
-			if (effects != m_effectsVolume) {
+			const float ambience = clampVolume(ambienceVolume);
+			if (effects != m_effectsVolume || ambience != m_ambienceVolume) {
 				m_effectsVolume = effects;
-				ApplyEffectsVolume();
+				m_ambienceVolume = ambience;
+				ApplyCategoryVolumes();
 			}
 			if (master != m_masterVolume) {
 				m_masterVolume = master;
@@ -181,13 +185,18 @@ namespace Engine {
 			}
 		}
 
-		void AudioManager::ApplyEffectsVolume() noexcept
+		void AudioManager::ApplyCategoryVolumes() noexcept
 		{
 			for (ActiveVoice& voice : m_activeVoices) {
 				if (voice.Voice) {
-					voice.Voice->SetVolume(voice.Volume * m_effectsVolume);
+					voice.Voice->SetVolume(voice.Volume * CategoryVolume(voice.Category));
 				}
 			}
+		}
+
+		float AudioManager::CategoryVolume(SoundCategory category) const noexcept
+		{
+			return category == SoundCategory::Ambience ? m_ambienceVolume : m_effectsVolume;
 		}
 
 		void AudioManager::StopAllVoices() noexcept
