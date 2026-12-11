@@ -31,6 +31,7 @@ ElevenLabs で SE（Sound Effects）と BGM（Eleven Music）を作る時に、�
 | 警備兵が倒れる音 | `EnemyCollapse.wav` | 同じ | 取り込み済み |
 | 施設の環境音 | `Ambience_Facility.wav` | 同じ | 取り込み済み（ループの設定で作った 20 秒） |
 | メニューの選択音 / 決定音 | `UI_Move.wav` / `UI_Confirm.wav` | 同じ | 取り込み済み（どちらも、下の低めの指示文で作り直した物） |
+| 設定の値を切り替える音 | `UI_Change.wav`（最初に作った選択音を写した物） | 同じ | 取り込み済み（下の選択音の「最初の案」で作った高いクリック） |
 | 警備兵が気づいた瞬間・麻酔弾が当たる音 | `EnemyAlert.wav` / `DartHit.wav` | — | 作っていない（納得のいく音が出なかった。入れるなら企画書が先） |
 | BGM・クリア / ゲームオーバーの音 | `BGM_Normal.wav` など / `Jingle_Clear.wav` / `Jingle_GameOver.wav` | — | 作っていない（入れるなら企画書が先） |
 
