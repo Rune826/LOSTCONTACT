@@ -436,7 +436,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `PlayerDamageScreen::LateUpdate`（`599000e`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
   | `EnemyController::Update`（`03df554`） | `EnemyCollapse.wav` | 警備兵が麻酔で眠った後の最初の `Update`（眠り 1 回に 1 回） | `collapseVolume` 0.8 |
   | `StageAmbience::Init`（`7312920`。`PlayLoop`） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.6（`GameScene.cpp` の `AmbienceVolume`） |
-  | `MenuSounds::PlayMove` / `PlayConfirm`（`5bd328a`） | `UI_Move.wav` / `UI_Confirm.wav` | メニュー（`MenuList`）と設定画面で、選びが変わった時 / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6 / 0.7 |
+  | `MenuSounds::PlayMove` / `PlayConfirm`（`5bd328a`） | `UI_Move.wav` / `UI_Confirm.wav` | メニュー（`MenuList`）と設定画面で、選びが変わった時（設定画面・一時停止を ESC で戻る時も。`0b40ef4`） / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6 / 0.7 |
 
   大きさはコードの初期値（調整値。→ [10](10_ゲームメカニクス.md)）。同じ音を続けて鳴らすと、鳴らすたびに別のボイスを作る（連射の銃声は重なって鳴る）。
   元の音（ElevenLabs で作った WAV）からゲームの WAV を作る道具は `Tools/import_sounds.py`（→ [01](01_プロジェクト概要.md)）。
