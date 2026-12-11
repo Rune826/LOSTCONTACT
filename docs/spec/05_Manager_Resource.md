@@ -398,28 +398,29 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## AudioManager（`Source/Engine/Manager/AudioManager/` — 102 / 210 行）
+## AudioManager（`Source/Engine/Manager/AudioManager/` — 116 / 219 行）
 
 - **役割**: XAudio2 で効果音を鳴らす。鳴らしたら放っておけばよく、鳴り終わったボイスは `Update` で破棄する。
   環境音のように繰り返す音は `PlayLoop` で鳴らし、返った番号を `Stop` へ渡して止める（止めるまで鳴り続ける）。
   音声デバイスが無いなどで初期化できなくても、エラーを残して音なしで続ける。
 - **公開 API**: `bool Init()` / `void Uninit() noexcept` / `void Update()` /
   `shared_ptr<SoundResource> Load(path)`（同じファイルは一度だけ読む）/
-  `bool Play(sound, volume = 1)`（0〜1 にクランプ。実際に鳴らし始めたら true）/
-  `uint64_t PlayLoop(sound, volume = 1)`（止めるまで繰り返す。止めるための番号（1 以上）を返し、鳴らせなければ 0）/
+  `bool Play(sound, volume = 1, category = Effects)`（0〜1 にクランプ。実際に鳴らし始めたら true）/
+  `uint64_t PlayLoop(sound, volume = 1, category = Effects)`（止めるまで繰り返す。止めるための番号（1 以上）を返し、鳴らせなければ 0）/
   `void Stop(id) noexcept`（その番号のボイスを止めて破棄。鳴り終わった・知らない・0 の番号なら何もしない）/
-  `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` / `SetVolumes(全体, 効果音)` / `GetMasterVolume()` / `GetEffectsVolume()` /
+  `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` / `SetVolumes(全体, 効果音, 環境音)` / `GetMasterVolume()` / `GetEffectsVolume()` / `GetAmbienceVolume()` /
   `GetPlayRequestCount()` / `GetPlayedCount()` / `GetActiveVoiceCount()` / `GetLastError()`
+- **音の種類**（`SoundCategory`。`ef53219`）: `Effects`（効果音。足音・銃声・メニューの音など）と `Ambience`（環境音と BGM）。鳴らす時に渡し、その種類の音量を掛ける。
 - **再生**（`Play` / `PlayLoop`。どちらも `StartVoice`）: 要求回数を数えてから、消音中・未初期化・未読み込みなら何もせず false（0）。
-  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM。繰り返す音は LoopCount = XAUDIO2_LOOP_INFINITE)` → `SetVolume(volume × 効果音の音量)` → `Start`。
-  ボイスには 1 から順に番号を振り、鳴らす時の大きさ（効果音の音量を掛ける前）と一緒に覚える。形式はボイスごとなので、サンプリングレートやチャンネル数の違う音が混ざってもよい。
+  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM。繰り返す音は LoopCount = XAUDIO2_LOOP_INFINITE)` → `SetVolume(volume × 種類の音量)` → `Start`。
+  ボイスには 1 から順に番号を振り、鳴らす時の大きさ（種類の音量を掛ける前）と種類と一緒に覚える。形式はボイスごとなので、サンプリングレートやチャンネル数の違う音が混ざってもよい。
   **再生中は `SoundResource` の `shared_ptr` をボイスと一緒に保持**し、波形が先に解放されないようにする。
 - **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。繰り返す音は鳴り終わらないので、`Stop` されるか `Uninit`・消音まで残る。
 - **消音**（`SetMuted`）: true にすると鳴っているボイスを全て止めて破棄し、マスターボイスの音量も 0 にする。
   **`Init` より前に呼んでもよく**、`Game::Init` は `--mute`・`--selftest`・`--stagecheck` のどれかが起動引数にあれば `Init` の前に消音する
   （一度も鳴らさないことを保証するため）。消音中も `Play` の要求回数は数えるので、自己検証で「鳴らそうとしたが鳴らしていない」を確かめられる。
-- **音量**（`SetVolumes`）: 遊ぶ人が設定画面で決める全体と効果音の音量（0〜1。範囲の外は端へ、数でない値は 1）。
-  全体はマスターボイスの音量にするので、鳴っている音にもすぐ効く。効果音は鳴らす時の大きさへ掛け、変わった時は鳴っているボイスにも掛け直す（`ApplyEffectsVolume`。繰り返す環境音もすぐ従う。今の音は全部効果音）。
+- **音量**（`SetVolumes`）: 遊ぶ人が設定画面で決める全体・効果音・環境音の音量（0〜1。範囲の外は端へ、数でない値は 1）。
+  全体はマスターボイスの音量にするので、鳴っている音にもすぐ効く。効果音と環境音は、その種類の音を鳴らす時の大きさへ掛け（`CategoryVolume`）、変わった時は鳴っているボイスにも掛け直す（`ApplyCategoryVolumes`。繰り返す環境音もすぐ従う）。
   マスターボイスの音量は `ApplyMasterVolume` が「消音なら 0、でなければ全体の音量」で決めるので、**消音の指定が最優先**。
   `Game.cpp` の `ApplyUserSettings` が毎フレーム `UserSettings` の値を渡す。
 - **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
@@ -435,7 +436,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `EnemyGun::StartReload` / `EnemyGun::LateUpdate` | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替え始めた時 / 替える秒数の 0.65 の所 | 同じ `shotVolume` |
   | `PlayerDamageScreen::LateUpdate`（`599000e`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
   | `EnemyController::Update`（`03df554`） | `EnemyCollapse.wav` | 警備兵が麻酔で眠った後の最初の `Update`（眠り 1 回に 1 回） | `collapseVolume` 0.8 |
-  | `StageAmbience::Init`（`7312920`。`PlayLoop`） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.6（`GameScene.cpp` の `AmbienceVolume`） |
+  | `StageAmbience::Init`（`7312920`。`PlayLoop`、種類は `Ambience`（`db06309`）） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.6（`GameScene.cpp` の `AmbienceVolume`） |
   | `MenuSounds::PlayMove` / `PlayConfirm`（`5bd328a`） | `UI_Move.wav` / `UI_Confirm.wav` | メニュー（`MenuList`）と設定画面で、選びが変わった時（設定画面・一時停止を ESC で戻る時も。`0b40ef4`） / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6 / 0.7 |
   | `MenuSounds::PlayChange`（`e7efb74`） | `UI_Change.wav` | 設定画面で値（選択肢・入り切り・スライダーの刻み）が変わった時。スライダーのドラッグでは鳴らさない | 0.6 |
 
