@@ -90,13 +90,16 @@ def trim_silence(samples, rate, tail, attack=0.3):
     return samples[start:end]
 
 
-def one_shot(peak, tail, attack=0.3):
+def one_shot(peak, tail, attack=0.3, decay=None):
     """1 回だけ鳴らす音の直し方。peak は最大の大きさ、tail は残す余韻（秒）。
 
     attack は、出だしをどこから残すか（一番大きい所に対する割合）。前置きの音の後に本体が来る音は、大きくして本体の手前から残す。
+    decay（秒）を渡すと、出だしから decay 秒ごとに 1/e へ小さくしていく。後から膨らむ所を抑え、音の重みを出だしへ寄せる。
     """
     def recipe(samples, rate):
         mono = trim_silence(to_mono(samples), rate, tail, attack)
+        if decay is not None:
+            mono = mono * np.exp(-np.arange(len(mono)) / (decay * rate))
         return normalize(fade(mono, rate, 0.002, min(tail, 0.1)), peak)
     return recipe
 
@@ -121,7 +124,8 @@ RECIPES = [
     ("EnemyCollapse", "EnemyCollapse", one_shot(0.7, 0.2)),
     # 選択音と決定音は、作った物を入れ替えて使う（低い 140 Hz の音を選択音に、240 Hz の音を決定音に）。
     # 選択音は、出だしの 40ms ほどの小さい音の後に本体が来るので、本体（一番大きい所の 80%）の手前から残す。
-    ("UI_Confirm", "UI_Move", one_shot(0.5, 0.1, 0.8)),
+    # 後から膨らむ所があって出始めが遅く聞こえるので、0.06 秒ごとに 1/e へ小さくし、重みを出だしへ寄せる。
+    ("UI_Confirm", "UI_Move", one_shot(0.5, 0.1, 0.8, 0.06)),
     ("UI_Move", "UI_Confirm", one_shot(0.5, 0.1)),
     # 設定の値を切り替える音。最初に作った選択音（高いクリック）を使う。
     ("UI_Change", "UI_Change", one_shot(0.5, 0.05)),
