@@ -13,6 +13,7 @@ namespace Game {
 		bool InvertMouseY = false;				// マウスの上下を逆にするか
 		float FieldOfView = 60.0f;				// 視野角（縦、度）。構えた時の視野角は、これと同じ割合で狭くする
 		float MasterVolume = 1.0f;				// 全体の音量（0〜1）
+		float AmbienceVolume = 1.0f;			// 環境音とBGMの音量（0〜1）
 		float EffectsVolume = 1.0f;				// 効果音の音量（0〜1）
 
 		bool operator==(const UserSettingsData&) const = default;

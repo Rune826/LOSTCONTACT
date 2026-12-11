@@ -16,7 +16,8 @@ namespace Game {
 		{
 			Engine::Manager::AudioManager& audio = Engine::Manager::AudioManager::Instance();
 			// 波形はAudioManagerが持ち、鳴っている間は離さないので、ここでは持たない。
-			m_voiceId = audio.PlayLoop(audio.Load(m_soundPath), m_volume);
+			// 環境音として鳴らす（設定画面の「環境音の音量」が掛かる）。
+			m_voiceId = audio.PlayLoop(audio.Load(m_soundPath), m_volume, Engine::Manager::SoundCategory::Ambience);
 		}
 
 		void StageAmbience::Uninit()

@@ -88,6 +88,7 @@ namespace Game {
 				MouseSensitivity,
 				InvertMouseY,
 				MasterVolume,
+				AmbienceVolume,
 				EffectsVolume,
 				Count
 			};

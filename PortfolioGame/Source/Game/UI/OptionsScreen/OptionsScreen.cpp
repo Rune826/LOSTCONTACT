@@ -396,7 +396,7 @@ namespace Game {
 				{ Setting::Quality, Setting::Texture, Setting::Shadow, Setting::AntiAliasing, Setting::AmbientOcclusion, Setting::Bloom, Setting::Anisotropy },
 				{ Setting::DisplayMode, Setting::Resolution, Setting::VSync, Setting::FrameRateCap, Setting::Brightness, Setting::FieldOfView },
 				{ Setting::MouseSensitivity, Setting::InvertMouseY },
-				{ Setting::MasterVolume, Setting::EffectsVolume },
+				{ Setting::MasterVolume, Setting::AmbienceVolume, Setting::EffectsVolume },
 			};
 			static_assert(std::size(Rows) == static_cast<std::size_t>(Tab::Count), "タブと行の並びの数を合わせる");
 			return Rows[std::clamp(m_tab, 0, static_cast<int>(Tab::Count) - 1)];
@@ -419,6 +419,7 @@ namespace Game {
 			case Setting::FieldOfView:
 			case Setting::MouseSensitivity:
 			case Setting::MasterVolume:
+			case Setting::AmbienceVolume:
 			case Setting::EffectsVolume:
 				return RowKind::Slider;
 			case Setting::Brightness:
@@ -447,6 +448,7 @@ namespace Game {
 			case Setting::MouseSensitivity: return "マウス感度";
 			case Setting::InvertMouseY: return "上下反転";
 			case Setting::MasterVolume: return "全体の音量";
+			case Setting::AmbienceVolume: return "環境音の音量";
 			case Setting::EffectsVolume: return "効果音の音量";
 			default: return "";
 			}
@@ -471,7 +473,8 @@ namespace Game {
 			case Setting::MouseSensitivity: return "マウスで視点を動かす速さです。";
 			case Setting::InvertMouseY: return "オンにすると、マウスを上に動かした時に視点が下を向きます。";
 			case Setting::MasterVolume: return "ゲーム全体の音量です。";
-			case Setting::EffectsVolume: return "足音や銃声など、効果音の音量です。";
+			case Setting::AmbienceVolume: return "施設の環境音や BGM の音量です。";
+			case Setting::EffectsVolume: return "足音や銃声、メニューの音など、効果音の音量です。";
 			default: return "";
 			}
 		}
@@ -616,6 +619,7 @@ namespace Game {
 			case Setting::FieldOfView: return values.User.FieldOfView;
 			case Setting::MouseSensitivity: return SensitivityLevelOf(values.User.MouseSensitivity);
 			case Setting::MasterVolume: return values.User.MasterVolume;
+			case Setting::AmbienceVolume: return values.User.AmbienceVolume;
 			case Setting::EffectsVolume: return values.User.EffectsVolume;
 			default: return 0.0f;
 			}
@@ -765,6 +769,7 @@ namespace Game {
 			case Setting::FieldOfView: user.FieldOfView = value; break;
 			case Setting::MouseSensitivity: user.MouseSensitivity = SensitivityFromLevel(value); break;
 			case Setting::MasterVolume: user.MasterVolume = value; break;
+			case Setting::AmbienceVolume: user.AmbienceVolume = value; break;
 			case Setting::EffectsVolume: user.EffectsVolume = value; break;
 			default: return;
 			}
@@ -869,6 +874,7 @@ namespace Game {
 				return;
 			case Tab::Audio:
 				user.MasterVolume = defaults.MasterVolume;
+				user.AmbienceVolume = defaults.AmbienceVolume;
 				user.EffectsVolume = defaults.EffectsVolume;
 				return;
 			default:

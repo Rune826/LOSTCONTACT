@@ -44,6 +44,7 @@ namespace Game {
 			defaults.MouseSensitivity);
 		data.FieldOfView = ClampValue(data.FieldOfView, MinimumFieldOfView, MaximumFieldOfView, defaults.FieldOfView);
 		data.MasterVolume = ClampValue(data.MasterVolume, 0.0f, 1.0f, defaults.MasterVolume);
+		data.AmbienceVolume = ClampValue(data.AmbienceVolume, 0.0f, 1.0f, defaults.AmbienceVolume);
 		data.EffectsVolume = ClampValue(data.EffectsVolume, 0.0f, 1.0f, defaults.EffectsVolume);
 		return data;
 	}
@@ -97,6 +98,7 @@ namespace Game {
 		readBool("invertMouseY", data.InvertMouseY);
 		readFloat("fieldOfView", data.FieldOfView);
 		readFloat("masterVolume", data.MasterVolume);
+		readFloat("ambienceVolume", data.AmbienceVolume);
 		readFloat("effectsVolume", data.EffectsVolume);
 		Set(data);
 		return true;
@@ -112,6 +114,7 @@ namespace Game {
 		root["invertMouseY"] = m_data.InvertMouseY;
 		root["fieldOfView"] = m_data.FieldOfView;
 		root["masterVolume"] = m_data.MasterVolume;
+		root["ambienceVolume"] = m_data.AmbienceVolume;
 		root["effectsVolume"] = m_data.EffectsVolume;
 
 		std::error_code error;
