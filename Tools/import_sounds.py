@@ -118,6 +118,8 @@ RECIPES = [
     ("EnemyCollapse", "EnemyCollapse", one_shot(0.7, 0.2)),
     ("UI_Move", "UI_Move", one_shot(0.5, 0.1)),
     ("UI_Confirm", "UI_Confirm", one_shot(0.5, 0.1)),
+    # 設定の値を切り替える音。最初に作った選択音（高いクリック）を使う。
+    ("UI_Change", "UI_Change", one_shot(0.5, 0.05)),
     ("Ambience_Facility", "Ambience_Facility", loop(0.35)),
 ]
 
