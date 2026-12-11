@@ -124,7 +124,7 @@ RECIPES = [
     ("Hit", "Hit", one_shot(0.85, 0.1)),
     ("EnemyCollapse", "EnemyCollapse", one_shot(0.7, 0.2)),
     # 選択音と決定音は、作った物を入れ替えて使う（低い 140 Hz の音を選択音に、240 Hz の音を決定音に）。
-    ("UI_Confirm", "UI_Move", one_shot(0.5, 0.1, 0.12)),
+    ("UI_Confirm", "UI_Move", one_shot(0.5, 0.1, 0.3)),
     ("UI_Move", "UI_Confirm", one_shot(0.5, 0.1)),
     # 設定の値を切り替える音。最初に作った選択音（高いクリック）を使う。
     ("UI_Change", "UI_Change", one_shot(0.5, 0.05)),
