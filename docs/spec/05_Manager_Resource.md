@@ -1,6 +1,6 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`（繰り返す音・止める・鳴らす所の表は `5bd328a`、2026-12-11）、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
 `d5bf0ae`（2026-12-01）で、後処理（トーンマップ・FXAA・画面全体の効果。b11・t7・s4・s3）を `Renderer` から `PostProcessRenderer` へ分けたので、その記述を直した（HDR の画像・どこへ写すか・露出の b9 は `Renderer` に残る）。
 `e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
 `9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
@@ -24,7 +24,7 @@ Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 | `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:98`）で `Clear()` |
 | `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:101`）で `Clear()` |
 | `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
-| `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
+| `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生（1 回だけ・止めるまで繰り返す）、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く。メッシュから見分けた部屋と出入口も持つ（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、見分けた部屋と出入口（`NavMeshRegions`）、物陰の候補点（`NavMeshCoverPoints`）、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
 | `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。警備兵の発見・居場所の叫びが使う | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
@@ -398,41 +398,48 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## AudioManager（`Source/Engine/Manager/AudioManager/` — 81 / 156 行）
+## AudioManager（`Source/Engine/Manager/AudioManager/` — 102 / 210 行）
 
 - **役割**: XAudio2 で効果音を鳴らす。鳴らしたら放っておけばよく、鳴り終わったボイスは `Update` で破棄する。
+  環境音のように繰り返す音は `PlayLoop` で鳴らし、返った番号を `Stop` へ渡して止める（止めるまで鳴り続ける）。
   音声デバイスが無いなどで初期化できなくても、エラーを残して音なしで続ける。
 - **公開 API**: `bool Init()` / `void Uninit() noexcept` / `void Update()` /
   `shared_ptr<SoundResource> Load(path)`（同じファイルは一度だけ読む）/
   `bool Play(sound, volume = 1)`（0〜1 にクランプ。実際に鳴らし始めたら true）/
+  `uint64_t PlayLoop(sound, volume = 1)`（止めるまで繰り返す。止めるための番号（1 以上）を返し、鳴らせなければ 0）/
+  `void Stop(id) noexcept`（その番号のボイスを止めて破棄。鳴り終わった・知らない・0 の番号なら何もしない）/
   `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` / `SetVolumes(全体, 効果音)` / `GetMasterVolume()` / `GetEffectsVolume()` /
   `GetPlayRequestCount()` / `GetPlayedCount()` / `GetActiveVoiceCount()` / `GetLastError()`
-- **再生**（`Play`）: 要求回数を数えてから、消音中・未初期化・未読み込みなら何もせず false。
-  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM)` → `SetVolume(volume × 効果音の音量)` → `Start`。
+- **再生**（`Play` / `PlayLoop`。どちらも `StartVoice`）: 要求回数を数えてから、消音中・未初期化・未読み込みなら何もせず false（0）。
+  そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM。繰り返す音は LoopCount = XAUDIO2_LOOP_INFINITE)` → `SetVolume(volume × 効果音の音量)` → `Start`。
+  ボイスには 1 から順に番号を振り、鳴らす時の大きさ（効果音の音量を掛ける前）と一緒に覚える。形式はボイスごとなので、サンプリングレートやチャンネル数の違う音が混ざってもよい。
   **再生中は `SoundResource` の `shared_ptr` をボイスと一緒に保持**し、波形が先に解放されないようにする。
-- **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。
+- **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。繰り返す音は鳴り終わらないので、`Stop` されるか `Uninit`・消音まで残る。
 - **消音**（`SetMuted`）: true にすると鳴っているボイスを全て止めて破棄し、マスターボイスの音量も 0 にする。
   **`Init` より前に呼んでもよく**、`Game::Init` は `--mute`・`--selftest`・`--stagecheck` のどれかが起動引数にあれば `Init` の前に消音する
   （一度も鳴らさないことを保証するため）。消音中も `Play` の要求回数は数えるので、自己検証で「鳴らそうとしたが鳴らしていない」を確かめられる。
 - **音量**（`SetVolumes`）: 遊ぶ人が設定画面で決める全体と効果音の音量（0〜1。範囲の外は端へ、数でない値は 1）。
-  全体はマスターボイスの音量にするので、鳴っている音にもすぐ効く。効果音は `Play` で鳴らす時の大きさへ掛ける（今の音は全部効果音）。
+  全体はマスターボイスの音量にするので、鳴っている音にもすぐ効く。効果音は鳴らす時の大きさへ掛け、変わった時は鳴っているボイスにも掛け直す（`ApplyEffectsVolume`。繰り返す環境音もすぐ従う。今の音は全部効果音）。
   マスターボイスの音量は `ApplyMasterVolume` が「消音なら 0、でなければ全体の音量」で決めるので、**消音の指定が最優先**。
   `Game.cpp` の `ApplyUserSettings` が毎フレーム `UserSettings` の値を渡す。
 - **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
 - **COM**: `main.cpp` の `CoInitializeEx(COINIT_MULTITHREADED)` の後で `Init` される。
 - **解放順**: `Game::Uninit` で `SceneManager::Uninit` の後に `Uninit`（Scene のコンポーネントが音を持たなくなってから）。
-- **鳴らす所と音のファイル**（`d26970a`、2026-11-20 の時点。どれも Game 側の Component が `Init` で `Load` し、`Uninit` で `shared_ptr` を手放す。足音のほかは、ファイルが無ければ読まずに、鳴らさないまま動く）
+- **鳴らす所と音のファイル**（`5bd328a`、2026-12-11 の時点。メニューの音のほかは Game 側の Component が `Init` で `Load` し、`Uninit` で `shared_ptr` を手放す。足音と環境音のほかは、ファイルが無ければ読まずに、鳴らさないまま動く）
 
   | 鳴らす所 | ファイル（`Assets/Sounds/`） | いつ | 大きさ |
   | --- | --- | --- | --- |
-  | `PlayerFootsteps::Update` | `Footstep.wav` | 歩き 0.5 秒・走り 0.3 秒ごと | 歩き 0.5・走り 1.0 |
+  | `PlayerFootsteps::Update` | `Footstep_Walk.wav` / `Footstep_Run.wav` | 歩き 0.5 秒・走り 0.3 秒ごと | 歩き 0.5・走り 1.0 |
   | `PlayerTranquilizer::Fire`（`3b96827`） | `SleepGun.wav` | 麻酔銃を撃った時 | `shotVolume` 0.7 |
   | `EnemyGun::Fire`（`8e99ec4`） | `ShotSubMachineGun.wav` | 警備兵が 1 発撃つたび | `shotVolume` 0.8 |
   | `EnemyGun::StartReload` / `EnemyGun::LateUpdate` | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替え始めた時 / 替える秒数の 0.65 の所 | 同じ `shotVolume` |
   | `PlayerDamageScreen::LateUpdate`（`599000e`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
+  | `EnemyController::Update`（`03df554`） | `EnemyCollapse.wav` | 警備兵が麻酔で眠った後の最初の `Update`（眠り 1 回に 1 回） | `collapseVolume` 0.8 |
+  | `StageAmbience::Init`（`7312920`。`PlayLoop`） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.6（`GameScene.cpp` の `AmbienceVolume`） |
+  | `MenuSounds::PlayMove` / `PlayConfirm`（`5bd328a`） | `UI_Move.wav` / `UI_Confirm.wav` | メニュー（`MenuList`）と設定画面で、選びが変わった時 / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6 / 0.7 |
 
   大きさはコードの初期値（調整値。→ [10](10_ゲームメカニクス.md)）。同じ音を続けて鳴らすと、鳴らすたびに別のボイスを作る（連射の銃声は重なって鳴る）。
-  元の mp3 から WAV を作る道具は `Tools/import_sounds.py`（→ [01](01_プロジェクト概要.md)）。
+  元の音（ElevenLabs で作った WAV）からゲームの WAV を作る道具は `Tools/import_sounds.py`（→ [01](01_プロジェクト概要.md)）。
 
 ## NoiseManager（`Source/Game/Manager/NoiseManager/` — 48 / 50 行）
 
