@@ -14,7 +14,7 @@ numpy だけを使う。
 直し方:
     サンプリングレートは元のまま（48kHz）にする。変換で音を崩さないため。ゲームの AudioManager（XAudio2）は
     音ごとに形式を持てるので、形式の違う音が混ざっても鳴る。
-    1 回だけ鳴らす音は、モノラルへまとめ、前後の無音を切り、切り口をなだらかにし、最大の大きさを表の値へそろえる。
+    1 回だけ鳴らす音は、モノラルへまとめ、前後を切り（出だしは小さい前置きも切る）、切り口をなだらかにし、最大の大きさを表の値へそろえる。
     繰り返す音（環境音）は、ElevenLabs のループで作った継ぎ目を壊さないよう、切らず・なだらかにせず、ステレオのまま
     最大の大きさだけをそろえる。
 """
@@ -71,13 +71,22 @@ def normalize(samples, peak):
 
 
 def trim_silence(samples, rate, tail):
-    """一番大きい所の 5% より大きい所の前後だけを残す。出だしは 3ms 前から、終わりは tail 秒だけ余韻を残す。"""
+    """前後を切る。
+
+    出だし: 5ms ごとの大きさ（RMS）が、その音の一番大きい所の 30% に初めて届いた所の 2ms 前から残す。
+            小さい前置き（衣擦れ・息・かすかな雑音）を切り、鳴らした瞬間から音の本体が聞こえるようにする。
+    終わり: 一番大きい所の 5% より大きい最後の所から、tail 秒だけ余韻を残す。
+    """
     level = np.abs(samples)
     loud = np.where(level > level.max() * 0.05)[0]
     if len(loud) == 0:
         return samples
-    start = max(0, loud[0] - int(round(0.003 * rate)))
+    window = max(1, int(round(0.005 * rate)))
+    envelope = np.sqrt(np.convolve(samples * samples, np.ones(window) / window, mode="same"))
+    start = max(0, int(np.argmax(envelope >= envelope.max() * 0.3)) - int(round(0.002 * rate)))
     end = min(len(samples), loud[-1] + int(round(tail * rate)))
+    print("  頭を %.1f ms 切った（前の切り方より %.1f ms 多く）" % (start * 1000.0 / rate,
+          (start - max(0, loud[0] - int(round(0.003 * rate)))) * 1000.0 / rate))
     return samples[start:end]
 
 
