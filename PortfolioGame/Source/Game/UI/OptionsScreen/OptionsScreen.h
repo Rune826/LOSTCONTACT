@@ -196,6 +196,8 @@ namespace Game {
 			void PlayConfirmSound();
 			// ESCで戻る時に、選択の音を鳴らす（同じフレームに選び直しの音を重ねない）。
 			void PlayBackSound();
+			// 値を切り替えた時の音を鳴らす（同じフレームに選び直しの音を重ねない）。
+			void PlayChangeSound();
 			// 確認の小窓の 2 つのボタンのうち、指している方（左 0・右 1。どちらでもなければ -1）。
 			static int HitTestConfirmButton(ImVec2 point);
 

@@ -9,6 +9,8 @@ namespace Game {
 			void PlayMove();
 			// 項目を決めた時の音。
 			void PlayConfirm();
+			// 設定画面で値（高・中・低、入り切り、スライダーの刻み）を切り替えた時の音。
+			void PlayChange();
 		} // namespace MenuSounds
 	} // namespace UI
 } // namespace Game

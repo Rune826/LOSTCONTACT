@@ -775,14 +775,21 @@ namespace Game {
 			if (direction == 0 || !IsEnabled(setting)) {
 				return;
 			}
+			// 値が変わった時だけ、切り替えの音を鳴らす（端で止まった時は鳴らさない）。
 			switch (KindOf(setting)) {
 			case RowKind::Toggle:
 				// 入り切りは、左右どちらでも切り替える。
 				SetChoice(setting, ChoiceOf(setting, m_pending) == 1 ? 0 : 1);
+				PlayChangeSound();
 				return;
-			case RowKind::Slider:
-				SetSliderValue(setting, SliderValueOf(setting, m_pending) + RangeOf(setting).Step * static_cast<float>(direction));
+			case RowKind::Slider: {
+				const float previous = SliderValueOf(setting, m_pending);
+				SetSliderValue(setting, previous + RangeOf(setting).Step * static_cast<float>(direction));
+				if (SliderValueOf(setting, m_pending) != previous) {
+					PlayChangeSound();
+				}
 				return;
+			}
 			case RowKind::Choice: {
 				const int count = static_cast<int>(ChoicesOf(setting, m_pending).size());
 				int current = ChoiceOf(setting, m_pending);
@@ -792,7 +799,11 @@ namespace Game {
 				}
 				const int next = current + (direction < 0 ? -1 : 1);
 				if (next >= 0 && next < count) {
+					const int previous = ChoiceOf(setting, m_pending);
 					SetChoice(setting, next);
+					if (ChoiceOf(setting, m_pending) != previous) {
+						PlayChangeSound();
+					}
 				}
 				return;
 			}
@@ -814,7 +825,11 @@ namespace Game {
 				// Enter では、次の選択肢へ回す（最後の次は最初）。
 				const int count = static_cast<int>(ChoicesOf(setting, m_pending).size());
 				if (count > 0) {
-					SetChoice(setting, (ChoiceOf(setting, m_pending) + 1 + count) % count);
+					const int previous = ChoiceOf(setting, m_pending);
+					SetChoice(setting, (previous + 1 + count) % count);
+					if (ChoiceOf(setting, m_pending) != previous) {
+						PlayChangeSound();
+					}
 				}
 				return;
 			}
@@ -1119,6 +1134,14 @@ namespace Game {
 			if (!m_menuSoundPlayed) {
 				m_menuSoundPlayed = true;
 				MenuSounds::PlayMove();
+			}
+		}
+
+		void OptionsScreen::PlayChangeSound()
+		{
+			if (!m_menuSoundPlayed) {
+				m_menuSoundPlayed = true;
+				MenuSounds::PlayChange();
 			}
 		}
 

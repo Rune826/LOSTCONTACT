@@ -9,11 +9,13 @@ namespace Game {
 	namespace UI {
 		namespace MenuSounds {
 			namespace {
-				// 選択を動かした時の音と、決めた時の音。大きさは0～1（これに効果音の音量が掛かる）。
+				// 選択を動かした時の音、決めた時の音、値を切り替えた時の音。大きさは0～1（これに効果音の音量が掛かる）。
 				constexpr const char* MoveSoundPath = "Assets/Sounds/UI_Move.wav";
 				constexpr const char* ConfirmSoundPath = "Assets/Sounds/UI_Confirm.wav";
+				constexpr const char* ChangeSoundPath = "Assets/Sounds/UI_Change.wav";
 				constexpr float MoveVolume = 0.6f;
 				constexpr float ConfirmVolume = 0.7f;
+				constexpr float ChangeVolume = 0.6f;
 
 				void PlayIfExists(const char* path, float volume)
 				{
@@ -35,6 +37,11 @@ namespace Game {
 			void PlayConfirm()
 			{
 				PlayIfExists(ConfirmSoundPath, ConfirmVolume);
+			}
+
+			void PlayChange()
+			{
+				PlayIfExists(ChangeSoundPath, ChangeVolume);
 			}
 		} // namespace MenuSounds
 	} // namespace UI
