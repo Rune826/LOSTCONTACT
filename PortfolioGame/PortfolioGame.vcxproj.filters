@@ -117,6 +117,9 @@
     <ClCompile Include="Source\Game\Component\NavMeshGizmo\NavMeshGizmo.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\StageAmbience\StageAmbience.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Manager\NavigationManager\NavigationManager.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -567,6 +570,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\NavMeshGizmo\NavMeshGizmo.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\StageAmbience\StageAmbience.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Manager\NavigationManager\NavigationManager.h">

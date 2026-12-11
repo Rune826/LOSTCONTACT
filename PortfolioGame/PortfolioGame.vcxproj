@@ -304,6 +304,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Manager\FlashLightManager\FlashLightManager.cpp" />
     <ClCompile Include="Source\Game\Manager\CalloutManager\CalloutManager.cpp" />
     <ClCompile Include="Source\Game\Component\NavMeshGizmo\NavMeshGizmo.cpp" />
+    <ClCompile Include="Source\Game\Component\StageAmbience\StageAmbience.cpp" />
     <ClCompile Include="Source\Game\Manager\NavigationManager\NavigationManager.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.cpp" />
     <ClCompile Include="Source\Game\Component\HidingSpot\HidingSpot.cpp" />
@@ -454,6 +455,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Manager\FlashLightManager\FlashLightManager.h" />
     <ClInclude Include="Source\Game\Manager\CalloutManager\CalloutManager.h" />
     <ClInclude Include="Source\Game\Component\NavMeshGizmo\NavMeshGizmo.h" />
+    <ClInclude Include="Source\Game\Component\StageAmbience\StageAmbience.h" />
     <ClInclude Include="Source\Game\Manager\NavigationManager\NavigationManager.h" />
     <ClInclude Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.h" />
     <ClInclude Include="Source\Game\Component\HidingSpot\HidingSpot.h" />

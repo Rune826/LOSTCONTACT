@@ -18,6 +18,7 @@
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/SelfTest/SelfTest.h"
+#include "../../Component/StageAmbience/StageAmbience.h"
 #include "../../Component/StageFlow/StageFlow.h"
 #include "../../Manager/NavigationManager/NavigationManager.h"
 #include "../../Manager/FlashLightManager/FlashLightManager.h"
@@ -38,6 +39,10 @@ namespace Game {
 			using Engine::Component::Transform;
 			using Game::Map::MapObjectRecord;
 			namespace Kind = Game::Prefab::Kind;
+
+			// 施設の環境音（ElevenLabsのループで作った20秒の音）と、鳴らす大きさ（0～1。これに効果音の音量が掛かる）。
+			constexpr const char* AmbienceSoundPath = "Assets/Sounds/Ambience_Facility.wav";
+			constexpr float AmbienceVolume = 0.6f;
 		}
 
 		GameScene::GameScene() noexcept
@@ -168,6 +173,12 @@ namespace Game {
 				auto pause = std::make_unique<GameObject>();
 				m_pauseMenu = pause->AddComponent<Game::Component::PauseMenu>();
 				Own(std::move(pause));
+			}
+			// 施設の環境音。Sceneにいる間ずっと繰り返し、抜ける時に止める。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。
+			{
+				auto ambience = std::make_unique<GameObject>();
+				ambience->AddComponent<Game::Component::StageAmbience>(AmbienceSoundPath, AmbienceVolume);
+				Own(std::move(ambience));
 			}
 
 			InstallDiagnostics(stage);
