@@ -140,7 +140,18 @@ Unconscious soldier in tactical gear collapsing onto a concrete floor, knees hit
 Ambience of an empty underground facility at night, low ventilation hum, distant machinery drone, occasional faint metallic creak, steady, seamless loop
 ```
 
-### メニューの選択音（0.2 秒）— `UI_Move.wav`（取り込み済み）
+### メニューの選択音（0.5 秒）— `UI_Move.wav`（取り込み済み）
+
+最初の案で作った今の音は、9 kHz くらいの高いクリック（0.08 秒）で、低い決定音（下）と音色が合わない。
+決定音（140 Hz くらいの丸い音と、その倍の 280 Hz。0.3 秒くらいで消える）に合わせて、同じ音色で短く・小さくした作り直し案:
+
+```
+Game menu cursor move sound, a single very short soft low-mid digital blip, warm and rounded, muted, quieter and shorter than a confirm sound, not high-pitched, no click, military interface
+```
+
+決定音と並べて聞き分けにくい時は、「low-mid」を「mid」にして、少しだけ高くする。0.5 秒より短くは作れないので、後ろの無音は取り込む時に切る。
+
+最初の案:
 
 ```
 Minimal UI cursor move sound, soft short digital tick, clean, military interface style
@@ -148,7 +159,7 @@ Minimal UI cursor move sound, soft short digital tick, clean, military interface
 
 ### メニューの決定音（0.5 秒）— `UI_Confirm.wav`（取り込み済み）
 
-最初の案は音が高すぎた（「ascending」「bright」「crisp」は音を高くする）。選択音（200 Hz くらいの低めの音にクリックが乗った音）に高さを近づけた案:
+最初の案は音が高すぎた（「ascending」「bright」「crisp」は音を高くする）。低く落ち着いた音にした案（これで作った今の音は、140 Hz くらい）:
 
 1 音で、落ち着いた決定音:
 
