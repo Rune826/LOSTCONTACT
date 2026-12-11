@@ -8,6 +8,7 @@
 #include "../../Core/GamePause.h"
 #include "../../Manager/SceneManager/SceneManager.h"
 #include "../../Scene/SceneType.h"
+#include "../../UI/MenuSounds/MenuSounds.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
 #include "../../../Engine/Utility/DebugUI/DebugUI.h"
@@ -108,7 +109,9 @@ namespace Game {
 				}
 				return;
 			}
+			// ESCで閉じてゲームへ戻る時は、選択の音を鳴らす。
 			if (escPressed) {
+				UI::MenuSounds::PlayMove();
 				Close();
 				return;
 			}

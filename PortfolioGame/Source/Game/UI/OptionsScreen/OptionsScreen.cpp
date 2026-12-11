@@ -1081,14 +1081,14 @@ namespace Game {
 				}
 			}
 
-			// 入力の前の選びを覚え、変わったらメニューの音を鳴らす（決めたフレームは決定の音だけ）。
+			// 入力の前の選びを覚え、変わったらメニューの音を鳴らす（決めた・戻ったフレームは、その音だけ）。
 			const int previousTab = m_tab;
 			const int previousRow = m_row;
 			const bool wasConfirming = m_confirm.IsActive;
 			const bool previousKeep = m_confirm.KeepSelected;
 			const bool wasLeaving = m_leave.IsActive;
 			const bool previousApply = m_leave.ApplySelected;
-			m_confirmSoundPlayed = false;
+			m_menuSoundPlayed = false;
 			if (m_confirm.IsActive) {
 				HandleConfirmInput();
 			}
@@ -1101,16 +1101,24 @@ namespace Game {
 			const bool moved = m_tab != previousTab || m_row != previousRow ||
 				(wasConfirming && m_confirm.IsActive && m_confirm.KeepSelected != previousKeep) ||
 				(wasLeaving && m_leave.IsActive && m_leave.ApplySelected != previousApply);
-			if (moved && !m_confirmSoundPlayed) {
+			if (moved && !m_menuSoundPlayed) {
 				MenuSounds::PlayMove();
 			}
 		}
 
 		void OptionsScreen::PlayConfirmSound()
 		{
-			if (!m_confirmSoundPlayed) {
-				m_confirmSoundPlayed = true;
+			if (!m_menuSoundPlayed) {
+				m_menuSoundPlayed = true;
 				MenuSounds::PlayConfirm();
+			}
+		}
+
+		void OptionsScreen::PlayBackSound()
+		{
+			if (!m_menuSoundPlayed) {
+				m_menuSoundPlayed = true;
+				MenuSounds::PlayMove();
 			}
 		}
 
@@ -1137,6 +1145,7 @@ namespace Game {
 		{
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
 			if (input.IsKeyTriggered(DIK_ESCAPE)) {
+				PlayBackSound();
 				FinishDisplayConfirm(false);
 				return;
 			}
@@ -1169,6 +1178,7 @@ namespace Game {
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
 			// ESC は、何もせずに設定画面へ戻る。
 			if (input.IsKeyTriggered(DIK_ESCAPE)) {
+				PlayBackSound();
 				m_leave = LeaveConfirm{};
 				return;
 			}
@@ -1201,6 +1211,7 @@ namespace Game {
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
 			using Engine::Manager::InputManager;
 			if (input.IsKeyTriggered(DIK_ESCAPE)) {
+				PlayBackSound();
 				RequestClose();
 				return;
 			}
