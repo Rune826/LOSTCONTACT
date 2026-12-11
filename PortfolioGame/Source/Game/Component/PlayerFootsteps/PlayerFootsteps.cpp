@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "../PlayerController/PlayerController.h"
+#include "../CharacterFigure/CharacterFigure.h"
 #include "../../Manager/NoiseManager/NoiseManager.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Editor/Gizmos/Gizmos.h"
@@ -51,6 +52,7 @@ namespace Game {
 		void PlayerFootsteps::Update(float deltaTime)
 		{
 			m_currentNoiseRadius = 0.0f;
+			m_isStepping = false;
 			if (!m_controller || !m_transform || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
 				return;
 			}
@@ -65,10 +67,17 @@ namespace Game {
 			}
 
 			const bool isRunning = m_controller->IsRunning();
+			m_isStepping = true;
+			m_isRunning = isRunning;
 			m_currentNoiseRadius = isRunning ? m_runNoiseRadius : m_walkNoiseRadius;
 			Game::Manager::NoiseManager::Instance().Emit(m_transform->GetPosition(), m_currentNoiseRadius);
 
-			// 動き出した瞬間に1歩目を鳴らし、その後は間隔ごとに鳴らす。
+			// 見た目がある時は、足が床に着いた時にLateUpdateで鳴らす。
+			if (FollowsFigure()) {
+				m_wasStepping = true;
+				return;
+			}
+			// 見た目が無い時は、動き出した瞬間に1歩目を鳴らし、その後は間隔ごとに鳴らす。
 			const float interval = isRunning ? m_runStepInterval : m_walkStepInterval;
 			if (!m_wasStepping) {
 				m_stepTimer = interval;
@@ -83,18 +92,50 @@ namespace Game {
 				if (m_stepTimer >= interval) {
 					m_stepTimer = 0.0f;
 				}
-				++m_stepCount;
-				Engine::Manager::AudioManager::Instance().Play(
-					isRunning ? m_runSound : m_walkSound, isRunning ? m_runStepVolume : m_walkStepVolume);
+				PlayStep(isRunning);
 			}
+		}
+
+		void PlayerFootsteps::LateUpdate(float /*deltaTime*/)
+		{
+			if (!FollowsFigure()) {
+				return;
+			}
+			// 見た目がこのフレームの姿勢から数えた、足が床に着いた回数。増えていれば、このフレームに足が着いた。
+			// 足音を出さない動き方（しゃがみ・匍匐・カバー・止まっている）の間に着いた分は、鳴らさずに読み捨てる。
+			const std::uint32_t contactCount = m_figure->GetFootContactCount();
+			const bool hasLanded = contactCount != m_lastFootContactCount;
+			m_lastFootContactCount = contactCount;
+			if (hasLanded && m_isStepping) {
+				PlayStep(m_isRunning);
+			}
+		}
+
+		bool PlayerFootsteps::FollowsFigure() const noexcept
+		{
+			return m_figure && m_figure->IsActive() && m_figure->TracksFootContacts();
+		}
+
+		void PlayerFootsteps::PlayStep(bool isRunning)
+		{
+			++m_stepCount;
+			Engine::Manager::AudioManager::Instance().Play(
+				isRunning ? m_runSound : m_walkSound, isRunning ? m_runStepVolume : m_walkStepVolume);
 		}
 
 		void PlayerFootsteps::Uninit()
 		{
 			m_controller = nullptr;
+			m_figure = nullptr;
 			m_transform = nullptr;
 			m_walkSound.reset();
 			m_runSound.reset();
+		}
+
+		void PlayerFootsteps::SetFigure(const CharacterFigure* figure) noexcept
+		{
+			m_figure = figure;
+			m_lastFootContactCount = figure ? figure->GetFootContactCount() : 0;
 		}
 
 		void PlayerFootsteps::SetNoiseRadii(float walking, float running) noexcept
@@ -144,8 +185,9 @@ namespace Game {
 			}
 			walking = m_walkStepInterval;
 			running = m_runStepInterval;
-			changed = visitor.Float("walkStepInterval", "歩きの足音の間隔（秒）", walking, { 0.05f, 2.0f, "%.2f" });
-			changed |= visitor.Float("runStepInterval", "走りの足音の間隔（秒）", running, { 0.05f, 2.0f, "%.2f" });
+			// 足音は、見た目の足が床に着いた時に鳴らす。この間隔は、見た目を作れなかった時だけ使う。
+			changed = visitor.Float("walkStepInterval", "歩きの足音の間隔（秒。見た目が無い時だけ）", walking, { 0.05f, 2.0f, "%.2f" });
+			changed |= visitor.Float("runStepInterval", "走りの足音の間隔（秒。見た目が無い時だけ）", running, { 0.05f, 2.0f, "%.2f" });
 			if (changed) {
 				SetStepIntervals(walking, running);
 			}

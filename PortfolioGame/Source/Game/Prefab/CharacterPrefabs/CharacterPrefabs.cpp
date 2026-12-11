@@ -379,8 +379,10 @@ namespace Game {
 			// カバーは見た目の体の広がりで、体が全部壁の陰に入る所を決める（見た目を作れなかった時は当たり判定の半径を使う）。
 			cover->SetFigure(playerFigure);
 			// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
-			parts.Player->AddComponent<Game::Component::PlayerFootsteps>(
+			// 効果音は、見た目の足が床に着いたフレームに鳴らす。見た目がそのフレームに数えた結果を読むため、見た目より後に追加する。
+			auto* footsteps = parts.Player->AddComponent<Game::Component::PlayerFootsteps>(
 				pController, WalkFootstepSoundPath, RunFootstepSoundPath);
+			footsteps->SetFigure(playerFigure);
 			// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
 			auto* hiding = parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
 			// 体力。押し戻し後の位置の差から「どれだけ動いているか」を測るためLateUpdateで動く。隠れ場所の中は止まっている扱いにする。
