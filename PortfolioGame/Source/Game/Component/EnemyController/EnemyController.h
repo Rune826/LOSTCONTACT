@@ -179,9 +179,12 @@ namespace Game {
 			void ResetState() noexcept;
 			// 起きた時の視認係数（0～100）。
 			void SetWakeVisibility(float level) noexcept;
-			// 眠って倒れる時に鳴らす音（Initで読む。無ければ鳴らさない）と、その大きさ（0～1）。
+			// 眠って倒れる時に鳴らす音（渡された時とInitで読む。無ければ鳴らさない）と、その大きさ（0～1）。
 			// 眠り1回につき1回、眠った後の最初のUpdateで鳴らす（眠っている間に撃ち直されても鳴らさない）。
+			// AddComponentはInitを先に呼ぶので、Initの後に渡されても読めるよう、渡された時にも読む。
 			void SetCollapseSound(std::filesystem::path path, float volume);
+			// 倒れる音を読めているか（自己検証で、鳴らせる状態かを確かめる）。
+			bool HasCollapseSound() const noexcept { return m_collapseSound != nullptr; }
 			// 眠りから覚めて、起き上がるまでの秒数。その間は動かず、向きも変えない（倒れた姿勢から立ち上がる見た目に合わせる）。
 			// 目は覚めているので、見えていれば視認係数は上がる。
 			void SetWakeUpSeconds(float seconds) noexcept;
@@ -279,6 +282,8 @@ namespace Game {
 			using MoveResult = EnemyMover::MoveResult;
 
 			void ResolveComponents() noexcept;
+			// 倒れる音を、渡されたパスから読み直す（無ければ持たない）。
+			void LoadCollapseSound();
 			void UpdateState() noexcept;
 			void UpdatePatrol(float deltaTime) noexcept;
 			void UpdateSearch(float deltaTime) noexcept;

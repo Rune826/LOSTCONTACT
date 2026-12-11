@@ -136,11 +136,7 @@ namespace Game {
 			UpdateLookSeed();
 			ResetHead();
 			ApplyVisibilityRates();
-			// 倒れる音。ファイルが無ければ、読み込みの失敗を出さずに鳴らさない。
-			std::error_code error;
-			if (!m_collapseSoundPath.empty() && std::filesystem::exists(m_collapseSoundPath, error)) {
-				m_collapseSound = Engine::Manager::AudioManager::Instance().Load(m_collapseSoundPath);
-			}
+			LoadCollapseSound();
 			m_collapseSoundCount = m_sleepCount;
 		}
 
@@ -498,6 +494,18 @@ namespace Game {
 			m_collapseSoundPath = std::move(path);
 			if (std::isfinite(volume)) {
 				m_collapseVolume = std::clamp(volume, 0.0f, 1.0f);
+			}
+			// AddComponentはInitを先に呼ぶので、ここでも読む（Initの時はまだパスが無い）。
+			LoadCollapseSound();
+		}
+
+		void EnemyController::LoadCollapseSound()
+		{
+			// ファイルが無ければ、読み込みの失敗を出さずに鳴らさない。
+			m_collapseSound.reset();
+			std::error_code error;
+			if (!m_collapseSoundPath.empty() && std::filesystem::exists(m_collapseSoundPath, error)) {
+				m_collapseSound = Engine::Manager::AudioManager::Instance().Load(m_collapseSoundPath);
 			}
 		}
 
