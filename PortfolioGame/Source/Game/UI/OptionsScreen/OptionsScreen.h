@@ -192,6 +192,8 @@ namespace Game {
 			void HandleInput(float deltaTime);
 			void HandleConfirmInput();
 			void HandleLeaveInput();
+			// 決定の音を鳴らす（同じフレームには1回だけ。適用から閉じる時などに重ねない）。
+			void PlayConfirmSound();
 			// 確認の小窓の 2 つのボタンのうち、指している方（左 0・右 1。どちらでもなければ -1）。
 			static int HitTestConfirmButton(ImVec2 point);
 
@@ -233,6 +235,8 @@ namespace Game {
 			LeaveConfirm m_leave;
 			// 「変更を適用しますか？」で適用した後、表示の確認に答えたら閉じる。
 			bool m_closeAfterConfirm = false;
+			// このフレームに決定の音を鳴らしたか（鳴らしたフレームは、選び直しの音を重ねない）。
+			bool m_confirmSoundPlayed = false;
 			// 設定画面の中で変えている値（開いた時に、今の値を写す）。
 			PendingValues m_pending;
 			// 明滅に使う秒数。

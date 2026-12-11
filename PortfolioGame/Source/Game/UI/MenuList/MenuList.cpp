@@ -7,6 +7,7 @@
 #include "../../../Engine/Application/Application.h"
 #include "../../../Engine/Manager/InputManager/InputManager.h"
 #include "../../../Engine/Resource/Texture/TextureResource.h"
+#include "../MenuSounds/MenuSounds.h"
 
 namespace Game {
 	namespace UI {
@@ -87,6 +88,7 @@ namespace Game {
 				return -1;
 			}
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
+			const int previous = m_selected;
 			if (input.IsKeyTriggered(DIK_UP) || input.IsKeyTriggered(DIK_W)) {
 				m_selected = (m_selected + count - 1) % count;
 			}
@@ -102,14 +104,22 @@ namespace Game {
 				m_selected = hovered;
 			}
 
+			int decided = -1;
 			if (input.IsKeyTriggered(DIK_RETURN) || input.IsKeyTriggered(DIK_NUMPADENTER) || input.IsKeyTriggered(DIK_SPACE)) {
-				return m_selected;
+				decided = m_selected;
 			}
-			if (hovered >= 0 && input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
+			else if (hovered >= 0 && input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
 				m_selected = hovered;
-				return hovered;
+				decided = hovered;
 			}
-			return -1;
+			// 決めた時は決定の音だけを鳴らす（別の項目をクリックして決めた時も、選び直しの音は重ねない）。
+			if (decided >= 0) {
+				MenuSounds::PlayConfirm();
+			}
+			else if (m_selected != previous) {
+				MenuSounds::PlayMove();
+			}
+			return decided;
 		}
 
 		float MenuList::GetItemWidth(int index) const

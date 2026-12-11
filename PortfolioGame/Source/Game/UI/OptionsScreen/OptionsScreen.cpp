@@ -13,6 +13,7 @@
 #include "../../../Engine/Resource/Texture/TextureResource.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../../Engine/Utility/GameUI/GameUI.h"
+#include "../MenuSounds/MenuSounds.h"
 
 namespace Game {
 	namespace UI {
@@ -819,6 +820,7 @@ namespace Game {
 			}
 			case RowKind::Open:
 				if (setting == Setting::Brightness) {
+					PlayConfirmSound();
 					m_repeat.Reset();
 					m_brightness.Open(BrightnessCalibration::Mode::FromOptions);
 				}
@@ -864,6 +866,7 @@ namespace Game {
 			if (!HasChanges()) {
 				return;
 			}
+			PlayConfirmSound();
 			GraphicsSettings& graphics = GraphicsSettings::Instance();
 			// 描画の値。どれかの段階と同じなら、その段階になる（GraphicsSettings::Set が決める）。
 			graphics.Set(m_pending.Graphics);
@@ -1076,14 +1079,39 @@ namespace Game {
 					FinishDisplayConfirm(false);
 					return;
 				}
+			}
+
+			// 入力の前の選びを覚え、変わったらメニューの音を鳴らす（決めたフレームは決定の音だけ）。
+			const int previousTab = m_tab;
+			const int previousRow = m_row;
+			const bool wasConfirming = m_confirm.IsActive;
+			const bool previousKeep = m_confirm.KeepSelected;
+			const bool wasLeaving = m_leave.IsActive;
+			const bool previousApply = m_leave.ApplySelected;
+			m_confirmSoundPlayed = false;
+			if (m_confirm.IsActive) {
 				HandleConfirmInput();
-				return;
 			}
-			if (m_leave.IsActive) {
+			else if (m_leave.IsActive) {
 				HandleLeaveInput();
-				return;
 			}
-			HandleInput(deltaTime);
+			else {
+				HandleInput(deltaTime);
+			}
+			const bool moved = m_tab != previousTab || m_row != previousRow ||
+				(wasConfirming && m_confirm.IsActive && m_confirm.KeepSelected != previousKeep) ||
+				(wasLeaving && m_leave.IsActive && m_leave.ApplySelected != previousApply);
+			if (moved && !m_confirmSoundPlayed) {
+				MenuSounds::PlayMove();
+			}
+		}
+
+		void OptionsScreen::PlayConfirmSound()
+		{
+			if (!m_confirmSoundPlayed) {
+				m_confirmSoundPlayed = true;
+				MenuSounds::PlayConfirm();
+			}
 		}
 
 		int OptionsScreen::HitTestConfirmButton(ImVec2 point)
@@ -1119,6 +1147,7 @@ namespace Game {
 				m_confirm.KeepSelected = false;
 			}
 			if (input.IsKeyTriggered(DIK_RETURN) || input.IsKeyTriggered(DIK_NUMPADENTER) || input.IsKeyTriggered(DIK_SPACE)) {
+				PlayConfirmSound();
 				FinishDisplayConfirm(m_confirm.KeepSelected);
 				return;
 			}
@@ -1130,6 +1159,7 @@ namespace Game {
 				m_confirm.KeepSelected = hovered == 0;
 			}
 			if (hovered >= 0 && input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
+				PlayConfirmSound();
 				FinishDisplayConfirm(hovered == 0);
 			}
 		}
@@ -1149,6 +1179,7 @@ namespace Game {
 				m_leave.ApplySelected = false;
 			}
 			if (input.IsKeyTriggered(DIK_RETURN) || input.IsKeyTriggered(DIK_NUMPADENTER) || input.IsKeyTriggered(DIK_SPACE)) {
+				PlayConfirmSound();
 				FinishLeaveConfirm(m_leave.ApplySelected);
 				return;
 			}
@@ -1160,6 +1191,7 @@ namespace Game {
 				m_leave.ApplySelected = hovered == 0;
 			}
 			if (hovered >= 0 && input.IsMouseTriggered(Engine::Manager::InputManager::LEFT)) {
+				PlayConfirmSound();
 				FinishLeaveConfirm(hovered == 0);
 			}
 		}
