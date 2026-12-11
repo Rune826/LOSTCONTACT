@@ -47,6 +47,9 @@ namespace Game {
 			constexpr const char* GunShotSoundPath = "Assets/Sounds/ShotSubMachineGun.wav";
 			constexpr const char* MagazineOutSoundPath = "Assets/Sounds/RemoveSubMachineGun.wav";
 			constexpr const char* MagazineInSoundPath = "Assets/Sounds/SetSubMachineGun.wav";
+			// 警備兵が麻酔で眠って倒れる音と、その大きさ（0～1）。無ければ鳴らさない。
+			constexpr const char* EnemyCollapseSoundPath = "Assets/Sounds/EnemyCollapse.wav";
+			constexpr float EnemyCollapseVolume = 0.8f;
 
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
@@ -437,6 +440,7 @@ namespace Game {
 			// 戦闘態勢の間は、主人公の体と鬼の体が触れる手前で止まる（触れても捕まらない）。
 			controller->SetChaseStopDistance(EnemyChaseStopDistance);
 			controller->SetWakeVisibility(EnemyWakeVisibility);
+			controller->SetCollapseSound(EnemyCollapseSoundPath, EnemyCollapseVolume);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
 			// 見た目（戦闘服にガスマスクの人型のモデルと、いつも持つライフル）。EnemyControllerの状態（走る・眠り）を読むため、その後に追加する。
 			auto* figure = AddCharacterFigure(*enemy, GuardAssets, GuardWeapon);

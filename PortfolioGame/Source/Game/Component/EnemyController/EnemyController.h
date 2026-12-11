@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,9 @@ namespace Engine {
 namespace Engine {
 	namespace Component {
 		class CapsuleCollider;
+	}
+	namespace Resource {
+		class SoundResource;
 	}
 }
 
@@ -174,6 +179,9 @@ namespace Game {
 			void ResetState() noexcept;
 			// 起きた時の視認係数（0～100）。
 			void SetWakeVisibility(float level) noexcept;
+			// 眠って倒れる時に鳴らす音（Initで読む。無ければ鳴らさない）と、その大きさ（0～1）。
+			// 眠り1回につき1回、眠った後の最初のUpdateで鳴らす（眠っている間に撃ち直されても鳴らさない）。
+			void SetCollapseSound(std::filesystem::path path, float volume);
 			// 眠りから覚めて、起き上がるまでの秒数。その間は動かず、向きも変えない（倒れた姿勢から立ち上がる見た目に合わせる）。
 			// 目は覚めているので、見えていれば視認係数は上がる。
 			void SetWakeUpSeconds(float seconds) noexcept;
@@ -463,6 +471,11 @@ namespace Game {
 			// 眠りの状態。起きた時に向く位置と、眠った回数。
 			float m_sleepTimer = 0.0f;
 			std::uint32_t m_sleepCount = 0;
+			// 倒れる音と、その大きさ。音を鳴らし終えた眠りの回数（m_sleepCountがこれより大きければ鳴らす）。
+			std::filesystem::path m_collapseSoundPath;
+			std::shared_ptr<Engine::Resource::SoundResource> m_collapseSound;
+			float m_collapseVolume = 1.0f;
+			std::uint32_t m_collapseSoundCount = 0;
 			Engine::Vector3 m_wakeLookPosition = Engine::Vector3::Zero;
 			// 仲間の鬼（非所有）と、それぞれの何回目の眠りに気づいたか（m_alliesと同じ並び）。
 			std::vector<EnemyController*> m_allies;

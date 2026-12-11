@@ -19,6 +19,7 @@
 #include "../../../Engine/Editor/Gizmos/Gizmos.h"
 #include "../../../Engine/Reflection/PropertyVisitor.h"
 #include "../../../Engine/GameObject/GameObject.h"
+#include "../../../Engine/Manager/AudioManager/AudioManager.h"
 #include "../../../Engine/Manager/ColliderManager/ColliderManager.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../../Engine/Utility/Easing.h"
@@ -135,6 +136,12 @@ namespace Game {
 			UpdateLookSeed();
 			ResetHead();
 			ApplyVisibilityRates();
+			// 倒れる音。ファイルが無ければ、読み込みの失敗を出さずに鳴らさない。
+			std::error_code error;
+			if (!m_collapseSoundPath.empty() && std::filesystem::exists(m_collapseSoundPath, error)) {
+				m_collapseSound = Engine::Manager::AudioManager::Instance().Load(m_collapseSoundPath);
+			}
+			m_collapseSoundCount = m_sleepCount;
 		}
 
 		void EnemyController::Update(float deltaTime)
@@ -146,6 +153,11 @@ namespace Game {
 				return;
 			}
 			m_hasStarted = true;
+			// 眠った後の最初のUpdateで、倒れる音を1回鳴らす（Sleepはnoexceptなので、そこでは鳴らさない）。
+			if (m_sleepCount > m_collapseSoundCount) {
+				m_collapseSoundCount = m_sleepCount;
+				Engine::Manager::AudioManager::Instance().Play(m_collapseSound, m_collapseVolume);
+			}
 			// このフレームに体を回した角度と、位置を動かしたかは、毎フレーム数え直す。
 			m_mover.BeginFrame();
 			// 構えているか・撃ってよいかも、毎フレーム決め直す（戦闘態勢で、見えていて、射程の内側で止まっている間だけ）。
@@ -230,6 +242,8 @@ namespace Game {
 			m_mover.ClearPath();
 			m_sleepTimer = 0.0f;
 			m_sleepCount = 0;
+			m_collapseSoundCount = 0;
+			m_collapseSound.reset();
 			m_memory.Forget();
 			m_hasArrived = false;
 			m_isAfterCombat = false;
@@ -476,6 +490,14 @@ namespace Game {
 		{
 			if (std::isfinite(level)) {
 				m_wakeVisibility = std::clamp(level, 0.0f, EnemyVision::MaxVisibility);
+			}
+		}
+
+		void EnemyController::SetCollapseSound(std::filesystem::path path, float volume)
+		{
+			m_collapseSoundPath = std::move(path);
+			if (std::isfinite(volume)) {
+				m_collapseVolume = std::clamp(volume, 0.0f, 1.0f);
 			}
 		}
 
@@ -1289,6 +1311,11 @@ namespace Game {
 			ReflectFloat(visitor, "waitSeconds", "巡回地点で立ち止まる秒数", m_waitSeconds, { 0.0f, 10.0f, "%.2f" }, [this](float value) { SetWaitSeconds(value); });
 			ReflectFloat(visitor, "chaseStopDistance", "戦闘態勢で止まる距離", m_chaseStopDistance, { 0.0f, 200.0f, "%.1f" }, [this](float value) { SetChaseStopDistance(value); });
 			ReflectFloat(visitor, "wakeUpSeconds", "眠りから覚めて起き上がる秒数", m_wakeUpSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) { SetWakeUpSeconds(value); });
+			ReflectFloat(visitor, "collapseVolume", "眠って倒れる音の音量", m_collapseVolume, { 0.0f, 1.0f, "%.2f" }, [this](float value) {
+				if (std::isfinite(value)) {
+					m_collapseVolume = std::clamp(value, 0.0f, 1.0f);
+				}
+			});
 			ReflectFloat(visitor, "holdDistance", "射撃を始める距離（射程。0なら撃たない）", m_holdDistance, { 0.0f, 1000.0f, "%.0f" }, [this](float value) { SetHoldDistance(value); });
 			// 歩き方（ステアリング）。
 			ReflectFloat(visitor, "pathLookAhead", "経路の先を見る距離（角を丸く回る）", m_mover.GetTuning().PathLookAhead, { 0.0f, 150.0f, "%.1f" }, [this](float value) { SetPathLookAhead(value); });
