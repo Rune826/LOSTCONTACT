@@ -1,12 +1,12 @@
 # サウンド生成の指示文（ElevenLabs）
 
-2026-12-08 に、利用者の依頼でまとめたもの。
+2026-12-08 に、利用者の依頼でまとめたもの。2026-12-11 に、実際に作って取り込んだ結果（下の「取り込んだ音」）と、作り直した指示文を足した。
 ElevenLabs で SE（Sound Effects）と BGM（Eleven Music）を作る時に、そのまま貼れる指示文を集めてある。
 
 - 指示文は英語のほうが狙いどおりの音が出やすいので、英語で書いた。
 - 秒数は目安。数値の正本ではない。
-- 企画書（26・43 枚目）では、初版で鳴らす音は**足音・銃声・弾倉の音・撃たれた音**だけで、**BGM とそれ以外の効果音は対象外**になっている。
-  2 章の音を入れる時は、`AGENTS.md` のとおり**企画書を先に直してから**作る。
+- 企画書（26・43 枚目）では、初版で鳴らす音は**足音・銃声・弾倉の音・撃たれた音・警備兵が倒れる音・環境音・メニューの選択音と決定音**（後の 3 つは 2026-12-11 の `e78eabf` で足した）。
+  **BGM とそれ以外の効果音は対象外**のままなので、2 章のうち取り込んでいない音を入れる時は、`AGENTS.md` のとおり**企画書を先に直してから**作る。
 - ElevenLabs の料金・規約は変わりやすい。配布版に入れる前に、作った音を作品に入れて配ってよいかを確かめる。
 
 ## 作る時のコツ
@@ -15,30 +15,56 @@ ElevenLabs で SE（Sound Effects）と BGM（Eleven Music）を作る時に、�
 - **長さは自分で決める。** 自動に任せると長くなりがちなので、下の秒数を目安に指定する。
 - **余韻を残さない。** 屋内の響きは短めにする。長い反響が入っていると、連射した時に音が濁る。
 - **何回か作って選ぶ。** 足音は、良い物を 3〜4 種類残しておくと後で使い回せる。
-- **形式。** WAV で落とせるなら WAV にする。MP3 なら、今と同じように `PortfolioGame/AssetSources/Sounds/` へ置いて変換する。
+- **形式。** 無料プランでも WAV（48 kHz・ステレオ・16 bit）で落とせるので、WAV にする。下の「保存する名前」で `PortfolioGame/AssetSources/Sounds/`（コミットしない）へ置き、
+  `python Tools/import_sounds.py` でゲームが読む形へ直す。新しい名前の音を足す時は、スクリプトの表（`RECIPES`）にも足す。
 - **音量をそろえる。** 入れ替えた後は、今の音と音量がそろうかを、ゲームの中で鳴らして確かめる。
+
+## 取り込んだ音（2026-12-11）
+
+| 音 | 保存する名前（`AssetSources/Sounds/`） | ゲームの中の名前（`Assets/Sounds/`） | 状況 |
+| --- | --- | --- | --- |
+| 足音・歩き / 走り | `Footstep_Walk_1.wav` / `Footstep_Run_1.wav` | `Footstep_Walk.wav` / `Footstep_Run.wav` | 取り込み済み |
+| 警備兵の銃声 | `ShotSubMachineGun.wav` | 同じ | 取り込み済み |
+| 麻酔銃の発射音 | `SleepGun.wav` | 同じ | 取り込み済み |
+| 弾倉を外す音 / 入れる音 | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 同じ | 取り込み済み |
+| 撃たれた音 | `Hit.wav` | 同じ | 取り込み済み |
+| 警備兵が倒れる音 | `EnemyCollapse.wav` | 同じ | 取り込み済み |
+| 施設の環境音 | `Ambience_Facility.wav` | 同じ | 取り込み済み（ループの設定で作った 20 秒） |
+| メニューの選択音 / 決定音 | `UI_Move.wav` / `UI_Confirm.wav` | 同じ | 取り込み済み（決定音は、下の低めの指示文で作り直した物） |
+| 警備兵が気づいた瞬間・麻酔弾が当たる音 | `EnemyAlert.wav` / `DartHit.wav` | — | 作っていない（納得のいく音が出なかった。入れるなら企画書が先） |
+| BGM・クリア / ゲームオーバーの音 | `BGM_Normal.wav` など / `Jingle_Clear.wav` / `Jingle_GameOver.wav` | — | 作っていない（入れるなら企画書が先） |
+
+取り込む時の直し方（無音を切る・大きさをそろえる）は `docs/spec/01_プロジェクト概要.md` の「効果音」。
 
 ## 1. 企画書の範囲内（今ある音の作り直し）
 
-今の `PortfolioGame/Assets/Sounds/` の物と対応させてある。
+見出しの名前は、ElevenLabs から落として保存する名前。
 
-### 足音・歩き（0.5 秒）— `Footstep.wav`
+### 足音・歩き（0.5〜0.6 秒）— `Footstep_Walk_1.wav`
 
 ```
 Single footstep, tactical combat boot on a concrete floor, indoor, close-mic, dry, very short tail, one step only
 ```
 
-### 足音・走り（0.5 秒）— `Footstep.wav`
+### 足音・走り（0.5〜0.6 秒）— `Footstep_Run_1.wav`
 
 ```
 Single heavy running footstep, combat boot striking a concrete floor, quick impact with slight gear rattle, indoor, dry, one step only
 ```
 
-足音を数種類から選んで鳴らすには、コードの変更も要る。
+足音を数種類から選んで鳴らすには、コードの変更も要る。0.5 秒ちょうどに合わせにくい時は、少し長く作ってよい（後ろの無音は取り込む時に切る）。
 
 ### 警備兵の銃声（0.6 秒）— `ShotSubMachineGun.wav`
 
 4 発の連射はゲーム側で 1 発ずつ鳴らしている。
+
+「submachine gun」と書くと連射の音になりやすい。その時の作り直し案（1 秒。後ろの余韻は取り込む時に切る）:
+
+```
+One isolated gunshot, 9mm pistol-caliber weapon fired indoors, loud punchy crack with a short concrete room reflection, close perspective, single shot, no follow-up shots
+```
+
+最初の案:
 
 ```
 Single gunshot from a 9mm submachine gun in an indoor concrete room, sharp crack with a short punchy tail, one shot only, no echo trail
@@ -68,43 +94,75 @@ Inserting a magazine into a submachine gun, metal sliding in and locking with a 
 Bullet impact hitting a person wearing tactical gear, dull heavy thud with a short crunch of fabric and plastic, close, punchy low end, no gore
 ```
 
-## 2. 入れるなら企画書の更新が先
+## 2. 企画書の範囲の外だった音
 
-### 警備兵が気づいた瞬間（1 秒）
+倒れる音・環境音・メニューの選択音と決定音は、2026-12-11 に企画書へ入れて取り込んだ。ほかは、入れるなら企画書の更新が先。
+
+思った音にならない時は、指示文を自動で書き足す機能（杖の印）を切り、指示への忠実さを 70% くらいに下げると良い。
+
+### 警備兵が気づいた瞬間（1 秒）— `EnemyAlert.wav`（作っていない）
+
+「synth」だと曲の一部のようになりやすい。効果音として言い直した作り直し案:
+
+```
+Sudden danger alert sound effect, a sharp high-pitched metallic ring layered with a deep impact boom, quick and startling, stealth game enemy spotted cue
+```
+
+最初の案:
 
 ```
 Short tense alert sting for a stealth game, a single sharp synth stab layered with a deep low hit, quick decay
 ```
 
-### 麻酔弾が当たる音（0.3 秒）
+### 麻酔弾が当たる音（0.3〜0.5 秒）— `DartHit.wav`（作っていない）
+
+小さすぎる音は聞こえにくくなりやすい。音の中身をはっきり書いた作り直し案:
+
+```
+Close-up foley of a small needle dart striking a padded jacket, a crisp short thwack followed by a tiny fabric rustle, clear and audible
+```
+
+最初の案:
 
 ```
 Small dart hitting a person's clothing, soft quick thwip and muted tap, close, subtle
 ```
 
-### 警備兵が倒れる音（1.5 秒）
+### 警備兵が倒れる音（1.5 秒）— `EnemyCollapse.wav`（取り込み済み）
 
 ```
 Unconscious soldier in tactical gear collapsing onto a concrete floor, knees hitting first then the body falling forward, gear and equipment rattle, indoor
 ```
 
-### 施設の環境音（20〜30 秒、ループの設定をオン）
+### 施設の環境音（20〜30 秒、ループの設定をオン）— `Ambience_Facility.wav`（取り込み済み）
 
 ```
 Ambience of an empty underground facility at night, low ventilation hum, distant machinery drone, occasional faint metallic creak, steady, seamless loop
 ```
 
-### メニューの選択音（0.2 秒）
+### メニューの選択音（0.2 秒）— `UI_Move.wav`（取り込み済み）
 
 ```
 Minimal UI cursor move sound, soft short digital tick, clean, military interface style
 ```
 
-### メニューの決定音（0.2 秒）
+### メニューの決定音（0.5 秒）— `UI_Confirm.wav`（取り込み済み）
+
+最初の案は音が高すぎた（「ascending」「bright」「crisp」は音を高くする）。選択音（200 Hz くらいの低めの音にクリックが乗った音）に高さを近づけた案:
+
+1 音で、落ち着いた決定音:
 
 ```
-Minimal UI confirm sound, short clean digital beep with a subtle low click, military interface style
+Game menu confirm sound, a single soft low-mid digital tone with a gentle click at the start, warm and rounded, not high-pitched, short, military interface
 ```
+
+2 音で、決まった感じを出す:
+
+```
+Game menu confirm sound, two quick low-mid digital tones at the same pitch, soft and solid, muted, not high-pitched, short, military interface
+```
+
+まだ高く感じたら、「low-mid」を「low」に変える。
 
 ### BGM・ふだん（Eleven Music）
 
