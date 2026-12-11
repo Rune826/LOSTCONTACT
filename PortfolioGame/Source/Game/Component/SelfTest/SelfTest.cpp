@@ -1161,7 +1161,7 @@ namespace Game {
 				m_isCameraSmoothOk = true;
 				m_note.clear();
 			} });
-			m_cases.push_back({ "構えて撃つと鬼に当たって30秒眠り、眠る間は見ない（発射音は半径150）", CaseKind::TranqHit, [this]() {
+			m_cases.push_back({ "構えて撃つと鬼に当たって30秒眠り、眠る間は見ない（発射音は半径150・倒れる音を読めている）", CaseKind::TranqHit, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
 				PlacePlayer(ShooterPosition, false);
 				m_viewYaw = FaceForward;
@@ -3183,11 +3183,14 @@ namespace Game {
 							std::abs(enemy.Controller->GetSleepRemaining() - SpecSleepSeconds) <= SleepTolerance;
 						const bool ammoOk = m_targets.Tranquilizer->GetAmmo() == SpecTranquilizerAmmo - 1;
 						const bool noiseOk = insideHeard && !outsideHeard;
+						// 倒れる音を鳴らせる状態か（プレハブがパスを渡した時に読めているか）。
+						const bool collapseSoundOk = enemy.Controller->HasCollapseSound();
 						m_note = std::string(hitOk ? "鬼に当たった" : "鬼に当たらない") +
 							Format("、眠りの残り %.2f 秒", enemy.Controller->GetSleepRemaining()) +
 							Format("、残弾 %.0f", static_cast<double>(m_targets.Tranquilizer->GetAmmo())) +
-							(noiseOk ? "、発射音は 145 で聞こえ 155 で聞こえない" : "、発射音の半径が違う");
-						if (!(hitOk && sleepOk && ammoOk && noiseOk)) {
+							(noiseOk ? "、発射音は 145 で聞こえ 155 で聞こえない" : "、発射音の半径が違う") +
+							(collapseSoundOk ? "、倒れる音を読めている" : "、倒れる音を読めていない");
+						if (!(hitOk && sleepOk && ammoOk && noiseOk && collapseSoundOk)) {
 							FinishCase(false, m_note);
 							break;
 						}
