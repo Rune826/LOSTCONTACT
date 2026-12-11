@@ -56,6 +56,11 @@ namespace Game {
 			constexpr float EnemyCollapseKneeSeconds = 1.36f;
 			constexpr float EnemyCollapseBodySeconds = 2.24f;
 			constexpr float EnemyCollapseKneeVolumeRate = 0.5f;
+			// 弾倉の音を鳴らす時（弾倉を替える秒数に対する割合）。弾倉を替えるモーション（Slim Shooter Pack の reloading。3.3秒）で、
+			// 左手が銃のどこにあるかを測って決めた：弾倉をつかんで下へ抜き始めるのが0.19、新しい弾倉を差し込み終えるのが0.48
+			// （その後0.58～0.66で、銃の上のレバーを引く。この音は無い）。モーションを替えたら、測り直す。
+			constexpr float ReloadMagazineOutRatio = 0.19f;
+			constexpr float ReloadMagazineInRatio = 0.48f;
 
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
@@ -463,6 +468,7 @@ namespace Game {
 			gunSounds.MagazineIn = MagazineInSoundPath;
 			auto* gun = enemy->AddComponent<Game::Component::EnemyGun>(
 				controller, vision, figure, player, playerPosture, playerHealth, std::move(gunSounds));
+			gun->SetMagazineSoundRatios(ReloadMagazineOutRatio, ReloadMagazineInRatio);
 			if (figure) {
 				figure->SetEnemyGun(gun);
 			}

@@ -35,8 +35,6 @@ namespace Game {
 			constexpr float GrazeQuality = 0.15f;
 			constexpr float SolidQuality = 0.5f;
 			constexpr float CriticalQuality = 0.85f;
-			// 弾倉を替える間の、弾倉を入れる音を鳴らす時（替える秒数に対する割合）。外す音は、替え始めに鳴らす。
-			constexpr float MagazineInRatio = 0.65f;
 			// 1フレームに撃つ発数の上限（長いフレームで、たまった発を一度に撃ち尽くさない）。
 			constexpr int MaxShotsPerFrame = 3;
 			// 仲間が射線にいて見送った後、次に撃とうとするまでの秒数。
@@ -162,7 +160,10 @@ namespace Game {
 			m_burstShots = 0;
 			m_magazine = m_magazineSize;
 			m_reloadTimer = 0.0f;
+			m_hasPlayedMagazineOut = false;
 			m_hasPlayedMagazineIn = false;
+			m_magazineOutSoundCount = 0;
+			m_magazineInSoundCount = 0;
 			m_accuracy = m_seed;
 			m_shotCount = 0;
 			m_hitCount = 0;
@@ -200,10 +201,7 @@ namespace Game {
 			// 弾倉の交換は、始めたら、構えを解いても最後まで続ける。
 			if (m_reloadTimer > 0.0f) {
 				m_reloadTimer -= deltaTime;
-				if (!m_hasPlayedMagazineIn && m_reloadTimer <= m_reloadSeconds * (1.0f - MagazineInRatio)) {
-					m_hasPlayedMagazineIn = true;
-					Engine::Manager::AudioManager::Instance().Play(m_magazineInSound, m_shotVolume);
-				}
+				PlayMagazineSounds();
 				if (m_reloadTimer <= 0.0f) {
 					m_reloadTimer = 0.0f;
 					m_magazine = m_magazineSize;
@@ -273,8 +271,36 @@ namespace Game {
 			m_shotTimer = 0.0f;
 			m_pauseTimer = 0.0f;
 			m_reloadTimer = (std::max)(m_reloadSeconds, 0.01f);
+			m_hasPlayedMagazineOut = false;
 			m_hasPlayedMagazineIn = false;
-			Engine::Manager::AudioManager::Instance().Play(m_magazineOutSound, m_shotVolume);
+			// 割合が0の音は、替え始めたフレームに鳴らす。
+			PlayMagazineSounds();
+		}
+
+		void EnemyGun::PlayMagazineSounds()
+		{
+			// 替え終わったフレーム（残り0以下）は、進み具合を1とみなし、まだ鳴らしていない音を鳴らし切る。
+			const float progress = 1.0f - (std::max)(m_reloadTimer, 0.0f) / (std::max)(m_reloadSeconds, 0.01f);
+			if (!m_hasPlayedMagazineOut && progress >= m_magazineOutRatio) {
+				m_hasPlayedMagazineOut = true;
+				++m_magazineOutSoundCount;
+				Engine::Manager::AudioManager::Instance().Play(m_magazineOutSound, m_shotVolume);
+			}
+			if (!m_hasPlayedMagazineIn && progress >= m_magazineInRatio) {
+				m_hasPlayedMagazineIn = true;
+				++m_magazineInSoundCount;
+				Engine::Manager::AudioManager::Instance().Play(m_magazineInSound, m_shotVolume);
+			}
+		}
+
+		void EnemyGun::SetMagazineSoundRatios(float outRatio, float inRatio) noexcept
+		{
+			if (std::isfinite(outRatio)) {
+				m_magazineOutRatio = std::clamp(outRatio, 0.0f, 1.0f);
+			}
+			if (std::isfinite(inRatio)) {
+				m_magazineInRatio = std::clamp(inRatio, 0.0f, 1.0f);
+			}
 		}
 
 		Engine::Vector3 EnemyGun::GetMuzzlePosition() const noexcept
@@ -515,6 +541,11 @@ namespace Game {
 					m_magazine = wasFull ? m_magazineSize : (std::min)(m_magazine, m_magazineSize);
 				}
 				ReflectFloat(visitor, "reloadSeconds", "弾倉を替える秒数", m_reloadSeconds, { 0.1f, 8.0f, "%.2f" }, positive(m_reloadSeconds));
+				// 弾倉の音を鳴らす時。弾倉を替えるモーションで、左手が弾倉を抜く時・入れる時に合わせてある。
+				ReflectFloat(visitor, "magazineOutRatio", "弾倉を外す音を鳴らす時（替える秒数に対する割合）", m_magazineOutRatio, { 0.0f, 1.0f, "%.2f" },
+					[this](float value) { SetMagazineSoundRatios(value, m_magazineInRatio); });
+				ReflectFloat(visitor, "magazineInRatio", "弾倉を入れる音を鳴らす時（替える秒数に対する割合）", m_magazineInRatio, { 0.0f, 1.0f, "%.2f" },
+					[this](float value) { SetMagazineSoundRatios(m_magazineOutRatio, value); });
 				visitor.EndGroup();
 			}
 			if (visitor.BeginGroup("当たりやすさ（狙いの良さ）")) {
