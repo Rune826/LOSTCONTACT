@@ -50,6 +50,12 @@ namespace Game {
 			// 警備兵が麻酔で眠って倒れる音と、その大きさ（0～1）。無ければ鳴らさない。
 			constexpr const char* EnemyCollapseSoundPath = "Assets/Sounds/EnemyCollapse.wav";
 			constexpr float EnemyCollapseVolume = 0.8f;
+			// 倒れる音を鳴らす時刻（眠ってからの秒数）。倒れるモーション（GasMask/EnemySleep.fbx。3.53秒）の骨の高さを測って決めた：
+			// 膝が床に着くのが1.36秒（膝の高さが約5まで下がる）、手と胸が床に着くのが2.24秒（手が2.19～2.23秒、胸が止まるのが2.26～2.30秒）。
+			// 膝の音は、体の音の半分の大きさで鳴らす。モーションを替えたら、測り直す。
+			constexpr float EnemyCollapseKneeSeconds = 1.36f;
+			constexpr float EnemyCollapseBodySeconds = 2.24f;
+			constexpr float EnemyCollapseKneeVolumeRate = 0.5f;
 
 			// 企画書「鬼の視界」の目の高さ。人型の目（腰から68）もほぼこの高さにある。
 			constexpr float EnemyEyeHeight = 80.0f;
@@ -443,6 +449,7 @@ namespace Game {
 			controller->SetChaseStopDistance(EnemyChaseStopDistance);
 			controller->SetWakeVisibility(EnemyWakeVisibility);
 			controller->SetCollapseSound(EnemyCollapseSoundPath, EnemyCollapseVolume);
+			controller->SetCollapseSoundTiming(EnemyCollapseKneeSeconds, EnemyCollapseBodySeconds, EnemyCollapseKneeVolumeRate);
 			enemy->AddComponent<Game::Component::EnemyAwarenessHud>(EnemyGaugeHeight);
 			// 見た目（戦闘服にガスマスクの人型のモデルと、いつも持つライフル）。EnemyControllerの状態（走る・眠り）を読むため、その後に追加する。
 			auto* figure = AddCharacterFigure(*enemy, GuardAssets, GuardWeapon);

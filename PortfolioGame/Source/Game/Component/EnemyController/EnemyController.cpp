@@ -149,11 +149,15 @@ namespace Game {
 				return;
 			}
 			m_hasStarted = true;
-			// 眠った後の最初のUpdateで、倒れる音を1回鳴らす（Sleepはnoexceptなので、そこでは鳴らさない）。
+			// 眠った後の最初のUpdateから、倒れる音の時刻を数え始める（Sleepはnoexceptなので、そこでは鳴らさない）。
+			// 倒れるモーションは、眠ったフレームのLateUpdateで頭から再生され、次のフレームから進む（CharacterFigure）ので、
+			// ここで数える秒数と、モーションの再生位置が合う。
 			if (m_sleepCount > m_collapseSoundCount) {
 				m_collapseSoundCount = m_sleepCount;
-				Engine::Manager::AudioManager::Instance().Play(m_collapseSound, m_collapseVolume);
+				m_collapseStage = CollapseStage::Knee;
+				m_collapseElapsed = 0.0f;
 			}
+			UpdateCollapseSound(deltaTime);
 			// このフレームに体を回した角度と、位置を動かしたかは、毎フレーム数え直す。
 			m_mover.BeginFrame();
 			// 構えているか・撃ってよいかも、毎フレーム決め直す（戦闘態勢で、見えていて、射程の内側で止まっている間だけ）。
@@ -239,6 +243,8 @@ namespace Game {
 			m_sleepTimer = 0.0f;
 			m_sleepCount = 0;
 			m_collapseSoundCount = 0;
+			m_collapseStage = CollapseStage::Done;
+			m_collapseElapsed = 0.0f;
 			m_collapseSound.reset();
 			m_memory.Forget();
 			m_hasArrived = false;
@@ -497,6 +503,47 @@ namespace Game {
 			}
 			// AddComponentはInitを先に呼ぶので、ここでも読む（Initの時はまだパスが無い）。
 			LoadCollapseSound();
+		}
+
+		void EnemyController::SetCollapseSoundTiming(float kneeSeconds, float bodySeconds, float kneeVolumeRate) noexcept
+		{
+			if (std::isfinite(kneeSeconds) && kneeSeconds >= 0.0f) {
+				m_collapseKneeSeconds = kneeSeconds;
+			}
+			if (std::isfinite(bodySeconds) && bodySeconds >= 0.0f) {
+				m_collapseBodySeconds = bodySeconds;
+			}
+			if (std::isfinite(kneeVolumeRate)) {
+				m_collapseKneeVolumeRate = std::clamp(kneeVolumeRate, 0.0f, 1.0f);
+			}
+		}
+
+		void EnemyController::UpdateCollapseSound(float deltaTime)
+		{
+			if (m_collapseStage == CollapseStage::Done) {
+				return;
+			}
+			// 倒れ切る前に起きたら、残りは鳴らさない。
+			if (m_state != State::Sleep) {
+				m_collapseStage = CollapseStage::Done;
+				return;
+			}
+			m_collapseElapsed += deltaTime;
+			Engine::Manager::AudioManager& audio = Engine::Manager::AudioManager::Instance();
+			// 膝が床に着く時（小さめ）。
+			if (m_collapseStage == CollapseStage::Knee && m_collapseElapsed >= m_collapseKneeSeconds) {
+				m_collapseStage = CollapseStage::Body;
+				if (m_collapseKneeVolumeRate > 0.0f) {
+					++m_collapseSoundPlayCount;
+					audio.Play(m_collapseSound, m_collapseVolume * m_collapseKneeVolumeRate);
+				}
+			}
+			// 体が床に着く時。
+			if (m_collapseStage == CollapseStage::Body && m_collapseElapsed >= m_collapseBodySeconds) {
+				m_collapseStage = CollapseStage::Done;
+				++m_collapseSoundPlayCount;
+				audio.Play(m_collapseSound, m_collapseVolume);
+			}
 		}
 
 		void EnemyController::LoadCollapseSound()
@@ -1323,6 +1370,16 @@ namespace Game {
 				if (std::isfinite(value)) {
 					m_collapseVolume = std::clamp(value, 0.0f, 1.0f);
 				}
+			});
+			// 倒れる音を鳴らす時刻。倒れるモーションで、膝・体が床に着く時刻に合わせてある。
+			ReflectFloat(visitor, "collapseKneeSeconds", "倒れる音：眠ってから膝が床に着くまでの秒数", m_collapseKneeSeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) {
+				SetCollapseSoundTiming(value, m_collapseBodySeconds, m_collapseKneeVolumeRate);
+			});
+			ReflectFloat(visitor, "collapseBodySeconds", "倒れる音：眠ってから体が床に着くまでの秒数", m_collapseBodySeconds, { 0.0f, 5.0f, "%.2f" }, [this](float value) {
+				SetCollapseSoundTiming(m_collapseKneeSeconds, value, m_collapseKneeVolumeRate);
+			});
+			ReflectFloat(visitor, "collapseKneeVolumeRate", "倒れる音：膝の音の大きさ（体の音に対する割合。0で鳴らさない）", m_collapseKneeVolumeRate, { 0.0f, 1.0f, "%.2f" }, [this](float value) {
+				SetCollapseSoundTiming(m_collapseKneeSeconds, m_collapseBodySeconds, value);
 			});
 			ReflectFloat(visitor, "holdDistance", "射撃を始める距離（射程。0なら撃たない）", m_holdDistance, { 0.0f, 1000.0f, "%.0f" }, [this](float value) { SetHoldDistance(value); });
 			// 歩き方（ステアリング）。

@@ -180,11 +180,20 @@ namespace Game {
 			// 起きた時の視認係数（0～100）。
 			void SetWakeVisibility(float level) noexcept;
 			// 眠って倒れる時に鳴らす音（渡された時とInitで読む。無ければ鳴らさない）と、その大きさ（0～1）。
-			// 眠り1回につき1回、眠った後の最初のUpdateで鳴らす（眠っている間に撃ち直されても鳴らさない）。
+			// 眠り1回につき、倒れるモーションに合わせて鳴らす（SetCollapseSoundTiming。眠っている間に撃ち直されても鳴らし直さない）。
 			// AddComponentはInitを先に呼ぶので、Initの後に渡されても読めるよう、渡された時にも読む。
 			void SetCollapseSound(std::filesystem::path path, float volume);
+			// 倒れる音を鳴らす時刻（眠ってからの秒数）。倒れるモーション（膝から崩れて、うつ伏せに倒れる）の、
+			// 膝が床に着く時刻と、体が床に着く時刻。モーションを替えたら、測り直して渡す。
+			// kneeVolumeRateは、膝の音の大きさ（体の音に対する割合 0～1。0なら膝では鳴らさない）。
+			// 渡さなければ、眠った後の最初のUpdateで、体の音を1回だけ鳴らす。
+			void SetCollapseSoundTiming(float kneeSeconds, float bodySeconds, float kneeVolumeRate) noexcept;
+			float GetCollapseKneeSeconds() const noexcept { return m_collapseKneeSeconds; }
+			float GetCollapseBodySeconds() const noexcept { return m_collapseBodySeconds; }
 			// 倒れる音を読めているか（自己検証で、鳴らせる状態かを確かめる）。
 			bool HasCollapseSound() const noexcept { return m_collapseSound != nullptr; }
+			// 倒れる音を鳴らそうとした回数（膝と体を別に数える。消音中・音が無い時も数える）。自己検証用。
+			std::uint32_t GetCollapseSoundPlayCount() const noexcept { return m_collapseSoundPlayCount; }
 			// 眠りから覚めて、起き上がるまでの秒数。その間は動かず、向きも変えない（倒れた姿勢から立ち上がる見た目に合わせる）。
 			// 目は覚めているので、見えていれば視認係数は上がる。
 			void SetWakeUpSeconds(float seconds) noexcept;
@@ -284,6 +293,8 @@ namespace Game {
 			void ResolveComponents() noexcept;
 			// 倒れる音を、渡されたパスから読み直す（無ければ持たない）。
 			void LoadCollapseSound();
+			// 眠ってからの秒数を進め、膝が着く時刻・体が着く時刻を過ぎたフレームに、倒れる音を鳴らす。
+			void UpdateCollapseSound(float deltaTime);
 			void UpdateState() noexcept;
 			void UpdatePatrol(float deltaTime) noexcept;
 			void UpdateSearch(float deltaTime) noexcept;
@@ -476,11 +487,20 @@ namespace Game {
 			// 眠りの状態。起きた時に向く位置と、眠った回数。
 			float m_sleepTimer = 0.0f;
 			std::uint32_t m_sleepCount = 0;
-			// 倒れる音と、その大きさ。音を鳴らし終えた眠りの回数（m_sleepCountがこれより大きければ鳴らす）。
+			// 倒れる音と、その大きさ。音を鳴らし始めた眠りの回数（m_sleepCountがこれより大きければ、新しい眠り）。
 			std::filesystem::path m_collapseSoundPath;
 			std::shared_ptr<Engine::Resource::SoundResource> m_collapseSound;
 			float m_collapseVolume = 1.0f;
 			std::uint32_t m_collapseSoundCount = 0;
+			// 倒れる音を鳴らす時刻（眠ってからの秒数）と、膝の音の大きさの割合。
+			float m_collapseKneeSeconds = 0.0f;
+			float m_collapseBodySeconds = 0.0f;
+			float m_collapseKneeVolumeRate = 0.0f;
+			// 倒れる音の進み具合：次に鳴らす音（膝 → 体 → 鳴らし終えた）と、眠ってからの秒数。
+			enum class CollapseStage { Knee, Body, Done };
+			CollapseStage m_collapseStage = CollapseStage::Done;
+			float m_collapseElapsed = 0.0f;
+			std::uint32_t m_collapseSoundPlayCount = 0;
 			Engine::Vector3 m_wakeLookPosition = Engine::Vector3::Zero;
 			// 仲間の鬼（非所有）と、それぞれの何回目の眠りに気づいたか（m_alliesと同じ並び）。
 			std::vector<EnemyController*> m_allies;
