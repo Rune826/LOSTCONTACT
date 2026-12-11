@@ -26,9 +26,11 @@ namespace Game {
 			}
 		}
 
-		PlayerFootsteps::PlayerFootsteps(PlayerController* controller, std::filesystem::path soundPath) noexcept
+		PlayerFootsteps::PlayerFootsteps(
+			PlayerController* controller, std::filesystem::path walkSoundPath, std::filesystem::path runSoundPath) noexcept
 			: m_controller(controller),
-			m_soundPath(std::move(soundPath))
+			m_walkSoundPath(std::move(walkSoundPath)),
+			m_runSoundPath(std::move(runSoundPath))
 		{
 		}
 
@@ -42,7 +44,8 @@ namespace Game {
 				return;
 			}
 			// 音が読めなくても、鬼が聞く物音は出し続ける。
-			m_sound = Engine::Manager::AudioManager::Instance().Load(m_soundPath);
+			m_walkSound = Engine::Manager::AudioManager::Instance().Load(m_walkSoundPath);
+			m_runSound = Engine::Manager::AudioManager::Instance().Load(m_runSoundPath);
 		}
 
 		void PlayerFootsteps::Update(float deltaTime)
@@ -82,7 +85,7 @@ namespace Game {
 				}
 				++m_stepCount;
 				Engine::Manager::AudioManager::Instance().Play(
-					m_sound, isRunning ? m_runStepVolume : m_walkStepVolume);
+					isRunning ? m_runSound : m_walkSound, isRunning ? m_runStepVolume : m_walkStepVolume);
 			}
 		}
 
@@ -90,7 +93,8 @@ namespace Game {
 		{
 			m_controller = nullptr;
 			m_transform = nullptr;
-			m_sound.reset();
+			m_walkSound.reset();
+			m_runSound.reset();
 		}
 
 		void PlayerFootsteps::SetNoiseRadii(float walking, float running) noexcept

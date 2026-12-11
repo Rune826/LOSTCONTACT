@@ -490,7 +490,8 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <None Include="Assets\Maps\Stage01.json" />
     <None Include="Assets\Maps\TestRoom.json" />
     <None Include="Assets\Prefabs\Prefabs.json" />
-    <None Include="Assets\Sounds\Footstep.wav" />
+    <None Include="Assets\Sounds\Footstep_Walk.wav" />
+    <None Include="Assets\Sounds\Footstep_Run.wav" />
     <None Include="Assets\Effects\SampleBurst.json" />
     <None Include="Assets\Effects\Textures\SoftDot.png" />
     <None Include="Assets\Models\SampleCube.mtl" />

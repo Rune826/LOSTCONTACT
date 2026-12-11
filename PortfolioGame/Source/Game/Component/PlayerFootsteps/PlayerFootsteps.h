@@ -20,12 +20,12 @@ namespace Game {
 		class PlayerController;
 
 		// 主人公の足音。動いている間は、鬼が聞く物音を毎フレームNoiseManagerへ出し（走り250・歩き100、しゃがみは出さない）、
-		// 一定の間隔で足音をスピーカーから鳴らす（歩き0.5秒・走り0.3秒ごと、走りは歩きの2倍の音量）。
+		// 一定の間隔で足音をスピーカーから鳴らす（歩き0.5秒・走り0.3秒ごと、走りは歩きの2倍の音量。音は歩きと走りで別の物）。
 		// 動き出した瞬間に1歩目を鳴らす。鬼が聞くかどうかは物音の半径だけで決まり、音量や消音とは関係しない。
 		// 同じGameObjectのPlayerControllerがその前のUpdateで決めた姿勢を読むため、PlayerControllerの後に追加する。
 		class PlayerFootsteps final : public Engine::Component::Component {
 		public:
-			PlayerFootsteps(PlayerController* controller, std::filesystem::path soundPath) noexcept;
+			PlayerFootsteps(PlayerController* controller, std::filesystem::path walkSoundPath, std::filesystem::path runSoundPath) noexcept;
 
 			void Init() override;
 			void Update(float deltaTime) override;
@@ -52,8 +52,10 @@ namespace Game {
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
-			std::filesystem::path m_soundPath;
-			std::shared_ptr<Engine::Resource::SoundResource> m_sound;
+			std::filesystem::path m_walkSoundPath;
+			std::filesystem::path m_runSoundPath;
+			std::shared_ptr<Engine::Resource::SoundResource> m_walkSound;
+			std::shared_ptr<Engine::Resource::SoundResource> m_runSound;
 			float m_walkNoiseRadius = 100.0f;
 			float m_runNoiseRadius = 250.0f;
 			float m_walkStepInterval = 0.5f;

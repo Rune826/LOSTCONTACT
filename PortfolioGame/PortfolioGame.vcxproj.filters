@@ -877,7 +877,10 @@
     <None Include="Assets\Prefabs\Prefabs.json">
       <Filter>Assets</Filter>
     </None>
-    <None Include="Assets\Sounds\Footstep.wav">
+    <None Include="Assets\Sounds\Footstep_Walk.wav">
+      <Filter>Assets</Filter>
+    </None>
+    <None Include="Assets\Sounds\Footstep_Run.wav">
       <Filter>Assets</Filter>
     </None>
     <None Include="Assets\Effects\SampleBurst.json">
