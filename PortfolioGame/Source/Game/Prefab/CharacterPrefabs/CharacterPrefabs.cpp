@@ -34,9 +34,8 @@ using namespace Engine::Component;
 namespace Game {
 	namespace Prefab {
 		namespace {
-			// 足音の効果音（歩きと走りで別の音）。
-			constexpr const char* WalkFootstepSoundPath = "Assets/Sounds/Footstep_Walk.wav";
-			constexpr const char* RunFootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
+			// 足音の効果音（歩きと走りで同じ音。大きさだけ違う）。
+			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
 			// 体力が減った時に画面の端へ重ねる血しぶきの画像（透明度つき。透明度の濃い所から順に現れる）と、撃たれた時の音。
 			// どちらも、無ければ無い物として動く（画面は赤みだけ・音は鳴らない）。
 			constexpr const char* BloodOverlayPath = "Assets/Texture/blood.png";
@@ -392,7 +391,7 @@ namespace Game {
 			// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 			// 効果音は、見た目の足が床に着いたフレームに鳴らす。見た目がそのフレームに数えた結果を読むため、見た目より後に追加する。
 			auto* footsteps = parts.Player->AddComponent<Game::Component::PlayerFootsteps>(
-				pController, WalkFootstepSoundPath, RunFootstepSoundPath);
+				pController, FootstepSoundPath, FootstepSoundPath);
 			footsteps->SetFigure(playerFigure);
 			// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
 			auto* hiding = parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
