@@ -62,7 +62,7 @@ namespace Game {
 		namespace {
 			constexpr const wchar_t* SelfTestArgument = L"--selftest";
 			constexpr const char* ResultFileName = "selftest_result.txt";
-			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Walk.wav";
+			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
 			constexpr std::size_t EnemyA = 0;
 			constexpr std::size_t EnemyB = 1;
 
