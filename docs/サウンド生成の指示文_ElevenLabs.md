@@ -30,7 +30,7 @@ ElevenLabs で SE（Sound Effects）と BGM（Eleven Music）を作る時に、�
 | 撃たれた音 | `Hit.wav` | 同じ | 取り込み済み |
 | 警備兵が倒れる音 | `EnemyCollapse.wav` | 同じ | 取り込み済み |
 | 施設の環境音 | `Ambience_Facility.wav` | 同じ | 取り込み済み（ループの設定で作った 20 秒） |
-| メニューの選択音 / 決定音 | `UI_Move.wav` / `UI_Confirm.wav` | 同じ | 取り込み済み（決定音は、下の低めの指示文で作り直した物） |
+| メニューの選択音 / 決定音 | `UI_Move.wav` / `UI_Confirm.wav` | 同じ | 取り込み済み（どちらも、下の低めの指示文で作り直した物） |
 | 警備兵が気づいた瞬間・麻酔弾が当たる音 | `EnemyAlert.wav` / `DartHit.wav` | — | 作っていない（納得のいく音が出なかった。入れるなら企画書が先） |
 | BGM・クリア / ゲームオーバーの音 | `BGM_Normal.wav` など / `Jingle_Clear.wav` / `Jingle_GameOver.wav` | — | 作っていない（入れるなら企画書が先） |
 
@@ -142,8 +142,8 @@ Ambience of an empty underground facility at night, low ventilation hum, distant
 
 ### メニューの選択音（0.5 秒）— `UI_Move.wav`（取り込み済み）
 
-最初の案で作った今の音は、9 kHz くらいの高いクリック（0.08 秒）で、低い決定音（下）と音色が合わない。
-決定音（140 Hz くらいの丸い音と、その倍の 280 Hz。0.3 秒くらいで消える）に合わせて、同じ音色で短く・小さくした作り直し案:
+最初の案で作った音は、9 kHz くらいの高いクリック（0.08 秒）で、低い決定音（下）と音色が合わなかった。
+決定音（140 Hz くらいの丸い音と、その倍の 280 Hz。0.3 秒くらいで消える）に合わせて、同じ音色で短く・小さくした作り直し案（2026-12-11 に、これで作った 240 Hz くらいの音を取り込んだ）:
 
 ```
 Game menu cursor move sound, a single very short soft low-mid digital blip, warm and rounded, muted, quieter and shorter than a confirm sound, not high-pitched, no click, military interface
