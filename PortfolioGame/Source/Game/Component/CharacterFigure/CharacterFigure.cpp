@@ -35,6 +35,16 @@ namespace Game {
 			// 足の運びを測る足。
 			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";
 			constexpr const char* RightFootBone = "mixamorig:RightFoot";
+			// 足が床に着いた瞬間を見つけるのに、足首と合わせて見るつま先。
+			constexpr const char* LeftToeBone = "mixamorig:LeftToeBase";
+			constexpr const char* RightToeBone = "mixamorig:RightToeBase";
+			// 足が床に着いたとみなす高さと、床から離れたとみなす高さ（立って待機している時の足の高さから。ワールド単位）。
+			// 歩きは足をあまり上げないので、離れたとみなす高さは低くする（歩きで足を振り出す間の一番低い所は、約2）。
+			constexpr float FootContactHeight = 1.0f;
+			constexpr float FootLiftHeight = 1.5f;
+			// 足を前へ振り出している途中とみなす、体から見た足の速さ（モーションが進む速さに対する割合）。
+			// 床に着いた足は、体から見て後ろへ進む速さで動く。振り出す足は、前へ、進む速さより速く動く。
+			constexpr float FootSwingSpeedRate = 0.5f;
 			// 足の運びを測る時に、1周を何か所で見るか。
 			constexpr int StridePhaseSamples = 64;
 			// 警備兵の頭の向きを回す骨と、それぞれが受け持つ割合（根の側から順。背骨で4割、首と頭で6割。合わせて1）。
@@ -135,6 +145,10 @@ namespace Game {
 			for (int i = 0; i < LookBoneCount; ++i) {
 				m_lookBones[i] = m_animator->FindBone(LookBoneNames[i]);
 			}
+			m_feet[0].Bone = m_animator->FindBone(LeftFootBone);
+			m_feet[0].ToeBone = m_animator->FindBone(LeftToeBone);
+			m_feet[1].Bone = m_animator->FindBone(RightFootBone);
+			m_feet[1].ToeBone = m_animator->FindBone(RightToeBone);
 
 			// 立って待機している時の頭の上が、指定の背丈になるようにモデルを縮める。
 			// TransformのScaleは1のままにし、見た目だけの追加行列で合わせる（当たり判定などへ影響させない）。
@@ -147,6 +161,15 @@ namespace Game {
 				? m_animator->GetBoneModelMatrix(m_headTopBone).Translation().y
 				: m_model->GetModel()->GetBounds().Max.y;
 			m_scale = idleHeadTop > 0.0f ? m_height / idleHeadTop : 1.0f;
+			// 立って待機している時の足の高さを、足が床に着いたかを見る時の基準にする。
+			for (FootState& foot : m_feet) {
+				if (foot.Bone >= 0) {
+					foot.RestHeight = m_animator->GetBoneModelMatrix(foot.Bone).Translation().y;
+				}
+				if (foot.ToeBone >= 0) {
+					foot.ToeRestHeight = m_animator->GetBoneModelMatrix(foot.ToeBone).Translation().y;
+				}
+			}
 			m_model->SetModelOffset(MakeModelOffset());
 
 			// 構えたまま歩くモーションが2本以上あれば、動く向きに合わせて2本を混ぜる全身のレイヤーを足す（上半身の構えより下）。
@@ -482,13 +505,15 @@ namespace Game {
 			motionTravel.y = 0.0f;
 			if (m_motionGroundSpeed > 0.0f && motionTravel.LengthSquared() > DirectionEpsilon) {
 				motionTravel.Normalize();
+				const float playDirection = options.Speed < 0.0f ? -1.0f : 1.0f;
+				m_motionTravelModel = motionTravel * playDirection;
 				const Engine::Vector3 local = Engine::Vector3::TransformNormal(
 					motionTravel, Engine::Matrix4x4::CreateRotationY(Engine::PI + m_coverYaw));
-				m_motionGroundDirection = Engine::Vector3::Transform(local, m_transform->GetRotation()) *
-					(options.Speed < 0.0f ? -1.0f : 1.0f);
+				m_motionGroundDirection = Engine::Vector3::Transform(local, m_transform->GetRotation()) * playDirection;
 			}
 			else {
 				m_motionGroundDirection = Engine::Vector3::Zero;
+				m_motionTravelModel = Engine::Vector3::Zero;
 			}
 			// 当たり判定の円は壁に付いているが、背中を付けた体の一番後ろは円の縁より内側にあるので、その差だけ壁へ寄せる。
 			// 立ちとしゃがみで差が違うので、姿勢が変わった時は同じ時間をかけて変える。
@@ -515,6 +540,44 @@ namespace Game {
 			ApplyLookYaw();
 			ApplyAimPitch();
 			UpdateAttachments();
+			UpdateFootContacts(deltaTime);
+		}
+
+		void CharacterFigure::UpdateFootContacts(float deltaTime)
+		{
+			// そのフレームに画面へ出す姿勢（モーションを混ぜた後・再生の速さを変えた後）の足の高さで見るので、
+			// どのモーションでも、見えている足が床に着いた時と、数が増える時が合う。
+			const float groundSpeed = m_scale > 0.0f ? m_motionGroundSpeed / m_scale : 0.0f;	// モデルの単位/秒
+			for (FootState& foot : m_feet) {
+				if (foot.Bone < 0) {
+					continue;
+				}
+				const Engine::Vector3 position = m_animator->GetBoneModelMatrix(foot.Bone).Translation();
+				float height = position.y - foot.RestHeight;
+				if (foot.ToeBone >= 0) {
+					// かかとから着く時は足首が、つま先から着く時（後ろ歩きなど）はつま先が先に下がるので、低い方で見る。
+					// 床を蹴る間（かかとは上がり、つま先は床に残る）も、つま先が低いので、着いたままとみなせる。
+					height = (std::min)(height, m_animator->GetBoneModelMatrix(foot.ToeBone).Translation().y - foot.ToeRestHeight);
+				}
+				height *= m_scale;
+				// 足を前へ振り出している途中は、床の近くを通っても、着いたとみなさない。
+				bool isSwinging = false;
+				if (foot.HasPrevious && groundSpeed > 0.0f) {
+					const float along = (position - foot.PreviousPosition).Dot(m_motionTravelModel) / deltaTime;
+					isSwinging = along > groundSpeed * FootSwingSpeedRate;
+				}
+				foot.PreviousPosition = position;
+				foot.HasPrevious = true;
+				if (foot.IsDown) {
+					if (height >= FootLiftHeight) {
+						foot.IsDown = false;
+					}
+				}
+				else if (height <= FootContactHeight && !isSwinging) {
+					foot.IsDown = true;
+					++m_footContactCount;
+				}
+			}
 		}
 
 		void CharacterFigure::ApplyAimPitch()

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -179,6 +180,11 @@ namespace Game {
 			// 直前のLateUpdateで再生していた全身のモーション（構えて歩く間は混ぜた2本）が、足を滑らせずに進む向き（ワールド。長さ1）。
 			// 進まないモーションはゼロ。自己検証が、実際に動いた向きと合っているかを確かめる（横・後ろへ歩く、壁に背を付けて横歩きする）。
 			const Engine::Vector3& GetMotionGroundDirection() const noexcept { return m_motionGroundDirection; }
+			// 足が床に着いた回数（両足の合計。生成してからの通算）。そのフレームに画面へ出す姿勢の、足の骨の高さから見つける。
+			// 足音を、見えている足の運びに合わせて鳴らすのに使う（PlayerFootsteps）。足の骨が無ければ増えない。
+			std::uint32_t GetFootContactCount() const noexcept { return m_footContactCount; }
+			// 足が床に着いた瞬間を見つけられるか（両足の骨があるか）。
+			bool TracksFootContacts() const noexcept { return m_feet[0].Bone >= 0 && m_feet[1].Bone >= 0; }
 			// 全身のモーションの再生の速さ（負なら逆再生。伏せたまま足から下がる間など）。自己検証用。
 			float GetPlaybackSpeed() const noexcept;
 			// カバーで落ち着いた姿勢（止まっていて構えていない）の見た目の体が、Transformの位置から
@@ -297,6 +303,8 @@ namespace Game {
 			// 進むクリップ（歩き・走り・横歩きなど）で、左足が右足より進む向きへ一番出る時刻（再生位置の割合 0〜1）を測って覚える（Initで1回）。
 			// 進まないクリップ・足の骨が無い時は覚えない。
 			void MeasureStridePhase(const Clip& clip);
+			// そのフレームの姿勢の足の高さから、足が床に着いた瞬間を見つけて数える（LateUpdateの最後に呼ぶ）。
+			void UpdateFootContacts(float deltaTime);
 			// 覚えた、左足が一番前へ出る時刻。覚えていなければfalse。
 			bool FindStridePhase(const Clip& clip, float& outPhase) const noexcept;
 			Engine::Matrix4x4 MakeModelOffset() const noexcept;
@@ -322,6 +330,20 @@ namespace Game {
 			// 警備兵の頭の向きを配分して回す骨（背骨3本・首・頭。根の側から順）。プレイヤーの構えの上下も、このうち背骨3本を曲げる。
 			static constexpr int LookBoneCount = 5;
 			int m_lookBones[LookBoneCount] = { -1, -1, -1, -1, -1 };
+			// 足が床に着いた瞬間を見つけるための、片足ぶんの状態。
+			struct FootState {
+				int Bone = -1;				// 足首の骨
+				int ToeBone = -1;			// つま先の骨（無ければ足首だけで見る）
+				float RestHeight = 0.0f;	// 立って待機している時の、足首の高さ（モデルの単位）
+				float ToeRestHeight = 0.0f;	// 同じく、つま先の高さ
+				Engine::Vector3 PreviousPosition = Engine::Vector3::Zero;	// 1フレーム前の足首の位置（モデルの座標）
+				bool HasPrevious = false;
+				bool IsDown = true;			// 床に着いているとみなしているか
+			};
+			FootState m_feet[2];			// 左・右
+			std::uint32_t m_footContactCount = 0;
+			// 再生中の進むモーションが進む向き（モデルの座標。長さ1。逆再生の間は反対）。進まないモーションはゼロ。
+			Engine::Vector3 m_motionTravelModel = Engine::Vector3::Zero;
 			int m_aimBlendLayer = -1;		// 構えたまま歩く時、2本目のモーションを全身に重ねるレイヤー
 			int m_upperLayer = -1;			// 上半身に構えを重ねるレイヤー
 			// 直前のフレームの、伏せる・起きる移り変わりの種類（0は無し）。変わった時に、移り変わりのモーションを頭から再生する。
