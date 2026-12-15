@@ -1,4 +1,7 @@
-﻿#include "LocalLight.h"
+﻿//! @file LocalLight.cpp
+//! @brief LocalLightコンポーネントの実装
+
+#include "LocalLight.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,19 +17,24 @@
 namespace Engine {
 	namespace Component {
 		namespace {
-			// ギズモの色（明かりの印と範囲）。
+			//! ギズモの色（明かりの印と範囲）。
 			constexpr ImU32 GizmoColor = IM_COL32(255, 220, 120, 220);
-			// スポットの広がりの上限（これ以上は、ほぼ半球を照らすので点光源を使う）。
+			//! スポットの広がりの上限（これ以上は、ほぼ半球を照らすので点光源を使う）。
 			constexpr float MaxSpotAngle = 1.4f;
-			// ぼかしが始まる角度と縁の角度の、最小の差。
+			//! ぼかしが始まる角度と縁の角度の、最小の差。
 			constexpr float MinimumSpotBlendAngle = 0.002f;
-			// 影を描く時の、近い面の距離と、スポットの縁の外へ足す画角の余裕（ラジアン。縁の画素が切れないように）。
+			//! 影を描く時の、近い面の距離。
 			constexpr float ShadowNearDistance = 4.0f;
+			//! 影を描く時に、スポットの縁の外へ足す画角の余裕（ラジアン。縁の画素が切れないように）。
 			constexpr float ShadowFovMargin = 0.12f;
-			// 明かりを動かしたとみなす、位置・向き・形の変化の下限。
+			//! 明かりを動かしたとみなす、位置・向き・形の変化の下限。
 			constexpr float ShadowChangeEpsilon = 1.0e-4f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、影の地図の1枚を借りる。
+		//! @detail 空きが無ければ、この明かりは影を落とさない。焼いた影の記録は、まだ描いていない状態に戻す。
+		//----------------------------------------------------------------------------
 		void LocalLight::Init()
 		{
 			m_transform = m_owner ? m_owner->GetComponent<Transform>() : nullptr;
@@ -36,6 +44,9 @@ namespace Engine {
 			m_hasMovingShadow = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 借りた影の地図を返し、Transformへの参照を外す。
+		//----------------------------------------------------------------------------
 		void LocalLight::Uninit()
 		{
 			ShadowMapRenderer::ReleaseLocalShadowSlot(m_shadowSlot);
@@ -44,6 +55,10 @@ namespace Engine {
 			m_transform = nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 照らす向きを返す。
+		//! @detail 真下（-Y）をTransformの回転で回した向き。Transformが無い・長さがほぼ0になる時は真下。
+		//----------------------------------------------------------------------------
 		Vector3 LocalLight::GetDirection() const noexcept
 		{
 			// 回していない時は真下を照らす。
@@ -57,11 +72,19 @@ namespace Engine {
 			return direction;
 		}
 
+		//----------------------------------------------------------------------------
+		//! スポットの縁の角度（上限つき）を返す。
+		//! @detail スポットの広がりを、下限と上限（MaxSpotAngle）の間に収める。
+		//----------------------------------------------------------------------------
 		float LocalLight::GetOuterAngle() const noexcept
 		{
 			return std::clamp(m_spotAngle, 0.05f, MaxSpotAngle);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 影を描く時の、明かりから見た行列を作る。
+		//! @detail 射影の画角は、照らす円すいが縁の少し外まで全部入る広さ。奥の面は届く距離。
+		//----------------------------------------------------------------------------
 		bool LocalLight::BuildShadowView(Matrix4x4& outView, Matrix4x4& outProjection) const noexcept
 		{
 			// 描画設定で照明の影を切っている時は、どの明かりも影を落とさない。
@@ -83,6 +106,11 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 焼いてある影（動かない物だけ）が古いかを返す。
+		//! @detail 明かりの位置・向き・縁の角度・届く距離が、焼いた時からShadowChangeEpsilonより変わったら、動かしたとみなす。
+		//! Transformが無い時も古いとみなす。
+		//----------------------------------------------------------------------------
 		bool LocalLight::NeedsShadowUpdate(uint32_t staticSceneVersion) const noexcept
 		{
 			if (!m_isShadowDrawn || m_drawnSceneVersion != staticSceneVersion || !m_transform) {
@@ -94,6 +122,10 @@ namespace Engine {
 				std::abs(m_drawnRange - m_range) > ShadowChangeEpsilon;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 動かない物の影を焼いたことを覚える。
+		//! @detail 焼いた時の配置の版と、明かりの位置・向き・形を覚え、NeedsShadowUpdateで比べる。
+		//----------------------------------------------------------------------------
 		void LocalLight::MarkShadowDrawn(uint32_t staticSceneVersion) noexcept
 		{
 			m_isShadowDrawn = true;
@@ -106,11 +138,18 @@ namespace Engine {
 			m_drawnRange = m_range;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 照らす範囲（スポットの円すい。届く距離まで）を全部包む、一番小さい球を返す。
+		//! @detail 照らす範囲が画面に映っているかを調べるのに使う。計算はComputeLitSphere。
+		//----------------------------------------------------------------------------
 		void LocalLight::GetLitSphere(Vector3& outCenter, float& outRadius) const noexcept
 		{
 			ComputeLitSphere(GetPosition(), GetDirection(), m_range, GetOuterAngle(), m_isSpot, outCenter, outRadius);
 		}
 
+		//----------------------------------------------------------------------------
+		//! GetLitSphereの計算だけを取り出した物（自己検証が、いろいろな角度で確かめるのに使う）。
+		//----------------------------------------------------------------------------
 		void LocalLight::ComputeLitSphere(const Vector3& position, const Vector3& direction, float range, float angle, bool isSpot,
 			Vector3& outCenter, float& outRadius) noexcept
 		{
@@ -137,6 +176,10 @@ namespace Engine {
 			outCenter = position + direction * along;
 		}
 
+		//----------------------------------------------------------------------------
+		//! pointが、照らす範囲（スポットの円すい。届く距離まで）からmargin以内にあるかを返す。影へ描く物を選ぶのに使う。
+		//! @detail 点光源でも、照らす向きの円すいで調べる。
+		//----------------------------------------------------------------------------
 		bool LocalLight::IsNearCone(const Vector3& point, float margin) const noexcept
 		{
 			if (!m_transform) {
@@ -153,11 +196,18 @@ namespace Engine {
 			return away <= (std::max)(along, 0.0f) * std::tan(GetOuterAngle()) + margin;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 明かりの位置を返す。
+		//----------------------------------------------------------------------------
 		Vector3 LocalLight::GetPosition() const noexcept
 		{
 			return m_transform ? m_transform->GetPosition() : Vector3::Zero;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Rendererへ渡す形にする。
+		//! @detail 明るさは種類ごとの明るさに、この明かりの倍率を掛けた物。
+		//----------------------------------------------------------------------------
 		bool LocalLight::BuildLightData(LocalLightData& outData) const noexcept
 		{
 			const float intensity = m_intensity * m_brightness;
@@ -192,6 +242,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 明かりの位置と、照らす範囲（スポットは床に落ちる円、点光源は届く距離の円）を描く。
+		//! @detail 円は床（Y=0）に描き、明かりから床までの線も引く。
+		//----------------------------------------------------------------------------
 		void LocalLight::OnDrawGizmos()
 		{
 			if (!m_transform) {
@@ -211,6 +265,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 色・明るさ・届く距離・スポットの形・影を種類ごとの調整値、明るさの倍率を1つごとの値としてvisitorへ渡す。
+		//----------------------------------------------------------------------------
 		void LocalLight::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Reflection::PropertyScope::Kind);

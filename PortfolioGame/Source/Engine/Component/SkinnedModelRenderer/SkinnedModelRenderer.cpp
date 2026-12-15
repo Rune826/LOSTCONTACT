@@ -1,4 +1,7 @@
-﻿#include "SkinnedModelRenderer.h"
+﻿//! @file SkinnedModelRenderer.cpp
+//! @brief SkinnedModelRendererコンポーネントの実装
+
+#include "SkinnedModelRenderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,16 +23,24 @@
 namespace Engine {
 	namespace Component {
 		namespace {
-			// ゲーム側から見えない、スキンモデル描画専用の予約キーとHLSL。
+			//! ゲーム側から見えない、スキンモデル描画専用のシェーダーの予約キー。
 			constexpr const char* ShaderKey = "__engine_builtin_model_skinned";
+			//! スキンモデル描画専用のHLSLのパス。
 			constexpr const char* ShaderPath = "Shaders/Builtin/ModelSkinned.hlsl";
 		}
 
+		//----------------------------------------------------------------------------
+		//! モデルのファイルを指定して作る。読み込みはInitで行う。
+		//----------------------------------------------------------------------------
 		SkinnedModelRenderer::SkinnedModelRenderer(std::filesystem::path filePath)
 			: m_requestedFilePath(std::move(filePath))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! Transformを探し（無ければ足し）、モデルとシェーダーを読み込む。
+		//! @detail 読み込みに失敗したら、エラーを出してGetLastErrorへ残し、描かない（IsReadyがfalse）。
+		//----------------------------------------------------------------------------
 		void SkinnedModelRenderer::Init()
 		{
 			if (m_owner) {
@@ -65,6 +76,10 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! スキン行列・ワールド行列・補助光を渡し、メッシュごとに材質と画像を設定して描く。
+		//! @detail 影の地図・深度の下描きへ描いている間は、距離（深度）だけを描く。
+		//----------------------------------------------------------------------------
 		void SkinnedModelRenderer::Draw()
 		{
 			if (!IsReady()) {
@@ -133,6 +148,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! モデル・シェーダー・スキン行列を手放し、Transformへの参照を外す。
+		//----------------------------------------------------------------------------
 		void SkinnedModelRenderer::Uninit()
 		{
 			// shared_ptrを手放すだけで、他Componentが共有中のGPU Resourceは維持される。
@@ -143,6 +161,9 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! このSkinnedModelRendererだけに適用する透明度を0.0～1.0で設定する。
+		//----------------------------------------------------------------------------
 		void SkinnedModelRenderer::SetOpacity(float opacity) noexcept
 		{
 			if (!std::isfinite(opacity)) {
@@ -151,6 +172,10 @@ namespace Engine {
 			m_opacity = std::clamp(opacity, 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 骨ごとのスキン行列を、モデルの骨と同じ並びで渡す。
+		//! @detail モデルを読み込む前は受け取らない。
+		//----------------------------------------------------------------------------
 		void SkinnedModelRenderer::SetSkinMatrices(const std::vector<Matrix4x4>& matrices)
 		{
 			if (!m_model || matrices.size() != m_model->GetBones().size()) {
@@ -159,6 +184,9 @@ namespace Engine {
 			m_skinMatrices = matrices;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描く準備ができているかを返す。
+		//----------------------------------------------------------------------------
 		bool SkinnedModelRenderer::IsReady() const noexcept
 		{
 			return m_transform &&

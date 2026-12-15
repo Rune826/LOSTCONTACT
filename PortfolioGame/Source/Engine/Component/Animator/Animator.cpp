@@ -1,4 +1,7 @@
-﻿#include "Animator.h"
+﻿//! @file Animator.cpp
+//! @brief Animatorコンポーネントの実装
+
+#include "Animator.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,13 +16,18 @@
 namespace Engine {
 	namespace Component {
 		namespace {
-			// これより小さい差（位置・拡大率はワールド単位、回転はラジアン）は、慣性補間で縮めずに捨てる。
+			//! これより小さい差（位置・拡大率はワールド単位、回転はラジアン）は、慣性補間で縮めずに捨てる。
 			constexpr float InertialEpsilon = 1.0e-5f;
 		}
 
 		// -----------------------------------------------------------------------------
 		// 慣性補間（切り替える直前の姿勢との差を、動いていた速さを引き継いで0まで縮める）
 		// -----------------------------------------------------------------------------
+
+		//----------------------------------------------------------------------------
+		//! 始めの差と速さから、差の縮み方を決める。
+		//! @detail 差が広がる向きの速さは捨て、差が縮む向きへ速く動いていた時は秒数を短くする（行き過ぎて見えないように）。
+		//----------------------------------------------------------------------------
 		void Animator::InertialCurve::Set(float x0, float v0, float blendSeconds) noexcept
 		{
 			Duration = 0.0f;
@@ -45,6 +53,10 @@ namespace Engine {
 			Duration = duration;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 切り替えてからtime秒の時の差を返す。
+		//! @detail 負の時刻は0として扱う。
+		//----------------------------------------------------------------------------
 		float Animator::InertialCurve::Evaluate(float time) const noexcept
 		{
 			if (!(Duration > 0.0f) || time >= Duration) {
@@ -54,6 +66,10 @@ namespace Engine {
 			return ((((A * t + B) * t + C) * t + A0 * 0.5f) * t + V0) * t + X0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 切り替えを始める。
+		//! @detail ここでは姿勢を覚えるだけ。差は、次にEvaluateLayerで新しいクリップの姿勢を作った時に求める。
+		//----------------------------------------------------------------------------
 		void Animator::BeginTransition(Layer& layer, const LocalPose& from, const LocalPose& fromPrevious, float deltaTime, float blendSeconds)
 		{
 			layer.TransitionFrom = from;
@@ -64,6 +80,10 @@ namespace Engine {
 			layer.HasPendingTransition = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 新しいクリップの姿勢（layer.Pose）と、切り替える直前の姿勢から、骨ごとの差と縮み方を求める。
+		//! @detail 覚えておいた姿勢の骨の数がlayer.Poseと合わない時は、差を全部0にする。
+		//----------------------------------------------------------------------------
 		void Animator::ComputeInertialOffsets(Layer& layer)
 		{
 			const std::size_t boneCount = layer.Pose.Rotations.size();
@@ -118,6 +138,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! layer.Poseに、縮めている途中の差を足す。
+		//! @detail 切り替えてからの秒数（FadeElapsed）での差を、位置・拡大率は差の向きへ、回転は差の回転軸まわりに足す。
+		//----------------------------------------------------------------------------
 		void Animator::ApplyInertialOffsets(Layer& layer)
 		{
 			const std::size_t boneCount = (std::min)(layer.Pose.Rotations.size(), layer.Inertial.size());
@@ -143,6 +167,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのSkinnedModelRendererからモデルを受け取り、骨の数だけ行列とレイヤー0（全身）を用意する。
+		//! @detail モデルを読み込めたSkinnedModelRendererが無ければ、エラーを出して何もしない（この後の操作も効かない）。
+		//----------------------------------------------------------------------------
 		void Animator::Init()
 		{
 			m_renderer = m_owner ? m_owner->GetComponent<SkinnedModelRenderer>() : nullptr;
@@ -165,6 +193,9 @@ namespace Engine {
 			m_layers.push_back(std::move(base));
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤー・確かめ用の再生・骨の行列を捨て、SkinnedModelRendererへの参照を外す。
+		//----------------------------------------------------------------------------
 		void Animator::Uninit()
 		{
 			m_renderer = nullptr;
@@ -176,6 +207,9 @@ namespace Engine {
 			m_skinMatrices.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 姿勢を骨の数にそろえ、バインド姿勢で埋める。
+		//----------------------------------------------------------------------------
 		void Animator::ResizePose(LocalPose& pose) const
 		{
 			// バインド姿勢で埋める。クリップにキーが無い骨は、この値のまま使われる。
@@ -190,6 +224,13 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーを足して番号を返す（最初からあるレイヤー0は全身）。
+		//! @detail 足した直後の重みは0（SetLayerWeightで上げる）。
+		//! keepModelOrientationをtrueにすると、下のレイヤーで腰が傾いても、上半身はクリップどおりの向きを保つ
+		//! （しゃがんだ脚の上に、立って構えた上半身をまっすぐ載せる、など）。
+		//! 骨が見つからない時は、エラーを出す。
+		//----------------------------------------------------------------------------
 		int Animator::AddLayer(const std::string& maskRootBone, bool keepModelOrientation)
 		{
 			if (!m_model) {
@@ -219,6 +260,9 @@ namespace Engine {
 			return static_cast<int>(m_layers.size()) - 1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーが下のレイヤーを上書きする強さ（0〜1）を設定する。レイヤー0は常に1。
+		//----------------------------------------------------------------------------
 		void Animator::SetLayerWeight(int layer, float weight) noexcept
 		{
 			// レイヤー0は土台なので、重みを変えさせない。
@@ -228,11 +272,19 @@ namespace Engine {
 			m_layers[layer].Weight = std::clamp(weight, 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーが下のレイヤーを上書きする強さを返す。
+		//----------------------------------------------------------------------------
 		float Animator::GetLayerWeight(int layer) const noexcept
 		{
 			return IsValidLayer(layer) ? m_layers[layer].Weight : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! クリップを再生する。同じクリップを再生中なら、速さと繰り返しだけを更新して続ける（Restartを除く）。
+		//! @detail 前に姿勢を作ってあり、FadeSecondsが正なら、慣性補間で切り替える。そうでなければ即座に切り替える。
+		//! KeepPhaseなら、前のクリップと同じ割合の位置から始める。
+		//----------------------------------------------------------------------------
 		void Animator::Play(
 			std::shared_ptr<Resource::AnimationClipResource> clip,
 			const PlayOptions& options,
@@ -280,6 +332,10 @@ namespace Engine {
 			layer.IsFinished = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! クリップのトラックを、名前でこのモデルの骨へ対応させる。
+		//! @detail 再生のたびに名前を引かないよう、クリップを切り替える時に1回だけ呼ぶ。
+		//----------------------------------------------------------------------------
 		void Animator::BindTracks(Layer& layer, const Resource::AnimationClipResource& clip) const
 		{
 			const std::vector<Resource::AnimationTrack>& tracks = clip.GetTracks();
@@ -289,6 +345,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーの再生の速さを変える。
+		//----------------------------------------------------------------------------
 		void Animator::SetSpeed(float speed, int layer) noexcept
 		{
 			if (IsValidLayer(layer) && std::isfinite(speed)) {
@@ -296,6 +355,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 再生位置を秒で決める。
+		//! @detail 別のレイヤーの再生位置に合わせる時に使う（しゃがみ歩きの脚に、歩きの腕の振りを合わせる、など）。
+		//! クリップが無ければ何もしない。繰り返さないクリップを最後に合わせると、最後まで再生された扱いになる。
+		//----------------------------------------------------------------------------
 		void Animator::SetTime(float seconds, int layer) noexcept
 		{
 			if (!IsValidLayer(layer) || !m_layers[layer].Clip || !std::isfinite(seconds)) {
@@ -318,12 +382,18 @@ namespace Engine {
 			target.IsFinished = !target.Loop && duration > 0.0f && target.Time >= duration;
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーが再生しているクリップを返す。
+		//----------------------------------------------------------------------------
 		const std::shared_ptr<Resource::AnimationClipResource>& Animator::GetClip(int layer) const noexcept
 		{
 			static const std::shared_ptr<Resource::AnimationClipResource> noClip;
 			return IsValidLayer(layer) ? m_layers[layer].Clip : noClip;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 再生位置の割合を返す。
+		//----------------------------------------------------------------------------
 		float Animator::GetNormalizedTime(int layer) const noexcept
 		{
 			if (!IsValidLayer(layer) || !m_layers[layer].Clip) {
@@ -333,16 +403,26 @@ namespace Engine {
 			return duration > 0.0f ? std::clamp(m_layers[layer].Time / duration, 0.0f, 1.0f) : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 繰り返さないクリップが最後まで再生されたかを返す。
+		//----------------------------------------------------------------------------
 		bool Animator::IsFinished(int layer) const noexcept
 		{
 			return IsValidLayer(layer) && m_layers[layer].IsFinished;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 骨の番号を名前で探す。
+		//----------------------------------------------------------------------------
 		int Animator::FindBone(const std::string& name) const noexcept
 		{
 			return m_model ? m_model->FindBone(name) : -1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 直前に作った姿勢での、骨の行列を返す。
+		//! @detail 手に物を持たせる・頭の高さを測る時に使う。
+		//----------------------------------------------------------------------------
 		const Matrix4x4& Animator::GetBoneModelMatrix(int bone) const noexcept
 		{
 			if (bone < 0 || static_cast<std::size_t>(bone) >= m_modelMatrices.size()) {
@@ -351,6 +431,10 @@ namespace Engine {
 			return m_modelMatrices[bone];
 		}
 
+		//----------------------------------------------------------------------------
+		//! 各レイヤーの再生位置と切り替えの経過時間を進め、姿勢を作り直してSkinnedModelRendererへ渡す。
+		//! @detail 押し戻し後の状態で決めた動きを映すため、LateUpdateで行う。確かめ用の再生は、ここで終える。
+		//----------------------------------------------------------------------------
 		void Animator::LateUpdate(float deltaTime)
 		{
 			if (!m_model) {
@@ -400,6 +484,9 @@ namespace Engine {
 			Evaluate();
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーの今の再生位置で姿勢を作り、切り替えの途中なら差を足す。
+		//----------------------------------------------------------------------------
 		void Animator::EvaluateLayer(Layer& layer)
 		{
 			// バインド姿勢から始め、クリップにキーがある骨だけを上書きする。
@@ -433,6 +520,11 @@ namespace Engine {
 			layer.HasPose = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 時間を進めずに、今の状態で姿勢を作り直してSkinnedModelRendererへ渡す。
+		//! @detail Playの直後、次のLateUpdateを待たずに姿勢を反映したい時に呼ぶ。
+		//! ReachWithLimb・RotateBoneAroundUp・RotateBoneAroundAxisで直した骨の行列は、ここで消える。
+		//----------------------------------------------------------------------------
 		void Animator::Evaluate()
 		{
 			if (!m_model || !m_renderer || m_layers.empty()) {
@@ -507,7 +599,12 @@ namespace Engine {
 		// 2ボーンIK（腕や脚を、目標へ届かせる）
 		// -----------------------------------------------------------------------------
 		namespace {
-			// 向きfromを向きtoへ回す、一番小さい回転（行ベクトルの流儀：from × 行列 = to）。どちらも長さ1であること。
+			//----------------------------------------------------------------------------
+			//! 向きfromを向きtoへ回す、一番小さい回転を返す。
+			//! @param [in] from 回す前の向き（長さ1）
+			//! @param [in] to   回した後の向き（長さ1）
+			//! @return 回転の行列（行ベクトルの流儀：from × 行列 = to）
+			//----------------------------------------------------------------------------
 			Matrix4x4 MakeRotationBetween(const Vector3& from, const Vector3& to)
 			{
 				const float cosAngle = std::clamp(from.Dot(to), -1.0f, 1.0f);
@@ -529,6 +626,10 @@ namespace Engine {
 			}
 		} // namespace
 
+		//----------------------------------------------------------------------------
+		//! rootBoneと、その先の全部の骨（子・孫…）を、モデルの座標の点pivotを中心にrotationだけ回す。
+		//! @detail 骨の行列とスキン行列を直すだけで、SkinnedModelRendererへは渡さない（呼ぶ側が渡す）。
+		//----------------------------------------------------------------------------
 		void Animator::RotateSubtree(int rootBone, const Vector3& pivot, const Matrix4x4& rotation)
 		{
 			const std::vector<Resource::SkeletonBone>& bones = m_model->GetBones();
@@ -549,6 +650,16 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 腕や脚（つながった2本の骨）を曲げて、その先の骨（手や足）の原点を、モデルの座標のtargetへ届かせる（2ボーンIK）。
+		//! @detail upperBone → middleBone → endBone は、親子で直接つながっている事（上腕 → 前腕 → 手）。そうでなければ何もしない。
+		//! 肘（middleBone）の曲げる向きは、今の姿勢の曲がり方を保つ。届かない距離なら、伸ばし切った所で止まる。
+		//! 先の骨（手）の向きは、モデルの座標で見て変えない（腕を回しても、手の向きはモーションのまま）。
+		//!
+		//! 直前に作った姿勢（LateUpdate・Evaluateの結果の、骨の行列）を直接直して、SkinnedModelRendererへ渡し直す。
+		//! クリップの姿勢そのものは変えないので、次に姿勢を作り直すと消える。効かせたい間は、姿勢を作った後に毎回呼ぶ。
+		//! 手に持った物へ、もう片方の手を添える時に使う（物の位置は、利き手の骨の行列から決まるので、姿勢を作った後でないと分からない）。
+		//----------------------------------------------------------------------------
 		void Animator::ReachWithLimb(int upperBone, int middleBone, int endBone, const Vector3& target, float weight)
 		{
 			if (!m_model || !m_renderer || !(weight > 0.0f)) {
@@ -620,6 +731,12 @@ namespace Engine {
 			m_renderer->SetSkinMatrices(m_skinMatrices);
 		}
 
+		//----------------------------------------------------------------------------
+		//! boneと、その先の全部の骨を、boneの位置を通るモデルの上向き（+Y）の軸まわりにradiansだけ回す（ねじる）。
+		//! @detail 向きはTransformのヨーと同じ（モデルの前が-Zでも、ワールドで+Zから+Xへ回すと正）。
+		//! ReachWithLimbと同じく、直前に作った姿勢（骨の行列）を直接直してSkinnedModelRendererへ渡し直すので、次に姿勢を作り直すと消える。
+		//! 効かせたい間は、姿勢を作った後に毎回呼ぶ。脚はそのままに、上半身・首・頭だけを横へ向ける時に使う。
+		//----------------------------------------------------------------------------
 		void Animator::RotateBoneAroundUp(int bone, float radians)
 		{
 			// 行ベクトルの流儀なので、+Y軸まわりの回転は+Zを+Xの側へ回す（Transformのヨーと同じ向き）。
@@ -627,6 +744,12 @@ namespace Engine {
 			RotateBoneAroundAxis(bone, Vector3::UnitY, radians);
 		}
 
+		//----------------------------------------------------------------------------
+		//! boneと、その先の全部の骨を、boneの位置を通るaxisの軸まわりにradiansだけ回す。
+		//! @detail RotateBoneAroundUpと同じく、直前に作った姿勢を直接直すので、効かせたい間は、姿勢を作った後に毎回呼ぶ。
+		//! 上半身を前後へ曲げる（狙う上下に合わせる）時などに使う。axisは長さ1にそろえてから使う。
+		//! 角度が0・有限でない時、axisの長さがほぼ0の時、骨の番号が範囲外の時は何もしない。
+		//----------------------------------------------------------------------------
 		void Animator::RotateBoneAroundAxis(int bone, const Vector3& axis, float radians)
 		{
 			if (!m_model || !m_renderer || !std::isfinite(radians) || radians == 0.0f ||
@@ -643,6 +766,10 @@ namespace Engine {
 			m_renderer->SetSkinMatrices(m_skinMatrices);
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤーの姿勢でのboneの「モデルの座標での向き」を、今の最終姿勢（boneより根の側）の上で再現する、親から見た回転を返す。
+		//! @detail boneより根の側の最終姿勢は、もう決まっている事（Evaluateは親から順に重ねる）。
+		//----------------------------------------------------------------------------
 		Quaternion Animator::MakeRotationKeepingModelOrientation(const Layer& layer, int bone) const
 		{
 			// 行ベクトルの流儀なので、モデルの座標での向き = 自分 × 親 × 親の親 …（回転だけを見る）。
@@ -662,6 +789,10 @@ namespace Engine {
 		// -----------------------------------------------------------------------------
 		// 確かめ用の再生（シーンエディタ）
 		// -----------------------------------------------------------------------------
+
+		//----------------------------------------------------------------------------
+		//! 確かめ用の再生を始める時に移る秒数を設定する。
+		//----------------------------------------------------------------------------
 		void Animator::SetPreviewFadeSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds)) {
@@ -669,6 +800,12 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確かめ用の再生を始める。このクリップだけで全身の姿勢を作る。
+		//! @detail 元のレイヤー（再生位置・重み）には触らない。終えると元のレイヤーの姿勢へ戻る。
+		//! ゲームが進むと（LateUpdateが呼ばれると）自動で終わる。
+		//! 始めた時は、今見えている姿勢から、SetPreviewFadeSecondsの秒数の慣性補間で移る（止まっていたとみなす）。
+		//----------------------------------------------------------------------------
 		void Animator::BeginPreview(std::shared_ptr<Resource::AnimationClipResource> clip)
 		{
 			if (!m_model || !m_renderer || !clip || !clip->IsLoaded()) {
@@ -693,6 +830,9 @@ namespace Engine {
 			Evaluate();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確かめ用の再生を終え、元のレイヤーの姿勢へ戻す。
+		//----------------------------------------------------------------------------
 		void Animator::EndPreview()
 		{
 			if (!m_isPreviewing) {
@@ -703,6 +843,9 @@ namespace Engine {
 			Evaluate();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確かめ用の再生位置を秒で決める（移っている途中なら、移り終えた姿勢にする）。
+		//----------------------------------------------------------------------------
 		void Animator::SetPreviewTime(float seconds)
 		{
 			if (!m_isPreviewing || !m_preview.Clip || !std::isfinite(seconds)) {
@@ -714,6 +857,10 @@ namespace Engine {
 			Evaluate();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確かめ用の再生をdeltaTime秒だけ進める。
+		//! @detail 負の秒数なら戻す。移っている途中の慣性補間は、秒数の絶対値だけ進める。
+		//----------------------------------------------------------------------------
 		void Animator::AdvancePreview(float deltaTime, bool loop)
 		{
 			if (!m_isPreviewing || !m_preview.Clip || !std::isfinite(deltaTime)) {

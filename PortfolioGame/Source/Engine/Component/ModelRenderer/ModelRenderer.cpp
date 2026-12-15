@@ -1,3 +1,6 @@
+//! @file ModelRenderer.cpp
+//! @brief ModelRendererコンポーネントの実装
+
 #include "ModelRenderer.h"
 
 #include <algorithm>
@@ -21,24 +24,36 @@
 namespace Engine {
 	namespace Component {
 		namespace {
-			// ゲーム側から見えない、標準モデル描画専用の予約キーとHLSL。
+			//! ゲーム側から見えない、標準モデル描画専用のシェーダーの予約キー。
 			constexpr const char* DefaultShaderKey = "__engine_builtin_model_lit";
+			//! 標準モデル描画専用のHLSLのパス。
 			constexpr const char* DefaultShaderPath = "Shaders/Builtin/ModelLit.hlsl";
-			// 長さがほぼ0のクォータニオンを正規化すると不正な値になるため、判定に使う。
+			//! 長さの2乗がこれ以下のクォータニオンを、長さがほぼ0とみなす。
+			//! @detail 長さがほぼ0のクォータニオンを正規化すると不正な値になるため、判定に使う。
 			constexpr float RotationEpsilon = 1.0e-8f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! モデルのファイルを指定して作る。読み込みはInitで行う。
+		//----------------------------------------------------------------------------
 		ModelRenderer::ModelRenderer(std::filesystem::path filePath)
 			: m_requestedFilePath(std::move(filePath))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読み込み済みのモデルを指定して作る。
+		//----------------------------------------------------------------------------
 		ModelRenderer::ModelRenderer(
 			std::shared_ptr<Resource::ModelResource> model) noexcept
 			: m_model(std::move(model))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! Transformを探し（無ければ足し）、モデルと標準シェーダーを読み込む。
+		//! @detail 描けない理由があれば、エラーを出してGetLastErrorへ残す。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::Init()
 		{
 			// 描画に必要なTransform、Model、Shaderを順番に解決する。
@@ -63,6 +78,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見えている時だけ、明かり・材質・画像を設定してメッシュごとに描く。
+		//! @detail 映る範囲の外・画面上で小さすぎる物は描かない。影の地図・深度の下描きへ描いている間は、距離（深度）だけを描く。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::Draw()
 		{
 			if (!IsReady()) {
@@ -202,6 +221,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! モデルとシェーダーを手放し、個体ごとの状態を初期値へ戻す。
+		//! @detail 補助光の設定は戻さない。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::Uninit()
 		{
 			// shared_ptrを手放すだけで、他Componentが共有中のGPU Resourceは維持される。
@@ -223,6 +246,10 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルのパスを指定してモデルを差し替える。
+		//! @detail 使えるシェーダーが無ければ、標準シェーダーを読み込み直す。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::SetModel(const std::filesystem::path& filePath)
 		{
 			if (filePath.empty()) {
@@ -248,6 +275,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読み込み済みのモデルへ差し替える。
+		//! @detail 使えるシェーダーが無ければ、標準シェーダーを読み込み直す。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::SetModel(
 			std::shared_ptr<Resource::ModelResource> model)
 		{
@@ -268,11 +299,17 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! モデルのファイルのパスを返す。
+		//----------------------------------------------------------------------------
 		const std::filesystem::path& ModelRenderer::GetModelFilePath() const noexcept
 		{
 			return m_model ? m_model->GetFilePath() : m_requestedFilePath;
 		}
 
+		//----------------------------------------------------------------------------
+		//! GameObjectのTransformへ影響させず、描画モデルだけに回転を追加する。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::SetRotationOffset(
 			const Quaternion& rotation) noexcept
 		{
@@ -286,6 +323,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描画モデルだけに追加する回転を、X・Y・Z軸の角度で設定する。角度の単位はラジアン。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::SetRotationOffsetEuler(
 			const Vector3& eulerAngles) noexcept
 		{
@@ -296,6 +336,9 @@ namespace Engine {
 				eulerAngles.z);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描画モデルだけに追加する回転を、X・Y・Z軸の角度で返す。角度の単位はラジアン。
+		//----------------------------------------------------------------------------
 		Vector3 ModelRenderer::GetRotationOffsetEuler() const noexcept
 		{
 			// クォータニオンからX・Y・Z軸の角度へ戻す。
@@ -325,6 +368,9 @@ namespace Engine {
 			return Vector3(pitch, yaw, roll);
 		}
 
+		//----------------------------------------------------------------------------
+		//! このModelRendererだけに適用する透明度を0.0～1.0で設定する。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::SetOpacity(float opacity) noexcept
 		{
 			if (!std::isfinite(opacity)) {
@@ -334,6 +380,9 @@ namespace Engine {
 			m_opacity = std::clamp(opacity, 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 透明度と色・金属・粗さの置き換えを、同じ種類のGameObjectで共通の調整値としてvisitorへ渡す。モデルのパスは表示だけ。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Reflection::PropertyScope::Kind);
@@ -350,6 +399,9 @@ namespace Engine {
 			visitor.Float("roughness", "粗さ（0で鏡、1でざらざら）", m_roughnessOverride, { 0.0f, 1.0f, "%.2f" });
 		}
 
+		//----------------------------------------------------------------------------
+		//! 標準シェーダー以外が必要な場合だけ、任意シェーダーを上書き設定する。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::SetShaderOverride(
 			std::shared_ptr<Resource::ShaderResource> shader)
 		{
@@ -364,6 +416,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 上書きしたシェーダーを外し、標準シェーダーへ戻す。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::ClearShaderOverride()
 		{
 			m_shaderOverride.reset();
@@ -375,6 +430,9 @@ namespace Engine {
 			return m_lastError.empty();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描く時に使うシェーダーを返す。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::ShaderResource>
 			ModelRenderer::GetActiveShader() const noexcept
 		{
@@ -384,11 +442,17 @@ namespace Engine {
 			return m_defaultShader;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 標準シェーダーで描くかを返す。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::IsUsingDefaultShader() const noexcept
 		{
 			return !m_shaderOverride || !m_shaderOverride->IsLoaded();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描画できるかを返す。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::IsReady() const noexcept
 		{
 			const std::shared_ptr<Resource::ShaderResource> activeShader =
@@ -398,6 +462,10 @@ namespace Engine {
 				activeShader && activeShader->IsLoaded();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探す（無ければ足す）。
+		//! @detail 持ち主のGameObjectが無ければ、参照を空にする。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::ResolveTransform()
 		{
 			if (!m_owner) {
@@ -412,6 +480,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 標準シェーダーを読み込む（読み込み済みなら何もしない）。
+		//! @detail 同じキーのシェーダーはShaderManagerが共有する。
+		//----------------------------------------------------------------------------
 		bool ModelRenderer::EnsureDefaultShader()
 		{
 			if (m_defaultShader && m_defaultShader->IsLoaded()) {
@@ -438,6 +510,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の状態から、描けない理由をm_lastErrorへ入れ直す（描けるなら空にする）。
+		//! @detail Transform・モデル・モデルの読み込み・シェーダーの順に調べ、最初に見つかった理由だけを残す。
+		//----------------------------------------------------------------------------
 		void ModelRenderer::RefreshStateError()
 		{
 			if (!m_transform) {

@@ -1,3 +1,6 @@
+//! @file DirectionalLight.cpp
+//! @brief DirectionalLightコンポーネントの実装
+
 #include "DirectionalLight.h"
 
 #include <algorithm>
@@ -8,6 +11,10 @@
 
 namespace Engine {
 	namespace Component {
+		//----------------------------------------------------------------------------
+		//! Rendererの今の光・影・環境光の遮蔽を覚え、そこから方位・高さ・明るさなどを読み取る。
+		//! @detail ここではRendererへ書かない。値を変えられた時（Reflect）に初めて渡す。
+		//----------------------------------------------------------------------------
 		void DirectionalLight::Init()
 		{
 			// Rendererの今の光を覚え、そこから方位・高さ・明るさを読み取る。
@@ -41,6 +48,10 @@ namespace Engine {
 			m_occlusionRadius = m_originalOcclusion.Radius;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Initで覚えた光・影・環境光の遮蔽へRendererを戻す。
+		//! @detail Sceneを作り直すたびに、同じ初期値から始まるようにする。
+		//----------------------------------------------------------------------------
 		void DirectionalLight::Uninit()
 		{
 			if (m_hasOriginalLight) {
@@ -51,6 +62,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 光・影・環境光の遮蔽の値を、同じ種類のGameObjectで共通の調整値としてvisitorへ渡す。
+		//! @detail どれかの値が変わった時だけ、Applyで光を作り直してRendererへ渡す。
+		//----------------------------------------------------------------------------
 		void DirectionalLight::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Reflection::PropertyScope::Kind);
@@ -71,6 +86,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の値から光の進む向きと色を作り、Rendererへ渡す。
+		//! @detail 影の設定と環境光の遮蔽も、それぞれのRendererへ渡す。Initより前（光を覚えていない間）は何もしない。
+		//----------------------------------------------------------------------------
 		void DirectionalLight::Apply()
 		{
 			if (!m_hasOriginalLight) {
