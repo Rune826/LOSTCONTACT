@@ -442,7 +442,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `EnemyGun::PlayMagazineSounds`（`53346a5`。`LateUpdate` と `StartReload` から呼ぶ） | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替える進み具合が 0.19 の所（モーションで左手が弾倉を抜き始める）/ 0.48 の所（差し込み終える） | 同じ `shotVolume` |
   | `PlayerDamageScreen::LateUpdate`（`599000e`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
   | `EnemyController::UpdateCollapseSound`（`95608b3`。`Update` から呼ぶ） | `EnemyCollapse.wav` | 警備兵が麻酔で眠ってから 1.36 秒（倒れるモーションで膝が床に着く）と 2.24 秒（手と胸が床に着く）。眠り 1 回に 1 回ずつ | 膝は `collapseVolume` 0.8 × 0.5、体は 0.8 |
-  | `StageAmbience::Init`（`7312920`。`PlayLoop`、種類は `Ambience`（`db06309`）） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.6（`GameScene.cpp` の `AmbienceVolume`） |
+  | `StageAmbience::Init`（`7312920`。`PlayLoop`、種類は `Ambience`（`db06309`）） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.4（`GameScene.cpp` の `AmbienceVolume`。2026-12-15 に 0.6 から下げた） |
   | `MenuSounds::PlayMove` / `PlayConfirm`（`5bd328a`） | `UI_Move.wav`（どちらも同じ音。`1911a79`） | メニュー（`MenuList`）と設定画面で、選びが変わった時（設定画面・一時停止を ESC で戻る時も。`0b40ef4`） / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6（どちらも） |
   | `MenuSounds::PlayChange`（`e7efb74`） | `UI_Change.wav` | 設定画面で値（選択肢・入り切り・スライダーの刻み）が変わった時。スライダーのドラッグでは鳴らさない | 0.6 |
 
