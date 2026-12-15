@@ -14,9 +14,10 @@ OUTPUT_DIRECTORY       = docs/doxygen
 # 読み込むファイル（外部の物を置く Source/Library とシェーダーは読まない）
 #---------------------------------------------------------------------------
 INPUT                  = docs/doxygen_mainpage.md \
+                         docs/doxygen_namespaces.dox \
                          PortfolioGame/Source/Engine \
                          PortfolioGame/Source/Game
-FILE_PATTERNS          = *.h *.cpp *.md
+FILE_PATTERNS          = *.h *.cpp *.md *.dox
 RECURSIVE              = YES
 INPUT_ENCODING         = UTF-8
 USE_MDFILE_AS_MAINPAGE = docs/doxygen_mainpage.md
@@ -57,6 +58,7 @@ NUM_PROC_THREADS       = 0
 #---------------------------------------------------------------------------
 HAVE_DOT               = YES
 DOT_IMAGE_FORMAT       = svg
+DOT_GRAPH_MAX_NODES    = 100
 DOT_NUM_THREADS        = 0
 
 #---------------------------------------------------------------------------

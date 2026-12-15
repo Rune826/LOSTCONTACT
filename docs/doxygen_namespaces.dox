@@ -1,0 +1,100 @@
+//! @file doxygen_namespaces.dox
+//! @brief 名前空間ごとの説明（説明書の「名前空間」の一覧に出す文）
+//! @detail 名前空間は何個ものファイルに分かれて開かれるので、説明はソースではなくここへ 1 か所にまとめる。
+//! 名前空間を足した・やめた時は、ここも直す。
+
+//! @namespace Engine
+//! @brief ゲームの種類に寄らない土台。窓・描画・ゲームオブジェクト・当たり判定・素材・入力・エディタを持つ。
+//! @detail Game から使われる側で、Engine は Game を知らない。
+
+//! @namespace Engine::AI
+//! @brief ビヘイビアツリー（行動の木）の節と木のテンプレート。
+
+//! @namespace Engine::Collision
+//! @brief 形どうしの当たり判定（接触の検出）と、押し戻しの計算。
+
+//! @namespace Engine::Component
+//! @brief GameObject に付ける部品。位置・カメラ・当たり判定・モデルの描画・明かり・反射プローブ・エフェクト・アニメーション。
+
+//! @namespace Engine::Easing
+//! @brief 動きの始めと終わりを緩やかにする計算（イージング）。
+
+//! @namespace Engine::Editor
+//! @brief シーンエディタ。ヒエラルキー・インスペクター・ギズモ・元に戻す・モーションの確認の窓。
+
+//! @namespace Engine::Editor::EditorStyle
+//! @brief シーンエディタの見た目（配色と寸法）と、ImDrawList で描く小さなアイコン。
+
+//! @namespace Engine::LaunchOptions
+//! @brief 起動引数（`--selftest`・`--fps=60` など）を読む関数。
+
+//! @namespace Engine::Manager
+//! @brief 素材と仕組みの管理。モデル・画像・シェーダー・アニメーション・音・入力・当たり判定・エフェクト・ゲームオブジェクト。
+
+//! @namespace Engine::Navigation
+//! @brief ナビゲーションメッシュの組み立てと経路探索、部屋と出入口の見分け、物陰の候補。
+
+//! @namespace Engine::Reflection
+//! @brief Component の値を 1 つずつ渡す受け口。エディタのインスペクターと保存データ（JSON）が同じ道で値を読み書きする。
+
+//! @namespace Engine::Resource
+//! @brief 読み込んだ素材。モデル・骨で動かすモデル・材質・アニメーション・画像・シェーダー・音・エフェクト。
+
+//! @namespace Engine::Resource::AssetBinary
+//! @brief モデルとモーションを、ゲームがそのまま読める形で保存したファイル（自前形式）の決まりと、読む側の道具。
+//! @detail 変換ツール（Tools/AssetConverter）と共用する。
+
+//! @namespace Engine::Scene
+//! @brief シーンの基底クラス。
+
+//! @namespace Engine::ShaderSlot
+//! @brief 定数バッファの番号。HLSL と共通の番号表を C++ から使うための定数。
+
+//! @namespace Game
+//! @brief このゲーム（LOST CONTACT）だけの層。起動・1 フレームの流れ・シーン・Player と Enemy の部品・マップ・メニューを持つ。
+//! @detail Engine を使う側。
+
+//! @namespace Game::Component
+//! @brief このゲームの部品。Player（移動・カメラ・カバー・隠れる・麻酔銃・体力）、Enemy（判断・視界・銃・足音）、画面の表示、ステージの進行、自己検証。
+
+//! @namespace Game::Component::EnemyCover
+//! @brief 見えている Player と撃ち合う Enemy が、どの物陰へ移るかを決める計算。
+
+//! @namespace Game::Component::EnemyDetail
+//! @brief EnemyController の定義を分けた .cpp だけで使う、共通の値と補助。
+
+//! @namespace Game::Component::EnemyTactics
+//! @brief Player が見えていない Enemy が、どこへ・どんな役で向かうかを決める計算。
+
+//! @namespace Game::Manager
+//! @brief ゲーム側の管理。シーンの切り替え・物音・経路探索・Enemy どうしの声掛け・一瞬の明かり。
+
+//! @namespace Game::Map
+//! @brief マップの保存データ。置いた物の記録（1 体ぶんの値）、マップ 1 つの一覧、読んだマップをゲームの終わりまで持つ所。
+
+//! @namespace Game::Map::MapList
+//! @brief マップのファイルの一覧。
+
+//! @namespace Game::Prefab
+//! @brief 置く物の組み立て（キャラクター・ステージの物）と、その調整値（Prefabs.json）。
+
+//! @namespace Game::Prefab::Kind
+//! @brief 物の種類の名前。マップの保存データとエディタの一覧で使う。
+
+//! @namespace Game::Scene
+//! @brief シーン。タイトル・ゲーム・クリアと、保存データから物を置くシーンの土台（DocumentScene）。
+
+//! @namespace Game::UI
+//! @brief メニューの共通の描き方と選び方、設定画面、明るさの調整画面。
+
+//! @namespace Game::UI::MenuSounds
+//! @brief メニューの音（タイトル・一時停止・ゲームオーバー・クリア・設定画面で共通）を鳴らす関数。
+
+//! @namespace Game::Utility
+//! @brief ゲーム側の小さな道具。画面への投影・音の出し分け・Assets のファイルの読み書き・診断の始め方。
+
+//! @namespace Game::Utility::AssetFile
+//! @brief Assets 以下のテキストファイルを探す・読む・書く関数と、JSON を差分で読みやすい文字列にする関数。
+
+//! @namespace Game::Utility::DiagnosticRun
+//! @brief 起動引数で頼まれた診断の、始まりと「始められない」時の後始末をまとめる関数。
