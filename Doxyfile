@@ -57,6 +57,8 @@ NUM_PROC_THREADS       = 0
 # 図（Graphviz が無い場合は HAVE_DOT を NO にする）
 #---------------------------------------------------------------------------
 HAVE_DOT               = YES
+# Graphviz のインストーラーは PATH へ足さないので、既定の入れ先を教える（別の所へ入れた時はここを直す）。
+DOT_PATH               = "C:/Program Files/Graphviz/bin"
 DOT_IMAGE_FORMAT       = svg
 DOT_GRAPH_MAX_NODES    = 100
 DOT_NUM_THREADS        = 0
