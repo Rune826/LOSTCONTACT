@@ -1,3 +1,6 @@
+//! @file EditorStyle.cpp
+//! @brief シーンエディタの配色・寸法とアイコンの描き方の実装
+
 #include "EditorStyle.h"
 
 #include <cmath>
@@ -6,14 +9,25 @@ namespace Engine {
 	namespace Editor {
 		namespace EditorStyle {
 			namespace {
+				//! 円周率。アイコンの円弧と光の向きに使う。
 				constexpr float Pi = 3.14159265358979f;
 
+				//----------------------------------------------------------------------------
+				//! 32ビットの色を、ImGuiの配色表で使う4つの小数の色へ変える。
+				//! @param [in] color 変える色
+				//! @return 0〜1の小数4つの色
+				//----------------------------------------------------------------------------
 				ImVec4 ToVec4(ImU32 color)
 				{
 					return ImGui::ColorConvertU32ToFloat4(color);
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! ImGuiの全体の配色と寸法をUnity風にする。
+			//! @detail DebugUI::Configure（ImGuiSystem::Initの中）から一度だけ呼ぶ。
+			//! ImGuiのダークテーマを土台にして、寸法と配色を上書きする。
+			//----------------------------------------------------------------------------
 			void Apply(ImGuiStyle& style)
 			{
 				ImGui::StyleColorsDark(&style);
@@ -105,6 +119,11 @@ namespace Engine {
 				colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.5f);
 			}
 
+			//----------------------------------------------------------------------------
+			//! rectMinからrectMaxの四角の中へアイコンを描く。
+			//! @detail アイコンは、四角の短い辺に合わせた正方形の中へ、中心からの割合で描く。
+			//! 小さい時は線を細くする。
+			//----------------------------------------------------------------------------
 			void DrawIcon(ImDrawList* drawList, Icon icon, const ImVec2& rectMin, const ImVec2& rectMax, ImU32 color)
 			{
 				const float width = rectMax.x - rectMin.x;
@@ -242,6 +261,10 @@ namespace Engine {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! アイコンだけのボタンを置く。
+			//! @detail 地の色は、押している（selected）・押さえている・マウスが乗っている、で変える。
+			//----------------------------------------------------------------------------
 			bool IconButton(const char* id, Icon icon, bool selected, const char* tooltip, float size)
 			{
 				const ImVec2 position = ImGui::GetCursorScreenPos();

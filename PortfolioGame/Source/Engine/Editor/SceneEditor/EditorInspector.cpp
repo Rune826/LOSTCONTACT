@@ -1,4 +1,7 @@
-// シーンエディタのインスペクター。Component::Reflect の値を、Unityと同じ「左に名前、右に値」の2列で描く。
+//! @file EditorInspector.cpp
+//! @brief シーンエディタのインスペクターの実装
+//! @detail Component::Reflect の値を、Unityと同じ「左に名前、右に値」の2列で描く。
+
 #include "SceneEditor.h"
 
 #include <algorithm>
@@ -22,21 +25,28 @@ namespace Engine {
 		using namespace Reflection;
 
 		namespace {
+			//! インスペクターの窓の名前（EditorPanels.cppと同じ）。
 			constexpr const char* InspectorWindow = "インスペクター###Inspector";
-			// 行の先頭に置く、アイコンのための空き（全角の空白1つと半角の空白2つ）。
+			//! 行の先頭に置く、アイコンのための空き（全角の空白1つと半角の空白2つ）。
 			constexpr const char* IconSpace = "\xE3\x80\x80  ";
-			// 名前の列の幅の割合（残りが値の列）。
+			//! 名前の列の幅の割合（残りが値の列）。
 			constexpr float LabelColumnRatio = 0.42f;
 
-			// 回転を度で編集している間の入力値。クォータニオンへ直して読み戻すと角度が飛ぶことがあるので、
-			// 触っている間は入力した度をそのまま表示し続ける。
+			//! 回転を度で編集している間の入力値。
+			//! @detail クォータニオンへ直して読み戻すと角度が飛ぶことがあるので、
+			//! 触っている間は入力した度をそのまま表示し続ける。
 			struct RotationEdit {
-				ImGuiID Id = 0;
-				Vector3 EulerDegrees = Vector3::Zero;
+				ImGuiID Id = 0;							//!< 編集している欄のID。0なら編集していない
+				Vector3 EulerDegrees = Vector3::Zero;	//!< 入力したX・Y・Z軸の角度（度）
 			};
-			RotationEdit s_rotationEdit;
+			RotationEdit s_rotationEdit;	//!< 今、回転を度で編集している欄と、その入力値
 
-			// クォータニオンを、X・Y・Z軸の角度（度）へ。Transform::GetEulerAnglesと同じ並びと式。
+			//----------------------------------------------------------------------------
+			//! クォータニオンを、X・Y・Z軸の角度（度）へ変える。
+			//! @detail Transform::GetEulerAnglesと同じ並びと式。
+			//! @param [in] rotation 回転
+			//! @return X・Y・Z軸それぞれの回転角（度）
+			//----------------------------------------------------------------------------
 			Vector3 ToEulerDegrees(const Quaternion& rotation) noexcept
 			{
 				const float sinPitch = std::clamp(
@@ -54,13 +64,22 @@ namespace Engine {
 					DirectX::XMConvertToDegrees(roll));
 			}
 
-			// 数値の欄（スライダーの右に置く、キーボードで打てる欄）の幅。値の列が狭い時は、列の45%まで。
+			//! 数値の欄（スライダーの右に置く、キーボードで打てる欄）の幅。
 			constexpr float NumberFieldWidth = 68.0f;
+			//! 値の列が狭い時の、数値の欄の幅の上限（値の列の幅に対する割合。45%）。
 			constexpr float NumberFieldMaxRatio = 0.45f;
 
-			// 範囲のある数値：左にスライダー、右に数値の欄（Unityの範囲付きの値と同じ並び）。
-			// 数値の欄はクリックするとキーボードで打て（Enterで確定、Escでやめる）、左右へドラッグすると値が動く。
-			// 打った値も範囲の中へ収める（範囲は、0除算や止まりが起きない値に決めてあるため）。
+			//----------------------------------------------------------------------------
+			//! 範囲のある数値：左にスライダー、右に数値の欄（Unityの範囲付きの値と同じ並び）を置く。
+			//! @detail 数値の欄はクリックするとキーボードで打て（Enterで確定、Escでやめる）、左右へドラッグすると値が動く。
+			//! 打った値も範囲の中へ収める（範囲は、0除算や止まりが起きない値に決めてあるため）。
+			//! @param [in,out] value   値
+			//! @param [in]     minimum 範囲の下限
+			//! @param [in]     maximum 範囲の上限
+			//! @param [in]     format  数値の欄の書式（printfの形）
+			//! @retval true  値を変えた
+			//! @retval false 値を変えていない
+			//----------------------------------------------------------------------------
 			bool DrawSliderWithField(float& value, float minimum, float maximum, const char* format)
 			{
 				const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
@@ -75,6 +94,15 @@ namespace Engine {
 				return changed;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 範囲のある整数：左にスライダー、右に数値の欄を置く。
+			//! @detail 並びと操作は、小数の物と同じ。
+			//! @param [in,out] value   値
+			//! @param [in]     minimum 範囲の下限
+			//! @param [in]     maximum 範囲の上限
+			//! @retval true  値を変えた
+			//! @retval false 値を変えていない
+			//----------------------------------------------------------------------------
 			bool DrawSliderWithField(int& value, int minimum, int maximum)
 			{
 				const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
@@ -88,9 +116,18 @@ namespace Engine {
 				return changed;
 			}
 
-			// X・Y・Zの小さな見出しの付いた、3つの数値の欄（Unityと同じ並び）。minとmaxが同じなら範囲なし。
-			// 欄はクリックするとキーボードで打て、左右へドラッグすると値が動く。
-			// availableは3欄に使える幅（負なら残りの幅全部）。
+			//----------------------------------------------------------------------------
+			//! X・Y・Zの小さな見出しの付いた、3つの数値の欄（Unityと同じ並び）を置く。
+			//! @detail 欄はクリックするとキーボードで打て、左右へドラッグすると値が動く。
+			//! @param [in,out] values    3つの値（X・Y・Zの順に並んだ小数）
+			//! @param [in]     speed     ドラッグで動く速さ
+			//! @param [in]     minimum   範囲の下限。maximumと同じなら範囲なし
+			//! @param [in]     maximum   範囲の上限。minimumと同じなら範囲なし
+			//! @param [in]     format    欄の書式（printfの形）
+			//! @param [in]     available 3欄に使える幅。負なら残りの幅全部
+			//! @retval true  値を変えた
+			//! @retval false 値を変えていない
+			//----------------------------------------------------------------------------
 			bool DrawVector3(float* values, float speed, float minimum, float maximum, const char* format, float available = -1.0f)
 			{
 				static constexpr const char* Axes[3] = { "X", "Y", "Z" };
@@ -118,7 +155,12 @@ namespace Engine {
 				return changed;
 			}
 
-			// Componentの見出しのアイコン。
+			//----------------------------------------------------------------------------
+			//! Componentの見出しのアイコンを選ぶ。
+			//! @param [in] typeName Componentの型名
+			//! @return Transformは移動、型名にCameraを含む物はカメラ、DirectionalLightは光源、
+			//! 型名にColliderを含む物とModelRendererは物、ほかは処理のアイコン
+			//----------------------------------------------------------------------------
 			EditorStyle::Icon GetComponentIcon(std::string_view typeName)
 			{
 				if (typeName == "Transform") {
@@ -136,9 +178,16 @@ namespace Engine {
 				return EditorStyle::Icon::Script;
 			}
 
-			// Component::Reflectの値を、表の行として描くVisitor。編集できない層の値は、灰色で表示だけする。
+			//! Component::Reflectの値を、表の行として描くVisitor。
+			//! @detail 編集できない層の値は、灰色で表示だけする。
 			class InspectorVisitor final : public PropertyVisitor {
 			public:
+				//----------------------------------------------------------------------------
+				//! 層ごとに編集できるかと、選んでいる地点の番号の置き場所を受け取って作る。
+				//! @param [in]     canEditKind     種類ごとの調整値を編集できるか
+				//! @param [in]     canEditInstance 1体ごとの値を編集できるか
+				//! @param [in,out] selectedPoint   選んでいる地点の番号。地点を足す・消す・選ぶと書き換える。nullptrでもよい
+				//----------------------------------------------------------------------------
 				InspectorVisitor(bool canEditKind, bool canEditInstance, int* selectedPoint) noexcept
 					: m_canEditKind(canEditKind),
 					m_canEditInstance(canEditInstance),
@@ -146,12 +195,26 @@ namespace Engine {
 				{
 				}
 
+				//! 種類ごとの調整値を変えたかを返す。
+				//! @retval true  変えた
+				//! @retval false 変えていない
 				bool HasKindChange() const noexcept { return m_hasKindChange; }
+				//! 1体ごとの値を変えたかを返す。
+				//! @retval true  変えた
+				//! @retval false 変えていない
 				bool HasInstanceChange() const noexcept { return m_hasInstanceChange; }
-				// 確かめるためだけの値（PreviewFloat）を動かしたか。
+				//! 確かめるためだけの値（PreviewFloat）を動かしたかを返す。
+				//! @retval true  動かした
+				//! @retval false 動かしていない
 				bool HasPreviewChange() const noexcept { return m_hasPreviewChange; }
+				//! 最初に変えた値の表示名を返す。
+				//! @return 表示名。何も変えていなければ空
 				const std::string& GetChangedLabel() const noexcept { return m_changedLabel; }
 
+				//----------------------------------------------------------------------------
+				//! 小数の値の行を描く。
+				//! @detail 範囲があればスライダーと数値の欄、無ければ数値の欄だけ。
+				//----------------------------------------------------------------------------
 				bool Float(const char* key, const char* label, float& value, const FloatRange& range) override
 				{
 					BeginRow(key, label);
@@ -167,6 +230,9 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 角度の行を描く。値はラジアンで持ち、度で表示・編集する。
+				//----------------------------------------------------------------------------
 				bool Angle(const char* key, const char* label, float& radians, float minDegrees, float maxDegrees) override
 				{
 					BeginRow(key, label);
@@ -178,6 +244,9 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 整数の行を、スライダーと数値の欄で描く。
+				//----------------------------------------------------------------------------
 				bool Int(const char* key, const char* label, int& value, int minimum, int maximum) override
 				{
 					BeginRow(key, label);
@@ -185,6 +254,9 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 真偽の行を、チェックボックスで描く。
+				//----------------------------------------------------------------------------
 				bool Bool(const char* key, const char* label, bool& value) override
 				{
 					BeginRow(key, label);
@@ -192,6 +264,10 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 3つの小数の行を、X・Y・Zの数値の欄で描く。
+				//! @detail 範囲がある時は、範囲の300分の1をドラッグの速さにする。
+				//----------------------------------------------------------------------------
 				bool Vec3(const char* key, const char* label, Vector3& value, const FloatRange& range) override
 				{
 					BeginRow(key, label);
@@ -201,6 +277,10 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 回転の行を、X・Y・Z軸の角度（度）の欄で描く。
+				//! @detail 触っている間は、入力した度をそのまま表示し続ける（s_rotationEdit）。
+				//----------------------------------------------------------------------------
 				bool Rotation(const char* key, const char* label, Quaternion& value) override
 				{
 					BeginRow(key, label);
@@ -221,6 +301,9 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 色の行を、横に長い色見本で描く。押すと色を選ぶ窓が開く。
+				//----------------------------------------------------------------------------
 				bool ColorValue(const char* key, const char* label, Color& value) override
 				{
 					BeginRow(key, label);
@@ -238,6 +321,10 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 地点の並びを、見出しの行と地点ごとの行で描く。
+				//! @detail 地点を足す・消す・選ぶと、選んでいる地点の番号も合わせる。地点は2つより少なくは消せない。
+				//----------------------------------------------------------------------------
 				bool WorldPoints(const char* key, const char* label, std::vector<Vector3>& value) override
 				{
 					// 1行目：見出しと地点の数、足すボタン。
@@ -293,6 +380,10 @@ namespace Engine {
 					return EndRow(changed, label);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 確かめるためだけの値（保存しない値）の行を、スライダーと数値の欄で描く。
+				//! @detail 動かしても「調整値を変えた」印は付けず、HasPreviewChangeだけで知らせる。
+				//----------------------------------------------------------------------------
 				bool PreviewFloat(const char* label, float& value, const FloatRange& range) override
 				{
 					// 保存しない値なので、キーは表示名で代用する（行の見分けにだけ使う）。
@@ -308,6 +399,9 @@ namespace Engine {
 					return changed;
 				}
 
+				//----------------------------------------------------------------------------
+				//! 表示だけの文字の行を、灰色で描く。
+				//----------------------------------------------------------------------------
 				void Text(const char* label, const std::string& value) override
 				{
 					ImGui::PushID(label);
@@ -323,6 +417,9 @@ namespace Engine {
 					ImGui::PopID();
 				}
 
+				//----------------------------------------------------------------------------
+				//! 折りたためる見出しの行を描く。
+				//----------------------------------------------------------------------------
 				bool BeginGroup(const char* label) override
 				{
 					// 折りたためる見出しの行。中の行は名前の列だけ字下げされる。
@@ -331,12 +428,21 @@ namespace Engine {
 					return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanAllColumns);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 開いていた見出しの中を閉じる。
+				//----------------------------------------------------------------------------
 				void EndGroup() override
 				{
 					ImGui::TreePop();
 				}
 
 			private:
+				//----------------------------------------------------------------------------
+				//! 値の行を始め、左の列に名前を描いて、右の列へ移る。
+				//! @detail 今の層を編集できない時は、行の値を使えない表示にする。
+				//! @param [in] key   行の見分けに使うキー
+				//! @param [in] label 表示名
+				//----------------------------------------------------------------------------
 				void BeginRow(const char* key, const char* label)
 				{
 					ImGui::PushID(key);
@@ -356,6 +462,13 @@ namespace Engine {
 					}
 				}
 
+				//----------------------------------------------------------------------------
+				//! 値の行を終え、値を変えていれば今の層の「変えた」印を付ける。
+				//! @param [in] changed 行の値を変えたか
+				//! @param [in] label   表示名。最初に変えた値なら、操作名に使うため覚える
+				//! @retval true  値を変えた（編集できない行では、いつもfalse）
+				//! @retval false 値を変えていない
+				//----------------------------------------------------------------------------
 				bool EndRow(bool changed, const char* label)
 				{
 					if (m_isRowDisabled) {
@@ -372,17 +485,21 @@ namespace Engine {
 					return changed;
 				}
 
-				bool m_canEditKind = false;
-				bool m_canEditInstance = false;
-				int* m_selectedPoint = nullptr;
-				bool m_isRowDisabled = false;
-				bool m_hasKindChange = false;
-				bool m_hasInstanceChange = false;
-				bool m_hasPreviewChange = false;
-				std::string m_changedLabel;
+				bool m_canEditKind = false;			//!< 種類ごとの調整値を編集できるか
+				bool m_canEditInstance = false;		//!< 1体ごとの値を編集できるか
+				int* m_selectedPoint = nullptr;		//!< 選んでいる地点の番号（SceneEditorが持つ）。nullptrなら選べない
+				bool m_isRowDisabled = false;		//!< 今の行を使えない表示にしているか
+				bool m_hasKindChange = false;		//!< 種類ごとの調整値を変えたか
+				bool m_hasInstanceChange = false;	//!< 1体ごとの値を変えたか
+				bool m_hasPreviewChange = false;	//!< 確かめるためだけの値を動かしたか
+				std::string m_changedLabel;			//!< 最初に変えた値の表示名
 			};
 		}
 
+		//----------------------------------------------------------------------------
+		//! 「プレイ中に動いた物です」の注意書きを出すかを返す。
+		//! @detail 編集の途中は比べ直さず、前の答え（m_isPlayDriftNoticeShown）を返す。
+		//----------------------------------------------------------------------------
 		bool SceneEditor::UpdatePlayDriftNotice(GameObject& selected)
 		{
 			// 選んだ物が変わった時と、編集していない時だけ比べ直す。値をドラッグしている間（マウスを押したまま部品を使っている）と、
@@ -398,6 +515,11 @@ namespace Engine {
 			return m_isPlayDriftNoticeShown;
 		}
 
+		//----------------------------------------------------------------------------
+		//! インスペクター（選んだ物の名前・種類と、各ComponentのReflectの値）の窓を描く。
+		//! @detail 値を変えたら、種類ごとの調整値を同じ種類の物へ写し、元に戻すための記録を付ける。
+		//! 位置が他の値から決まる物のTransformは、最初の配置では表示だけにする。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawInspector(GameObject* selected)
 		{
 			if (!m_showInspector) {
@@ -449,7 +571,7 @@ namespace Engine {
 				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning), "読み取り専用のマップなので、変えても保存されません。");
 			}
 			else if (selected->IsTransformDerived() && m_hasProgressed) {
-				// 警備兵・カメラ：プレイの途中で止めた時だけ、その場で動かせる。
+				// Enemy・カメラ：プレイの途中で止めた時だけ、その場で動かせる。
 				ImGui::PushTextWrapPos(0.0f);
 				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(EditorStyle::Warning),
 					"位置と向きは、止めている間だけその場で動かせます（保存されません）。");
@@ -492,7 +614,7 @@ namespace Engine {
 					continue;
 				}
 				ImGui::PushID(header);
-				// 他の値から決まるTransform（警備兵・カメラ）は、最初の配置では表示だけにする。
+				// 他の値から決まるTransform（Enemy・カメラ）は、最初の配置では表示だけにする。
 				// プレイの途中で止めた時は、その場で動かせる（保存データにTransformが無いので、保存はされない）。
 				const bool isDerivedTransform =
 					selected->IsTransformDerived() && std::string_view(typeName) == "Transform" && !m_hasProgressed;
@@ -503,7 +625,8 @@ namespace Engine {
 					component->Reflect(visitor);
 					hasKindChange |= visitor.HasKindChange();
 					hasInstanceChange |= visitor.HasInstanceChange();
-					// 確かめるためだけの値を動かした時は、そのComponentへ知らせるだけ（ゲームを止めている間も、すぐ画面へ出せるように）。
+					// 確かめるためだけの値を動かした時は、そのComponentへ知らせるだけ
+					// （ゲームを止めている間も、すぐ画面へ出せるように）。
 					if (visitor.HasPreviewChange()) {
 						component->OnEditorValuesChanged();
 					}

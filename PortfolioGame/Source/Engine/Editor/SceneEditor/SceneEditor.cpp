@@ -1,3 +1,6 @@
+//! @file SceneEditor.cpp
+//! @brief SceneEditorの中核（出し入れ・キー操作・物の追加と削除・元に戻す・自由カメラ・選択・シーン窓の上の描画）の実装
+
 #include "SceneEditor.h"
 
 #include <algorithm>
@@ -29,52 +32,112 @@ namespace Engine {
 		using namespace Reflection;
 
 		namespace {
-			// 自由カメラ。画角・描画距離と、動かす速さ（速さの倍率を掛ける）。
-			constexpr float CameraFieldOfViewDegrees = 60.0f;
-			constexpr float CameraNearPlane = 1.0f;
-			constexpr float CameraFarPlane = 10000.0f;
-			constexpr float CameraMoveSpeed = 300.0f;			// units/s
-			constexpr float CameraFastMultiplier = 3.0f;		// Shiftを押している間
-			constexpr float CameraLookDegreesPerPixel = 0.2f;
-			constexpr float CameraWheelStep = 60.0f;			// ホイール1目盛りで進む距離
-			constexpr float CameraPanPerPixel = 1.0f;			// 平行移動で1ピクセルに動く距離
-			constexpr float CameraFocusDistance = 300.0f;		// 選んだ物へ寄った時の距離、回る中心が無い時の前方の距離
-			constexpr float CameraPitchLimit = 1.55f;			// 真上・真下の少し手前（ラジアン）
+			//--------------------------------------------------------------
+			//! @name 自由カメラ
+			//! @detail 画角・描画距離と、動かす速さ（速さの倍率を掛ける）。
+			//--------------------------------------------------------------
+			//!@{
 
-			// ギズモのスナップ（Ctrlを押している間）。移動は区画の幅150の6分の1、回転は15度、拡縮は0.1。
-			constexpr float SnapTranslation = 25.0f;
-			constexpr float SnapRotationDegrees = 15.0f;
-			constexpr float SnapScale = 0.1f;
+			constexpr float CameraFieldOfViewDegrees = 60.0f;	//!< 縦の画角（度）
+			constexpr float CameraNearPlane = 1.0f;				//!< 描く一番近い距離
+			constexpr float CameraFarPlane = 10000.0f;			//!< 描く一番遠い距離
+			constexpr float CameraMoveSpeed = 300.0f;			//!< 右ドラッグ中のWASD・Q・Eで飛ぶ速さ（units/s）
+			constexpr float CameraFastMultiplier = 3.0f;		//!< Shiftを押している間の速さの倍率
+			constexpr float CameraLookDegreesPerPixel = 0.2f;	//!< 見回す時、マウスが1ピクセル動くと回る角度（度）
+			constexpr float CameraWheelStep = 60.0f;			//!< ホイール1目盛りで進む距離
+			constexpr float CameraPanPerPixel = 1.0f;			//!< 平行移動で1ピクセルに動く距離
+			constexpr float CameraFocusDistance = 300.0f;		//!< 選んだ物へ寄った時の距離、回る中心が無い時の前方の距離
+			constexpr float CameraPitchLimit = 1.55f;			//!< 真上・真下の少し手前（ラジアン）
 
-			// 選んだ物の枠と、地点の印の見た目。
-			constexpr ImU32 OutlineColor = IM_COL32(255, 170, 40, 255);
-			constexpr ImU32 PointPathColor = IM_COL32(80, 200, 255, 200);
-			constexpr ImU32 PointColor = IM_COL32(80, 200, 255, 255);
-			constexpr ImU32 PointSelectedColor = IM_COL32(255, 170, 40, 255);
-			constexpr float PointRadius = 7.0f;
-			constexpr float PointClickRadius = 12.0f;
+			//!@}
 
-			// Componentが持つ地点の並び（WorldPoints）だけを、読む・差し替えるVisitor。最初に出てきた1つを扱う。
+			//--------------------------------------------------------------
+			//! @name ギズモのスナップ（Ctrlを押している間）
+			//! @detail 移動は区画の幅150の6分の1、回転は15度、拡縮は0.1。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr float SnapTranslation = 25.0f;		//!< 移動の刻み
+			constexpr float SnapRotationDegrees = 15.0f;	//!< 回転の刻み（度）
+			constexpr float SnapScale = 0.1f;				//!< 拡縮の刻み
+
+			//!@}
+
+			//--------------------------------------------------------------
+			//! @name 選んだ物の枠と、地点の印の見た目
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr ImU32 OutlineColor = IM_COL32(255, 170, 40, 255);			//!< 選んだ物の枠の色
+			constexpr ImU32 PointPathColor = IM_COL32(80, 200, 255, 200);		//!< 地点をつなぐ線の色
+			constexpr ImU32 PointColor = IM_COL32(80, 200, 255, 255);			//!< 地点の印の色
+			constexpr ImU32 PointSelectedColor = IM_COL32(255, 170, 40, 255);	//!< 選んでいる地点の印の色
+			constexpr float PointRadius = 7.0f;			//!< 地点の印の半径（ピクセル）
+			constexpr float PointClickRadius = 12.0f;	//!< 地点の印をクリックしたとみなす、印の中心からの距離（ピクセル）
+
+			//!@}
+
+			//! Componentが持つ地点の並び（WorldPoints）だけを、読む・差し替えるVisitor。
+			//! @detail 最初に出てきた1つを扱う。ほかの値は読まず、変えない。
 			class WorldPointsVisitor final : public PropertyVisitor {
 			public:
+				//! 地点の並びを読むVisitorを作る。
 				WorldPointsVisitor() noexcept = default;
+				//----------------------------------------------------------------------------
+				//! 地点の並びをreplacementへ差し替えるVisitorを作る。
+				//! @param [in] replacement 差し替える地点の並び
+				//----------------------------------------------------------------------------
 				explicit WorldPointsVisitor(std::vector<Vector3> replacement) noexcept
 					: m_points(std::move(replacement)),
 					m_isReplacing(true)
 				{
 				}
 
+				//! 地点の並びが見つかったかを返す。
+				//! @retval true  見つかった
+				//! @retval false 見つからなかった
 				bool HasPoints() const noexcept { return m_hasPoints; }
+				//! 読んだ地点の並び（差し替える時は、差し替える並び）を返す。
+				//! @return 地点の並び
 				const std::vector<Vector3>& GetPoints() const noexcept { return m_points; }
 
+				//--------------------------------------------------------------
+				//! @name 地点の並び以外の値
+				//! @detail どれも読まず、変えずにfalseを返す。
+				//--------------------------------------------------------------
+				//!@{
+
+				//! 小数の値は扱わない。
+				//! @retval false いつも
 				bool Float(const char*, const char*, float&, const FloatRange&) override { return false; }
+				//! 角度は扱わない。
+				//! @retval false いつも
 				bool Angle(const char*, const char*, float&, float, float) override { return false; }
+				//! 整数の値は扱わない。
+				//! @retval false いつも
 				bool Int(const char*, const char*, int&, int, int) override { return false; }
+				//! 真偽の値は扱わない。
+				//! @retval false いつも
 				bool Bool(const char*, const char*, bool&) override { return false; }
+				//! 3つの小数の値は扱わない。
+				//! @retval false いつも
 				bool Vec3(const char*, const char*, Vector3&, const FloatRange&) override { return false; }
+				//! 回転は扱わない。
+				//! @retval false いつも
 				bool Rotation(const char*, const char*, Quaternion&) override { return false; }
+				//! 色は扱わない。
+				//! @retval false いつも
 				bool ColorValue(const char*, const char*, Color&) override { return false; }
 
+				//!@}
+
+				//----------------------------------------------------------------------------
+				//! 最初に出てきた地点の並びを読む。差し替えるVisitorなら、差し替える。
+				//! @detail 2つ目からの並びは、読まず、変えない。
+				//! @param [in,out] value 地点の並び
+				//! @retval true  差し替えた
+				//! @retval false 読んだだけ、または2つ目からの並び
+				//----------------------------------------------------------------------------
 				bool WorldPoints(const char*, const char*, std::vector<Vector3>& value) override
 				{
 					if (m_hasPoints) {
@@ -90,12 +153,17 @@ namespace Engine {
 				}
 
 			private:
-				std::vector<Vector3> m_points;
-				bool m_isReplacing = false;
-				bool m_hasPoints = false;
+				std::vector<Vector3> m_points;	//!< 読んだ地点の並び、または差し替える地点の並び
+				bool m_isReplacing = false;		//!< 差し替えるVisitorか
+				bool m_hasPoints = false;		//!< 地点の並びが見つかったか
 			};
 
-			// エディタに出すComponentのうち、地点の並びを持つ最初の1つを探す。
+			//----------------------------------------------------------------------------
+			//! エディタに出すComponentのうち、地点の並びを持つ最初の1つを探す。
+			//! @param [in,out] object 探す物
+			//! @param [out]    points 見つかった地点の並び。見つからなければ変えない
+			//! @return 地点の並びを持つComponent。無ければnullptr
+			//----------------------------------------------------------------------------
 			Component::Component* FindWorldPoints(GameObject& object, std::vector<Vector3>& points)
 			{
 				for (const auto& component : object.GetComponents()) {
@@ -112,12 +180,24 @@ namespace Engine {
 				return nullptr;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 名前の付いた物かを調べる。
+			//! @detail エディタは名前で物を覚えるので、名前の無い物は選ばない・ヒエラルキーに出さない。
+			//! @param [in] object 調べる物
+			//! @retval true  名前が付いている
+			//! @retval false nullptrか、名前が空
+			//----------------------------------------------------------------------------
 			bool IsNamed(const GameObject* object) noexcept
 			{
 				return object && !object->GetName().empty();
 			}
 
-			// WriteObjectValuesの形の2つのJSONを比べ、targetのうちotherと違う値だけを集める。
+			//----------------------------------------------------------------------------
+			//! WriteObjectValuesの形の2つのJSONを比べ、targetのうちotherと違う値だけを集める。
+			//! @param [in] target 集める側
+			//! @param [in] other  比べる相手
+			//! @return targetのうちotherと違う値（同じ形）。targetがオブジェクトでなければ空
+			//----------------------------------------------------------------------------
 			Json MakeChangedValues(const Json& target, const Json& other)
 			{
 				Json changed = Json::object();
@@ -146,10 +226,15 @@ namespace Engine {
 				return changed;
 			}
 
-			// F2を押し続けた時に、進み続け始めるまでの秒数。
+			//! F2を押し続けた時に、進み続け始めるまでの秒数。
 			constexpr float StepRepeatDelaySeconds = 0.4f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Sceneが自分を登録する。nullptrで外す。
+		//! @detail 登録が無い間、エディタは何もしない。
+		//! 登録し直すと、確かめていたモーションと「プレイ中に動いた物」の注意書きの答えを捨てる。
+		//----------------------------------------------------------------------------
 		void SceneEditor::SetHost(ISceneEditorHost* host) noexcept
 		{
 			// Sceneが入れ替わる時、まだ確定していない操作は物が消えるので捨てる
@@ -159,7 +244,8 @@ namespace Engine {
 				m_snapshotName.clear();
 			}
 			else {
-				// 作り直したSceneは最初の配置。その場だけの変更（プレイ中に動いた物の移動）は作り直しで消えたので、履歴からも外す。
+				// 作り直したSceneは最初の配置。
+				// その場だけの変更（プレイ中に動いた物の移動）は作り直しで消えたので、履歴からも外す。
 				m_hasProgressed = false;
 				m_history.RemoveTemporary();
 			}
@@ -173,6 +259,10 @@ namespace Engine {
 			m_host = host;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 止まっている間に、1フレームだけ進めるよう頼まれていたかを返し、頼みを消す。
+		//! @detail Game::Updateが、止まっている時に聞く。頼まれていたら、ゲームが進んだ（最初の配置ではない）事にする。
+		//----------------------------------------------------------------------------
 		bool SceneEditor::ConsumeStep() noexcept
 		{
 			const bool requested = m_stepRequested;
@@ -186,6 +276,12 @@ namespace Engine {
 		// =====================================================================================
 		// 描画
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! エディタを出している間の3Dを、シーン窓の画像へ描く。
+		//! @detail Game::Drawから、Renderer::Beginの後で呼ぶ。
+		//! 「シーン」の窓が見えていれば、その画像へ自由カメラでdrawSceneを描き、
+		//! 最後にBackBufferへ戻してエディタの背景色で消す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::RenderViews(const std::function<void()>& drawScene)
 		{
 			// シーン窓：自由カメラの行列で、窓の大きさの画像へ描く。
@@ -205,6 +301,12 @@ namespace Engine {
 			Renderer::BeginBackBuffer(EditorStyle::ViewportBackground);
 		}
 
+		//----------------------------------------------------------------------------
+		//! キー操作・窓・ギズモ・選択をまとめて処理する。
+		//! @detail ImGuiのフレームの中（ImGuiSystem::RenderからDebugUI::Draw）で呼ぶ。
+		//! Sceneの登録が無い時は、エディタを消してゲームへの入力の止めを解く。
+		//! エディタを消している間は、ギズモの「プレイ中も表示」を選んでいる時だけ、ギズモを重ねる。
+		//----------------------------------------------------------------------------
 		void SceneEditor::Draw()
 		{
 			if (!ImGui::GetCurrentContext()) {
@@ -284,6 +386,10 @@ namespace Engine {
 		// =====================================================================================
 		// 操作
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! F1〜F5・Ctrlとの組み合わせ・Q・W・E・R・F・Deleteのキー操作を処理する。
+		//! @detail F1はエディタを消している間も受ける。ほかはエディタを出している間だけ。
+		//----------------------------------------------------------------------------
 		void SceneEditor::HandleShortcuts()
 		{
 			const ImGuiIO& io = ImGui::GetIO();
@@ -359,6 +465,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! F1：止めてエディタを出す ⇄ エディタを消して続きから再開する。
+		//! @detail どちらもSceneを作り直さない。読み取り専用のマップでは、エディタを出さない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::ToggleOpen()
 		{
 			if (!m_isOpen) {
@@ -385,6 +495,10 @@ namespace Engine {
 			m_isOrbiting = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! F2：止まっている間に、1フレームだけ進める。
+		//! @detail 進めるのは次のGame::Update（ConsumeStepで頼みを受け取る）。止まっていない時は何もしない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::RequestStep()
 		{
 			if (!IsGameStopped()) {
@@ -394,6 +508,10 @@ namespace Engine {
 			m_stepRequested = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! F3：エディタを出したまま進める ⇄ 止める。
+		//! @detail 進め始める前は、確定していない操作を確定し、その場だけの変更を履歴から外す（PrepareToAdvance）。
+		//----------------------------------------------------------------------------
 		void SceneEditor::ToggleAdvance()
 		{
 			if (!m_isOpen) {
@@ -409,6 +527,10 @@ namespace Engine {
 			m_stepRequested = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! F5：保存データからSceneを作り直して、最初の配置で止まる。
+		//! @detail 作り直すのは次のフレームの冒頭（ISceneEditorHost::RequestRebuild）。
+		//----------------------------------------------------------------------------
 		void SceneEditor::RestartStopped()
 		{
 			if (!m_isOpen) {
@@ -427,6 +549,11 @@ namespace Engine {
 		// =====================================================================================
 		// 物を足す・複製する・消す
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! 物を足す位置を求める。
+		//! @detail 位置は床の高さ（Y=0）の、切りのよい値にする。
+		//! 見ている先が、動かない物に当たればその近くの床、当たらなければ床の高さの面との交点、それも無ければカメラの前方。
+		//----------------------------------------------------------------------------
 		Vector3 SceneEditor::GetAddPosition() const
 		{
 			// シーン窓のカメラの中心が見ている点へ置く。足した物が壁の向こうへ隠れないよう、まず動かない物（床・壁・柱・箱）へ
@@ -466,6 +593,10 @@ namespace Engine {
 			return RoundToFloor(ahead);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 種類kindの物を、シーン窓のカメラが見ている所へ足し、選ぶ。
+		//! @detail Sceneは作り直さないので、止めた所の状態はそのまま。読み取り専用のマップでは足さない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::AddObject(const std::string& kind)
 		{
 			if (!m_host->CanEdit()) {
@@ -481,6 +612,10 @@ namespace Engine {
 			SetStatus("「" + name + "」を足しました。");
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ物を複製し、複製を選ぶ。
+		//! @detail 消せる種類（足せる種類）の物だけを複製する。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DuplicateSelected()
 		{
 			GameObject* selected = FindSelected();
@@ -498,6 +633,10 @@ namespace Engine {
 			SetStatus("「" + source + "」を複製して「" + name + "」を作りました。");
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ物を消し、Sceneを作り直す。
+		//! @detail 作り直すので、止めた所の状態は最初の配置へ戻る。消した物の操作は、元に戻せない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::RemoveSelected()
 		{
 			GameObject* selected = FindSelected();
@@ -521,6 +660,10 @@ namespace Engine {
 			SetStatus("「" + name + "」を消しました（Sceneを作り直したので、最初の配置へ戻りました）。");
 		}
 
+		//----------------------------------------------------------------------------
+		//! ゲームが進む前に呼ぶ。確かめ用の再生を終え、その場だけの変更を元に戻す履歴から外す。
+		//! @detail 確定していない操作も、ここで確定する。
+		//----------------------------------------------------------------------------
 		void SceneEditor::PrepareToAdvance()
 		{
 			CommitPendingEdit();
@@ -529,6 +672,10 @@ namespace Engine {
 			m_history.RemoveTemporary();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 種類ごとの調整値を保存データへ写し、ファイルへ書く。
+		//! @detail 読み取り専用のマップでは何もしない。書けなかった時はエラーのログを出す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::Save()
 		{
 			if (!m_host->CanEdit()) {
@@ -543,6 +690,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 窓を閉じてよいかを調べ、保存していない変更があれば、保存するか尋ねる。
+		//! @detail はい：保存して閉じる / いいえ：捨てて閉じる / キャンセル・保存の失敗：閉じない。
+		//! Sceneの登録が無い時と、読み取り専用のマップでは、尋ねずに閉じてよいとする。
+		//----------------------------------------------------------------------------
 		bool SceneEditor::ConfirmClose()
 		{
 			if (!m_host || !m_host->CanEdit()) {
@@ -553,7 +705,8 @@ namespace Engine {
 			if (!m_host->HasUnsavedChanges()) {
 				return true;
 			}
-			// 確認の窓を押せるよう、ゲームがマウスを取り込んでいれば放す（取り込んだままだと、カーソルが見えず窓の中に閉じ込められている）。
+			// 確認の窓を押せるよう、ゲームがマウスを取り込んでいれば放す
+			// （取り込んだままだと、カーソルが見えず窓の中に閉じ込められている）。
 			Manager::InputManager::Instance().SetMouseLocked(false);
 			const int answer = MessageBoxW(Application::GetWindowHandle(),
 				L"保存していない変更があります。保存してから閉じますか？",
@@ -568,6 +721,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 保存していない変更を捨てて、保存した状態へ戻す。
+		//! @detail ファイルから読み直し、Sceneを作り直す。元に戻す履歴も消える。
+		//----------------------------------------------------------------------------
 		void SceneEditor::Revert()
 		{
 			CommitPendingEdit();
@@ -585,6 +742,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 直前の操作を元に戻す。
+		//! @detail 確定していない操作があれば、先に確定してから、それを戻す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::Undo()
 		{
 			CommitPendingEdit();
@@ -595,6 +756,9 @@ namespace Engine {
 			ApplyRecord(record, record.After, record.Before, "元に戻す");
 		}
 
+		//----------------------------------------------------------------------------
+		//! 元に戻した操作をやり直す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::Redo()
 		{
 			CommitPendingEdit();
@@ -605,6 +769,11 @@ namespace Engine {
 			ApplyRecord(record, record.Before, record.After, "やり直す");
 		}
 
+		//----------------------------------------------------------------------------
+		//! 記録のfromからtoへ、違う値だけを読み込む。
+		//! @detail 物が見つからなければ警告のログを出して何もしない。
+		//! 読み込んだ後は、同じ種類の物へ調整値を写し、保存データへも写して、その物を選ぶ。
+		//----------------------------------------------------------------------------
 		void SceneEditor::ApplyRecord(const EditRecord& record, const Json& from, const Json& to, const char* verb)
 		{
 			GameObject* object = FindObject(record.ObjectName);
@@ -628,12 +797,17 @@ namespace Engine {
 		// =====================================================================================
 		// 元に戻すための記録
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! まだ何も触っていない間、選んでいる物の値を毎フレーム控える。
+		//! @detail 確定していない操作がある間は、控えを変えない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::BeginEditTracking(GameObject* selected)
 		{
 			if (m_hasPendingEdit) {
 				return;
 			}
-			// まだ何も触っていない間は、毎フレーム選んでいる物の値を控えておく（触り始めたフレームの値は、もう変わっているため）。
+			// まだ何も触っていない間は、毎フレーム選んでいる物の値を控えておく
+			// （触り始めたフレームの値は、もう変わっているため）。
 			if (selected) {
 				TakeSnapshot(*selected);
 			}
@@ -642,12 +816,21 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物の今の値を「変更前」として控える。
+		//! @detail 値はWriteObjectValues（全ての層）の形で控える。
+		//----------------------------------------------------------------------------
 		void SceneEditor::TakeSnapshot(GameObject& object)
 		{
 			m_snapshotName = object.GetName();
 			m_snapshot = WriteObjectValues(object, PropertyScopeFilter::All);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んでいる物の値を変えた事を記録する。
+		//! @detail 操作の最初のフレームで、控えていた値を「変更前」にした、確定していない操作を作る。
+		//! 控えが選んでいる物の物でない時は、記録しない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::MarkEdited(const char* label)
 		{
 			// 止まったままの画面へ、変えた結果を出させる。保存データへは、操作が終わった時（CommitPendingEdit）に写す。
@@ -664,6 +847,9 @@ namespace Engine {
 			m_pendingEdit.Before = m_snapshot;
 		}
 
+		//----------------------------------------------------------------------------
+		//! どの部品もギズモも使われなくなったら、1回の操作として確定する。
+		//----------------------------------------------------------------------------
 		void SceneEditor::EndEditTracking()
 		{
 			// どの部品もギズモも使われなくなったら、1回の操作として確定する。
@@ -672,6 +858,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確定していない操作の「変更後」を取り、保存データへ写して履歴へ積む。
+		//! @detail 値が変わっていなければ積まない。保存データを変えなかった操作は、その場だけの操作（IsTemporary）として積む。
+		//! 物が見つからない時は、操作を捨てる。
+		//----------------------------------------------------------------------------
 		void SceneEditor::CommitPendingEdit()
 		{
 			if (!m_hasPendingEdit) {
@@ -682,7 +873,7 @@ namespace Engine {
 			if (object) {
 				m_pendingEdit.After = WriteObjectValues(*object, PropertyScopeFilter::All);
 				if (m_pendingEdit.After != m_pendingEdit.Before) {
-					// エディタで変えた値を保存データへ写す。プレイ中に動いた値（進んだ後のプレイヤーの位置など）は写されず、
+					// エディタで変えた値を保存データへ写す。プレイ中に動いた値（進んだ後のPlayerの位置など）は写されず、
 					// その場だけの変更になる。
 					const ISceneEditorHost::EditCapture capture =
 						m_host->CaptureEdit(*object, m_pendingEdit.Before, m_pendingEdit.After);
@@ -703,9 +894,13 @@ namespace Engine {
 		// =====================================================================================
 		// カメラ
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! 直前まで描いていたカメラの位置と向きから、自由カメラを始める。
+		//! @detail ビュー行列から向きを取り出せない時は、自由カメラの位置と向きを変えない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::InitializeCameraFromCurrentView()
 		{
-			// 直前まで描いていたカメラ（主人公を追うカメラ）の位置と向きから始める。
+			// 直前まで描いていたカメラ（Playerを追うカメラ）の位置と向きから始める。
 			const Matrix4x4 inverse = Renderer::GetCurrentViewMatrix().Invert();
 			Vector3 forward(inverse._31, inverse._32, inverse._33);
 			if (std::isfinite(forward.x) && std::isfinite(forward.y) && std::isfinite(forward.z) &&
@@ -719,12 +914,21 @@ namespace Engine {
 			RebuildCameraMatrices();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 自由カメラの前方の向きを返す。
+		//! @detail 向きは+Zを0として+Xへ回すと正のYawと、上向きが正のPitchから求める。
+		//----------------------------------------------------------------------------
 		Vector3 SceneEditor::GetCameraForward() const noexcept
 		{
 			const float cosPitch = std::cos(m_cameraPitch);
 			return Vector3(cosPitch * std::sin(m_cameraYaw), std::sin(m_cameraPitch), cosPitch * std::cos(m_cameraYaw));
 		}
 
+		//----------------------------------------------------------------------------
+		//! シーン窓でのマウスとキーの操作で、自由カメラを動かす。
+		//! @detail 右ドラッグ：見回す（WASD・Q・Eで飛ぶ）。中ドラッグ（手のツールでは左ドラッグ）：平行移動。
+		//! Alt＋左ドラッグ：選んだ物（無ければ前方）を中心に回る。ホイール：前後。Shiftで速くなる。
+		//----------------------------------------------------------------------------
 		void SceneEditor::UpdateSceneCamera()
 		{
 			const ImGuiIO& io = ImGui::GetIO();
@@ -800,6 +1004,10 @@ namespace Engine {
 			RebuildCameraMatrices();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 自由カメラの位置と向き・シーン窓の大きさから、ビュー行列と射影行列を作り直す。
+		//! @detail シーン窓の大きさがまだ決まっていない時は、画面の大きさで縦横比を決める。
+		//----------------------------------------------------------------------------
 		void SceneEditor::RebuildCameraMatrices()
 		{
 			m_view = DirectX::XMMatrixLookToLH(m_cameraPosition, GetCameraForward(), Vector3::UnitY);
@@ -814,6 +1022,10 @@ namespace Engine {
 				CameraNearPlane, CameraFarPlane);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 自由カメラを、向きはそのままでtargetへ寄せる。
+		//! @detail targetから、前方の逆へCameraFocusDistanceだけ離れた所に置く。
+		//----------------------------------------------------------------------------
 		void SceneEditor::FocusOn(const Vector3& target)
 		{
 			m_cameraPosition = target - GetCameraForward() * CameraFocusDistance;
@@ -824,6 +1036,10 @@ namespace Engine {
 		// =====================================================================================
 		// 選択
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! 名前がnameのGameObjectを探す。
+		//! @detail 同じ名前の物が何個かある時は、GameObjectManagerの並びで最初の物を返す。
+		//----------------------------------------------------------------------------
 		GameObject* SceneEditor::FindObject(const std::string& name) const
 		{
 			if (name.empty()) {
@@ -837,6 +1053,11 @@ namespace Engine {
 			return nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 名前がnameの物を選ぶ。
+		//! @detail 選び直す時は、確定していない操作を先に確定する。
+		//! 地点の並びを持つ物は、最初の配置の間だけ、最初の地点をギズモの対象にする。
+		//----------------------------------------------------------------------------
 		void SceneEditor::Select(const std::string& name, bool revealInHierarchy)
 		{
 			if (m_selectedName == name) {
@@ -848,7 +1069,7 @@ namespace Engine {
 			m_selectedPoint = -1;
 			m_shouldRevealSelection = revealInHierarchy;
 			m_snapshotName.clear();
-			// 地点の並びを持つ物（鬼）は、最初の地点をギズモの対象にする。
+			// 地点の並びを持つ物（Enemy）は、最初の地点をギズモの対象にする。
 			if (GameObject* selected = FindSelected()) {
 				// 選んだフレームのうちに値が変わっても記録できるよう、今の値を控える。
 				TakeSnapshot(*selected);
@@ -860,6 +1081,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選択を外す。
+		//! @detail 確定していない操作を先に確定する。
+		//----------------------------------------------------------------------------
 		void SceneEditor::ClearSelection()
 		{
 			CommitPendingEdit();
@@ -868,6 +1093,10 @@ namespace Engine {
 			m_snapshotName.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! sourceの種類ごとの調整値を、同じ種類の全ての物へ写す。
+		//! @detail 種類ごとの調整値は、同じ種類の全ての物で同じにする。写した物の全Componentへ知らせる。
+		//----------------------------------------------------------------------------
 		void SceneEditor::PropagateKindValues(GameObject& source)
 		{
 			// JSONを通すと角度などが丸まるので、触った1体も含めて同じ値を読み込み、全個体を揃える。
@@ -880,6 +1109,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタが値を変えた物の全Componentへ知らせる。
+		//! @detail 止まったままの画面へ、変えた結果を出させる。動いているComponentのOnEditorValuesChangedを呼ぶ。
+		//----------------------------------------------------------------------------
 		void SceneEditor::NotifyValuesChanged(GameObject& object)
 		{
 			for (const auto& component : object.GetComponents()) {
@@ -889,6 +1122,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確かめ用のモーションの再生を終える。
+		//! @detail 確かめていた物のAnimatorを、ゲームのモーションへ戻す。確かめていなければ何もしない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::EndMotionPreview()
 		{
 			if (m_previewName.empty()) {
@@ -904,6 +1141,9 @@ namespace Engine {
 			m_isPreviewPlaying = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 知らせたい事を、ログへ流してステータスバーに出す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::SetStatus(std::string message)
 		{
 			// ステータスバーは最後のログを出すので、知らせたいことはログへ流す（コンソールにも残る）。
@@ -913,6 +1153,10 @@ namespace Engine {
 		// =====================================================================================
 		// シーン窓の上に描く物
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! ワールド座標を、シーン窓の画像の上の座標へ変える。
+		//! @detail 自由カメラの行列を使う。奥行きが0～1の外側（カメラの後ろ・描画距離の外）ならfalse。
+		//----------------------------------------------------------------------------
 		bool SceneEditor::ProjectToScene(const Vector3& world, ImVec2& outScreen) const
 		{
 			const DirectX::SimpleMath::Viewport viewport(
@@ -926,6 +1170,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! シーン窓の画像の上に、ギズモ・選んだ物の枠・地点の印を描き、ギズモとクリックでの選択を処理する。
+		//! @detail 地点の印をクリックしたフレームは、物を選び直さない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawSceneOverlays(GameObject* selected)
 		{
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -943,6 +1191,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 全GameObjectの全Componentに、床の上のデバッグ描画（OnDrawGizmos）を描かせる。
+		//! @detail シーン窓と、プレイ中の全画面の両方で使う。動いていないComponentには描かせない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawGizmos(const ImVec2& position, const ImVec2& size, ImDrawList* drawList,
 			const Matrix4x4& view, const Matrix4x4& projection)
 		{
@@ -967,6 +1219,11 @@ namespace Engine {
 			Gizmos::End();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ物の枠を描く。
+		//! @detail 当たり判定があれば、その形の箱（BoxColliderは向きのある箱、ほかは軸に沿った箱）を描く。
+		//! 当たり判定の無い物は、位置に十字を描く。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawSelectionOutline(GameObject& selected)
 		{
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -1029,6 +1286,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ物が持つ地点の並びを、線と番号付きの印で描く。
+		//! @detail 印をクリックすると、その地点がギズモの対象になる。
+		//! 手のツール・Alt・ギズモの上のクリックでは選ばない。
+		//----------------------------------------------------------------------------
 		bool SceneEditor::DrawWorldPoints(GameObject& selected)
 		{
 			std::vector<Vector3> points;
@@ -1069,6 +1331,12 @@ namespace Engine {
 			return isClicked;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ物（または選んだ地点）を、ImGuizmoのギズモで動かす。
+		//! @detail 地点を選んでいる時は、その地点だけを移動のギズモで動かす。
+		//! それ以外は、選んでいるツールで物のTransformを動かす。Ctrlを押している間はスナップする。
+		//! 読み取り専用のマップと、手のツールの時は描かない。
+		//----------------------------------------------------------------------------
 		void SceneEditor::HandleGizmo(GameObject* selected)
 		{
 			m_isGizmoShown = false;
@@ -1103,7 +1371,8 @@ namespace Engine {
 			if (!transform) {
 				return;
 			}
-			// 位置が他の値から決まる物（警備兵・カメラ）は、プレイの途中で止めた時だけ、その場で動かせる（移動と回転。保存されない）。
+			// 位置が他の値から決まる物（Enemy・カメラ）は、プレイの途中で止めた時だけ、その場で動かせる
+			// （移動と回転。保存されない）。
 			// 最初の配置では巡回路の最初の地点に立つので、地点の方を動かす。
 			if (selected->IsTransformDerived() && (!m_hasProgressed || m_tool == Tool::Scale)) {
 				return;
@@ -1150,12 +1419,19 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! マウスがギズモの上にあるかを返す。
+		//----------------------------------------------------------------------------
 		bool SceneEditor::IsOverGizmo() const
 		{
 			// ImGuizmo::IsOverは最後にManipulateを呼んだ時のギズモで判定するので、描いていない時は見ない。
 			return m_isGizmoShown && ImGuizmo::IsOver();
 		}
 
+		//----------------------------------------------------------------------------
+		//! シーン窓の画像のクリックで、当たり判定を持つ物を選び直す。
+		//! @detail 当たり判定を持つ、名前の付いた物のうち、一番手前の物を選ぶ。何にも当たらなければ選択を外す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::HandlePicking()
 		{
 			const ImGuiIO& io = ImGui::GetIO();

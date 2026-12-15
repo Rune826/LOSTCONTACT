@@ -1,4 +1,6 @@
-// シーンエディタの窓（メインメニュー・ツールバー・ステータスバー・ドッキング・ヒエラルキー・シーン・モーション・コンソール）。
+//! @file EditorPanels.cpp
+//! @brief シーンエディタの窓（メインメニュー・ツールバー・ステータスバー・ドッキング・ヒエラルキー・シーン・モーション・描画設定・コンソール）の実装
+
 #include "SceneEditor.h"
 
 #include <algorithm>
@@ -34,31 +36,47 @@
 namespace Engine {
 	namespace Editor {
 		namespace {
-			// 窓の名前。「###」から後ろがImGuiの内部の名前で、imgui.iniにドッキングの配置として残る。
-			constexpr const char* HierarchyWindow = "ヒエラルキー###Hierarchy";
-			constexpr const char* InspectorWindow = "インスペクター###Inspector";
-			constexpr const char* SceneWindow = "シーン###Scene";
-			constexpr const char* ConsoleWindow = "コンソール###Console";
-			constexpr const char* MotionWindow = "モーション###Motion";
-			constexpr const char* GraphicsWindow = "描画設定###Graphics";
-			constexpr const char* RevertPopup = "保存した状態へ戻す###RevertScene";
-			constexpr const char* RemovePopup = "物を消す###RemoveObject";
+			//--------------------------------------------------------------
+			//! @name 窓の名前
+			//! @detail `###` から後ろがImGuiの内部の名前で、imgui.iniにドッキングの配置として残る。
+			//--------------------------------------------------------------
+			//!@{
 
-			constexpr float ToolbarHeight = 36.0f;
-			constexpr float ToolButtonSize = 28.0f;
-			// コマ送りのボタンを押し続けた時に、進み続け始めるまでの秒数。
+			constexpr const char* HierarchyWindow = "ヒエラルキー###Hierarchy";		//!< ヒエラルキーの窓
+			constexpr const char* InspectorWindow = "インスペクター###Inspector";	//!< インスペクターの窓
+			constexpr const char* SceneWindow = "シーン###Scene";					//!< シーンの窓
+			constexpr const char* ConsoleWindow = "コンソール###Console";			//!< コンソールの窓
+			constexpr const char* MotionWindow = "モーション###Motion";				//!< モーションの窓
+			constexpr const char* GraphicsWindow = "描画設定###Graphics";			//!< 描画設定の窓
+			constexpr const char* RevertPopup = "保存した状態へ戻す###RevertScene";	//!< 「保存した状態へ戻す」の確認
+			constexpr const char* RemovePopup = "物を消す###RemoveObject";			//!< 「消す」の確認
+
+			//!@}
+
+			constexpr float ToolbarHeight = 36.0f;		//!< 上のツールバーの高さ
+			constexpr float ToolButtonSize = 28.0f;		//!< ツールバーのアイコンのボタンの幅
+			//! コマ送りのボタンを押し続けた時に、進み続け始めるまでの秒数。
 			constexpr float StepButtonRepeatDelaySeconds = 0.4f;
 
-			// ファイル名（拡張子なし）を、ImGuiへ渡せるUTF-8の文字列にする。
+			//----------------------------------------------------------------------------
+			//! ファイル名（拡張子なし）を、ImGuiへ渡せるUTF-8の文字列にする。
+			//! @param [in] path ファイルの場所
+			//! @return 拡張子を除いたファイル名（UTF-8）
+			//----------------------------------------------------------------------------
 			std::string GetFileTitle(const std::filesystem::path& path)
 			{
 				const std::u8string title = path.stem().u8string();
 				return std::string(reinterpret_cast<const char*>(title.data()), title.size());
 			}
 
-			// ヒエラルキーの行の先頭に置く、アイコンのための空き（全角の空白1つと半角の空白2つ）。
+			//! ヒエラルキーの行の先頭に置く、アイコンのための空き（全角の空白1つと半角の空白2つ）。
 			constexpr const char* IconSpace = "\xE3\x80\x80  ";
 
+			//----------------------------------------------------------------------------
+			//! ヒエラルキーの行に出す、物のアイコンを選ぶ。
+			//! @param [in] object 物
+			//! @return カメラを持つ物はカメラ、光源を持つ物は光源、ほかは物のアイコン
+			//----------------------------------------------------------------------------
 			EditorStyle::Icon GetObjectIcon(const GameObject& object)
 			{
 				if (object.GetComponent<Component::CameraController>()) {
@@ -70,7 +88,12 @@ namespace Engine {
 				return EditorStyle::Icon::Cube;
 			}
 
-			// 直前に描いた木の行の、文字の位置へアイコンを描く。
+			//----------------------------------------------------------------------------
+			//! 直前に描いた木の行の、文字の位置へアイコンを描く。
+			//! @detail 行の文字の先頭にはIconSpaceを置いて、アイコンの場所を空けておく。
+			//! @param [in] icon  描くアイコン
+			//! @param [in] color 色
+			//----------------------------------------------------------------------------
 			void DrawRowIcon(EditorStyle::Icon icon, ImU32 color)
 			{
 				const ImVec2 rectMin = ImGui::GetItemRectMin();
@@ -81,6 +104,11 @@ namespace Engine {
 				EditorStyle::DrawIcon(ImGui::GetWindowDrawList(), icon, ImVec2(x, y), ImVec2(x + size, y + size), color);
 			}
 
+			//----------------------------------------------------------------------------
+			//! ログの種類に合わせたアイコンを選ぶ。
+			//! @param [in] level ログの種類
+			//! @return 警告・エラー・それ以外（情報）のアイコン
+			//----------------------------------------------------------------------------
 			EditorStyle::Icon GetLogIcon(Debug::LogLevel level)
 			{
 				switch (level) {
@@ -90,6 +118,11 @@ namespace Engine {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! ログの種類に合わせた文字の色を選ぶ。
+			//! @param [in] level ログの種類
+			//! @return 警告・エラー・それ以外（情報）の色
+			//----------------------------------------------------------------------------
 			ImU32 GetLogColor(Debug::LogLevel level)
 			{
 				switch (level) {
@@ -99,14 +132,26 @@ namespace Engine {
 				}
 			}
 
-			// 改行の前までの1行目。
+			//----------------------------------------------------------------------------
+			//! 改行の前までの1行目を返す。
+			//! @param [in] text 文字列
+			//! @return 1行目。改行が無ければtextのまま
+			//----------------------------------------------------------------------------
 			std::string FirstLine(const std::string& text)
 			{
 				const std::size_t end = text.find('\n');
 				return end == std::string::npos ? text : text.substr(0, end);
 			}
 
-			// コンソールの、アイコンと件数の付いた切り替えボタン。
+			//----------------------------------------------------------------------------
+			//! コンソールの、アイコンと件数の付いた切り替えボタンを置く。
+			//! @param [in]     id      ImGuiの項目のID
+			//! @param [in]     icon    アイコン
+			//! @param [in]     color   入っている時のアイコンの色
+			//! @param [in]     count   件数
+			//! @param [in,out] enabled 入っているか。押すと切り替わる
+			//! @param [in]     tooltip マウスを乗せた時の説明
+			//----------------------------------------------------------------------------
 			void LogToggle(const char* id, EditorStyle::Icon icon, ImU32 color, int count, bool& enabled, const char* tooltip)
 			{
 				char countText[16];
@@ -136,6 +181,11 @@ namespace Engine {
 		// =====================================================================================
 		// メインメニュー・ツールバー・ステータスバー
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! メインメニューと、「保存した状態へ戻す」「消す」の確認を描く。
+		//! @detail メニューの中からはポップアップを開けないので、確認は印（m_shouldOpenRevert・m_shouldOpenRemove）を見て、
+		//! メニューの外で開く。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawMainMenu()
 		{
 			if (ImGui::BeginMainMenuBar()) {
@@ -269,6 +319,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 上のツールバー（ツール・再生の操作・フレームレート・ギズモの表示）を描く。
+		//! @detail 左にツールとギズモの向き、中央に再開・コマ送り・進める・最初の配置へ戻す、右にフレームレートとギズモを置く。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawToolbar()
 		{
 			ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -365,6 +419,11 @@ namespace Engine {
 			ImGui::PopStyleColor();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ツールバーの、フレームレートの決め方を選ぶボタンを置く。
+		//! @detail 決め方は、画面に合わせる・毎秒 N コマ・上限なし。押すと選ぶ一覧が開く。
+		//! 選んだ決め方は保存しない（起動のたびに「画面に合わせる」へ戻る）。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawFrameRateButton(float rightX)
 		{
 			// 今の決め方をボタンの文字にする。押すと、選ぶ一覧が開く。実際のコマの数は、ステータスバーの右端に出ている。
@@ -427,7 +486,8 @@ namespace Engine {
 					FrameRateLimit::SetFixed(m_frameRateInput);
 					SetStatus(std::string("フレームレート：毎秒 ") + std::to_string(m_frameRateInput) + " コマ");
 				}
-				// 1コマで進める時間には上限（0.05秒。Game/Core/FrameTime.h）があるので、それより長いコマでは、ゲームの進みが遅くなる。
+				// 1コマで進める時間には上限（0.05秒。Game/Core/FrameTime.h）がある。
+				// それより長いコマでは、ゲームの進みが遅くなる。
 				ImGui::SetItemTooltip("%d〜%d。毎秒 20 コマより少なくすると、ゲームの進みが遅くなる\n（1コマで進める時間に、上限があるため）。",
 					FrameRateLimit::MinimumFps, FrameRateLimit::MaximumFps);
 				ImGui::Separator();
@@ -442,6 +502,9 @@ namespace Engine {
 			ImGui::PopID();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 下のステータスバー（最後のログ・ゲームの状態・未保存の印・FPS）を描く。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawStatusBar()
 		{
 			ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -502,6 +565,10 @@ namespace Engine {
 		// =====================================================================================
 		// ドッキング
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! 窓をドッキングする場所を、画面全体に置く。
+		//! @detail 初めて（imgui.iniに配置が無い時）と、「レイアウトを初期化」の時は、初めの並びを作る。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawDockSpace()
 		{
 			ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -514,6 +581,10 @@ namespace Engine {
 			ImGui::DockSpaceOverViewport(dockSpaceId, viewport, ImGuiDockNodeFlags_None);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 窓の並びを、Unityと同じ初めの並びに作り直す。
+		//! @detail 並べた窓は全部出す（描画設定の窓は並べず、出すかも変えない）。シーンの窓を前に出す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::BuildDefaultLayout(ImGuiID dockSpaceId, const ImVec2& size)
 		{
 			// 左にヒエラルキー、右にインスペクター、中央の下にコンソール、中央にシーン。
@@ -544,6 +615,10 @@ namespace Engine {
 		// =====================================================================================
 		// ヒエラルキー
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! 「足す」の一覧（足せる種類。見出しのある種類は、見出しの下にまとめる）を描く。
+		//! @detail メニューかポップアップの中で呼ぶ。
+		//----------------------------------------------------------------------------
 		std::string SceneEditor::DrawAddMenuItems()
 		{
 			const std::vector<std::string> kinds = m_host->GetAddableKinds();
@@ -579,6 +654,11 @@ namespace Engine {
 			return selected;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ヒエラルキー（種類ごとにまとめた物の一覧）の窓を描く。
+		//! @detail 名前の付いた物だけを出す。クリックで選び、ダブルクリックでその物へ寄る。
+		//! 選び直し・足す・寄るは、一覧を描き終えてから行う。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawHierarchy(GameObject* selected)
 		{
 			if (!m_showHierarchy) {
@@ -641,7 +721,7 @@ namespace Engine {
 						if ((m_shouldRevealSelection && containsSelection) || !filter.empty()) {
 							ImGui::SetNextItemOpen(true);
 						}
-						// 1つしか無い種類（主人公・カメラなど）は、最初から開いておく。
+						// 1つしか無い種類（Player・カメラなど）は、最初から開いておく。
 						ImGuiTreeNodeFlags kindFlags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
 							ImGuiTreeNodeFlags_SpanAvailWidth;
 						if (objects.size() == 1) {
@@ -701,6 +781,11 @@ namespace Engine {
 		// =====================================================================================
 		// シーン
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! 窓の中に、使える大きさいっぱいの画像を描く。
+		//! @detail 描いた位置と大きさをviewへ書く。描く先がまだ使えない時は、同じ大きさの空きだけを置く。
+		//! 使える大きさが1ピクセルより小さい時は描かず、大きさを0にする。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawViewImage(View& view, const ImVec2& available)
 		{
 			const ImVec2 size(std::floor(available.x), std::floor(available.y));
@@ -718,6 +803,10 @@ namespace Engine {
 			view.ImageSize = size;
 		}
 
+		//----------------------------------------------------------------------------
+		//! シーンの窓（3Dの画像と、その上の細いツールバー）を描く。
+		//! @detail 次のフレームの描画先の大きさを決め、自由カメラを動かし、画像の上にギズモなどを描く。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawSceneWindow(GameObject* selected)
 		{
 			if (!m_showScene) {
@@ -775,6 +864,10 @@ namespace Engine {
 		// =====================================================================================
 		// モーション
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! モーションの窓（今の状態と、1体だけの確かめ）を描く。
+		//! @detail 確かめは、ゲームを止めている間だけ使える。選んだ1体だけを選んだモーションで動かし、ほかの物は止まったまま。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawMotion(GameObject* selected)
 		{
 			if (!m_showMotion) {
@@ -897,7 +990,18 @@ namespace Engine {
 		// 描画設定
 		// =====================================================================================
 		namespace {
-			// 決まった値の中から1つ選ぶ（影の地図の大きさ・縁をならす数）。変えたらtrue。
+			//----------------------------------------------------------------------------
+			//! 決まった値の中から1つ選ぶ（影の地図の大きさ・縁をならす数）。
+			//! @detail 今の値が候補に無い時は、最初の候補を選んでいる表示にする。
+			//! @tparam T 値の型
+			//! @tparam N 候補の数
+			//! @param [in]     label   ImGuiの項目の見出し
+			//! @param [in,out] value   選んでいる値。選び直すと書き換える
+			//! @param [in]     choices 候補の値
+			//! @param [in]     names   候補の表示名（choicesと同じ並び）
+			//! @retval true  選び直した
+			//! @retval false 選び直していない
+			//----------------------------------------------------------------------------
 			template <typename T, std::size_t N>
 			bool ChoiceCombo(const char* label, T& value, const T(&choices)[N], const char* const(&names)[N])
 			{
@@ -915,6 +1019,11 @@ namespace Engine {
 			}
 		} // namespace
 
+		//----------------------------------------------------------------------------
+		//! 描画設定（質の段階と、項目ごとの値）を変える窓を描く。
+		//! @detail 画面への出し方・窓の大きさ・段階・項目ごとの値を変え、設定ファイルへ保存・読み直しする。
+		//! 下に、直前のフレームの描いた回数と省いた物の数を出す。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawGraphicsSettings()
 		{
 			if (!m_showGraphics) {
@@ -927,7 +1036,8 @@ namespace Engine {
 			}
 			GraphicsSettings& settings = GraphicsSettings::Instance();
 
-			// 画面への出し方。描画の質の段階とは別（段階を変えても変わらない）。選ぶと、次のフレームの初めに切り替わる（Game の ApplyDisplayMode）。
+			// 画面への出し方。描画の質の段階とは別（段階を変えても変わらない）。
+			// 選ぶと、次のフレームの初めに切り替わる（Game の ApplyDisplayMode）。
 			{
 				static const DisplayMode modes[] = { DisplayMode::Windowed, DisplayMode::Borderless, DisplayMode::Fullscreen };
 				static const char* const modeNames[] = {
@@ -1160,6 +1270,11 @@ namespace Engine {
 		// =====================================================================================
 		// コンソール
 		// =====================================================================================
+		//----------------------------------------------------------------------------
+		//! コンソール（ログの一覧）の窓を描く。
+		//! @detail 種類ごとの表示の切り替え・検索・同じログをまとめる表示ができる。
+		//! 一番下を見ている間に新しいログが来たら、一番下へ付いていく。
+		//----------------------------------------------------------------------------
 		void SceneEditor::DrawConsole()
 		{
 			if (!m_showConsole) {

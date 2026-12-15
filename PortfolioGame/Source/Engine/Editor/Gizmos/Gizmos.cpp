@@ -1,3 +1,6 @@
+//! @file Gizmos.cpp
+//! @brief Gizmos（床の上のデバッグ描画）の実装
+
 #include "Gizmos.h"
 
 #include <cmath>
@@ -5,6 +8,7 @@
 namespace Engine {
 	namespace Editor {
 		namespace {
+			//! 線の太さ（ピクセル。Target::Scaleを掛ける）。
 			constexpr float LineThickness = 2.0f;
 		}
 
@@ -12,6 +16,11 @@ namespace Engine {
 		bool Gizmos::s_isDrawing = false;
 		bool Gizmos::s_showNavMesh = false;
 
+		//----------------------------------------------------------------------------
+		//! 描く先とカメラ行列を決め、描き始める。
+		//! @detail DrawListが無い・大きさが0の時は、描く先が決まっていない扱いにし、どの関数も何もしない。
+		//! 描く間は、3Dが映っている範囲の外へはみ出させない。
+		//----------------------------------------------------------------------------
 		void Gizmos::Begin(const Target& target) noexcept
 		{
 			s_target = target;
@@ -23,6 +32,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描き終え、描く先を空に戻す。
+		//----------------------------------------------------------------------------
 		void Gizmos::End() noexcept
 		{
 			if (s_isDrawing) {
@@ -32,6 +44,10 @@ namespace Engine {
 			s_target = {};
 		}
 
+		//----------------------------------------------------------------------------
+		//! ワールド座標を画面の座標へ変える。
+		//! @detail カメラの後ろ・描画距離の外ならfalse。その時はoutScreenを変えない。
+		//----------------------------------------------------------------------------
 		bool Gizmos::Project(const Vector3& world, ImVec2& outScreen) noexcept
 		{
 			if (!s_isDrawing) {
@@ -49,6 +65,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 2点を結ぶ線を描く。
+		//! @detail 片方でもカメラの後ろなら描かない。
+		//----------------------------------------------------------------------------
 		void Gizmos::Line(const Vector3& from, const Vector3& to, ImU32 color) noexcept
 		{
 			ImVec2 screenFrom;
@@ -58,6 +78,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 床と平行な円を描く。
+		//! @detail 円周をsegments本の線分でつなぐ。
+		//----------------------------------------------------------------------------
 		void Gizmos::CircleXZ(const Vector3& center, float radius, ImU32 color, int segments) noexcept
 		{
 			if (!s_isDrawing || radius <= 0.0f || segments < 3) {
@@ -72,6 +96,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 床と平行な扇形を描く。
+		//----------------------------------------------------------------------------
 		void Gizmos::FanXZ(const Vector3& center, float radius, float yaw, float halfAngle, ImU32 color, int segments) noexcept
 		{
 			if (!s_isDrawing || radius <= 0.0f || segments < 1) {
@@ -92,6 +119,10 @@ namespace Engine {
 			Line(previous, center, color);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面上で決まった大きさの丸い印を描く。
+		//! @detail カメラから遠くても近くても、画面上の大きさは変わらない。
+		//----------------------------------------------------------------------------
 		void Gizmos::Marker(const Vector3& position, ImU32 color, float radiusPixels) noexcept
 		{
 			ImVec2 screen;
@@ -100,6 +131,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面上で、その位置の真上に文字を置く。
+		//! @detail 黒い縁取りを付け、画面上で決まった大きさ（ImGuiの字の大きさ × Target::Scale）で描く。
+		//----------------------------------------------------------------------------
 		void Gizmos::Text(const Vector3& position, const char* text, ImU32 color) noexcept
 		{
 			ImVec2 screen;
