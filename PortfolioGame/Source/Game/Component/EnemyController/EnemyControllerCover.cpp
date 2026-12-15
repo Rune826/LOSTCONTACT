@@ -1,7 +1,9 @@
-﻿// EnemyControllerのうち、見えている主人公と物陰から撃ち合う所。
-// 物陰はEnemyCover::Chooseが選び、決めた物陰は行き先の宣言（役「物陰」）で仲間へ知らせる。
-// 向かう（走る）→ 隠れる（低い物陰ではしゃがむ。弾倉はここで替える）→ 身を出す（立つ・横の点へ出て、連射を撃つ）→ 隠れる … を繰り返す。
-// 決めた間隔で物陰を見直し、回り込まれて役に立たなくなれば選び直す。選べなければ物陰を出て、止まって撃つ（ActEngage）。
+﻿//! @file EnemyControllerCover.cpp
+//! @brief EnemyControllerのうち、見えているPlayerと物陰から撃ち合う所の実装
+//! @detail 物陰はEnemyCover::Chooseが選び、決めた物陰は行き先の宣言（役「物陰」）で仲間へ知らせる。
+//! 向かう（走る）→ 隠れる（低い物陰ではしゃがむ。弾倉はここで替える）→ 身を出す（立つ・横の点へ出て、連射を撃つ）→ 隠れる … を繰り返す。
+//! 決めた間隔で物陰を見直し、回り込まれて役に立たなくなれば選び直す。選べなければ物陰を出て、止まって撃つ（ActEngage）。
+
 #include "EnemyController.h"
 
 #include <algorithm>
@@ -26,26 +28,39 @@ namespace Game {
 		using Engine::AI::NodeStatus;
 
 		namespace {
-			// 物陰・身を出す所に着いたとみなす距離と、隠れる・身を出す間に、これより離れていたらその所へ戻る距離
-			// （着いたとみなす距離より広くする。同じだと、着いた所で「離れている・もう着いている」を繰り返して動けなくなる）。
+			//! 物陰・身を出す所に着いたとみなす距離。
 			constexpr float CoverArriveDistance = 10.0f;
+			//! 隠れる・身を出す間に、これより離れていたらその所へ戻る距離。
+			//! @detail 着いたとみなす距離より広くする。同じだと、着いた所で「離れている・もう着いている」を繰り返して動けなくなる。
 			constexpr float CoverReturnDistance = 25.0f;
-			// 身を出していても見えない時に、隠れ直すまでの秒数。
+			//! 身を出していても見えない時に、隠れ直すまでの秒数。
 			constexpr float ExposeBlindSeconds = 1.0f;
-			// 隠れる秒数の揺れを決める数列（黄金比）。
+			//! 隠れる秒数の揺れを決める数列（黄金比）。
 			constexpr float CoverSequenceStep = 0.618034f;
-			// 視線（弾）を遮る物。EnemyVisionと同じ。
+			//! 視線（弾）を遮る物。EnemyVisionと同じ。
 			constexpr Engine::LayerMask CoverSightMask =
 				Engine::LayerMask::FromLayers({ Engine::CollisionLayer::Wall, Engine::CollisionLayer::Ground });
-			// ギズモ：物陰の色と、段階の文字の高さ。
+			//! ギズモ：物陰の色。
 			constexpr ImU32 CoverColor = IM_COL32(150, 255, 120, 230);
+			//! ギズモ：段階の文字の高さ。
 			constexpr float CoverTextHeight = 55.0f;
 
+			//----------------------------------------------------------------------------
+			//! 今の時刻を返す。
+			//! @return CalloutManagerの時計（ゲームの時間）の今の時刻
+			//----------------------------------------------------------------------------
 			float Now() noexcept
 			{
 				return Game::Manager::CalloutManager::Instance().GetNow();
 			}
 
+			//----------------------------------------------------------------------------
+			//! fromからtoへ視線（弾）が通るかを、当たり判定のレイで調べる。
+			//! @param [in] from 始まりの点
+			//! @param [in] to   終わりの点
+			//! @retval true  通る（2点がほぼ重なる時も）
+			//! @retval false 壁・地面に遮られる
+			//----------------------------------------------------------------------------
 			bool IsLineClear(const Engine::Vector3& from, const Engine::Vector3& to)
 			{
 				Engine::Vector3 direction = to - from;
@@ -58,6 +73,11 @@ namespace Game {
 				return !Engine::Manager::ColliderManager::Instance().Raycast(from, direction, distance, CoverSightMask, hit);
 			}
 
+			//----------------------------------------------------------------------------
+			//! 物陰で撃ち合う段階の名前を返す。
+			//! @param [in] phase 段階（CoverPhaseの値）
+			//! @return 段階の名前（「隠れる」など）
+			//----------------------------------------------------------------------------
 			const char* PhaseName(int phase) noexcept
 			{
 				switch (phase) {
@@ -68,6 +88,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見えているPlayerと、物陰から撃ち合うかを設定する。
+		//! @detail 自己検証で、止まって撃つ前提の項目では使わない。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetCoverEnabled(bool enabled) noexcept
 		{
 			m_tactics.UseCover = enabled;
@@ -76,6 +100,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰を出る（物陰の宣言を消し、立つ）。
+		//----------------------------------------------------------------------------
 		void EnemyController::LeaveCover() noexcept
 		{
 			if (m_cover.IsActive && m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Cover) {
@@ -85,6 +112,10 @@ namespace Game {
 			SetCrouched(false);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰を選ぶ時の調整値を、自分の調整値から作る。
+		//! @detail 遠い側の距離と好む距離は射程から決め、低い物陰で隠れた頭と胴の高さは、しゃがんだ時の目と体の高さから決める。
+		//----------------------------------------------------------------------------
 		EnemyCover::Settings EnemyController::MakeCoverSettings() const noexcept
 		{
 			EnemyCover::Settings settings;
@@ -97,6 +128,10 @@ namespace Game {
 			return settings;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰を選び、選べたら向かい始めて、役「物陰」として宣言する。
+		//! @detail 仲間の宣言は、聞いた順に左右されないよう番号順に並べて渡す。
+		//----------------------------------------------------------------------------
 		bool EnemyController::ChooseCover(float now, int excluded) noexcept
 		{
 			EnemyCover::Input input;
@@ -142,6 +177,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見えている間に物陰を選び、撃ち合う間は物陰を見直す。
+		//! @detail 物陰を使わない設定か、射程が無い（撃たない）時は、物陰を出る。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateCover(float deltaTime) noexcept
 		{
 			m_coverTimer -= deltaTime;
@@ -182,15 +221,21 @@ namespace Game {
 			ChooseCover(now, -1);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰で撃ち合っているかを返す（ビヘイビアツリーの条件）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsCoverFighting() const
 		{
 			return m_cover.IsActive;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰に隠れる段階へ移る。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterCoverHide() noexcept
 		{
 			m_cover.Phase = CoverPhase::Hiding;
-			// 隠れる秒数を、回数と警備兵ごとの値で少しずつ変える（乱数は使わない）。
+			// 隠れる秒数を、回数とEnemyごとの値で少しずつ変える（乱数は使わない）。
 			const float sequence = static_cast<float>(m_coverCount) * CoverSequenceStep + m_lookSeed;
 			++m_coverCount;
 			const float ratio = (sequence - std::floor(sequence)) * 2.0f - 1.0f;
@@ -199,6 +244,10 @@ namespace Game {
 			m_mover.ClearPath();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰から身を出す段階へ移る。
+		//! @detail 身を出した時の銃の撃った回数を覚えておき、決めた連射の数を撃ったら隠れ直す。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterCoverExpose() noexcept
 		{
 			m_cover.Phase = CoverPhase::Exposing;
@@ -213,6 +262,11 @@ namespace Game {
 			m_mover.ClearPath();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰へ向かい、隠れては身を出して撃つ。
+		//! @detail 身を出している間は、決めた連射の数を撃った・身を出している秒数の上限を過ぎた・
+		//! 見えないまま決めた秒数が過ぎた・弾倉を替え始めた、のどれかで隠れ直す。
+		//----------------------------------------------------------------------------
 		NodeStatus EnemyController::ActCoverFight(float deltaTime)
 		{
 			if (!m_cover.IsActive) {
@@ -295,6 +349,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 段階の名前を返す（インスペクター用）。
+		//----------------------------------------------------------------------------
 		std::string EnemyController::GetCoverText() const
 		{
 			if (!m_cover.IsActive) {
@@ -303,6 +360,10 @@ namespace Game {
 			return PhaseName(static_cast<int>(m_cover.Phase));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰と身を出す所・段階の名前を、ギズモとして描く。
+		//! @detail 自分から物陰へ線を引き、物陰に印と段階の名前を出す。身を出す所が物陰と違えば、そこへも線を引く。
+		//----------------------------------------------------------------------------
 		void EnemyController::DrawCoverGizmos() const
 		{
 			if (!m_cover.IsActive || !m_transform) {

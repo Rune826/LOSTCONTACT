@@ -1,4 +1,7 @@
-﻿#include "EnemyTactics.h"
+﻿//! @file EnemyTactics.cpp
+//! @brief EnemyTactics（見えていないEnemyの役と行き先の計算）の実装
+
+#include "EnemyTactics.h"
 
 #include <cmath>
 #include <limits>
@@ -10,13 +13,21 @@ namespace Game {
 	namespace Component {
 		namespace EnemyTactics {
 			namespace {
+				//! 届かない（距離を求められなかった）印の値。
 				constexpr float Infinite = (std::numeric_limits<float>::max)();
+				//! これより短い向き・速さは0とみなす。
 				constexpr float DirectionEpsilon = 1.0e-4f;
-				// 開けた所で回り込む点を探す向きの数（45度ごと）。
+				//! 開けた所で回り込む点を探す向きの数（45度ごと）。
 				constexpr int FlankDirectionCount = 8;
-				// 出口の中で、部屋の奥を向く点の距離。
+				//! 出口の中で、部屋の奥を向く点の距離。
 				constexpr float FaceDistance = 100.0f;
 
+				//----------------------------------------------------------------------------
+				//! 2点の水平（XZ）の距離を返す。
+				//! @param [in] a 1つ目の点
+				//! @param [in] b 2つ目の点
+				//! @return 高さ（Y）を無視した距離
+				//----------------------------------------------------------------------------
 				float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 				{
 					const float dx = a.x - b.x;
@@ -24,6 +35,12 @@ namespace Game {
 					return std::sqrt(dx * dx + dz * dz);
 				}
 
+				//----------------------------------------------------------------------------
+				//! fromからtoへの水平の向きを返す。
+				//! @param [in] from 始まりの点
+				//! @param [in] to   終わりの点
+				//! @return 長さ1の水平の向き。2点がほぼ重なる時は0
+				//----------------------------------------------------------------------------
 				Engine::Vector3 HorizontalDirection(const Engine::Vector3& from, const Engine::Vector3& to) noexcept
 				{
 					Engine::Vector3 direction(to.x - from.x, 0.0f, to.z - from.z);
@@ -31,7 +48,15 @@ namespace Game {
 					return length > DirectionEpsilon ? direction / length : Engine::Vector3::Zero;
 				}
 
-				// 自分から推定の中心へ向かう時に、中心のある長方形へ入る向き（経路が曲がっても、最後に進む向き）。
+				//----------------------------------------------------------------------------
+				//! 自分から推定の中心へ向かう時に、中心のある長方形へ入る向きを返す（経路が曲がっても、最後に進む向き）。
+				//! @detail 中心が長方形の外・自分と同じ長方形・届かない所なら、自分から中心へのまっすぐの向きを返す。
+				//! @param [in] mesh   ナビゲーションメッシュ
+				//! @param [in] field  自分の位置から求めた距離の場
+				//! @param [in] self   自分の位置
+				//! @param [in] center 推定の中心
+				//! @return 長さ1の水平の向き（求められなければ0）
+				//----------------------------------------------------------------------------
 				Engine::Vector3 ApproachDirection(const Engine::Navigation::NavMesh& mesh,
 					const Engine::Navigation::NavMesh::DistanceField& field, const Engine::Vector3& self, const Engine::Vector3& center)
 				{
@@ -45,13 +70,28 @@ namespace Game {
 					return direction.LengthSquared() > 0.0f ? direction : HorizontalDirection(self, center);
 				}
 
-				// 仲間の宣言が、自分より先に決めた物か（同じ時刻なら番号の小さい方が先）。
+				//----------------------------------------------------------------------------
+				//! 仲間の宣言が、自分より先に決めた物かを調べる（同じ時刻なら番号の小さい方が先）。
+				//! @param [in] ally   仲間の宣言
+				//! @param [in] myTime 自分がその候補を決めた時刻
+				//! @param [in] selfId 自分の、声で名乗る番号
+				//! @retval true  仲間の方が先（自分が譲る）
+				//! @retval false 自分の方が先
+				//----------------------------------------------------------------------------
 				bool HasPriority(const AllyIntent& ally, float myTime, std::uint32_t selfId) noexcept
 				{
 					return ally.DecidedTime < myTime || (ally.DecidedTime == myTime && ally.SpeakerId < selfId);
 				}
 
-				// 今の自分の宣言と同じ候補なら、その決めた時刻（揺れ止め：一度決めた物は後から来た仲間に譲らない）。
+				//----------------------------------------------------------------------------
+				//! 候補を自分が決めた時刻を返す。
+				//! @detail 今の自分の宣言と同じ候補なら、その決めた時刻（揺れ止め：一度決めた物は後から来た仲間に譲らない）。
+				//! @param [in] input    材料
+				//! @param [in] settings 調整値（同じ候補とみなす距離を使う）
+				//! @param [in] role     候補の役
+				//! @param [in] point    候補の行き先
+				//! @return 今の宣言と同じ候補なら、その決めた時刻。違えば今の時刻
+				//----------------------------------------------------------------------------
 				float DecidedTimeFor(const Input& input, const Settings& settings, Role role, const Engine::Vector3& point) noexcept
 				{
 					if (input.Current.HasValue && input.Current.IntentRole == role &&
@@ -62,6 +102,11 @@ namespace Game {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! 役と行き先を決める。
+			//! @detail 上から順に、出口を押さえる → 回り込む → 推定の中心へまっすぐ向かう（Chase）、の最初に当てはまる物にする。
+			//! メッシュが無い・空の時と、自分の位置から距離を求められない時は、推定の中心へ向かう。
+			//----------------------------------------------------------------------------
 			Decision Decide(const Input& input, const Settings& settings,
 				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions)
 			{
@@ -82,7 +127,7 @@ namespace Game {
 				const float targetSpeed = settings.AssumedTargetSpeed > DirectionEpsilon ? settings.AssumedTargetSpeed : DirectionEpsilon;
 				const int targetRoom = regions ? regions->FindRoom(input.TargetCenter) : -1;
 
-				// 1. 出口を押さえる：主人公の居そうな部屋の出入口のうち、主人公より決めた秒数以上先に着ける物。
+				// 1. 出口を押さえる：Playerの居そうな部屋の出入口のうち、Playerより決めた秒数以上先に着ける物。
 				//    いちばん余裕のある物（同じなら番号の小さい物）。自分より先に決めた仲間が押さえている出口は譲る。
 				if (settings.UseHoldExit && targetRoom >= 0) {
 					Engine::Navigation::NavMesh::DistanceField targetField;
@@ -103,11 +148,11 @@ namespace Game {
 							if (selfDistance == Infinite || targetDistance == Infinite) {
 								continue;
 							}
-							// 主人公は、知ってからの時間だけもう動いているかもしれない。
+							// Playerは、知ってからの時間だけもう動いているかもしれない。
 							const float targetTime = (std::max)(targetDistance - input.TargetAge * targetSpeed, 0.0f) / targetSpeed;
 							float slack = targetTime - (selfDistance / selfSpeed + settings.ExitMarginSeconds);
 							const float myTime = DecidedTimeFor(input, settings, Role::HoldExit, holdPoint);
-							// もう押さえている出口は、推定が古くなり過ぎるまで押さえ続ける（主人公がまだ部屋にいるかもしれない）。
+							// もう押さえている出口は、推定が古くなり過ぎるまで押さえ続ける（Playerがまだ部屋にいるかもしれない）。
 							constexpr float KeepSlack = 1.0e6f;
 							if (myTime != input.Now && input.TargetAge <= settings.HoldMaxAge) {
 								slack = KeepSlack;
@@ -144,7 +189,7 @@ namespace Game {
 				if (settings.UseFlank && input.TargetAge <= settings.FlankMaxAge) {
 					std::vector<Engine::Vector3> takenDirections;
 					// 自分が推定の中心へ向かう（追う・回り込む）と決めた時刻。どちらもまだ宣言していなければ、今。
-					// 先に「追う」と決めた警備兵は、後から決めた仲間の宣言には譲らない（今の時刻で比べると、どの仲間の宣言も
+					// 先に「追う」と決めたEnemyは、後から決めた仲間の宣言には譲らない（今の時刻で比べると、どの仲間の宣言も
 					// 「先に決めた物」になり、2体が「追う」と「回り込む」を交互に替え続ける）。
 					const bool isHeading = input.Current.HasValue &&
 						(input.Current.IntentRole == Role::Chase || input.Current.IntentRole == Role::Flank);
@@ -252,6 +297,12 @@ namespace Game {
 				return chase;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 見失った後に探す地点を、部屋ごとの探す地点から1つ選ぶ。
+			//! @detail 推定の中心から決めた道のり以内で、自分がまだ見ておらず、先に決めた仲間が探すと宣言していない物から、
+			//! 自分から近く中心にも近い物（道のり＋中心からの道のり が最小。同じなら並びの先）を選ぶ。
+			//! メッシュ・部屋が無い時と、距離を求められない時は選ばない。
+			//----------------------------------------------------------------------------
 			bool ChooseSearchPoint(const SearchInput& input, const Settings& settings,
 				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions, Engine::Vector3& outPoint)
 			{
@@ -313,6 +364,9 @@ namespace Game {
 				return bestScore < Infinite;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 役の名前を返す（ギズモ・インスペクター用）。
+			//----------------------------------------------------------------------------
 			const char* GetRoleName(Role role) noexcept
 			{
 				switch (role) {

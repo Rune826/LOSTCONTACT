@@ -1,4 +1,7 @@
-﻿#include "EnemyMover.h"
+﻿//! @file EnemyMover.cpp
+//! @brief EnemyMover（Enemyの体を動かす部品）の実装
+
+#include "EnemyMover.h"
 
 #include <algorithm>
 #include <array>
@@ -13,63 +16,92 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! これより短い向きは0とみなす。
 			constexpr float DirectionEpsilon = 1.0e-6f;
-			// この角度以内まで向き直ったら歩き出す（残りは歩きながら向く）。進む向きは行き先へまっすぐなので、巡回路からは外れない。
-			// 狭すぎると、止まって回り切ってから歩き出す「間」が目立つ。
+			//! この角度以内まで向き直ったら歩き出す（ラジアン。残りは歩きながら向く）。
+			//! @detail 進む向きは行き先へまっすぐなので、巡回路からは外れない。
+			//! 狭すぎると、止まって回り切ってから歩き出す「間」が目立つ。
 			constexpr float FacingTolerance = 0.35f;	// 約20度
-			// 向きを変える時、頭は体より先に行き先の方を向く。体から見てこの角度まで先に向け、この秒数で寄せる（体より速く着く）。
+			//! 向きを変える時、頭を体より先に行き先の方へ向ける、体から見た角度の上限。
 			constexpr float HeadLeadMaxAngle = Engine::PI * 50.0f / 180.0f;
+			//! 向きを変える時、頭を先に向ける先へ寄せる秒数（体より速く着く）。
 			constexpr float HeadLeadSmoothSeconds = 0.12f;
-			// 向きがこれより行き先に近ければ、向き終えたとして回る速さを0にする（ラジアン）。
+			//! 向きがこれより行き先に近ければ、向き終えたとして回る速さを0にする（ラジアン）。
 			constexpr float TurnSettleAngle = 1.0e-4f;
-			// その場で向きを変えている途中とみなす、1フレームに回した角度・行き先までの残りの下限（ラジアン。約0.06°）。
+			//! その場で向きを変えている途中とみなす、1フレームに回した角度・行き先までの残りの下限（ラジアン。約0.06°）。
 			constexpr float InPlaceTurnEpsilon = 1.0e-3f;
-			// 経路の残りの長さがこの秒数のあいだ一定量も縮まなければ、阻まれたとみなす。
+			//! 経路の残りの長さがこの秒数のあいだ一定量（StuckMinProgress）も縮まなければ、阻まれたとみなす。
 			constexpr float StuckSeconds = 1.5f;
+			//! 阻まれていないとみなす、経路の残りの長さの縮み。
 			constexpr float StuckMinProgress = 5.0f;
-			// 行き先がこれより動いたら、経路を引き直す。一定の間隔で引き直す時は、行き先が動かなくてもこの間隔で引き直す
-			// （逃げる主人公が角を曲がっても、回り込む経路へ乗り換える）。
+			//! 行き先がこれより動いたら、経路を引き直す。
 			constexpr float RepathTargetDistance = 30.0f;
+			//! 一定の間隔で引き直す時の間隔（秒）。行き先が動かなくてもこの間隔で引き直す。
+			//! @detail 逃げるPlayerが角を曲がっても、回り込む経路へ乗り換える。
 			constexpr float CombatRepathSeconds = 0.4f;
-			// 経路の曲がる角へ、これより近ければ着いたとみなして次へ進む（向きが決まらないほど近い点を向かない）。
+			//! 経路の曲がる角へ、これより近ければ着いたとみなして次へ進む（向きが決まらないほど近い点を向かない）。
 			constexpr float PathCornerReachDistance = 1.0f;
-			// 歩いている途中の曲がり角で、これより大きく曲がる時は（向き直ってから歩く呼び方なら）止まって向き直る。
-			// それより小さければ、歩きながら向きを変える。
+			//! 歩いている途中の曲がり角で、これより大きく曲がる時は（向き直ってから歩く呼び方なら）止まって向き直る。
+			//! @detail それより小さければ、歩きながら向きを変える。
 			constexpr float PathCornerStopAngle = Engine::PI * 100.0f / 180.0f;
-			// 経路の曲がり角を、曲がる外側へずらす量（先を見る距離に対する割合）。ファンネルの角は壁際ぎりぎりなので、そのままでは
-			// 角の手前から先の点へ向かうと内側の壁へ入る。90°の角を先を見る距離で丸めた時に内側へ入る深さ（約0.35倍）だけ外へずらしておく。
+			//! 経路の曲がり角を、曲がる外側へずらす量（先を見る距離に対する割合）。
+			//! @detail ファンネルの角は壁際ぎりぎりなので、そのままでは角の手前から先の点へ向かうと内側の壁へ入る。
+			//! 90°の角を先を見る距離で丸めた時に内側へ入る深さ（約0.35倍）だけ外へずらしておく。
 			constexpr float CornerClearanceRatio = 0.36f;
-			// 先の点までまっすぐ通れない時に、先を見る距離を縮めて探し直す割合（大きい順）。
+			//! 先の点までまっすぐ通れない時に、先を見る距離を縮めて探し直す割合（大きい順）。
 			constexpr std::array<float, 4> LookAheadRatios = { 1.0f, 0.7f, 0.45f, 0.25f };
-			// 曲がり角を過ぎたとみなす、角から入って来た向きへ越えた距離。
+			//! 曲がり角を過ぎたとみなす、角から入って来た向きへ越えた距離。
 			constexpr float PathCornerPassDistance = 0.5f;
-			// 仲間の体に触れる距離（体の半径の2倍）。これより近づく一歩は、近づく向きの成分を消す。
+			//! 仲間の体に触れる距離（体の半径の2倍）。これより近づく一歩は、近づく向きの成分を消す。
 			constexpr float AllyContactDistance = Prefab::PlayerRadius * 2.0f;
-			// 経路の終点が行き先から寄せられていた時（行き先が壁際・物の中）に、行き先を最後の点として足すかの境目。
+			//! 経路の終点が行き先から寄せられていた時（行き先が壁際・物の中）に、行き先を最後の点として足すかの境目。
 			constexpr float PathGoalSnapEpsilon = 0.5f;
 
-			// デバッグ表示の目印。
+			//! デバッグ表示の目印の半径。
 			constexpr float MarkerRadius = 6.0f;
+			//! 向かっている目標の色（白）。
 			constexpr ImU32 MoveTargetColor = IM_COL32(255, 255, 255, 230);
+			//! 今の経路の残りと、このフレームに向かった点の色（橙）。
 			constexpr ImU32 PathColor = IM_COL32(255, 170, 60, 230);
+			//! 仲間から離れる半径の円の色。
 			constexpr ImU32 SeparationColor = IM_COL32(200, 160, 255, 90);
 
+			//----------------------------------------------------------------------------
+			//! 水平の向きのヨーを返す。
+			//! @param [in] direction 向き
+			//! @return ヨー（ラジアン。+Zを0、+Xの側へ正）
+			//----------------------------------------------------------------------------
 			float YawOf(const Engine::Vector3& direction) noexcept
 			{
 				return std::atan2(direction.x, direction.z);
 			}
 
+			//----------------------------------------------------------------------------
+			//! ヨーから、長さ1の水平の向きを返す。
+			//! @param [in] yaw ヨー（ラジアン。+Zを0、+Xの側へ正）
+			//! @return 長さ1の水平の向き
+			//----------------------------------------------------------------------------
 			Engine::Vector3 DirectionOf(float yaw) noexcept
 			{
 				return Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
 			}
 
+			//----------------------------------------------------------------------------
+			//! 2点の水平（XZ）の距離を返す。
+			//! @param [in] a 1つ目の点
+			//! @param [in] b 2つ目の点
+			//! @return 高さ（Y）を無視した距離
+			//----------------------------------------------------------------------------
 			float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 			{
 				return Engine::Vector3(a.x - b.x, 0.0f, a.z - b.z).Length();
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 動かす体と、持ち主の値を受け取る。
+		//! @detail 受け取ったポインターは持ち主の物で、ここでは所有しない。持ち主はResolveComponentsのたびに渡し直す。
+		//----------------------------------------------------------------------------
 		void EnemyMover::Bind(
 			Engine::Component::Transform* transform,
 			const std::vector<EnemyController*>* allies,
@@ -82,6 +114,9 @@ namespace Game {
 			m_headSmoothSeconds = headSmoothSeconds;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Updateの始めに呼び、このフレームに回した角度・動いたかを数え直す。
+		//----------------------------------------------------------------------------
 		void EnemyMover::BeginFrame() noexcept
 		{
 			m_turnStepThisFrame = 0.0f;
@@ -90,6 +125,10 @@ namespace Game {
 			m_hasTurnedThisFrame = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Updateの終わりに呼び、止まっていたフレームの速さを0に戻して、その場の向き替えの様子を進める。
+		//! @detail 向きを変えなかった・歩かなかったフレームは、回る速さ・歩く速さを0に戻す。
+		//----------------------------------------------------------------------------
 		void EnemyMover::EndFrame() noexcept
 		{
 			// 向きを変えなかったフレームは、体は止まっている。次に回り始める時は、止まった所から加速する。
@@ -103,6 +142,10 @@ namespace Game {
 			UpdateInPlaceTurn();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回る速さ・歩く速さ・その場の向き替えを止める。
+		//! @detail 止めた時・眠った時・状態をやり直した時に使う。
+		//----------------------------------------------------------------------------
 		void EnemyMover::Stop() noexcept
 		{
 			m_turnVelocity = 0.0f;
@@ -110,6 +153,12 @@ namespace Game {
 			m_inPlaceTurn = InPlaceTurn{};
 		}
 
+		//----------------------------------------------------------------------------
+		//! targetへ、経路を引いてその上を水平に進む。
+		//! @detail 経路が引けなければ、その場でBlockedを返す。
+		//! 経路は、行き先が大きく動いた時に引き直す。一定の間隔で引き直す呼び方なら、行き先が動かなくても引き直す
+		//! （逃げる相手が角を曲がっても、回り込む経路へ乗り換える）。着いた・阻まれた時は経路を捨てる。
+		//----------------------------------------------------------------------------
 		EnemyMover::MoveResult EnemyMover::MoveTowards(
 			const Engine::Vector3& target,
 			float speed,
@@ -277,6 +326,9 @@ namespace Game {
 			return MoveResult::Moving;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 阻まれたかの判定（経路の残りの最短）を数え直す。
+		//----------------------------------------------------------------------------
 		void EnemyMover::ResetProgress() noexcept
 		{
 			m_hasBestDistance = false;
@@ -284,6 +336,10 @@ namespace Game {
 			m_stuckTimer = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の経路を捨てる（次のMoveTowardsで引き直す）。
+		//! @detail 状態が変わった時・行き先へ向かい終えた時に呼ぶ。
+		//----------------------------------------------------------------------------
 		void EnemyMover::ClearPath() noexcept
 		{
 			m_path.clear();
@@ -294,6 +350,11 @@ namespace Game {
 			m_repathTimer = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! targetまでの経路を引く。
+		//! @detail 引けたら曲がり角を外側へずらし、終点が行き先から寄せられていれば、行き先を最後の点として足す。
+		//! 引けなかった時も「引いた」と覚え、行き先が動くまで引き直さない。
+		//----------------------------------------------------------------------------
 		bool EnemyMover::PlanPath(const Engine::Vector3& target)
 		{
 			m_hasPathPlan = true;
@@ -321,6 +382,11 @@ namespace Game {
 			return m_isPathFound;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 経路の曲がり角を、曲がる外側へ少しずらす。
+		//! @detail 角を丸く回る余地を作る。ずらした所と前後の区間が通れる時だけずらす。
+		//! メッシュが無い・経路が2点より短い・先を見る距離が0の時は何もしない。
+		//----------------------------------------------------------------------------
 		void EnemyMover::WidenPathCorners(const Engine::Vector3& start)
 		{
 			const Game::Manager::NavigationManager& navigation = Game::Manager::NavigationManager::Instance();
@@ -357,6 +423,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 向かう点（経路を先を見る距離だけたどった点）を返す。
+		//! @detail そこまでまっすぐ通れなければ、次の曲がり角そのものを返し、outIsCornerをtrueにする。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 EnemyMover::ComputeSteeringPoint(
 			const Engine::Vector3& position, const Engine::Vector3& target, bool& outIsCorner) const
 		{
@@ -408,6 +478,10 @@ namespace Game {
 			return corner;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 近くの仲間から離れる向きの速さを返す。
+		//! @detail 仲間から離れる半径・速さの上限のどちらかが0なら、離れない（0を返す）。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 EnemyMover::ComputeSeparation(const Engine::Vector3& position) const noexcept
 		{
 			if (!m_allies || !(m_tuning.SeparationRadius > 0.0f) || !(m_tuning.SeparationStrength > 0.0f)) {
@@ -436,12 +510,17 @@ namespace Game {
 			return push * m_tuning.SeparationStrength;
 		}
 
+		//----------------------------------------------------------------------------
+		//! positionからnextへの一歩のうち、体が触れる距離より近くなる仲間へ近づく向きの成分を消した、次の位置を返す。
+		//! @detail 仲間から離れる半径・速さの上限のどちらかが0なら、何もせずnextを返す。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 EnemyMover::KeepAllyGap(const Engine::Vector3& position, const Engine::Vector3& next) const noexcept
 		{
 			if (!m_allies || !(m_tuning.SeparationRadius > 0.0f) || !(m_tuning.SeparationStrength > 0.0f)) {
 				return next;
 			}
-			// 体が触れる距離より近くなる仲間へは、近づく向きの成分を消す（横へは滑れるので、すれ違える）。鬼どうしには当たり判定が無いので、ここで重ならないようにする。
+			// 体が触れる距離より近くなる仲間へは、近づく向きの成分を消す（横へは滑れるので、すれ違える）。
+			// Enemyどうしには当たり判定が無いので、ここで重ならないようにする。
 			Engine::Vector3 move = next - position;
 			move.y = 0.0f;
 			for (const EnemyController* ally : *m_allies) {
@@ -467,6 +546,9 @@ namespace Game {
 			return Engine::Vector3(position.x + move.x, next.y, position.z + move.z);
 		}
 
+		//----------------------------------------------------------------------------
+		//! positionから、今の経路の残りをたどった長さを返す（最後の点はtargetに置き換える）。
+		//----------------------------------------------------------------------------
 		float EnemyMover::GetRemainingPathLength(const Engine::Vector3& position, const Engine::Vector3& target) const noexcept
 		{
 			if (m_path.empty()) {
@@ -482,6 +564,10 @@ namespace Game {
 			return length;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 水平方向directionへ、加速・減速しながら向きを変える（行き過ぎない）。
+		//! @detail 頭は体より先に行き先の方を向く（持ち主の、頭を向ける先と寄せる秒数を書く）。
+		//----------------------------------------------------------------------------
 		bool EnemyMover::TurnTowards(const Engine::Vector3& direction, float deltaTime) noexcept
 		{
 			Engine::Vector3 flat(direction.x, 0.0f, direction.z);
@@ -544,6 +630,9 @@ namespace Game {
 			return std::abs(remainingAfter) <= FacingTolerance;
 		}
 
+		//----------------------------------------------------------------------------
+		//! すぐその向きにする（回る速さ・その場の向き替えも止める）。
+		//----------------------------------------------------------------------------
 		void EnemyMover::FaceImmediately(const Engine::Vector3& direction) noexcept
 		{
 			const Engine::Vector3 flat(direction.x, 0.0f, direction.z);
@@ -556,6 +645,10 @@ namespace Game {
 			m_inPlaceTurn = InPlaceTurn{};
 		}
 
+		//----------------------------------------------------------------------------
+		//! このフレームに、歩かずに体を回したかから、その場の向き替えの様子（m_inPlaceTurn）を進める。
+		//! @detail EndFrameが呼ぶ。
+		//----------------------------------------------------------------------------
 		void EnemyMover::UpdateInPlaceTurn() noexcept
 		{
 			// 歩かずに体を回したフレームだけが、その場の向き替え。行き先を向いていて回らなかった・歩いた（向きを変えながら歩き出した）フレームで終わる。
@@ -578,6 +671,10 @@ namespace Game {
 			m_inPlaceTurn.TotalAngle = m_inPlaceTurn.TurnedAngle + m_turnRemainingThisFrame;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体の向き（ヨー）を返す。
+		//! @detail Transformの回転で+Zを向けた向きを水平にして測る。
+		//----------------------------------------------------------------------------
 		float EnemyMover::GetYaw() const noexcept
 		{
 			if (!m_transform) {
@@ -589,6 +686,10 @@ namespace Game {
 			return forward.LengthSquared() > DirectionEpsilon ? YawOf(forward) : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の経路・このフレームに向かった点・仲間から離れる半径・向かっている目標を、ギズモとして床の上に描く。
+		//! @detail 今の経路の残りとこのフレームに向かった点は橙、向かっている目標は白で描く。
+		//----------------------------------------------------------------------------
 		void EnemyMover::DrawGizmos() const
 		{
 			// 向かっている目標（白）を床の上に丸で示し、今の経路の残り（橙）を線で結ぶ。

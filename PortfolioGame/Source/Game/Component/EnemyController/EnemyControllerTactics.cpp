@@ -1,6 +1,9 @@
-﻿// EnemyControllerのうち、戦闘態勢で主人公が見えていない間の立ち位置（役と行き先）。
-// 役と行き先はEnemyTactics::Decideが自分の記憶・位置・聞いた仲間の宣言から決め、決めた物を声（行き先の宣言）で知らせる。
-// 決め直しは警備兵ごとに時刻をずらし、一度決めたら決めた秒数は続ける（揺れ止め）。
+﻿//! @file EnemyControllerTactics.cpp
+//! @brief EnemyControllerのうち、戦闘態勢でPlayerが見えていない間の立ち位置（役と行き先）の実装
+//! @detail 役と行き先はEnemyTactics::Decideが自分の記憶・位置・聞いた仲間の宣言から決め、決めた物を声（行き先の宣言）で知らせる。
+//! 決め直しはEnemyごとに時刻をずらし、一度決めたら決めた秒数は続ける（揺れ止め）。
+//! 見失った後（追跡）に仲間と分けて探す所も、ここで選ぶ。
+
 #include "EnemyController.h"
 
 #include <algorithm>
@@ -20,25 +23,37 @@ namespace Game {
 		using Engine::AI::NodeStatus;
 
 		namespace {
-			// 出口・回り込む点に着いたとみなす距離。
+			//! 出口・回り込む点に着いたとみなす距離。
 			constexpr float TacticArriveDistance = 20.0f;
-			// 仲間の宣言した行き先と、これより近い所は同じ受け持ちとみなす（EnemyTactics::Settings::ClaimRadiusと同じ）。
+			//! 仲間の宣言した行き先と、これより近い所は同じ受け持ちとみなす（EnemyTactics::Settings::ClaimRadiusと同じ）。
 			constexpr float ClaimRadius = 80.0f;
-			// 決め直しの始まりを警備兵ごとにずらす数列（黄金比）。
+			//! 決め直しの始まりをEnemyごとにずらす数列（黄金比）。
 			constexpr float DecidePhaseStep = 0.618034f;
-			// ギズモ：役ごとの色と、行き先の文字の高さ。
+			//! ギズモ：役「追う」の色。
 			constexpr ImU32 ChaseColor = IM_COL32(255, 90, 90, 200);
+			//! ギズモ：役「出口を押さえる」の色。
 			constexpr ImU32 HoldExitColor = IM_COL32(255, 120, 220, 230);
+			//! ギズモ：役「回り込む」の色。
 			constexpr ImU32 FlankColor = IM_COL32(110, 200, 255, 230);
+			//! ギズモ：役「探す」の色。
 			constexpr ImU32 SearchColor = IM_COL32(170, 140, 255, 230);
+			//! ギズモ：行き先の文字の高さ。
 			constexpr float RoleTextHeight = 40.0f;
 
+			//----------------------------------------------------------------------------
+			//! 今の時刻を返す。
+			//! @return CalloutManagerの時計（ゲームの時間）の今の時刻
+			//----------------------------------------------------------------------------
 			float Now() noexcept
 			{
 				return Game::Manager::CalloutManager::Instance().GetNow();
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 立ち位置と物陰の決めた物を消し、立つ。
+		//! @detail 最初の決め直しまでの時間を、Enemyごとにずらして掛け直す。
+		//----------------------------------------------------------------------------
 		void EnemyController::ClearTactics() noexcept
 		{
 			m_cover = CoverFight{};
@@ -48,11 +63,14 @@ namespace Game {
 			m_tacticArrived = false;
 			m_hasFlanked = false;
 			m_intentRepeatTimer = 0.0f;
-			// 最初の決め直しまでの時間を、警備兵ごとにずらす（同じ瞬間に戦闘態勢になった仲間が、同じ瞬間に決めない）。
+			// 最初の決め直しまでの時間を、Enemyごとにずらす（同じ瞬間に戦闘態勢になった仲間が、同じ瞬間に決めない）。
 			const float phase = static_cast<float>(m_calloutId) * DecidePhaseStep;
 			m_decideTimer = (phase - std::floor(phase)) * m_tactics.DecideInterval;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 聞いた仲間の宣言を、番号ごとに最新の1つだけ覚える（聞いた時刻も覚える）。
+		//----------------------------------------------------------------------------
 		void EnemyController::StoreAllyIntent(const EnemyTactics::AllyIntent& intent) noexcept
 		{
 			const float now = Now();
@@ -66,6 +84,10 @@ namespace Game {
 			m_heardIntents.push_back({ intent, now });
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の宣言を、声にして知らせる。
+		//! @detail 宣言していなければ何もしない。役・行き先・決めた時刻・入る向きと、知っている位置を一緒に送る。
+		//----------------------------------------------------------------------------
 		void EnemyController::EmitIntent() noexcept
 		{
 			using Game::Manager::CalloutManager;
@@ -86,6 +108,10 @@ namespace Game {
 			CalloutManager::Instance().Emit(callout, m_tactics.CalloutDelay);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 先に決めた仲間が、同じ出口・同じ向きを受け持っていて、自分が譲るべきかを返す。
+		//! @detail 出口を押さえる・探す役は同じ行き先、回り込む役は近い入る向き（追う・回り込む仲間の物）で比べる。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsYieldingIntent() const noexcept
 		{
 			// 自分より先に決めた仲間が、同じ出口を押さえる・同じ向きから入ると宣言していれば譲る。
@@ -114,6 +140,10 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 決めた役と行き先を自分の宣言にし、声で知らせる。
+		//! @detail 経路を引き直し、次に念押しするまでの秒数を掛け直す。
+		//----------------------------------------------------------------------------
 		void EnemyController::AdoptDecision(const EnemyTactics::Decision& decision, float now) noexcept
 		{
 			const bool wasChasing = !m_intent.HasValue || m_intent.IntentRole == EnemyTactics::Role::Chase;
@@ -132,6 +162,11 @@ namespace Game {
 			m_intentRepeatTimer = m_tactics.IntentRepeatSeconds;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 役と行き先を決め直す。
+		//! @detail 自分の目で見てすぐは、まっすぐ追う。それ以外はEnemyTactics::Decideで決める。
+		//! 同じ役・ほぼ同じ所なら、決めた時刻は変えずに行き先だけ合わせる。
+		//----------------------------------------------------------------------------
 		void EnemyController::DecideTactics(float now, bool isForced) noexcept
 		{
 			EnemyTactics::Decision decision;
@@ -218,6 +253,9 @@ namespace Game {
 			AdoptDecision(decision, now);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 聞いた宣言を忘れ、宣言を念押しする（戦闘態勢・追跡の間、毎フレーム）。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateIntentUpkeep(float deltaTime) noexcept
 		{
 			const float now = Now();
@@ -235,6 +273,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見えていない間に役と行き先を決め直し、宣言する。
+		//! @detail 見えている間は「追う」と宣言する。見えていない間は、決めた間隔ごとか、推定が大きく動いた時に決め直す。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateTactics(float deltaTime) noexcept
 		{
 			const float now = Now();
@@ -272,12 +314,19 @@ namespace Game {
 			UpdateIntentUpkeep(deltaTime);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見失った後に、仲間と分けて探すかを返す（ビヘイビアツリーの条件）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsSplitSearchEnabled() const
 		{
 			// 選べる地点が無かった後は、決め直す間隔だけ周りを見て回ってから、もう一度選ぶ。
 			return m_tactics.UseSplitSearch && m_decideTimer <= 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見失った後、仲間と分けて探す地点を選び、歩いて行って見回す。
+		//! @detail 選んだ地点は役「探す」として宣言する。最後に知った所・もう見た所・譲った地点は選ばない。
+		//----------------------------------------------------------------------------
 		NodeStatus EnemyController::ActSplitSearch(float deltaTime)
 		{
 			// 着いた所で見回している間は、見回しを続ける。
@@ -342,16 +391,26 @@ namespace Game {
 			return NodeStatus::Running;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出口を押さえる役かを返す（ビヘイビアツリーの条件）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsHoldingExitRole() const
 		{
 			return m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::HoldExit;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回り込む役かを返す（ビヘイビアツリーの条件）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsFlankingRole() const
 		{
 			return m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Flank;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出口へ走り、着いたら部屋の方を向いて構えて待つ。
+		//! @detail 行けない出口なら、役をやめて次に決め直すまで待つ。
+		//----------------------------------------------------------------------------
 		NodeStatus EnemyController::ActHoldExit(float deltaTime)
 		{
 			const Engine::Vector3 position = m_transform->GetPosition();
@@ -376,6 +435,10 @@ namespace Game {
 			return NodeStatus::Running;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回り込む点へ走り、着いたら役を「追う」に替える。
+		//! @detail 着いた時の推定の中心と入る向きを覚え、推定が大きく動くまで同じ推定に対して回り込みへ戻らない。
+		//----------------------------------------------------------------------------
 		NodeStatus EnemyController::ActFlank(float deltaTime)
 		{
 			const MoveResult result = m_mover.MoveTowards(
@@ -398,11 +461,17 @@ namespace Game {
 			return NodeStatus::Failure;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出口に着いて、部屋の方を向いて構えて待っているかを返す。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsTacticHolding() const noexcept
 		{
 			return m_state == State::Combat && IsHoldingExitRole() && m_tacticArrived;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 役の名前と、決めてからの秒数を返す（インスペクター用）。
+		//----------------------------------------------------------------------------
 		std::string EnemyController::GetTacticText() const
 		{
 			if ((m_state != State::Combat && m_state != State::Pursuit) || !m_intent.HasValue) {
@@ -414,6 +483,11 @@ namespace Game {
 			return text;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 宣言している役と行き先を、ギズモとして描く。
+		//! @detail 戦闘態勢・追跡で宣言している間だけ、自分から行き先へ役の色で線を引き、役の名前を出す。
+		//! 出口を押さえる役は、行き先から向く所へも線を引く。
+		//----------------------------------------------------------------------------
 		void EnemyController::DrawTacticsGizmos() const
 		{
 			if ((m_state != State::Combat && m_state != State::Pursuit) || !m_intent.HasValue || !m_transform) {

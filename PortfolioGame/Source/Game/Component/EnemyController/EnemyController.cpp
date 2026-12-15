@@ -1,3 +1,6 @@
+//! @file EnemyController.cpp
+//! @brief EnemyControllerコンポーネントの実装（状態の移り変わり・巡回・捜索・見回し・眠り・声・調整値）
+
 #include "EnemyController.h"
 
 #include <algorithm>
@@ -30,86 +33,138 @@ namespace Game {
 		using namespace EnemyDetail;
 
 		namespace {
+			//! これより短い向きは0とみなす。
 			constexpr float DirectionEpsilon = 1.0e-6f;
-			// 行き先がこれより動いた時だけ、行き先を変えた回数に数える（同じ物音は2フレーム聞こえる）。
+			//! 行き先がこれより動いた時だけ、行き先を変えた回数に数える（同じ物音は2フレーム聞こえる）。距離の2乗。
 			constexpr float RetargetMinDistanceSquared = 1.0f;
 
-			// 見て回る向き（見回しを始めた時の正面から、前・左・右）。
+			//! 見て回る向き（見回しを始めた時の正面から、前・左・右）。
 			constexpr std::array<float, 3> SearchYawOffsets = { 0.0f, -Engine::PI * 0.5f, Engine::PI * 0.5f };
-			// 見て回る地点は壁からこの距離だけ手前にする。これより近い地点しか取れない向きは調べない。
+			//! 見て回る地点は壁からこの距離だけ手前にする。
 			constexpr float SearchWallMargin = 30.0f;
+			//! これより近い地点しか取れない向きは調べない。
 			constexpr float SearchMinDistance = 30.0f;
-			// 壁を調べるレイの高さ（足元から）。主人公の胴と同じくらいの高さで通れるかを見る。
+			//! 壁を調べるレイの高さ（足元から）。Playerの胴と同じくらいの高さで通れるかを見る。
 			constexpr float SearchRayHeight = Prefab::PlayerChestHeight;
+			//! 見て回る地点を決める時に、レイを遮る物（壁）。
 			constexpr Engine::LayerMask SearchBlockMask =
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
-			// 見回しでは、体を止めたまま頭と上半身で、片側→反対側→正面と向ける。向ける角度と止まって見る秒数は、1回ごとにこの範囲で変える。
+			//! 見回しで向ける角度の下限。
+			//! @detail 見回しでは、体を止めたまま頭と上半身で、片側→反対側→正面と向ける。
+			//! 向ける角度と止まって見る秒数は、1回ごとにLookAngleMin〜LookAngleMax・LookHoldMin〜LookHoldMaxの範囲で変える。
 			constexpr float LookAngleMin = Engine::PI * 40.0f / 180.0f;
-			constexpr float LookAngleMax = Engine::PI * 65.0f / 180.0f;
-			constexpr float LookHoldMin = 0.4f;
-			constexpr float LookHoldMax = 0.9f;
-			// 止まって見る秒数は、それぞれ見回し1回の長さのこの割合まで（短い見回しでも、向きを移す時間を残す）。
+			constexpr float LookAngleMax = Engine::PI * 65.0f / 180.0f;	//!< 見回しで向ける角度の上限
+			constexpr float LookHoldMin = 0.4f;								//!< 見回しで止まって見る秒数の下限
+			constexpr float LookHoldMax = 0.9f;								//!< 見回しで止まって見る秒数の上限
+			//! 止まって見る秒数は、それぞれ見回し1回の長さのこの割合まで（短い見回しでも、向きを移す時間を残す）。
 			constexpr float LookHoldMaxRatio = 0.35f;
-			// 見回しの形を決める、黄金比などの端数（回数を掛けて端数を取ると、0〜1にむらなく散る）。
+			//! 見回しの形を決める、黄金比などの端数（回数を掛けて端数を取ると、0〜1にむらなく散る）。片側へ向く角度に使う。
 			constexpr float LookSequenceA = 0.6180340f;
-			constexpr float LookSequenceB = 0.7548777f;
-			constexpr float LookSequenceC = 0.5698403f;
-			constexpr float LookSequenceD = 0.4142136f;
-			// 何もしていない時に、頭を正面へ戻す秒数（ばねでだいたい追い付くまで）と、寄せる秒数の下限。
+			constexpr float LookSequenceB = 0.7548777f;	//!< 反対側へ向く角度に使う端数
+			constexpr float LookSequenceC = 0.5698403f;	//!< 止まって見る秒数に使う端数
+			constexpr float LookSequenceD = 0.4142136f;	//!< 最初に向く側に使う端数
+			//! 何もしていない時に、頭を正面へ戻す秒数（ばねでだいたい追い付くまで）。
 			constexpr float LookReturnSmoothSeconds = 0.2f;
-			constexpr float LookMinSmoothSeconds = 0.05f;
-			// 眠った仲間へ視線を通す高さ（足元から）。体の真ん中あたり。
+			constexpr float LookMinSmoothSeconds = 0.05f;	//!< 頭を寄せる秒数の下限
+			//! 眠った仲間へ視線を通す高さ（足元から）。体の真ん中あたり。
 			constexpr float SleepingAllySightHeight = Prefab::PlayerChestHeight;
-			// 眠った仲間を調べに行く時は、体に触れる手前（自分の側へこの距離）を目指す。
+			//! 眠った仲間を調べに行く時は、体に触れる手前（自分の側へこの距離）を目指す。
 			constexpr float SleepingAllyInspectOffset = 40.0f;
 
-			// デバッグ表示の目印。
+			//! デバッグ表示の目印の半径。
 			constexpr float MarkerRadius = 6.0f;
+			//! 見て回る地点の色（水色）。
 			constexpr ImU32 SearchPointColor = IM_COL32(120, 200, 255, 230);
-			// 推定の範囲（たぶんこの辺り）の円と中心の色。出どころが自分の目なら赤、仲間の声なら橙、それ以外（物音など）は黄。
+			//! 推定の範囲（たぶんこの辺り）の円と中心の色。出どころが自分の目なら赤。
 			constexpr ImU32 MemorySightColor = IM_COL32(255, 90, 90, 220);
+			//! 推定の範囲の円と中心の色。出どころが仲間の声なら橙。
 			constexpr ImU32 MemoryCalloutColor = IM_COL32(255, 170, 60, 220);
+			//! 推定の範囲の円と中心の色。それ以外（物音など）は黄。
 			constexpr ImU32 MemoryOtherColor = IM_COL32(240, 230, 90, 200);
-			// 今の行動の文字を出す高さ（足元から。頭上の状態の印より上）と色。
+			//! 今の行動の文字を出す高さ（足元から。頭上の状態の印より上）。
 			constexpr float ActivityTextHeight = 135.0f;
+			//! 今の行動の文字の色。
 			constexpr ImU32 ActivityTextColor = IM_COL32(255, 235, 160, 255);
 
+			//----------------------------------------------------------------------------
+			//! 水平の向きのヨーを返す。
+			//! @param [in] direction 向き
+			//! @return ヨー（ラジアン。+Zを0、+Xの側へ正）
+			//----------------------------------------------------------------------------
 			float YawOf(const Engine::Vector3& direction) noexcept
 			{
 				return std::atan2(direction.x, direction.z);
 			}
 
+			//----------------------------------------------------------------------------
+			//! ヨーから、長さ1の水平の向きを返す。
+			//! @param [in] yaw ヨー（ラジアン。+Zを0、+Xの側へ正）
+			//! @return 長さ1の水平の向き
+			//----------------------------------------------------------------------------
 			Engine::Vector3 DirectionOf(float yaw) noexcept
 			{
 				return Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
 			}
 
+			//----------------------------------------------------------------------------
+			//! 値が有限で、0より大きいかを調べる。
+			//! @param [in] value 調べる値
+			//! @retval true  有限で0より大きい
+			//! @retval false 0以下か、有限でない
+			//----------------------------------------------------------------------------
 			bool IsFinitePositive(float value) noexcept
 			{
 				return std::isfinite(value) && value > 0.0f;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 値が有限で、0以上かを調べる。
+			//! @param [in] value 調べる値
+			//! @retval true  有限で0以上
+			//! @retval false 負か、有限でない
+			//----------------------------------------------------------------------------
 			bool IsFiniteNonNegative(float value) noexcept
 			{
 				return std::isfinite(value) && value >= 0.0f;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 値の小数部分を返す。
+			//! @param [in] value 値
+			//! @return 小数部分（0以上1未満）
+			//----------------------------------------------------------------------------
 			float Fraction(float value) noexcept
 			{
 				return value - std::floor(value);
 			}
 
+			//----------------------------------------------------------------------------
+			//! fromからtoへ、ratioの割合で直線に補間する。
+			//! @param [in] from  ratioが0の時の値
+			//! @param [in] to    ratioが1の時の値
+			//! @param [in] ratio 割合
+			//! @return 補間した値
+			//----------------------------------------------------------------------------
 			float Lerp(float from, float to, float ratio) noexcept
 			{
 				return from + (to - from) * ratio;
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回路を受け取って作る。
+		//! @detail 同じGameObjectへEnemyVisionを先に追加しておく（Initで探す）。
+		//----------------------------------------------------------------------------
 		EnemyController::EnemyController(std::vector<Engine::Vector3> waypoints) noexcept
 			: m_waypoints(std::move(waypoints))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのComponentを探し、最初の地点に立って次の地点を向いた状態から巡回を始める。
+		//! @detail TransformかEnemyVisionが無ければ、エラーを出してこのコンポーネントを止める。
+		//! 戦闘態勢・追跡のビヘイビアツリーをまだ組み立てていなければ組み立て、倒れる音を読む。
+		//----------------------------------------------------------------------------
 		void EnemyController::Init()
 		{
 			ResolveComponents();
@@ -140,6 +195,11 @@ namespace Game {
 			m_collapseSoundCount = m_sleepCount;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 状態を決め、今の状態の動きをする（眠っている・起き上がっている間は動かない）。
+		//! @detail 止められている間と、TransformかEnemyVisionが無い間は何もしない。
+		//! 状態は前フレームのLateUpdateで確定した視認係数から決め、最後に今の状態の緩急をEnemyVisionへ渡す。
+		//----------------------------------------------------------------------------
 		void EnemyController::Update(float deltaTime)
 		{
 			if (!m_transform || !m_vision) {
@@ -164,7 +224,7 @@ namespace Game {
 			m_isAiming = false;
 			m_isReadyToFire = false;
 
-			// 主人公や壁との押し戻しで高さがずれても、巡回路の高さへ戻す（床とは判定しないため）。
+			// Playerや壁との押し戻しで高さがずれても、巡回路の高さへ戻す（床とは判定しないため）。
 			Engine::Vector3 position = m_transform->GetPosition();
 			if (position.y != m_baseHeight) {
 				position.y = m_baseHeight;
@@ -231,6 +291,9 @@ namespace Game {
 			ApplyVisibilityRates();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのComponentと仲間への参照を手放し、状態・眠り・記憶・頭の向きを初めへ戻す。
+		//----------------------------------------------------------------------------
 		void EnemyController::Uninit()
 		{
 			m_transform = nullptr;
@@ -259,6 +322,10 @@ namespace Game {
 			m_mover.Stop();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の状態をまとめた態勢を返す。
+		//! @detail 警戒は警戒態勢、発見・戦闘態勢・追跡は戦闘、それ以外（巡回・捜索・眠り）は非戦闘。
+		//----------------------------------------------------------------------------
 		EnemyController::AlertLevel EnemyController::GetAlertLevel() const noexcept
 		{
 			switch (m_state) {
@@ -273,12 +340,20 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 走って動く状態かを返す。
+		//! @detail 見た目のモーションの切り替えに使う。
+		//----------------------------------------------------------------------------
 		bool EnemyController::IsRunningPace() const noexcept
 		{
 			// 出口に着いて構えて待っている間は走りではない。
 			return (m_state == State::Combat && !IsTacticHolding()) || (m_state == State::Pursuit && !m_hasArrived);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 止めるかを設定する。
+		//! @detail 決着した後に全てのEnemyを止めるために使う。止めた時は、構え・頭の向き・回る速さと歩く速さも戻す。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetHalted(bool halted) noexcept
 		{
 			m_isHalted = halted;
@@ -291,6 +366,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回・捜索で歩く速さを設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetPatrolSpeed(float speed) noexcept
 		{
 			if (IsFiniteNonNegative(speed)) {
@@ -298,6 +376,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 戦闘態勢・追跡で走る速さを設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetChaseSpeed(float speed) noexcept
 		{
 			if (IsFiniteNonNegative(speed)) {
@@ -305,6 +386,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 向きを変える速さの上限を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetTurnSpeed(float radiansPerSecond) noexcept
 		{
 			if (IsFinitePositive(radiansPerSecond)) {
@@ -312,6 +396,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 向きを変える時に、止まった所から上限の速さまで加速する秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetTurnSmoothSeconds(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -319,6 +406,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回の各地点で立ち止まる秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetWaitSeconds(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -326,6 +416,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 歩き方（ステアリング）の、経路を先へたどって向かう点までの距離を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetPathLookAhead(float distance) noexcept
 		{
 			if (IsFiniteNonNegative(distance)) {
@@ -333,6 +426,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 速さを変える加速度の上限を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetMoveAcceleration(float acceleration) noexcept
 		{
 			if (IsFiniteNonNegative(acceleration)) {
@@ -340,6 +436,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行き先の手前で減速を始める距離を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetArriveSlowDistance(float distance) noexcept
 		{
 			if (IsFiniteNonNegative(distance)) {
@@ -347,6 +446,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 仲間から離れる半径と、離れる速さの上限を設定する。
+		//! @detail どちらかが負・有限でなければ、両方とも変えない。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetSeparation(float radius, float strength) noexcept
 		{
 			if (IsFiniteNonNegative(radius) && IsFiniteNonNegative(strength)) {
@@ -355,6 +458,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerが見えている戦闘態勢中に、これ以上は近づかない水平距離を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetChaseStopDistance(float distance) noexcept
 		{
 			if (IsFiniteNonNegative(distance)) {
@@ -362,6 +468,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 射撃を始める距離（射程）を設定する。
+		//! @detail 0なら構えず、今までどおり、体が触れる手前（SetChaseStopDistance）まで詰める
+		//! （撃たないEnemy。自己検証で、追い方だけを見る時にも使う）。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetHoldDistance(float distance) noexcept
 		{
 			if (IsFiniteNonNegative(distance)) {
@@ -369,6 +480,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 捜索で見て回る範囲と、各地点で見回す秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetSearchParameters(float radius, float lookSeconds) noexcept
 		{
 			if (IsFinitePositive(radius) && IsFiniteNonNegative(lookSeconds)) {
@@ -377,6 +491,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物音を聞いてから、立ち止まって音の方を向いている秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetHearingReactSeconds(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -384,6 +501,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 視認係数のしきい値を設定する。
+		//! @detail 順が崩れる・負・最大を超える・有限でない組み合わせは、全部を無視する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetThresholds(float search, float discover, float pursuit, float combatEnd) noexcept
 		{
 			// 捜索に入る値 < 発見の値、戦闘扱いを解く値 < 追跡に移る値 の順を保つ。
@@ -397,6 +518,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 捜索に入った時に、視認係数を引き上げる値を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetSearchVisibility(float level) noexcept
 		{
 			if (std::isfinite(level)) {
@@ -404,6 +528,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発見してから戦闘態勢になるまで、立ち止まって反応している秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetDiscoverReactSeconds(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -411,6 +538,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 戦闘態勢で見失ってから、視認係数が100のまま下がらない秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetCombatHoldSeconds(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -418,6 +548,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 麻酔銃が当たった時に呼び、seconds秒眠らせる。
+		//! @detail 眠っている間に当たったら、眠りの残りをsecondsへ戻す（眠りの回数は増やさない）。
+		//! 眠ると立ち、構え・見回し・戦闘明けの印を解き、視界を塞ぐ。
+		//----------------------------------------------------------------------------
 		void EnemyController::Sleep(float seconds, const Engine::Vector3& shooterPosition) noexcept
 		{
 			if (!std::isfinite(seconds) || seconds <= 0.0f) {
@@ -450,6 +585,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 眠りをすぐに解き、見る状態へ戻して巡回を続ける（警戒にはしない）。
+		//! @detail 自己検証で条件をそろえる時に使う。起き上がりの途中も解く。
+		//----------------------------------------------------------------------------
 		void EnemyController::ResetSleep() noexcept
 		{
 			if (m_state == State::Sleep) {
@@ -464,6 +603,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 状態を巡回へ戻し、戦闘扱い・捜索の途中の記録を消す（位置と巡回の進み具合はそのまま）。
+		//! @detail 自己検証で条件をそろえる時に使う。眠り・記憶・立ち位置・聞いた宣言も消し、立って頭を正面へ戻す。
+		//----------------------------------------------------------------------------
 		void EnemyController::ResetState() noexcept
 		{
 			ResetSleep();
@@ -481,6 +624,11 @@ namespace Game {
 			ApplyVisibilityRates();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 眠りから覚めて、起き上がるまでの秒数を設定する。
+		//! @detail その間は動かず、向きも変えない（倒れた姿勢から立ち上がる見た目に合わせる）。
+		//! 目は覚めているので、見えていれば視認係数は上がる。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetWakeUpSeconds(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -488,6 +636,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起きた時の視認係数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetWakeVisibility(float level) noexcept
 		{
 			if (std::isfinite(level)) {
@@ -495,6 +646,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 眠って倒れる時に鳴らす音と、その大きさを設定する。
+		//! @detail 音は渡された時とInitで読む（無ければ鳴らさない）。
+		//! 眠り1回につき、倒れるモーションに合わせて鳴らす（SetCollapseSoundTiming。眠っている間に撃ち直されても鳴らし直さない）。
+		//! AddComponentはInitを先に呼ぶので、Initの後に渡されても読めるよう、渡された時にも読む。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetCollapseSound(std::filesystem::path path, float volume)
 		{
 			m_collapseSoundPath = std::move(path);
@@ -505,6 +662,12 @@ namespace Game {
 			LoadCollapseSound();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 倒れる音を鳴らす時刻（眠ってからの秒数）を設定する。
+		//! @detail 倒れるモーション（膝から崩れて、うつ伏せに倒れる）の、膝が床に着く時刻と、体が床に着く時刻。
+		//! モーションを替えたら、測り直して渡す。
+		//! 渡さなければ、眠った後の最初のUpdateで、体の音を1回だけ鳴らす。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetCollapseSoundTiming(float kneeSeconds, float bodySeconds, float kneeVolumeRate) noexcept
 		{
 			if (std::isfinite(kneeSeconds) && kneeSeconds >= 0.0f) {
@@ -518,6 +681,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 眠ってからの秒数を進め、膝が着く時刻・体が着く時刻を過ぎたフレームに、倒れる音を鳴らす。
+		//! @detail 膝の音は、膝の音の大きさの割合が0より大きい時だけ鳴らす。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateCollapseSound(float deltaTime)
 		{
 			if (m_collapseStage == CollapseStage::Done) {
@@ -546,6 +713,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 倒れる音を、渡されたパスから読み直す（無ければ持たない）。
+		//----------------------------------------------------------------------------
 		void EnemyController::LoadCollapseSound()
 		{
 			// ファイルが無ければ、読み込みの失敗を出さずに鳴らさない。
@@ -556,6 +726,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 仲間のEnemyを加える。
+		//! @detail 仲間は、眠っているのに気づく相手で、経路の上で間をあける相手でもある（知らせは声で届くので、直接は渡さない）。
+		//! 加えた時の仲間の眠った回数を、もう気づいた回数として覚える。
+		//----------------------------------------------------------------------------
 		void EnemyController::AddAlly(EnemyController* ally)
 		{
 			if (ally && ally != this) {
@@ -564,6 +739,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 声の届く半径（水平）を設定する。
+		//! @detail 自分の目で見て戦闘態勢になった時の発見の叫びと、見ている間の居場所の叫びが、この内側の仲間に届く。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetAlertRadius(float radius) noexcept
 		{
 			if (IsFiniteNonNegative(radius)) {
@@ -571,6 +750,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 声が届くまでの秒数を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetCalloutDelay(float seconds) noexcept
 		{
 			if (IsFiniteNonNegative(seconds)) {
@@ -578,6 +760,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見ている間に居場所を叫ぶ間隔を設定する。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetSpottedCalloutInterval(float seconds) noexcept
 		{
 			// 0だと毎フレーム叫ぶ。叫びすぎないよう、1フレームより短くはしない。
@@ -586,6 +771,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 推定の広がりを設定する。
+		//! @detail どれかが負・有限でなければ、全部を変えない。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetUncertaintyParameters(float calloutRadius, float assumedSpeed, float maxRadius) noexcept
 		{
 			if (IsFiniteNonNegative(calloutRadius) && IsFiniteNonNegative(assumedSpeed) && IsFiniteNonNegative(maxRadius)) {
@@ -595,6 +784,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! しゃがむか立つかを設定する。
+		//! @detail しゃがむと目の高さ（EnemyVision）と体の当たり判定の高さを低くし、立つと元へ戻す。
+		//! 物陰で撃ち合う間に使う。眠る・状態をやり直す時は立つ。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetCrouched(bool crouched) noexcept
 		{
 			if (crouched == m_isCrouched) {
@@ -627,12 +821,19 @@ namespace Game {
 			m_isCrouched = crouched;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出口を押さえる・回り込むを使うかを設定する（自己検証で、使わない時と比べる）。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetTacticsEnabled(bool useHoldExit, bool useFlank) noexcept
 		{
 			m_tactics.UseHoldExit = useHoldExit;
 			m_tactics.UseFlank = useFlank;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の「たぶんこの辺り」の半径を返す。
+		//! @detail ギズモと自己検証で使う。
+		//----------------------------------------------------------------------------
 		float EnemyController::GetUncertaintyRadius() const noexcept
 		{
 			// 自分の目・物音・眠った仲間・撃たれた方は、知った時は1点。仲間の声は、最初から少しあいまい。
@@ -641,6 +842,10 @@ namespace Game {
 				initialRadius, m_tactics.AssumedTargetSpeed, m_tactics.MaxUncertainty);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 声を経ずに、すぐ戦闘態勢を知らせる（自己検証で条件をそろえる時に使う）。
+		//! @detail 眠っている間・止められている間・自分の発見の反応中は変わらない。知らされた側は叫ばない。
+		//----------------------------------------------------------------------------
 		void EnemyController::ReceiveAlert(const Engine::Vector3& knownPosition) noexcept
 		{
 			if (!m_transform || !m_vision || m_isHalted ||
@@ -653,6 +858,11 @@ namespace Game {
 			ApplyVisibilityRates();
 		}
 
+		//----------------------------------------------------------------------------
+		//! このフレームに届いた仲間の声を聞く。
+		//! @detail 発見の叫びなら（巡回・警戒・捜索の間）戦闘態勢になる。
+		//! 戦闘態勢・追跡の間は、自分の知っている事より新しい位置なら覚える。行き先の宣言は、覚えておくだけ。
+		//----------------------------------------------------------------------------
 		bool EnemyController::HearCallouts() noexcept
 		{
 			using Game::Manager::CalloutManager;
@@ -693,6 +903,9 @@ namespace Game {
 			return heardNewer;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 戦闘態勢でPlayerが見えている間、決めた間隔で居場所を叫ぶ。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateSpottedCallout(float deltaTime) noexcept
 		{
 			if (m_state != State::Combat) {
@@ -705,6 +918,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 知っている位置を、声にして叫ぶ。
+		//! @detail 声は、自分の位置から声の届く半径へ、声が届くまでの秒数の後に届く。
+		//----------------------------------------------------------------------------
 		void EnemyController::EmitCallout(std::uint8_t kind) noexcept
 		{
 			using Game::Manager::CalloutManager;
@@ -718,11 +935,18 @@ namespace Game {
 			CalloutManager::Instance().Emit(callout, m_tactics.CalloutDelay);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足元の位置を返す。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 EnemyController::GetPosition() const noexcept
 		{
 			return m_transform ? m_transform->GetPosition() : Engine::Vector3::Zero;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 眠りから覚め、撃たれた位置の方を向いて警戒になる。
+		//! @detail 起き上がるまでの秒数を数え始め、視界を開いて、視認係数を起きた時の値まで引き上げる。
+		//----------------------------------------------------------------------------
 		void EnemyController::WakeUp() noexcept
 		{
 			// 撃たれた位置の方を向いて確かめる（警戒）。視認係数が0になれば巡回へ戻る。
@@ -737,6 +961,10 @@ namespace Game {
 			ApplyVisibilityRates();
 		}
 
+		//----------------------------------------------------------------------------
+		//! まだ気づいていない眠った仲間が見えたら、そのそばの調べに行く位置を返す。
+		//! @detail 仲間の眠り1回につき、気づくのは1回だけ。調べに行く位置は、仲間の体に触れる手前（自分の側）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::NoticeSleepingAlly(Engine::Vector3& outPosition)
 		{
 			if (!m_transform || !m_vision) {
@@ -765,6 +993,9 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransform・EnemyVision・CapsuleColliderを探し直し、体を動かす部品へ渡す。
+		//----------------------------------------------------------------------------
 		void EnemyController::ResolveComponents() noexcept
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -780,6 +1011,9 @@ namespace Game {
 			m_mover.Bind(m_transform, &m_allies, &m_lookTarget, &m_lookSmoothSeconds);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見えていれば、最後に知った位置をPlayerの今の位置にする。
+		//----------------------------------------------------------------------------
 		bool EnemyController::SyncKnownPositionFromSight() noexcept
 		{
 			if (!m_vision->CanSeeTarget() || !m_vision->HasLastSeenPosition()) {
@@ -789,11 +1023,18 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの位置を、今の時刻と出どころ付きで覚える。
+		//! @detail 時刻はCalloutManagerの時計（ゲームの時間）で数える。
+		//----------------------------------------------------------------------------
 		void EnemyController::Remember(const Engine::Vector3& position, EnemyMemory::Source source) noexcept
 		{
 			m_memory.Remember(position, Game::Manager::CalloutManager::Instance().GetNow(), source);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 眠った仲間か物音に気づいたら、調べる位置と出どころを返す（眠った仲間を先に見る）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::NoticeSleepingAllyOrNoise(Engine::Vector3& outPosition, EnemyMemory::Source& outSource)
 		{
 			if (NoticeSleepingAlly(outPosition)) {
@@ -807,6 +1048,11 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 視認係数・見えているか・仲間の声・物音・眠った仲間から、状態を決める。
+		//! @detail 発見の反応が終わった時の戦闘態勢へはUpdateDiscoveredが、眠る・起きるはSleep・WakeUpが移す。
+		//! 自己検証などの外からの呼び出し（ReceiveAlert・ResetState・SetWaypoints）も状態を変える。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateState() noexcept
 		{
 			const float visibility = m_vision->GetVisibility();
@@ -815,7 +1061,7 @@ namespace Game {
 			const bool heardNewer = HearCallouts();
 			// 自分に見えているか、仲間の声で新しい位置を知ったか（戦闘態勢の間だけ使う）。
 			bool isKnown = isSeeing;
-			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前の主人公を優先する。
+			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前のPlayerを優先する。
 			Engine::Vector3 noticedPosition;
 			EnemyMemory::Source noticedSource = EnemyMemory::Source::None;
 			switch (m_state) {
@@ -914,6 +1160,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の状態に合わせた、視認係数の上がる倍率と下がる速さをEnemyVisionへ渡す。
+		//----------------------------------------------------------------------------
 		void EnemyController::ApplyVisibilityRates() noexcept
 		{
 			if (!m_vision) {
@@ -947,12 +1196,20 @@ namespace Game {
 			m_vision->SetVisibilityRates(riseMultiplier, decayPerSecond);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 届いている物音があれば、その発生位置を返す。
+		//! @detail 届いている物音のうち、いちばん近い物（NoiseManager::FindNearestAudible）。
+		//----------------------------------------------------------------------------
 		bool EnemyController::HearNoise(Engine::Vector3& outPosition) const
 		{
 			return m_transform &&
 				Game::Manager::NoiseManager::Instance().FindNearestAudible(m_transform->GetPosition(), outPosition);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回路の次の地点へ歩き、着いたら立ち止まってから次の地点へ向かう。
+		//! @detail 壁に阻まれて近づけない時も、次の地点へ移る。巡回路が2地点より少なければ何もしない。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdatePatrol(float deltaTime) noexcept
 		{
 			if (m_waypoints.size() < 2) {
@@ -985,6 +1242,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 捜索で、行き先へ歩いて行き、着いたら周りを見回す。
+		//! @detail 向かい終えた時（着いた・阻まれた）に、直前の捜索の記録を残す。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateSearch(float deltaTime) noexcept
 		{
 			const Engine::Vector3 knownPosition = m_memory.Center;
@@ -1029,6 +1290,9 @@ namespace Game {
 			UpdateLookAround(deltaTime, true);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発見で、立ち止まって見つけた方を向いて反応し、終わったら戦闘態勢になる。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateDiscovered(float deltaTime) noexcept
 		{
 			// 立ち止まって、見つけた方を向いて反応する。
@@ -1043,6 +1307,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 着いた所で見回し、visitPointsなら捜索の地点も歩いて回る。
+		//! @detail 1回見回すごとに次の地点へ歩く。地点が尽きたら、その場で見回し続ける。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateLookAround(float deltaTime, bool visitPoints) noexcept
 		{
 			const bool hasNextPoint = visitPoints && m_searchIndex < m_searchPoints.size();
@@ -1072,6 +1340,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回へ移る。
+		//! @detail 戦闘明けの印・見回し・経路を解く。fromNearestWaypointでなければ、中断した地点から続ける。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterPatrol(bool fromNearestWaypoint) noexcept
 		{
 			m_state = State::Patrol;
@@ -1098,6 +1370,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 警戒へ移る。
+		//! @detail 見回しと経路を解く。巡回へ戻る時にどの地点から続けるかを覚えておく。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterCaution(bool returnToNearestWaypoint) noexcept
 		{
 			m_state = State::Caution;
@@ -1108,6 +1384,10 @@ namespace Game {
 			m_mover.ClearPath();
 		}
 
+		//----------------------------------------------------------------------------
+		//! targetを捜索しに行く。
+		//! @detail 巡回へ戻る時は、いちばん近い地点から続ける。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterSearch(const Engine::Vector3& target, bool react, EnemyMemory::Source source) noexcept
 		{
 			m_state = State::Search;
@@ -1126,6 +1406,10 @@ namespace Game {
 			m_vision->RaiseVisibility(m_searchVisibility);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 捜索の途中で行き先を変える。立ち止まり直しはしない。
+		//! @detail 視認係数は、捜索に入った時と同じく引き上げる。
+		//----------------------------------------------------------------------------
 		void EnemyController::RetargetSearch(const Engine::Vector3& target, EnemyMemory::Source source) noexcept
 		{
 			// 同じ物音は2フレーム聞こえるので、行き先が実際に変わった時だけ向かい直す。
@@ -1142,6 +1426,10 @@ namespace Game {
 			m_vision->RaiseVisibility(m_searchVisibility);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発見へ移る。
+		//! @detail 視認係数を100にし、反応の秒数を数え始める。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterDiscovered() noexcept
 		{
 			m_state = State::Discovered;
@@ -1159,6 +1447,11 @@ namespace Game {
 			m_vision->SetVisibility(EnemyVision::MaxVisibility);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 戦闘態勢へ移る。
+		//! @detail ビヘイビアツリーと立ち位置をやり直し、視認係数を100にする。
+		//! 発見の叫びは、alertAlliesで、最後に知った位置を持っている時だけ上げる。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterCombat(bool alertAllies) noexcept
 		{
 			m_state = State::Combat;
@@ -1182,6 +1475,10 @@ namespace Game {
 			EmitCallout(static_cast<std::uint8_t>(Game::Manager::CalloutManager::Kind::Alert));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 追跡へ移る。
+		//! @detail ビヘイビアツリーと立ち位置をやり直し、見失った後にもう見た所を空にする。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterPursuit() noexcept
 		{
 			m_state = State::Pursuit;
@@ -1198,6 +1495,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 追跡から、戦闘扱いを解いた捜索（戦闘明けの捜索）へ移る。
+		//----------------------------------------------------------------------------
 		void EnemyController::EnterSearchAfterCombat() noexcept
 		{
 			// 見て回っている途中（地点・見回し）はそのまま続け、歩く速さと緩急だけが変わる。探す地点の宣言はやめる。
@@ -1210,6 +1510,10 @@ namespace Game {
 			m_lastSearchReport = SearchReport{};
 		}
 
+		//----------------------------------------------------------------------------
+		//! 着いた所から見て回る地点を決めて、見回しを始める。
+		//! @detail 今いる所から前・左・右へレイを飛ばし、壁の手前までの範囲で地点を決める。
+		//----------------------------------------------------------------------------
 		void EnemyController::BeginLookAround() noexcept
 		{
 			m_searchIndex = 0;
@@ -1237,11 +1541,15 @@ namespace Game {
 			StartLook();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1回の見回しを始める。
+		//! @detail 最初に向く側・向く角度・止まって見る秒数を、この1回の分だけ決める。
+		//----------------------------------------------------------------------------
 		void EnemyController::StartLook() noexcept
 		{
 			m_isLooking = true;
 			m_lookTimer = 0.0f;
-			// 1回ごとに、最初に向く側・向く角度・止まって見る秒数を少しずつ変える。乱数は使わず、回数と鬼ごとの値から決める。
+			// 1回ごとに、最初に向く側・向く角度・止まって見る秒数を少しずつ変える。乱数は使わず、回数とEnemyごとの値から決める。
 			const float sequence = static_cast<float>(m_lookCount) + m_lookSeed;
 			++m_lookCount;
 			const float angleRatioA = Fraction(sequence * LookSequenceA);
@@ -1257,6 +1565,10 @@ namespace Game {
 			m_mover.ClearPath();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見回しの途中の時刻から、頭を向ける先と、そこへ寄せる秒数を決める。
+		//! @detail 片側→止まる→反対側→止まる→正面の順に向ける。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateLookSweep() noexcept
 		{
 			if (!(m_searchLookSeconds > 0.0f)) {
@@ -1281,6 +1593,9 @@ namespace Game {
 			m_lookSmoothSeconds = (std::max)(moveSeconds * 0.5f, LookMinSmoothSeconds);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頭の向きを、このフレームの向ける先へ寄せ、視界へ渡す。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateHead(float deltaTime) noexcept
 		{
 			m_lookYaw = Engine::Easing::SmoothDamp(m_lookYaw, m_lookTarget, m_lookVelocity, m_lookSmoothSeconds, deltaTime);
@@ -1289,6 +1604,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頭をすぐ正面へ戻す。
+		//! @detail 止めた時・眠った時・状態をやり直した時に使う。
+		//----------------------------------------------------------------------------
 		void EnemyController::ResetHead() noexcept
 		{
 			m_lookYaw = 0.0f;
@@ -1299,9 +1618,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回路の最初の地点から、見回しの形をEnemyごとにずらす決まった値を作る。
+		//----------------------------------------------------------------------------
 		void EnemyController::UpdateLookSeed() noexcept
 		{
-			// 最初の巡回地点の座標から、0〜10の決まった値を作る（鬼ごとに見回しの形がずれ、そろって同じ向きを見ない）。
+			// 最初の巡回地点の座標から、0〜10の決まった値を作る（Enemyごとに見回しの形がずれ、そろって同じ向きを見ない）。
 			if (m_waypoints.empty()) {
 				m_lookSeed = 0.0f;
 				return;
@@ -1310,6 +1632,10 @@ namespace Game {
 			m_lookSeed = Fraction(std::abs(first.x * 0.0137f + first.z * 0.0291f)) * 10.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体の向き（ヨー）を返す。
+		//! @detail Transformの回転で+Zを向けた向きを水平にして測る。
+		//----------------------------------------------------------------------------
 		float EnemyController::GetYaw() const noexcept
 		{
 			if (!m_transform) {
@@ -1321,6 +1647,10 @@ namespace Game {
 			return forward.LengthSquared() > DirectionEpsilon ? YawOf(forward) : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 向かっている目標・今の経路と、捜索で見て回る地点などを、エディタのギズモとして床の上に描く。
+		//! @detail 立ち位置・物陰・今の行動の文字・Playerについて知っている所（推定の中心と範囲）も描く。
+		//----------------------------------------------------------------------------
 		void EnemyController::OnDrawGizmos()
 		{
 			// 向かっている目標（白）・今の経路の残り（橙）・仲間から離れる半径は、体を動かす部品が描く。見て回る地点（水色）はここで描く。
@@ -1342,7 +1672,7 @@ namespace Game {
 					Engine::Editor::Gizmos::Marker(point + lift, SearchPointColor, MarkerRadius);
 				}
 			}
-			// 主人公について知っている所（推定の中心と、たぶんこの辺りの範囲）。巡回中は描かない。
+			// Playerについて知っている所（推定の中心と、たぶんこの辺りの範囲）。巡回中は描かない。
 			if (m_memory.HasValue && m_state != State::Patrol && m_state != State::Sleep) {
 				const ImU32 color = m_memory.Origin == EnemyMemory::Source::Sight ? MemorySightColor
 					: m_memory.Origin == EnemyMemory::Source::Callout ? MemoryCalloutColor
@@ -1355,6 +1685,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 速さ・待ち時間・捜索の値・視認係数のしきい値と緩急などをEnemyの調整値として、巡回路を1体ごとの置き方としてvisitorへ渡す。
+		//! @detail 調整値はPropertyScope::Kind（種類ごとの値）で、「連携」「物陰」のまとまりも含む。
+		//! 巡回路はPropertyScope::Instance（1体ごとの値）で渡し、表示するだけの値（今の行動・立ち位置の役・物陰・知っている所）も出す。
+		//----------------------------------------------------------------------------
 		void EnemyController::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
@@ -1515,6 +1850,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回路だけを差し替える。今いる位置と状態はそのまま。
+		//! @detail プレイの途中で止めて、エディタで巡回路を変えた時に使う。
+		//----------------------------------------------------------------------------
 		void EnemyController::ReplaceRoute(std::vector<Engine::Vector3> waypoints)
 		{
 			m_waypoints = std::move(waypoints);
@@ -1529,6 +1868,10 @@ namespace Game {
 			m_mover.ClearPath();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 巡回路を差し替え、最初の地点に立って次の地点を向いた状態から巡回をやり直す。
+		//! @detail 読み込み時と、最初の配置で巡回路を変えた時に使う。
+		//----------------------------------------------------------------------------
 		void EnemyController::SetWaypoints(std::vector<Engine::Vector3> waypoints)
 		{
 			// 眠っていたら起こしてから巡回をやり直す（視界を塞いだまま歩き出さない）。

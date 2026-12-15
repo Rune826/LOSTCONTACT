@@ -1,4 +1,7 @@
-﻿#include "EnemyCover.h"
+﻿//! @file EnemyCover.cpp
+//! @brief EnemyCover（物陰を選ぶ計算）の実装
+
+#include "EnemyCover.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,10 +13,19 @@ namespace Game {
 	namespace Component {
 		namespace EnemyCover {
 			namespace {
+				//! 物陰の種類（低い・高い）。
 				using Kind = Engine::Navigation::NavMeshCoverPoints::Kind;
+				//! 届かない（距離を求められなかった）印の値。
 				constexpr float Infinite = (std::numeric_limits<float>::max)();
+				//! これより短い長さは0とみなす。
 				constexpr float DirectionEpsilon = 1.0e-4f;
 
+				//----------------------------------------------------------------------------
+				//! 2点の水平（XZ）の距離を返す。
+				//! @param [in] a 1つ目の点
+				//! @param [in] b 2つ目の点
+				//! @return 高さ（Y）を無視した距離
+				//----------------------------------------------------------------------------
 				float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 				{
 					const float dx = a.x - b.x;
@@ -21,7 +33,13 @@ namespace Game {
 					return std::sqrt(dx * dx + dz * dz);
 				}
 
-				// 点から線分（水平）までの距離。
+				//----------------------------------------------------------------------------
+				//! 点から線分（水平）までの距離を返す。
+				//! @param [in] point 点
+				//! @param [in] a     線分の始まり
+				//! @param [in] b     線分の終わり
+				//! @return 高さ（Y）を無視した、線分までのいちばん近い距離
+				//----------------------------------------------------------------------------
 				float DistanceToSegment(const Engine::Vector3& point, const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 				{
 					const float abx = b.x - a.x;
@@ -36,12 +54,27 @@ namespace Game {
 					return std::sqrt(dx * dx + dz * dz);
 				}
 
+				//----------------------------------------------------------------------------
+				//! 点をheightだけ持ち上げた点を返す。
+				//! @param [in] point  元の点（足元）
+				//! @param [in] height 持ち上げる高さ
+				//! @return 持ち上げた点
+				//----------------------------------------------------------------------------
 				Engine::Vector3 Lift(const Engine::Vector3& point, float height) noexcept
 				{
 					return Engine::Vector3(point.x, point.y + height, point.z);
 				}
 
-				// 隠れられて、身を出せば撃てるか。撃てる身を出す所を返す（低い物陰はその場）。
+				//----------------------------------------------------------------------------
+				//! 隠れられて、身を出せば撃てるかを光線で確かめる。
+				//! @param [in]  point       物陰の候補点
+				//! @param [in]  target      Playerの足元
+				//! @param [in]  settings    調整値（高さ）
+				//! @param [in]  isLineClear 視線（弾）が通るかを返す関数
+				//! @param [out] outExpose   撃てる身を出す所（低い物陰はその場）
+				//! @retval true  隠れられて、身を出せば撃てる
+				//! @retval false 隠れた姿勢が見えるか、身を出しても撃てない
+				//----------------------------------------------------------------------------
 				bool CheckRays(const Engine::Navigation::NavMeshCoverPoints::Point& point, const Engine::Vector3& target,
 					const Settings& settings, const LineCheck& isLineClear, Engine::Vector3& outExpose)
 				{
@@ -49,13 +82,13 @@ namespace Game {
 					const Engine::Vector3 targetEye = Lift(target, settings.TargetEye);
 					const float hideHead = isLow ? settings.LowHideHead : settings.HighHideHead;
 					const float hideChest = isLow ? settings.LowHideChest : settings.HighHideChest;
-					// 隠れた姿勢の頭と胴が、主人公の目から見えない。
+					// 隠れた姿勢の頭と胴が、Playerの目から見えない。
 					if (isLineClear(targetEye, Lift(point.Position, hideHead)) || isLineClear(targetEye, Lift(point.Position, hideChest))) {
 						return false;
 					}
 					const Engine::Vector3 targetChest = Lift(target, settings.TargetChest);
 					if (isLow) {
-						// 立ち上がれば、主人公の胴へ撃てる。
+						// 立ち上がれば、Playerの胴へ撃てる。
 						outExpose = point.Position;
 						return isLineClear(Lift(point.Position, settings.ExposeEye), targetChest);
 					}
@@ -70,6 +103,12 @@ namespace Game {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! 物陰を選ぶ。
+			//! @detail 候補点を、光線を使わない条件（選ばない番号・Playerとの距離・守る向き・道のり・仲間の受け持ちと射線）で絞って点数を付け、
+			//! 点数の良い順に、決めた数だけ光線で確かめて、最初に通った物を選ぶ。
+			//! 点数は、道のり＋好む距離とのずれの半分＋Playerから見て仲間の物陰と同じ向きの減点（小さいほど良い）。
+			//----------------------------------------------------------------------------
 			Choice Choose(const Input& input, const Settings& settings, const Engine::Navigation::NavMesh* mesh,
 				const Engine::Navigation::NavMeshCoverPoints* cover, const LineCheck& isLineClear)
 			{
@@ -81,7 +120,7 @@ namespace Game {
 				if (!mesh->ComputeDistanceField(input.SelfPosition, settings.MaxTravel, field)) {
 					return result;
 				}
-				// 主人公から見た、先に決めた仲間の物陰の向き（散らすため）。
+				// 候補点の番号と点数。点数には、Playerから見た、先に決めた仲間の物陰の向きでの減点（散らすため）も入る。
 				struct Candidate {
 					float Score = 0.0f;
 					int Index = 0;
@@ -93,7 +132,7 @@ namespace Game {
 					if (std::find(input.Excluded.begin(), input.Excluded.end(), static_cast<int>(index)) != input.Excluded.end()) {
 						continue;
 					}
-					// 主人公との距離と、障害物が主人公との間にあるか（守る向きの逆が主人公の方を向く）。
+					// Playerとの距離と、障害物がPlayerとの間にあるか（守る向きの逆がPlayerの方を向く）。
 					const float range = HorizontalDistance(point.Position, input.TargetPosition);
 					if (range < settings.MinRange || range > settings.MaxRange) {
 						continue;
@@ -124,7 +163,7 @@ namespace Game {
 							isBlocked = true;
 							break;
 						}
-						// 主人公から見て同じ向きに固まらない。
+						// Playerから見て同じ向きに固まらない。
 						Engine::Vector3 toAlly(ally.Destination.x - input.TargetPosition.x, 0.0f, ally.Destination.z - input.TargetPosition.z);
 						Engine::Vector3 toPoint(point.Position.x - input.TargetPosition.x, 0.0f, point.Position.z - input.TargetPosition.z);
 						const float allyLength = toAlly.Length();
@@ -134,7 +173,7 @@ namespace Game {
 							penalty += settings.SpreadPenalty;
 						}
 					}
-					// 仲間の射線（仲間→主人公）の上に立たない。自分の射線（物陰→主人公）の上に仲間がいない。
+					// 仲間の射線（仲間→Player）の上に立たない。自分の射線（物陰→Player）の上に仲間がいない。
 					for (const Engine::Vector3& ally : input.AllyPositions) {
 						if (DistanceToSegment(point.Position, ally, input.TargetPosition) < settings.AllyLineClearance ||
 							DistanceToSegment(ally, point.Position, input.TargetPosition) < settings.AllyLineClearance) {
@@ -173,6 +212,11 @@ namespace Game {
 				return result;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 今の物陰が、Playerの今の位置に対してまだ役に立つかを調べる。
+			//! @detail 距離の範囲は、選ぶ時（MinRange〜MaxRange）より少し広く取る。
+			//! 光線の確かめは、選ぶ時と同じ。
+			//----------------------------------------------------------------------------
 			bool IsStillGood(const Choice& choice, const Engine::Vector3& targetPosition, const Settings& settings,
 				const Engine::Navigation::NavMeshCoverPoints* cover, const LineCheck& isLineClear)
 			{
