@@ -309,6 +309,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Manager\NavigationManager\NavigationManager.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyFootsteps\EnemyFootsteps.cpp" />
+    <ClCompile Include="Source\Game\Component\Minimap\Minimap.cpp" />
     <ClCompile Include="Source\Game\Component\HidingSpot\HidingSpot.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerHiding\PlayerHiding.cpp" />
     <ClCompile Include="Source\Game\Component\PlayerDamageScreen\PlayerDamageScreen.cpp" />
@@ -462,6 +463,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Manager\NavigationManager\NavigationManager.h" />
     <ClInclude Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.h" />
     <ClInclude Include="Source\Game\Component\EnemyFootsteps\EnemyFootsteps.h" />
+    <ClInclude Include="Source\Game\Component\Minimap\Minimap.h" />
     <ClInclude Include="Source\Game\Component\HidingSpot\HidingSpot.h" />
     <ClInclude Include="Source\Game\Component\PlayerHiding\PlayerHiding.h" />
     <ClInclude Include="Source\Game\Component\PlayerDamageScreen\PlayerDamageScreen.h" />

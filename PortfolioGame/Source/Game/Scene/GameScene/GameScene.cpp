@@ -8,8 +8,10 @@
 #include "../../../Engine/Component/Transform/Transform.h"
 #include "../../../Engine/Utility/Debug/Debug.h"
 #include "../../Component/EnemyController/EnemyController.h"
+#include "../../Component/EnemyFootsteps/EnemyFootsteps.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/HidingSpot/HidingSpot.h"
+#include "../../Component/Minimap/Minimap.h"
 #include "../../Component/NavMeshGizmo/NavMeshGizmo.h"
 #include "../../../Engine/Component/EffectEmitter/LooseEffectLayer/LooseEffectLayer.h"
 #include "../../../Engine/Manager/EffectManager/EffectManager.h"
@@ -156,6 +158,18 @@ namespace Game {
 					stage.GoalCenter, stage.GoalHalfSize, enemyControllers);
 			});
 			stage.Flow = flow->GetComponent<Game::Component::StageFlow>();
+
+			// 画面左上のミニマップ。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。
+			{
+				std::vector<const Game::Component::EnemyFootsteps*> footsteps;
+				for (GameObject* enemy : stage.Enemies) {
+					footsteps.push_back(enemy->GetComponent<Game::Component::EnemyFootsteps>());
+				}
+				auto minimap = std::make_unique<GameObject>();
+				minimap->AddComponent<Game::Component::Minimap>(playerTransform, m_camera->GetComponent<Game::Component::PlayerCamera>(),
+					stage.Flow, stage.GoalCenter, std::move(footsteps));
+				Own(std::move(minimap));
+			}
 
 			// 経路探索のメッシュを、エディタのギズモで描く物。名前と種類を付けないので、保存もヒエラルキーへの表示もしない。
 			{
