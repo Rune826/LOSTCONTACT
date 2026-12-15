@@ -1,3 +1,6 @@
+//! @file AudioManager.cpp
+//! @brief AudioManagerの実装
+
 #include "AudioManager.h"
 #include "../../Utility/ResourcePath/ResourcePath.h"
 
@@ -18,6 +21,11 @@
 
 namespace Engine {
 	namespace Manager {
+		//----------------------------------------------------------------------------
+		//! XAudio2と音声の出力先を作る。
+		//! @detail COMの初期化後に呼ぶ。作り直す時のため、先にUninitで前の物を解放する。
+		//! 失敗したらfalseを返し、以後の再生は何もしない。
+		//----------------------------------------------------------------------------
 		bool AudioManager::Init()
 		{
 			Uninit();
@@ -46,6 +54,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 鳴っている音を止めて、XAudio2と読み込んだ音をすべて解放する。
+		//----------------------------------------------------------------------------
 		void AudioManager::Uninit() noexcept
 		{
 			StopAllVoices();
@@ -62,6 +73,10 @@ namespace Engine {
 			m_sounds.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 鳴り終わった音のボイスを破棄する。
+		//! @detail 1フレームに1回呼ぶ。繰り返す音は、止めるまでここでは片付けない。
+		//----------------------------------------------------------------------------
 		void AudioManager::Update()
 		{
 			// 予約した波形を全て鳴らし終えたボイスだけを破棄する。
@@ -78,6 +93,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! WAVを読み込む。同じファイルは一度だけ読み、以後は同じResourceを返す。
+		//! @detail 失敗したらエラーを出してnullptrを返す。失敗した物は一覧に残さない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::SoundResource> AudioManager::Load(const std::filesystem::path& filePath)
 		{
 			const std::wstring key = CreateKey(filePath);
@@ -95,11 +114,20 @@ namespace Engine {
 			return sound;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 音を1回鳴らす。
+		//! @detail 消音中・初期化失敗・未読み込みの時はfalseを返すが、要求の回数は数える。
+		//----------------------------------------------------------------------------
 		bool AudioManager::Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume, SoundCategory category)
 		{
 			return StartVoice(sound, volume, false, category, std::numeric_limits<float>::quiet_NaN()) != 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playと同じく1回鳴らし、左右のスピーカーへ振り分ける。
+		//! @detail 左右の大きさの2乗の和が一定になるよう振り分ける（真ん中は左右とも約0.71倍）。
+		//! モノラルの音を、2チャンネル以上の出力へ鳴らす時だけ振り分ける（ステレオの音・モノラルの出力は、Playと同じに鳴る）。
+		//----------------------------------------------------------------------------
 		bool AudioManager::PlayPanned(const std::shared_ptr<Resource::SoundResource>& sound, float volume, float pan,
 			SoundCategory category)
 		{
@@ -108,12 +136,19 @@ namespace Engine {
 			return StartVoice(sound, volume, false, category, clampedPan) != 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 音を止めるまで繰り返し鳴らす。
+		//! @detail 返した番号をStopへ渡すまで鳴り続ける。
+		//----------------------------------------------------------------------------
 		std::uint64_t AudioManager::PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume,
 			SoundCategory category)
 		{
 			return StartVoice(sound, volume, true, category, std::numeric_limits<float>::quiet_NaN());
 		}
 
+		//----------------------------------------------------------------------------
+		//! PlayLoop（またはPlay）で鳴らした音を止める。
+		//----------------------------------------------------------------------------
 		void AudioManager::Stop(std::uint64_t id) noexcept
 		{
 			if (id == 0) {
@@ -130,6 +165,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! ボイスを作って鳴らし始め、番号を返す。
+		//! @detail 呼ばれるたびに要求の回数を数え、鳴らし始めた時だけ鳴らした回数を数える。
+		//! 大きさは0～1に収め（有限でなければ1）、種類の音量を掛けてボイスへ渡す。
+		//----------------------------------------------------------------------------
 		std::uint64_t AudioManager::StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop,
 			SoundCategory category, float pan)
 		{
@@ -168,6 +208,10 @@ namespace Engine {
 			return id;
 		}
 
+		//----------------------------------------------------------------------------
+		//! モノラルの音のボイスを、出力の左（0番）と右（1番）へ振り分ける。
+		//! @detail モノラルでない音・2チャンネル未満の出力では何もしない。
+		//----------------------------------------------------------------------------
 		void AudioManager::ApplyPan(IXAudio2SourceVoice* voice, const Resource::SoundResource& sound, float pan) noexcept
 		{
 			const WAVEFORMATEX* format = sound.GetFormat();
@@ -183,6 +227,10 @@ namespace Engine {
 			voice->SetOutputMatrix(nullptr, 1, m_outputChannels, matrix.data());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 消音にするかを設定する。
+		//! @detail 消音にしたら、鳴っている音を止め、出力の音量も0にする。
+		//----------------------------------------------------------------------------
 		void AudioManager::SetMuted(bool muted)
 		{
 			m_isMuted = muted;
@@ -192,6 +240,11 @@ namespace Engine {
 			ApplyMasterVolume();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 遊ぶ人が設定画面で決める音量（0～1）を設定する。
+		//! @detail 0～1に収め、有限でない値は1にする。
+		//! 鳴っている音（繰り返す音も）にも、どの音量もすぐ効く。消音の指定は、この値より優先する。
+		//----------------------------------------------------------------------------
 		void AudioManager::SetVolumes(float masterVolume, float effectsVolume, float ambienceVolume) noexcept
 		{
 			const auto clampVolume = [](float volume) {
@@ -211,6 +264,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出力（マスター）の音量を、消音と全体の音量から決め直す。
+		//----------------------------------------------------------------------------
 		void AudioManager::ApplyMasterVolume() noexcept
 		{
 			if (m_masteringVoice) {
@@ -218,6 +274,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 鳴っているボイスの大きさを、指定された大きさと種類の音量から決め直す。
+		//----------------------------------------------------------------------------
 		void AudioManager::ApplyCategoryVolumes() noexcept
 		{
 			for (ActiveVoice& voice : m_activeVoices) {
@@ -227,11 +286,17 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! その種類の音量（設定画面で決める値）を返す。
+		//----------------------------------------------------------------------------
 		float AudioManager::CategoryVolume(SoundCategory category) const noexcept
 		{
 			return category == SoundCategory::Ambience ? m_ambienceVolume : m_effectsVolume;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 鳴っている音を全て止めて、ボイスを破棄する。
+		//----------------------------------------------------------------------------
 		void AudioManager::StopAllVoices() noexcept
 		{
 			for (ActiveVoice& voice : m_activeVoices) {
@@ -243,6 +308,9 @@ namespace Engine {
 			m_activeVoices.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルパスから、読み込んだ音の一覧のキーを作る。
+		//----------------------------------------------------------------------------
 		std::wstring AudioManager::CreateKey(const std::filesystem::path& filePath)
 		{
 			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。

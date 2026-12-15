@@ -1,3 +1,6 @@
+//! @file EffectManager.cpp
+//! @brief EffectManagerの実装
+
 #include "EffectManager.h"
 #include "../../Utility/ResourcePath/ResourcePath.h"
 
@@ -20,21 +23,29 @@
 namespace Engine {
 	namespace Manager {
 		namespace {
+			//! 粒子を描くシェーダーを、ShaderManagerで共有する時のキー。
 			constexpr const char* EffectShaderKey = "__engine_builtin_effect_billboard";
+			//! 粒子を描くシェーダーのファイルパス。
 			constexpr const char* EffectShaderPath = "Shaders/Builtin/EffectBillboard.hlsl";
+			//! 1つの発生口（または持ち主の居ない粒子の1つの定義）が持てる粒子の数の上限。
 			constexpr std::size_t MaximumParticleCount = 4096;
 
+			//! 粒子の板の1頂点。
 			struct EffectVertex {
-				DirectX::XMFLOAT3 Center;
-				DirectX::XMFLOAT2 Corner;
-				DirectX::XMFLOAT2 TexCoord;
-				DirectX::XMFLOAT4 Color;
-				float Size;
-				DirectX::XMFLOAT3 Axis;		// 板を伸ばす向きと長さの半分（ワールド）。0なら四角い板
-				float Intensity;
+				DirectX::XMFLOAT3 Center;	//!< 粒子の中心（ワールド）
+				DirectX::XMFLOAT2 Corner;	//!< 板の角（-0.5～0.5）
+				DirectX::XMFLOAT2 TexCoord;	//!< 画像の座標
+				DirectX::XMFLOAT4 Color;	//!< 色
+				float Size;					//!< 板の大きさ
+				DirectX::XMFLOAT3 Axis;		//!< 板を伸ばす向きと長さの半分（ワールド）。0なら四角い板
+				float Intensity;			//!< 明るさの倍率（定義の値）
 			};
 
-			// upを+Yとする回転（発生箱と速さを、面の向きなどへ回す）。
+			//----------------------------------------------------------------------------
+			//! upを+Yとする回転を作る（発生箱と速さを、面の向きなどへ回す）。
+			//! @param [in] up +Yを向ける向き。長さは問わない
+			//! @return 回転の行列。upの長さがほぼ0なら回転なし
+			//----------------------------------------------------------------------------
 			Matrix4x4 MakeUpBasis(const Vector3& up)
 			{
 				Vector3 y = up;
@@ -53,17 +64,37 @@ namespace Engine {
 				return basis;
 			}
 
+			//----------------------------------------------------------------------------
+			//! minimum～maximumの範囲で、乱数の値を1つ抽選する。
+			//! @param [in,out] random  使う乱数。抽選で状態が進む
+			//! @param [in]     minimum 範囲の下限
+			//! @param [in]     maximum 範囲の上限
+			//! @return 抽選した値
+			//----------------------------------------------------------------------------
 			float RandomRange(std::mt19937& random, float minimum, float maximum)
 			{
 				return std::uniform_real_distribution<float>(minimum, maximum)(random);
 			}
 
+			//----------------------------------------------------------------------------
+			//! 数の範囲が使える値かを調べる。
+			//! @param [in] range     調べる範囲
+			//! @param [in] allowZero trueなら下限0を許す。falseなら下限は0より大きくなければならない
+			//! @retval true  有限で、下限が上限以下で、下限が条件を満たす
+			//! @retval false 使えない値
+			//----------------------------------------------------------------------------
 			bool IsValid(const Resource::EffectFloatRange& range, bool allowZero)
 			{
 				return std::isfinite(range.Min) && std::isfinite(range.Max) &&
 					range.Min <= range.Max && (allowZero ? range.Min >= 0.0f : range.Min > 0.0f);
 			}
 
+			//----------------------------------------------------------------------------
+			//! 3成分の範囲が使える値かを調べる。
+			//! @param [in] range 調べる範囲
+			//! @retval true  全ての成分が有限で、下限が上限以下
+			//! @retval false 使えない値
+			//----------------------------------------------------------------------------
 			bool IsValid(const Resource::EffectVector3Range& range)
 			{
 				for (std::size_t axis = 0; axis < 3; ++axis) {
@@ -75,6 +106,12 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 色の範囲が使える値かを調べる。
+			//! @param [in] range 調べる範囲
+			//! @retval true  全ての成分が有限で0～1に入り、下限が上限以下
+			//! @retval false 使えない値
+			//----------------------------------------------------------------------------
 			bool IsValid(const Resource::EffectColorRange& range)
 			{
 				for (std::size_t channel = 0; channel < 4; ++channel) {
@@ -87,6 +124,12 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 発生口ごとの上書きの値を、定義の値へ当てる。
+			//! @detail 指定があって使える値の物だけを当てる。発生数は粒子の数の上限までに収める。
+			//! @param [in,out] settings  定義の値。上書きした結果を入れて返す
+			//! @param [in]     overrides 上書きの値
+			//----------------------------------------------------------------------------
 			void ApplyOverrides(
 				Resource::EffectEmitterSettings& settings,
 				const Resource::EffectEmitterOverrides& overrides)
@@ -121,6 +164,12 @@ namespace Engine {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! 色の範囲から、成分ごとに色を抽選する。
+			//! @param [in,out] random 使う乱数。抽選で状態が進む
+			//! @param [in]     range  色の範囲
+			//! @return 抽選した色
+			//----------------------------------------------------------------------------
 			DirectX::XMFLOAT4 SampleColor(
 				std::mt19937& random,
 				const Resource::EffectColorRange& range)
@@ -132,6 +181,13 @@ namespace Engine {
 					RandomRange(random, range.Min[3], range.Max[3]));
 			}
 
+			//----------------------------------------------------------------------------
+			//! 2つの色の間を直線で補間する。
+			//! @param [in] start 割合0の時の色
+			//! @param [in] end   割合1の時の色
+			//! @param [in] ratio 割合
+			//! @return 補間した色
+			//----------------------------------------------------------------------------
 			DirectX::XMFLOAT4 LerpColor(
 				const DirectX::XMFLOAT4& start,
 				const DirectX::XMFLOAT4& end,
@@ -145,6 +201,10 @@ namespace Engine {
 			}
 		} // namespace
 
+		//----------------------------------------------------------------------------
+		//! 粒子を出す。最大数を超える分は出さない。
+		//! @detail 定義が無い・読み込めていない・持ち主の位置が無い時は何もしない。
+		//----------------------------------------------------------------------------
 		void EffectManager::EmitterState::Spawn(std::size_t requestedCount)
 		{
 			if (!Resource || !OwnerTransform || !Resource->IsLoaded()) {
@@ -178,6 +238,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 定義に対応する、持ち主の居ない粒子のまとまりを返す。無ければ作る。
+		//! @detail 末尾に足すので、前に返した参照は、次に呼んだ時に無効になる事がある。
+		//----------------------------------------------------------------------------
 		EffectManager::LooseState& EffectManager::FindLoose(const std::shared_ptr<Resource::EffectResource>& resource)
 		{
 			for (LooseState& state : m_loose) {
@@ -189,6 +253,10 @@ namespace Engine {
 			return m_loose.back();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 持ち主の居ない粒子（ある所へ一度だけ出す、火花・銃口の光など）を、定義の発生数（burstCount）だけ出す。
+		//! @detail Componentを置かずに出せる。その定義の粒子の最大数を超える分は出さない。
+		//----------------------------------------------------------------------------
 		void EffectManager::SpawnBurst(const std::shared_ptr<Resource::EffectResource>& resource,
 			const Vector3& position, const Vector3& up)
 		{
@@ -222,6 +290,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! fromからtoまでの1枚の帯（弾の通り道の筋など）を出す。
+		//! @detail その定義の粒子が最大数に達していたら出さない。
+		//----------------------------------------------------------------------------
 		void EffectManager::SpawnStreak(const std::shared_ptr<Resource::EffectResource>& resource,
 			const Vector3& from, const Vector3& to)
 		{
@@ -245,6 +317,10 @@ namespace Engine {
 			state.Particles.emplace_back(particle);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 持ち主の居ない粒子を描く。
+		//! @detail 半透明の段で、Sceneが置く描くだけの物から呼ぶ。
+		//----------------------------------------------------------------------------
 		void EffectManager::DrawLoose()
 		{
 			// 反射のプローブを撮る時と影を描く時は描かない（一瞬の光が写り込まないように）。
@@ -258,11 +334,18 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 持ち主の居ない粒子を全部消す。
+		//! @detail Sceneの始めと終わりに呼ぶ。
+		//----------------------------------------------------------------------------
 		void EffectManager::ClearLoose() noexcept
 		{
 			m_loose.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 持ち主の居ない粒子の数を返す。
+		//----------------------------------------------------------------------------
 		std::size_t EffectManager::GetLooseParticleCount() const noexcept
 		{
 			std::size_t count = 0;
@@ -272,9 +355,19 @@ namespace Engine {
 			return count;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 何も読み込んでいない状態で作る。
+		//----------------------------------------------------------------------------
 		EffectManager::EffectManager() = default;
+		//----------------------------------------------------------------------------
+		//! 発生口・定義・描画用の資源を手放す。
+		//----------------------------------------------------------------------------
 		EffectManager::~EffectManager() = default;
 
+		//----------------------------------------------------------------------------
+		//! エフェクト定義（JSON）を読み込む。同じ実パスには同じResourceを返す。
+		//! @detail 読み込んだ後、定義が実際に置かれていたパスでもう一度探し、同じファイルを二重に持たない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::EffectResource> EffectManager::Load(
 			const std::filesystem::path& filePath)
 		{
@@ -306,6 +399,9 @@ namespace Engine {
 			return effect;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読み込み済みの定義を返す。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::EffectResource> EffectManager::Get(
 			const std::filesystem::path& filePath) const
 		{
@@ -313,17 +409,26 @@ namespace Engine {
 			return found != m_effects.end() ? found->second : nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 定義を読み込み済みかを返す。
+		//----------------------------------------------------------------------------
 		bool EffectManager::Contains(const std::filesystem::path& filePath) const
 		{
 			return m_effects.contains(CreateKey(filePath));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 定義を共有の一覧から外す。
+		//----------------------------------------------------------------------------
 		void EffectManager::Unload(const std::filesystem::path& filePath)
 		{
 			// 実行中Emitterは共有参照を持つため、キャッシュから外しても安全に再生を続ける。
 			m_effects.erase(CreateKey(filePath));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 定義・発生口・粒子・描画用の資源を全て手放す。
+		//----------------------------------------------------------------------------
 		void EffectManager::Clear() noexcept
 		{
 			// Scene破棄後に呼ばれるが、残存登録もここでまとめて解放する。
@@ -338,6 +443,11 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発生口を登録する。
+		//! @detail ComponentのInitで登録し、Uninitで解除する。Resourceは発生口ごとに共有参照する。
+		//! 定義が無い・読み込めていない・持ち主が無い時と、番号を使い切った時は0を返す。
+		//----------------------------------------------------------------------------
 		EffectManager::EmitterHandle EffectManager::RegisterEmitter(
 			const std::shared_ptr<Resource::EffectResource>& resource,
 			Component::Component* component,
@@ -361,11 +471,18 @@ namespace Engine {
 			return handle;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発生口の登録を解除する。出ていた粒子も消える。
+		//----------------------------------------------------------------------------
 		void EffectManager::ReleaseEmitter(EmitterHandle handle) noexcept
 		{
 			m_emitters.erase(handle);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発生口の粒子を消して、最初から出し始める。
+		//! @detail 定義へ上書きを当て直してから出す。一度に出す（Burst）定義は、ここで全部出して出し終わりにする。
+		//----------------------------------------------------------------------------
 		void EffectManager::Play(EmitterHandle handle)
 		{
 			const auto found = m_emitters.find(handle);
@@ -385,6 +502,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発生口から新しい粒子を出すのをやめる。
+		//! @detail 出ている粒子は、寿命が切れるまで残る。
+		//----------------------------------------------------------------------------
 		void EffectManager::Stop(EmitterHandle handle) noexcept
 		{
 			if (const auto found = m_emitters.find(handle); found != m_emitters.end()) {
@@ -392,6 +513,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発生口ごとの上書きの値を差し替える。
+		//! @detail 定義の値から当て直す。出ている粒子はそのまま。
+		//----------------------------------------------------------------------------
 		void EffectManager::SetOverrides(
 			EmitterHandle handle,
 			const Resource::EffectEmitterOverrides& overrides)
@@ -403,6 +528,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発生口が動いているかを返す。
+		//----------------------------------------------------------------------------
 		bool EffectManager::IsPlaying(EmitterHandle handle) const noexcept
 		{
 			const auto found = m_emitters.find(handle);
@@ -410,6 +538,10 @@ namespace Engine {
 				(found->second->IsEmitting || !found->second->Particles.empty());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 全ての粒子を動かし、寿命の切れた物を消し、続けて出す発生口から新しい粒子を出す。
+		//! @detail deltaTimeが0以下か有限でない時は何もしない。持ち主のComponentが非アクティブの発生口は止めておく。
+		//----------------------------------------------------------------------------
 		void EffectManager::Update(float deltaTime)
 		{
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -479,6 +611,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1つの発生口の粒子を描く。
+		//! @detail 持ち主のComponentが非アクティブの間は描かない。
+		//----------------------------------------------------------------------------
 		void EffectManager::DrawEmitter(EmitterHandle handle)
 		{
 			const auto found = m_emitters.find(handle);
@@ -496,6 +632,11 @@ namespace Engine {
 			DrawParticles(*state.Resource, state.Particles);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 粒子の一覧を、カメラから遠い順に、選んだ合成で描く。
+		//! @detail Componentの発生口と、持ち主の居ない粒子の両方が使う。
+		//! 描き終えたら、裏面を消す設定と、普通の半透明の合成へ戻す。
+		//----------------------------------------------------------------------------
 		void EffectManager::DrawParticles(const Resource::EffectResource& resource, const std::vector<EmitterState::Particle>& particles)
 		{
 			if (particles.empty() || !resource.IsLoaded() || !EnsureShader() || !EnsureRasterizerStates()) {
@@ -575,6 +716,10 @@ namespace Engine {
 			Renderer::SetBlendState(BS_ALPHABLEND);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 粒子を描くシェーダーを用意する。
+		//! @detail ShaderManagerに読み込めていない物が残っていたら、外してから読み直す。
+		//----------------------------------------------------------------------------
 		bool EffectManager::EnsureShader()
 		{
 			if (m_shader && m_shader->IsLoaded()) {
@@ -604,6 +749,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頂点バッファが足りなければ、大きく作り直す。
+		//! @detail 小さくはしない。足りている時は作り直さない。
+		//----------------------------------------------------------------------------
 		bool EffectManager::EnsureVertexBuffer(std::size_t vertexCount)
 		{
 			if (vertexCount <= m_vertexCapacity) {
@@ -630,6 +779,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 裏面を消さない・消すの2つのRasterizerStateを用意する。
+		//----------------------------------------------------------------------------
 		bool EffectManager::EnsureRasterizerStates()
 		{
 			if (m_noCullRasterizer && m_backCullRasterizer) {
@@ -659,6 +811,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルパスから、定義の一覧のキーを作る。
+		//----------------------------------------------------------------------------
 		std::wstring EffectManager::CreateKey(const std::filesystem::path& filePath)
 		{
 			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。

@@ -1,4 +1,7 @@
-﻿#include "ShaderManager.h"
+﻿//! @file ShaderManager.cpp
+//! @brief ShaderManagerの実装
+
+#include "ShaderManager.h"
 
 #include "../../Utility/FrameProfiler/FrameProfiler.h"
 
@@ -6,6 +9,10 @@
 
 namespace Engine {
 	namespace Manager {
+		//----------------------------------------------------------------------------
+		//! シェーダーをコンパイルして、keyの名前で登録する。
+		//! @detail コンパイルを起動時間の計測に載せる。keyが空・コンパイルに失敗した時は登録しない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::ShaderResource> ShaderManager::Load(
 			const std::string& key,
 			const std::filesystem::path& filePath,
@@ -41,18 +48,27 @@ namespace Engine {
 			return shader;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 登録済みのシェーダーを返す。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::ShaderResource> ShaderManager::Get(const std::string& key) const
 		{
 			const auto found = m_shaders.find(key);
 			return found != m_shaders.end() ? found->second : nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! シェーダーを共有の一覧から外す。
+		//----------------------------------------------------------------------------
 		void ShaderManager::Unload(const std::string& key)
 		{
 			// Componentがshared_ptrを持つ間は、Managerから消してもGPU Resourceは生存する。
 			m_shaders.erase(key);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 登録している全てのシェーダーを手放す。
+		//----------------------------------------------------------------------------
 		void ShaderManager::Clear() noexcept
 		{
 			// Rendererを破棄する前に呼び、シェーダーのGPU参照を先に解放する。

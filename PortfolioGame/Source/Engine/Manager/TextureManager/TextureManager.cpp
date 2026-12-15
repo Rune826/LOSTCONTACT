@@ -1,3 +1,6 @@
+//! @file TextureManager.cpp
+//! @brief TextureManagerの実装
+
 #include "TextureManager.h"
 
 #include "../../Utility/FrameProfiler/FrameProfiler.h"
@@ -13,6 +16,10 @@ namespace Engine {
 			namespace {
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画像を読み込む。読み込み済みなら、同じ物を返す。
+		//! @detail 読み込みを起動時間の計測に載せる。失敗した物は一覧に残さない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::TextureResource> TextureManager::Load(
 			const std::filesystem::path& filePath,
 			Resource::TextureColorSpace colorSpace)
@@ -50,6 +57,10 @@ namespace Engine {
 			return texture;
 		}
 
+		//----------------------------------------------------------------------------
+		//! sRGBで読み込み済みの画像を返す。
+		//! @detail キーにLinearの印を付けないので、Linearで読んだ物は見つからない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::TextureResource> TextureManager::Get(
 			const std::filesystem::path& filePath) const
 		{
@@ -57,17 +68,26 @@ namespace Engine {
 			return found != m_textures.end() ? found->second : nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画像をsRGBで読み込み済みかを返す。
+		//----------------------------------------------------------------------------
 		bool TextureManager::Contains(const std::filesystem::path& filePath) const
 		{
 			return m_textures.contains(CreateKey(filePath));
 		}
 
+		//----------------------------------------------------------------------------
+		//! sRGBで読んだ画像を共有の一覧から外す。
+		//----------------------------------------------------------------------------
 		void TextureManager::Unload(const std::filesystem::path& filePath)
 		{
 			// Componentがshared_ptrを保持中なら、そのComponentが破棄されるまでGPUリソースは残る。
 			m_textures.erase(CreateKey(filePath));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 共有している全ての画像を手放す。
+		//----------------------------------------------------------------------------
 		void TextureManager::Clear() noexcept
 		{
 			// Renderer破棄前にManagerの所有権を手放す。利用側が残る場合はshared_ptrが寿命を延長する。
@@ -75,6 +95,10 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルパスから管理キーを作る。
+		//! @detail 絶対パス化と小文字化で、表記の違う同一Windowsパスを同じキーへそろえる。
+		//----------------------------------------------------------------------------
 		std::wstring TextureManager::CreateKey(const std::filesystem::path& filePath)
 		{
 			// 4つのManagerで同じ作り方にする（→ Utility/ResourcePath）。

@@ -1,3 +1,6 @@
+//! @file InputManager.cpp
+//! @brief InputManagerの実装
+
 #include "InputManager.h"
 
 #include "../../Application/Application.h"
@@ -6,7 +9,13 @@
 namespace Engine {
 	namespace Manager {
 		namespace {
-			// クライアント領域を、ClipCursorが要求する画面座標へ変換する。
+			//----------------------------------------------------------------------------
+			//! クライアント領域を、ClipCursorが要求する画面座標へ変換する。
+			//! @param [in]  windowHandle 対象のウィンドウ
+			//! @param [out] screenRect   クライアント領域（画面座標）
+			//! @retval true  変換できて、幅と高さがある
+			//! @retval false ウィンドウが無い・変換できない・幅か高さが無い
+			//----------------------------------------------------------------------------
 			bool TryGetClientScreenRect(HWND windowHandle, RECT& screenRect) noexcept
 			{
 				if (!windowHandle || !GetClientRect(windowHandle, &screenRect)) {
@@ -30,7 +39,13 @@ namespace Engine {
 					screenRect.top < screenRect.bottom;
 			}
 
-			// 非表示中も相対入力を取り続けられるよう、カーソルをクライアント中央へ戻す。
+			//----------------------------------------------------------------------------
+			//! カーソルをクライアント中央へ戻す。
+			//! @detail 非表示中も相対入力を取り続けられるようにする。
+			//! @param [in] windowHandle 対象のウィンドウ
+			//! @retval true  戻した
+			//! @retval false クライアント領域を得られない・カーソルを動かせない
+			//----------------------------------------------------------------------------
 			bool RecenterCursor(HWND windowHandle) noexcept
 			{
 				RECT clientScreenRect{};
@@ -45,7 +60,13 @@ namespace Engine {
 				return SetCursorPos(centerX, centerY) != FALSE;
 			}
 
-			// 見えないカーソルがウィンドウの端へ近づいた時に、中央へ戻すかどうかを決める。
+			//----------------------------------------------------------------------------
+			//! カーソルがクライアント領域の端に近いかを調べる。
+			//! @detail 見えないカーソルがウィンドウの端へ近づいた時に、中央へ戻すかどうかを決める。
+			//! @param [in] windowHandle 対象のウィンドウ
+			//! @retval true  端に近い
+			//! @retval false 端から離れている・位置を得られない
+			//----------------------------------------------------------------------------
 			bool IsCursorNearClientEdge(HWND windowHandle) noexcept
 			{
 				RECT clientScreenRect{};
@@ -62,7 +83,11 @@ namespace Engine {
 					cursorPosition.y >= clientScreenRect.bottom - edgeMargin;
 			}
 
-			// ShowCursorは表示回数をカウンターで管理するため、目的の状態までそろえる。
+			//----------------------------------------------------------------------------
+			//! カーソルの表示・非表示を切り替える。
+			//! @detail ShowCursorは表示回数をカウンターで管理するため、目的の状態までそろえる。
+			//! @param [in] visible trueで表示する
+			//----------------------------------------------------------------------------
 			void SetSystemCursorVisible(bool visible) noexcept
 			{
 				if (visible) {
@@ -76,6 +101,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1 つのキー情報を更新する。
+		//! @detail 前回の状態を退避してから今の状態を入れ、押し始めた時刻と押している時間を記録する。
+		//----------------------------------------------------------------------------
 		void InputManager::UpdateKeyStates(
 			KeyInfo& info,
 			bool nowPressed,
@@ -107,6 +136,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! DirectInputをPollingし、KeyboardとMouse Buttonの前後状態を更新する。
+		//! @detail 実際の入力を止めている間は、キー・ボタンを押していない扱いにし、マウスの移動量も捨てる。
+		//----------------------------------------------------------------------------
 		void InputManager::Update()
 		{
 			// この関数を1フレームに複数回呼ぶと瞬間入力が失われるため、Gameから1回だけ呼ぶ。
@@ -138,7 +171,8 @@ namespace Engine {
 				directInput.ClearMouseDelta();
 			}
 
-			// マウスを捕まえた・放した直後の1フレームは、移動量を使わない（捕まえるクリックの前後の動きを、視点へ混ぜない）。
+			// マウスを捕まえた・放した直後の1フレームは、移動量を使わない。
+			// 捕まえるクリックの前後の動きを、視点へ混ぜないため。
 			if (m_ignoreNextMouseDelta) {
 				directInput.ClearMouseDelta();
 				m_ignoreNextMouseDelta = false;
@@ -147,9 +181,11 @@ namespace Engine {
 			if (m_isMouseLocked && windowHandle &&
 				IsCursorNearClientEdge(windowHandle)) {
 				// 見えないカーソルが窓の端へ寄ったら、中央へ戻す（端に張り付いたままにしない）。
-				// この時、マウスの移動量は捨てない。移動量は、DirectInputが機器から直接読む相対値で、カーソルを置き直しても変わらない
+				// この時、マウスの移動量は捨てない。
+				// 移動量は、DirectInputが機器から直接読む相対値で、カーソルを置き直しても変わらない
 				// （実測：一定の速さで動かし続けると、置き直したフレームも次のフレームも、ほかのフレームと同じ値だった）。
-				// 以前は、この2フレームの移動量を捨てていた。視点を回し続けると、カーソルが端へ着くたびに視点が2フレーム止まり、
+				// 以前は、この2フレームの移動量を捨てていた。
+				// 視点を回し続けると、カーソルが端へ着くたびに視点が2フレーム止まり、
 				// その分の回転も失われていた（回す速さによっては、1秒に何度も起きる）。
 				RecenterCursor(windowHandle);
 			}
@@ -178,6 +214,9 @@ namespace Engine {
 				now);
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーが押されているかを返す。
+		//----------------------------------------------------------------------------
 		bool InputManager::IsKeyPressed(int keyCode) const
 		{
 			if (keyCode < 0 || keyCode >= 256) {
@@ -186,6 +225,9 @@ namespace Engine {
 			return m_keys[keyCode].isPressed;
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーが押された瞬間かを返す。
+		//----------------------------------------------------------------------------
 		bool InputManager::IsKeyTriggered(int keyCode) const
 		{
 			if (keyCode < 0 || keyCode >= 256) {
@@ -195,6 +237,9 @@ namespace Engine {
 				!m_keys[keyCode].wasPressed;
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーが離された瞬間かを返す。
+		//----------------------------------------------------------------------------
 		bool InputManager::IsKeyReleased(int keyCode) const
 		{
 			if (keyCode < 0 || keyCode >= 256) {
@@ -204,6 +249,9 @@ namespace Engine {
 				m_keys[keyCode].wasPressed;
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーが現在何ミリ秒押され続けているかを返す。
+		//----------------------------------------------------------------------------
 		DWORD InputManager::GetKeyHoldTime(int keyCode) const
 		{
 			if (keyCode < 0 || keyCode >= 256) {
@@ -212,6 +260,9 @@ namespace Engine {
 			return m_keys[keyCode].pressDuration;
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーが最後に離された時、何ミリ秒押されていたかを返す。
+		//----------------------------------------------------------------------------
 		DWORD InputManager::GetKeyLastHoldTime(int keyCode) const
 		{
 			if (keyCode < 0 || keyCode >= 256) {
@@ -220,6 +271,10 @@ namespace Engine {
 			return m_keys[keyCode].lastHoldTime;
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーボード・マウスの実際の入力を止めるかを設定する。
+		//! @detail 自己検証やステージの検査の間に、手で触った入力が結果へ混ざらないようにするために使う。
+		//----------------------------------------------------------------------------
 		void InputManager::SetDeviceInputBlocked(bool blocked) noexcept
 		{
 			m_isDeviceInputBlocked = blocked;
@@ -229,6 +284,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カーソルの表示とゲームWindow内への固定を切り替える。
+		//! @detail 非Foreground時はロックせず、Focusを失った場合はUpdateで自動解除する。
+		//! 固定している間は、ImGuiへのマウスの入力を止める。
+		//----------------------------------------------------------------------------
 		void InputManager::SetMouseLocked(bool locked) noexcept
 		{
 			if (locked == m_isMouseLocked) {

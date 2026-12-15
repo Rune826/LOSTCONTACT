@@ -1,3 +1,6 @@
+//! @file JsonPropertyVisitor.cpp
+//! @brief JsonPropertyWriter・JsonPropertyReaderと、GameObject単位のJSONの読み書きの実装
+
 #include "JsonPropertyVisitor.h"
 
 #include <algorithm>
@@ -15,11 +18,21 @@
 namespace Engine {
 	namespace Reflection {
 		namespace {
-			// 角度は度で、小数第4位までに丸めて書く。ラジアンとの変換で出る端数を消し、保存のたびに値が揺れないようにする。
+			//! 角度を書く時の丸めの細かさ（10000で小数第4位まで）。
+			//! @detail 角度は度で、小数第4位までに丸めて書く。ラジアンとの変換で出る端数を消し、保存のたびに値が揺れないようにする。
 			constexpr double AngleRoundScale = 10000.0;
+			//! ラジアンを度へ直す倍率。
 			constexpr double RadiansToDegrees = 180.0 / 3.14159265358979323846;
 
-			// 範囲外の値を範囲へ収め、収めたことを知らせる（JSONを手で書いた時の書き間違いに気づけるように）。
+			//----------------------------------------------------------------------------
+			//! 範囲外の値を範囲へ収め、収めたことを知らせる。
+			//! @detail JSONを手で書いた時の書き間違いに気づけるように、警告を出す。
+			//! @param [in] key     JSONのキー（警告に出す）
+			//! @param [in] value   読んだ値
+			//! @param [in] minimum 範囲の下限
+			//! @param [in] maximum 範囲の上限
+			//! @return 範囲へ収めた値
+			//----------------------------------------------------------------------------
 			float ClampToRange(const char* key, float value, float minimum, float maximum)
 			{
 				if (value >= minimum && value <= maximum) {
@@ -29,7 +42,14 @@ namespace Engine {
 				return std::clamp(value, minimum, maximum);
 			}
 
-			// 配列の先頭count個を有限のfloatとして読む。
+			//----------------------------------------------------------------------------
+			//! ちょうどCount個の要素の配列を、有限のfloatとして読む。
+			//! @tparam Count 要素の数
+			//! @param [in]  source 読むJSON
+			//! @param [out] values 読んだ値。途中で失敗した時は、そこまでの要素だけが書き換わっている
+			//! @retval true  読んだ
+			//! @retval false 配列でない・要素の数が違う・数値でないか有限でない要素がある
+			//----------------------------------------------------------------------------
 			template <std::size_t Count>
 			bool ReadFloats(const Json& source, std::array<float, Count>& values)
 			{
@@ -49,14 +69,26 @@ namespace Engine {
 				return true;
 			}
 
-			// Componentを数える時の名前。同じ型の2つ目からは「型名#1」「型名#2」になる。
+			//----------------------------------------------------------------------------
+			//! Componentを数える時の名前を作る。
+			//! @detail 同じ型の2つ目からは「型名 `#1`」「型名 `#2`」になる。
+			//! @param [in] typeName Componentの型名
+			//! @param [in] index    同じ型の中での番号（0から）
+			//! @return 名前。indexが0なら型名そのもの
+			//----------------------------------------------------------------------------
 			std::string MakeComponentKey(const char* typeName, int index)
 			{
 				return index == 0 ? std::string(typeName) : std::string(typeName) + "#" + std::to_string(index);
 			}
 
-			// エディタに出すComponentへ、キーを付けて順に関数を呼ぶ。
-			// Transformを他の値が決めるGameObject（鬼・カメラ）では、Transformを飛ばす。
+			//----------------------------------------------------------------------------
+			//! エディタに出すComponentへ、キーを付けて順に関数を呼ぶ。
+			//! @detail 型名が無い物・エディタで非表示の物は飛ばす。
+			//! Transformを他の値が決めるGameObject（Enemy・カメラ）では、Transformを飛ばす。
+			//! @tparam Function Componentとキーを受け取る関数
+			//! @param [in,out] object   Componentを持つGameObject
+			//! @param [in]     function Componentごとに呼ぶ関数
+			//----------------------------------------------------------------------------
 			template <typename Function>
 			void ForEachEditableComponent(GameObject& object, Function&& function)
 			{
@@ -75,6 +107,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! floatを、同じfloatへ読み戻せる一番短い10進数としてJSONへ入れる。
+		//! @detail 一番短い表記を作れなかった時は、floatをそのままdoubleにして入れる。
+		//----------------------------------------------------------------------------
 		Json ToJsonNumber(float value)
 		{
 			// floatの一番短い10進表記をdoubleとして持たせると、dumpも同じ表記になる。
@@ -91,11 +127,18 @@ namespace Engine {
 			return Json(result);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 3成分の値を、3要素の数値の配列にする。
+		//----------------------------------------------------------------------------
 		Json ToJsonArray(const Vector3& value)
 		{
 			return Json::array({ ToJsonNumber(value.x), ToJsonNumber(value.y), ToJsonNumber(value.z) });
 		}
 
+		//----------------------------------------------------------------------------
+		//! 3要素の数値の配列を読む。
+		//! @detail 全ての要素を読めた時だけvalueを書き換える。
+		//----------------------------------------------------------------------------
 		bool FromJsonArray(const Json& source, Vector3& value)
 		{
 			std::array<float, 3> values{};
@@ -109,12 +152,19 @@ namespace Engine {
 		// -----------------------------------------------------------------------------
 		// 書き出し
 		// -----------------------------------------------------------------------------
+
+		//----------------------------------------------------------------------------
+		//! 書き出し先と扱う層を受け取って作る。
+		//----------------------------------------------------------------------------
 		JsonPropertyWriter::JsonPropertyWriter(Json& target, PropertyScopeFilter filter) noexcept
 			: m_target(target),
 			m_filter(filter)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 小数の値を、一番短い10進数で書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::Float(const char* key, const char*, float& value, const FloatRange&)
 		{
 			if (Accepts()) {
@@ -123,6 +173,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 角度を、度にして小数第4位までに丸めて書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::Angle(const char* key, const char*, float& radians, float, float)
 		{
 			if (Accepts()) {
@@ -132,6 +185,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 整数の値を書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::Int(const char* key, const char*, int& value, int, int)
 		{
 			if (Accepts()) {
@@ -140,6 +196,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 真偽の値を書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::Bool(const char* key, const char*, bool& value)
 		{
 			if (Accepts()) {
@@ -148,6 +207,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 3成分の値を、3要素の配列で書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::Vec3(const char* key, const char*, Vector3& value, const FloatRange&)
 		{
 			if (Accepts()) {
@@ -156,6 +218,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回転を、クォータニオンのx・y・z・wの4要素の配列で書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::Rotation(const char* key, const char*, Quaternion& value)
 		{
 			if (Accepts()) {
@@ -165,6 +230,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 色を、4要素の配列で書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::ColorValue(const char* key, const char*, Color& value)
 		{
 			if (Accepts()) {
@@ -174,6 +242,9 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 地点の並びを、3要素の配列の配列で書く。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyWriter::WorldPoints(const char* key, const char*, std::vector<Vector3>& value)
 		{
 			if (Accepts()) {
@@ -189,12 +260,19 @@ namespace Engine {
 		// -----------------------------------------------------------------------------
 		// 読み込み
 		// -----------------------------------------------------------------------------
+
+		//----------------------------------------------------------------------------
+		//! 読み込み元と扱う層を受け取って作る。
+		//----------------------------------------------------------------------------
 		JsonPropertyReader::JsonPropertyReader(const Json& source, PropertyScopeFilter filter) noexcept
 			: m_source(source),
 			m_filter(filter)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 層が合い、キーがある時だけ、その値を返す。
+		//----------------------------------------------------------------------------
 		const Json* JsonPropertyReader::Find(const char* key) const
 		{
 			if (!PassesScopeFilter(GetScope(), m_filter) || !m_source.is_object()) {
@@ -204,6 +282,10 @@ namespace Engine {
 			return found != m_source.end() ? &*found : nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 小数の値を読む。
+		//! @detail 範囲がある時は範囲へ収める（収めたら警告を出す）。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::Float(const char* key, const char*, float& value, const FloatRange& range)
 		{
 			const Json* found = Find(key);
@@ -225,6 +307,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 度で書かれた角度を読み、ラジアンにして渡す。
+		//! @detail 範囲がある時は、度のまま範囲へ収める（収めたら警告を出す）。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::Angle(const char* key, const char*, float& radians, float minDegrees, float maxDegrees)
 		{
 			const Json* found = Find(key);
@@ -246,6 +332,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 整数の値を読む。
+		//! @detail 整数で書かれた物だけを読む。範囲がある時は範囲へ収める（収めたら警告を出す）。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::Int(const char* key, const char*, int& value, int minimum, int maximum)
 		{
 			const Json* found = Find(key);
@@ -264,6 +354,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 真偽の値を読む。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::Bool(const char* key, const char*, bool& value)
 		{
 			const Json* found = Find(key);
@@ -274,6 +367,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 3成分の値を、3要素の配列から読む。範囲へは収めない。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::Vec3(const char* key, const char*, Vector3& value, const FloatRange&)
 		{
 			const Json* found = Find(key);
@@ -285,6 +381,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回転を、クォータニオンのx・y・z・wの4要素の配列から読む。
+		//! @detail 長さはそろえずに、読んだままの値を渡す。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::Rotation(const char* key, const char*, Quaternion& value)
 		{
 			const Json* found = Find(key);
@@ -300,6 +400,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 色を、4要素の配列から読む。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::ColorValue(const char* key, const char*, Color& value)
 		{
 			const Json* found = Find(key);
@@ -315,6 +418,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 地点の並びを、3要素の配列の配列から読む。
+		//----------------------------------------------------------------------------
 		bool JsonPropertyReader::WorldPoints(const char* key, const char*, std::vector<Vector3>& value)
 		{
 			const Json* found = Find(key);
@@ -342,6 +448,12 @@ namespace Engine {
 		// -----------------------------------------------------------------------------
 		// GameObject単位の読み書き
 		// -----------------------------------------------------------------------------
+
+		//----------------------------------------------------------------------------
+		//! GameObjectが持つComponentのうち、エディタに出す物の値をJSONへ書く。
+		//! @detail エディタに出す物は、型名があり、非表示でない物。
+		//! 同じ型が複数ある時は2つ目から「`#番号`」を付ける。値の無いComponentは書かない。
+		//----------------------------------------------------------------------------
 		Json WriteObjectValues(GameObject& object, PropertyScopeFilter filter)
 		{
 			Json values = Json::object();
@@ -356,6 +468,10 @@ namespace Engine {
 			return values;
 		}
 
+		//----------------------------------------------------------------------------
+		//! WriteObjectValuesの形のJSONを、同じ型名・同じ番号のComponentへ読み込む。
+		//! @detail JSONに無いComponent・値がオブジェクトでないComponentは読まない。
+		//----------------------------------------------------------------------------
 		void ReadObjectValues(GameObject& object, const Json& values, PropertyScopeFilter filter)
 		{
 			if (!values.is_object()) {

@@ -1,4 +1,7 @@
-﻿#include "AnimationManager.h"
+﻿//! @file AnimationManager.cpp
+//! @brief AnimationManagerの実装
+
+#include "AnimationManager.h"
 
 #include "../../Utility/FrameProfiler/FrameProfiler.h"
 
@@ -8,6 +11,10 @@
 
 namespace Engine {
 	namespace Manager {
+		//----------------------------------------------------------------------------
+		//! スキンモデルを読み込む。読み込み済みなら、同じ物を返す。
+		//! @detail 材質の画像の読み込みも含めて、起動時間の計測に載せる。失敗した物は一覧に残さない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::SkinnedModelResource> AnimationManager::LoadModel(
 			const std::filesystem::path& filePath)
 		{
@@ -34,6 +41,10 @@ namespace Engine {
 			return model;
 		}
 
+		//----------------------------------------------------------------------------
+		//! アニメーションクリップを読み込む。読み込み済みなら、同じ物を返す。
+		//! @detail キーはLoadModelと同じ作り方。失敗した物は一覧に残さない。
+		//----------------------------------------------------------------------------
 		std::shared_ptr<Resource::AnimationClipResource> AnimationManager::LoadClip(
 			const std::filesystem::path& filePath)
 		{
@@ -59,6 +70,11 @@ namespace Engine {
 			return clip;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読み込み済みのクリップを全て返す。
+		//! @detail 順は決まっていない。読み込みが済んでいない（IsLoadedがfalseの）物は除く。
+		//! シーンエディタが、確かめるモーションの一覧に使う。
+		//----------------------------------------------------------------------------
 		std::vector<std::shared_ptr<Resource::AnimationClipResource>> AnimationManager::GetLoadedClips() const
 		{
 			std::vector<std::shared_ptr<Resource::AnimationClipResource>> clips;
@@ -71,6 +87,11 @@ namespace Engine {
 			return clips;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 共有しているモデルとクリップを手放す。
+		//! @detail Rendererを破棄する前に呼ぶ（スキンモデルがGPUバッファを持つ）。TextureManagerより先に呼ぶこと。
+		//! 利用側がshared_ptrを持っている物は、強制破棄しない。
+		//----------------------------------------------------------------------------
 		void AnimationManager::Clear() noexcept
 		{
 			m_models.clear();
