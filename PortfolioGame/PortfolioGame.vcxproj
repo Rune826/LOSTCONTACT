@@ -298,6 +298,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClCompile Include="Source\Game\Component\EnemyGun\EnemyGun.cpp" />
     <ClCompile Include="Source\Game\Component\EnemyVision\EnemyVision.cpp" />
     <ClCompile Include="Source\Game\Utility\ScreenProjection\ScreenProjection.cpp" />
+    <ClCompile Include="Source\Game\Utility\SoundVariations\SoundVariations.cpp" />
     <ClCompile Include="Source\Game\Component\StageFlow\StageFlow.cpp" />
     <ClCompile Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.cpp" />
     <ClCompile Include="Source\Game\Component\SelfTest\SelfTest.cpp" />
@@ -438,6 +439,7 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <ClInclude Include="Source\Game\Component\EnemyGun\EnemyGun.h" />
     <ClInclude Include="Source\Game\Component\EnemyVision\EnemyVision.h" />
     <ClInclude Include="Source\Game\Utility\ScreenProjection\ScreenProjection.h" />
+    <ClInclude Include="Source\Game\Utility\SoundVariations\SoundVariations.h" />
     <ClInclude Include="Source\Game\Component\StageFlow\StageFlow.h" />
     <ClInclude Include="Source\Game\Component\StageResultOverlay\StageResultOverlay.h" />
     <ClInclude Include="Source\Game\Core\GamePause.h" />

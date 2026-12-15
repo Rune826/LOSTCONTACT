@@ -435,8 +435,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
   | 鳴らす所 | ファイル（`Assets/Sounds/`） | いつ | 大きさ |
   | --- | --- | --- | --- |
-  | `PlayerFootsteps::LateUpdate`（`a26146a`。見た目が無い時は `Update`） | `Footstep_Run.wav`（歩きも走りも同じ音。`f55266b`） | 見た目の足が床に着いたフレーム（`CharacterFigure::GetFootContactCount` が増えた時。見た目が無い時だけ、歩き 0.5 秒・走り 0.3 秒・しゃがみ 0.6 秒ごと） | 歩き 0.5・走り 1.0・しゃがみ歩き 0.15 |
-  | `EnemyFootsteps::LateUpdate`（`PlayPanned`） | `Footstep_Walk.wav`（歩き）/ `Footstep_Run.wav`（走り） | 鬼の見た目の足が床に着いたフレーム。主人公から聞こえる距離（600）の内だけ。眠り中は鳴らさない | 歩き 0.5・走り 0.9 × (1 − 距離 / 600)²。左右はカメラから見た向き |
+  | `PlayerFootsteps::LateUpdate`（`a26146a`。見た目が無い時は `Update`） | 歩きは `Footstep_Player_Walk_1`〜`_5.wav`、走りは `Footstep_Player_Run_1`〜`_4.wav`（裸足。鳴らすたびに前と違う 1 本を `SoundVariations` で選ぶ） | 見た目の足が床に着いたフレーム（`CharacterFigure::GetFootContactCount` が増えた時。見た目が無い時だけ、歩き 0.5 秒・走り 0.3 秒・しゃがみ 0.6 秒ごと） | 歩き 0.5・走り 1.0・しゃがみ歩き 0.15 |
+  | `EnemyFootsteps::LateUpdate`（`PlayPanned`） | 歩きは `Footstep_Enemy_Walk_1`〜`_5.wav`、走りは `Footstep_Enemy_Run_1`〜`_5.wav`（革靴。同じく前と違う 1 本） | 鬼の見た目の足が床に着いたフレーム。主人公から聞こえる距離（600）の内だけ。眠り中は鳴らさない | 歩き 0.5・走り 0.9 × (1 − 距離 / 600)²。左右はカメラから見た向き |
   | `PlayerTranquilizer::Fire`（`3b96827`） | `SleepGun.wav` | 麻酔銃を撃った時 | `shotVolume` 0.7 |
   | `EnemyGun::Fire`（`8e99ec4`） | `ShotSubMachineGun.wav` | 警備兵が 1 発撃つたび | `shotVolume` 0.8 |
   | `EnemyGun::PlayMagazineSounds`（`53346a5`。`LateUpdate` と `StartReload` から呼ぶ） | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替える進み具合が 0.19 の所（モーションで左手が弾倉を抜き始める）/ 0.48 の所（差し込み終える） | 同じ `shotVolume` |

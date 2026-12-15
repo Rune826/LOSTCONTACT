@@ -96,6 +96,9 @@
     <ClCompile Include="Source\Game\Utility\ScreenProjection\ScreenProjection.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Utility\SoundVariations\SoundVariations.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\StageFlow\StageFlow.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -519,6 +522,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Utility\ScreenProjection\ScreenProjection.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Utility\SoundVariations\SoundVariations.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\StageFlow\StageFlow.h">

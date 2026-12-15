@@ -2,17 +2,15 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <memory>
+#include <vector>
 
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
+#include "../../Utility/SoundVariations/SoundVariations.h"
 
 namespace Engine {
 	namespace Component {
 		class Transform;
-	}
-	namespace Resource {
-		class SoundResource;
 	}
 }
 
@@ -24,13 +22,15 @@ namespace Game {
 
 		// 警備兵の足音。見た目の足が床に着いた時に、主人公に聞かせる効果音を鳴らす（企画書「サウンド（初版の値）」）。
 		// 遠いほど小さく（聞こえる距離で0）、カメラから見た左右へ振り分けて、どちらから来るかが分かるようにする。壁では遮らない。
+		// 歩き・走りとも何本かの音を持ち、鳴らすたびに前と違う1本を選ぶ。
 		// 主人公が聞くための音で、警備兵どうしが聞く物音（NoiseManager）は出さない。眠っている間は鳴らさない。
 		// ミニマップは、ここで決める「聞こえる距離」の内にいる、起きている警備兵だけを点で出す（IsAudibleFrom）。
 		// 見た目（CharacterFigure）がそのフレームに数えた、足が床に着いた回数をLateUpdateで読むので、見た目の後に追加する。
 		class EnemyFootsteps final : public Engine::Component::Component {
 		public:
+			// 歩きと走りの音を、それぞれ何本か渡す（1本でもよい）。
 			EnemyFootsteps(const EnemyController* controller, const CharacterFigure* figure,
-				std::filesystem::path walkSoundPath, std::filesystem::path runSoundPath) noexcept;
+				std::vector<std::filesystem::path> walkSoundPaths, std::vector<std::filesystem::path> runSoundPaths) noexcept;
 
 			void Init() override;
 			void LateUpdate(float deltaTime) override;
@@ -65,10 +65,10 @@ namespace Game {
 			const Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			const Engine::Component::Transform* m_listener = nullptr;	// 主人公。GameSceneが警備兵より長く持つ。
 			const PlayerCamera* m_camera = nullptr;						// カメラ。GameSceneが警備兵より長く持つ。
-			std::filesystem::path m_walkSoundPath;
-			std::filesystem::path m_runSoundPath;
-			std::shared_ptr<Engine::Resource::SoundResource> m_walkSound;
-			std::shared_ptr<Engine::Resource::SoundResource> m_runSound;
+			std::vector<std::filesystem::path> m_walkSoundPaths;
+			std::vector<std::filesystem::path> m_runSoundPaths;
+			Utility::SoundVariations m_walkSounds;
+			Utility::SoundVariations m_runSounds;
 			float m_audibleDistance = 600.0f;
 			float m_walkStepVolume = 0.5f;
 			float m_runStepVolume = 0.9f;

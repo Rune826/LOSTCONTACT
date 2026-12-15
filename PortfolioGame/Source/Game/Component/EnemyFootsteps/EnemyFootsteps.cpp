@@ -28,11 +28,11 @@ namespace Game {
 		}
 
 		EnemyFootsteps::EnemyFootsteps(const EnemyController* controller, const CharacterFigure* figure,
-			std::filesystem::path walkSoundPath, std::filesystem::path runSoundPath) noexcept
+			std::vector<std::filesystem::path> walkSoundPaths, std::vector<std::filesystem::path> runSoundPaths) noexcept
 			: m_controller(controller),
 			m_figure(figure),
-			m_walkSoundPath(std::move(walkSoundPath)),
-			m_runSoundPath(std::move(runSoundPath))
+			m_walkSoundPaths(std::move(walkSoundPaths)),
+			m_runSoundPaths(std::move(runSoundPaths))
 		{
 		}
 
@@ -47,8 +47,8 @@ namespace Game {
 			}
 			m_lastFootContactCount = m_figure ? m_figure->GetFootContactCount() : 0;
 			// 音が読めなくても、ミニマップに出すための距離の判定は続ける。
-			m_walkSound = Engine::Manager::AudioManager::Instance().Load(m_walkSoundPath);
-			m_runSound = Engine::Manager::AudioManager::Instance().Load(m_runSoundPath);
+			m_walkSounds.Load(m_walkSoundPaths);
+			m_runSounds.Load(m_runSoundPaths);
 		}
 
 		void EnemyFootsteps::LateUpdate(float /*deltaTime*/)
@@ -97,7 +97,8 @@ namespace Game {
 			++m_stepCount;
 			m_lastStepVolume = volume;
 			m_lastStepPan = pan;
-			Engine::Manager::AudioManager::Instance().PlayPanned(isRunning ? m_runSound : m_walkSound, volume, pan);
+			// 前と違う1本を選んで鳴らす。
+			Engine::Manager::AudioManager::Instance().PlayPanned(isRunning ? m_runSounds.Next() : m_walkSounds.Next(), volume, pan);
 		}
 
 		void EnemyFootsteps::Uninit()
@@ -107,8 +108,8 @@ namespace Game {
 			m_transform = nullptr;
 			m_listener = nullptr;
 			m_camera = nullptr;
-			m_walkSound.reset();
-			m_runSound.reset();
+			m_walkSounds.Reset();
+			m_runSounds.Reset();
 		}
 
 		void EnemyFootsteps::SetListener(const Engine::Component::Transform* listener, const PlayerCamera* camera) noexcept

@@ -28,6 +28,7 @@
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
 #include "../../Component/PlayerTranquilizer/PlayerTranquilizer.h"
+#include "../../Utility/SoundVariations/SoundVariations.h"
 
 using namespace Engine;
 using namespace Engine::Component;
@@ -35,11 +36,14 @@ using namespace Engine::Component;
 namespace Game {
 	namespace Prefab {
 		namespace {
-			// 足音の効果音（歩きと走りで同じ音。大きさだけ違う）。
-			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
-			// 警備兵の足音（主人公に聞かせる効果音。歩きと走りで別の音）。
-			constexpr const char* EnemyWalkFootstepSoundPath = "Assets/Sounds/Footstep_Walk.wav";
-			constexpr const char* EnemyRunFootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
+			// 足音の効果音。主人公は裸足、警備兵は革靴で、どちらも厚い金属の床を歩く音。歩きと走りで別の音。
+			// どれも「名前_1.wav」から番号の続く限りの何本かで、鳴らすたびに前と違う1本を選ぶ
+			// （10 秒ほど続けて歩いた音から、Tools/import_sounds.py が 1 歩ずつ切り出した物）。
+			constexpr const char* PlayerWalkFootstepSoundStem = "Assets/Sounds/Footstep_Player_Walk";
+			constexpr const char* PlayerRunFootstepSoundStem = "Assets/Sounds/Footstep_Player_Run";
+			// 警備兵の足音（主人公に聞かせる効果音）。
+			constexpr const char* EnemyWalkFootstepSoundStem = "Assets/Sounds/Footstep_Enemy_Walk";
+			constexpr const char* EnemyRunFootstepSoundStem = "Assets/Sounds/Footstep_Enemy_Run";
 			// 体力が減った時に画面の端へ重ねる血しぶきの画像（透明度つき。透明度の濃い所から順に現れる）と、撃たれた時の音。
 			// どちらも、無ければ無い物として動く（画面は赤みだけ・音は鳴らない）。
 			constexpr const char* BloodOverlayPath = "Assets/Texture/blood.png";
@@ -395,7 +399,8 @@ namespace Game {
 			// 足音（鬼が聞く物音と、スピーカーの効果音）。PlayerControllerの姿勢を読むため、その後に追加する。
 			// 効果音は、見た目の足が床に着いたフレームに鳴らす。見た目がそのフレームに数えた結果を読むため、見た目より後に追加する。
 			auto* footsteps = parts.Player->AddComponent<Game::Component::PlayerFootsteps>(
-				pController, FootstepSoundPath, FootstepSoundPath);
+				pController, Game::Utility::SoundVariations::FindNumbered(PlayerWalkFootstepSoundStem),
+				Game::Utility::SoundVariations::FindNumbered(PlayerRunFootstepSoundStem));
 			footsteps->SetFigure(playerFigure);
 			// 隠れ場所への出入り。隠れ場所と鬼の視界は、それらを作った後で登録する。
 			auto* hiding = parts.Player->AddComponent<Game::Component::PlayerHiding>(pController, playerFigure, playerCollider);
@@ -467,7 +472,8 @@ namespace Game {
 			}
 			// 足音（主人公に聞かせる効果音）。見た目がそのフレームに数えた、足が床に着いた回数を読むため、見た目の後に追加する。
 			auto* footsteps = enemy->AddComponent<Game::Component::EnemyFootsteps>(
-				controller, figure, EnemyWalkFootstepSoundPath, EnemyRunFootstepSoundPath);
+				controller, figure, Game::Utility::SoundVariations::FindNumbered(EnemyWalkFootstepSoundStem),
+				Game::Utility::SoundVariations::FindNumbered(EnemyRunFootstepSoundStem));
 			footsteps->SetListener(player, playerCamera);
 			// 銃。止まって構えている間だけ撃つ。そのフレームの視界の結果と、見た目の銃口の位置を使うので、視界・見た目の後に追加する。
 			Game::Component::EnemyGun::Sounds gunSounds;

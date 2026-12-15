@@ -27,11 +27,11 @@ namespace Game {
 			}
 		}
 
-		PlayerFootsteps::PlayerFootsteps(
-			PlayerController* controller, std::filesystem::path walkSoundPath, std::filesystem::path runSoundPath) noexcept
+		PlayerFootsteps::PlayerFootsteps(PlayerController* controller, std::vector<std::filesystem::path> walkSoundPaths,
+			std::vector<std::filesystem::path> runSoundPaths) noexcept
 			: m_controller(controller),
-			m_walkSoundPath(std::move(walkSoundPath)),
-			m_runSoundPath(std::move(runSoundPath))
+			m_walkSoundPaths(std::move(walkSoundPaths)),
+			m_runSoundPaths(std::move(runSoundPaths))
 		{
 		}
 
@@ -45,8 +45,8 @@ namespace Game {
 				return;
 			}
 			// 音が読めなくても、鬼が聞く物音は出し続ける。
-			m_walkSound = Engine::Manager::AudioManager::Instance().Load(m_walkSoundPath);
-			m_runSound = Engine::Manager::AudioManager::Instance().Load(m_runSoundPath);
+			m_walkSounds.Load(m_walkSoundPaths);
+			m_runSounds.Load(m_runSoundPaths);
 		}
 
 		void PlayerFootsteps::Update(float deltaTime)
@@ -123,7 +123,8 @@ namespace Game {
 			// しゃがみ歩きは、歩きの音を小さく鳴らす。
 			const float volume = gait == Gait::Run ? m_runStepVolume : (gait == Gait::Crouch ? m_crouchStepVolume : m_walkStepVolume);
 			m_lastStepVolume = volume;
-			Engine::Manager::AudioManager::Instance().Play(gait == Gait::Run ? m_runSound : m_walkSound, volume);
+			// 前と違う1本を選んで鳴らす。しゃがみ歩きは、歩きの音から選ぶ。
+			Engine::Manager::AudioManager::Instance().Play(gait == Gait::Run ? m_runSounds.Next() : m_walkSounds.Next(), volume);
 		}
 
 		void PlayerFootsteps::Uninit()
@@ -131,8 +132,8 @@ namespace Game {
 			m_controller = nullptr;
 			m_figure = nullptr;
 			m_transform = nullptr;
-			m_walkSound.reset();
-			m_runSound.reset();
+			m_walkSounds.Reset();
+			m_runSounds.Reset();
 		}
 
 		void PlayerFootsteps::SetFigure(const CharacterFigure* figure) noexcept
