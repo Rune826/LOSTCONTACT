@@ -199,6 +199,10 @@ namespace Engine {
 			return LayerMask(left.m_value & right.m_value);
 		}
 
+		//! 同じレイヤーの組み合わせかを比べる。
+		//! @param [in] other 比べる相手のマスク
+		//! @retval true  同じ
+		//! @retval false 違う
 		constexpr bool operator==(const LayerMask& other) const noexcept = default;
 
 	private:
