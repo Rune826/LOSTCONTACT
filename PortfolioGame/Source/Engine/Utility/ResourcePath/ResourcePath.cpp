@@ -1,3 +1,6 @@
+//! @file ResourcePath.cpp
+//! @brief リソースのファイルパスを扱う関数の実装
+
 #include "ResourcePath.h"
 
 #include <algorithm>
@@ -8,6 +11,13 @@
 
 namespace Engine {
 	namespace {
+		//----------------------------------------------------------------------------
+		//! 管理キーを作るため、ファイルパスを絶対パスへそろえる。
+		//! @detail あればそのファイルの正規のパス。実行フォルダに無い相対パスは、PortfolioGame/ の下からも探す。
+		//! 見つからなければ、絶対パスへ直しただけの物。
+		//! @param [in] filePath ファイルパス
+		//! @return そろえたパス。filePathが空なら空
+		//----------------------------------------------------------------------------
 		std::filesystem::path ResolvePathForKey(const std::filesystem::path& filePath)
 		{
 			if (filePath.empty()) {
@@ -33,6 +43,12 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! リソースを Manager で共有する時の、ファイルパスから作る管理キーを返す。
+	//! @detail 同じファイルなら同じキーになるので、二重に読み込まない。
+	//! 実行フォルダに無い相対パスは、リポジトリ直下から起動した時の PortfolioGame/ からも探す（各リソースの読み込みと同じ）。
+	//! パスをそろえた後、小文字にする。
+	//----------------------------------------------------------------------------
 	std::wstring MakeResourceKey(const std::filesystem::path& filePath)
 	{
 		std::wstring key = ResolvePathForKey(filePath).wstring();
@@ -42,6 +58,11 @@ namespace Engine {
 		return key;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 画像のファイルがあるかを返す。
+	//! @detail 元の画像が無くても、圧縮画像があれば「ある」とする
+	//! （配る時に、元の画像を入れなくても読めるように。読む時は TextureResource が、圧縮画像の方を読む）。
+	//----------------------------------------------------------------------------
 	bool ExistsAsTexture(const std::filesystem::path& filePath)
 	{
 		if (filePath.empty()) {
@@ -56,6 +77,9 @@ namespace Engine {
 		return std::filesystem::exists(compressedPath, error);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 材質の画像を、モデルと同じフォルダの Textures/ → モデルと同じフォルダ の順に、同じファイル名で探す。
+	//----------------------------------------------------------------------------
 	std::filesystem::path FindTextureFile(
 		const std::filesystem::path& modelDirectory,
 		std::string texturePath)
@@ -77,6 +101,11 @@ namespace Engine {
 		return {};
 	}
 
+	//----------------------------------------------------------------------------
+	//! 色の画像に添える画像（法線・ORM・発光）を、名前の規則で同じフォルダから探す。
+	//! @detail 色の画像の名前が「X_BaseColor.png」「X_BaseColor_色.png」「X_Diffuse.png」の時、「`X_<kind>.png`」
+	//! （kind は Normal・ORM・Emissive。拡張子は色の画像と同じ）。
+	//----------------------------------------------------------------------------
 	std::filesystem::path FindCompanionTexture(
 		const std::filesystem::path& colorTextureFile,
 		const wchar_t* kind)

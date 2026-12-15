@@ -1,4 +1,7 @@
-﻿#include "CameraController.h"
+﻿//! @file CameraController.cpp
+//! @brief CameraControllerコンポーネントの実装
+
+#include "CameraController.h"
 
 #include <cmath>
 
@@ -12,11 +15,16 @@
 namespace Engine {
 		namespace Component {
 			namespace {
-				// 0方向の正規化と、正面・上方向がほぼ平行なLookAt計算を避ける。
+			//! 長さの2乗がこれ以下のベクトルを、長さがほぼ0とみなす（0方向の正規化を避ける）。
 			constexpr float VectorEpsilon = 1.0e-8f;
+			//! 正面と上方向の内積の絶対値がこれ以上なら、ほぼ平行とみなす（LookAt計算を避ける）。
 			constexpr float ParallelThreshold = 0.999f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 注視点と画角・描画距離を指定して作る。
+		//! @detail 画角・描画距離が正しくない値なら、メンバーの初期値をそのまま使う。
+		//----------------------------------------------------------------------------
 		CameraController::CameraController(
 			const Vector3& lookAt,
 			float fieldOfView,
@@ -28,6 +36,9 @@ namespace Engine {
 			SetPerspective(fieldOfView, nearPlane, farPlane);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Transformを取得し（無ければ足し）、View・Projection行列を作る。
+		//----------------------------------------------------------------------------
 		void CameraController::Init()
 		{
 			// 初回Drawから有効な行列を渡せるよう、Component初期化時に両方作る。
@@ -36,6 +47,9 @@ namespace Engine {
 			RebuildProjectionMatrix();
 		}
 
+		//----------------------------------------------------------------------------
+		//! View・Projection行列を毎フレーム作り直す。
+		//----------------------------------------------------------------------------
 		void CameraController::Update(float deltaTime)
 		{
 			(void)deltaTime;
@@ -49,6 +63,10 @@ namespace Engine {
 			RebuildProjectionMatrix();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 現在のカメラが向いている正規化済みの前方向を取得する。
+		//! @detail Transformの回転を使う時は回転前の正面（+Z）を回した向き、使わない時は注視点への向き。
+		//----------------------------------------------------------------------------
 		Vector3 CameraController::GetForward() const noexcept
 		{
 			if (!m_transform) {
@@ -75,6 +93,9 @@ namespace Engine {
 			return forward;
 		}
 
+		//----------------------------------------------------------------------------
+		//! View・Projection行列と、露出・光のにじみの調整値をRendererへ渡す。
+		//----------------------------------------------------------------------------
 		void CameraController::Draw()
 		{
 			// カメラは物体を描かず、3D描画で使うビュー・射影行列をRendererへ渡す。
@@ -87,17 +108,27 @@ namespace Engine {
 			PostProcessRenderer::SetBloomParameters(m_bloom);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Transformへの参照を外す。
+		//----------------------------------------------------------------------------
 		void CameraController::Uninit()
 		{
 			m_transform = nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 注視点を設定する。カメラは常にその座標を向く。
+		//! @detail Transformの回転を使う設定は解く。
+		//----------------------------------------------------------------------------
 		void CameraController::SetLookAt(const Vector3& lookAt) noexcept
 		{
 			m_lookAt = lookAt;
 			m_useTransformRotation = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 注視点を使う場合の上方向を設定する。
+		//----------------------------------------------------------------------------
 		void CameraController::SetUp(const Vector3& up) noexcept
 		{
 			if (up.LengthSquared() <= VectorEpsilon) {
@@ -109,6 +140,10 @@ namespace Engine {
 			m_up.Normalize();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画角と描画距離をまとめて設定する。
+		//! @detail 設定したら、Projection行列をすぐ作り直す。
+		//----------------------------------------------------------------------------
 		bool CameraController::SetPerspective(
 			float fieldOfView,
 			float nearPlane,
@@ -127,6 +162,12 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 一時的な画角を設定する。
+		//! @detail 0より大きい間は、SetPerspectiveで決めた画角（調整値として保存する値）の代わりに、これで投影を作る。
+		//! 構えのズームのように、保存する画角は変えずに、その場だけ画角を変える時に使う。
+		//! 投影に効くのは、次にProjection行列を作り直した時（Update）。
+		//----------------------------------------------------------------------------
 		void CameraController::SetFieldOfViewOverride(float fieldOfView) noexcept
 		{
 			if (std::isfinite(fieldOfView) && fieldOfView >= 0.0f && fieldOfView < PI) {
@@ -134,6 +175,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画角と描画距離・露出・光のにじみを、同じ種類のGameObjectで共通の調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kindで渡す。画角と描画距離は、SetPerspectiveを通して投影まで作り直す。
+		//----------------------------------------------------------------------------
 		void CameraController::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Reflection::PropertyScope::Kind);
@@ -155,6 +200,9 @@ namespace Engine {
 			visitor.Float("bloomScatter", "光のにじみ：広がり", m_bloom.Scatter, { 0.0f, 1.0f, "%.2f" });
 		}
 
+		//----------------------------------------------------------------------------
+		//! 所有GameObjectからTransformを取得する。なければ自動で追加する。
+		//----------------------------------------------------------------------------
 		void CameraController::ResolveTransform()
 		{
 			if (!m_owner) {
@@ -169,6 +217,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の位置と向きから、View行列を作り直す。
+		//! @detail Transformが無ければ単位行列にする。
+		//----------------------------------------------------------------------------
 		void CameraController::RebuildViewMatrix() noexcept
 		{
 			if (!m_transform) {
@@ -202,6 +254,9 @@ namespace Engine {
 				up);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の画角・描画距離と画面の縦横比から、Projection行列を作り直す。
+		//----------------------------------------------------------------------------
 		void CameraController::RebuildProjectionMatrix() noexcept
 		{
 			// Windowの現在サイズから縦横比を作り、左手座標系の透視投影へ反映する。

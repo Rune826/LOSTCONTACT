@@ -1,3 +1,6 @@
+//! @file GameUI.cpp
+//! @brief GameUIの実装
+
 #include "GameUI.h"
 
 #include <algorithm>
@@ -12,12 +15,13 @@
 
 namespace Engine {
 	namespace {
-		// 操作案内の字体（メイリオ）。
+		//! 操作案内の字体（メイリオ）。
 		constexpr const char* JapaneseFontPath = "C:\\Windows\\Fonts\\meiryo.ttc";
-		// メニュー（設定画面など）の字体（メイリオの太字）。無ければメイリオで作る。
+		//! メニュー（設定画面など）の字体（メイリオの太字）。無ければメイリオで作る。
 		constexpr const char* MenuFontPath = "C:\\Windows\\Fonts\\meiryob.ttc";
-		// 字の画像に作る大きさ。1080p で一番大きく描く字（設定画面の項目名）と同じにして、拡大して描かないようにする
-		// （28px の操作案内のFontを拡大していた時は、線が細くぼやけて見えた）。これより小さい字は縮めて描く。
+		//! メニューの字の画像に作る大きさ。これより小さい字は縮めて描く。
+		//! @detail 1080p で一番大きく描く字（設定画面の項目名）と同じにして、拡大して描かないようにする
+		//! （28px の操作案内のFontを拡大していた時は、線が細くぼやけて見えた）。
 		constexpr float MenuFontSize = 36.0f;
 	}
 
@@ -30,6 +34,12 @@ namespace Engine {
 	ImFont* GameUI::m_instructionFont = nullptr;
 	ImFont* GameUI::m_menuFont = nullptr;
 
+	//----------------------------------------------------------------------------
+	//! ゲームUIの字体を、文字の画像（ImFontAtlas）へ足す。
+	//! @detail ImGuiSystem::Initが、文字の画像を組み立てる前に呼ぶ。
+	//! メニューのFontは、英数字・ひらがな・カタカナと、menuCharactersで渡した字だけを持つ（日本語の全部の字を持つと、
+	//! 文字の画像の大半を、使わない字が占める）。字体のファイルが無い時は、警告を出して作らない（FillMissingFontsで埋める）。
+	//----------------------------------------------------------------------------
 	void GameUI::AddFonts(ImFontAtlas& atlas, const ImFontConfig& baseConfig, const ImWchar* japaneseRanges,
 		const char* menuCharacters)
 	{
@@ -77,6 +87,10 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 読めなかった字体を、既定Fontで埋める。
+	//! @detail ImGuiSystem::Initが、既定Fontを決めた後に呼ぶ。メニューのFontは、操作案内のFontで埋める。
+	//----------------------------------------------------------------------------
 	void GameUI::FillMissingFonts(ImFont* defaultFont) noexcept
 	{
 		if (!m_instructionFont) {
@@ -87,6 +101,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! ゲーム画面へ重ねて描く関数を登録し、解除に使う一意なIDを返す。
+	//----------------------------------------------------------------------------
 	GameUIFunctionId GameUI::Register(std::function<void()> function)
 	{
 		if (!function) {
@@ -103,6 +120,10 @@ namespace Engine {
 		return id;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 登録済みの関数を解除する。
+	//! @detail 描画中の解除でも走査を壊さない。ImGuiSystemの終了後に呼ばれても何もしない。
+	//----------------------------------------------------------------------------
 	void GameUI::Unregister(GameUIFunctionId id) noexcept
 	{
 		if (id == InvalidGameUIFunctionId) {
@@ -119,6 +140,11 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 登録された関数を、登録順に呼ぶ。
+	//! @detail ImGuiのフレームの中でImGuiSystemが呼ぶ。描画中に足された登録は次のフレームから描く。
+	//! 最後に、一番上に重ねる関数を呼び、解除された登録を消す。
+	//----------------------------------------------------------------------------
 	void GameUI::Render()
 	{
 		// このフレーム開始時点の登録数だけを処理し、描画中の追加は次フレームへ回す。
@@ -139,11 +165,17 @@ namespace Engine {
 		RemoveInactiveFunctions();
 	}
 
+	//----------------------------------------------------------------------------
+	//! 描かないフレームに呼ぶ。Sceneの作り直しで解除された登録を溜めない。
+	//----------------------------------------------------------------------------
 	void GameUI::SkipFrame()
 	{
 		RemoveInactiveFunctions();
 	}
 
+	//----------------------------------------------------------------------------
+	//! 登録と字体を全部手放す（ImGuiSystemの終了時）。
+	//----------------------------------------------------------------------------
 	void GameUI::Clear() noexcept
 	{
 		// Sceneより先に終了しても、破棄済みComponentを次回参照しないよう登録を消す。
@@ -153,6 +185,10 @@ namespace Engine {
 		m_menuFont = nullptr;
 	}
 
+	//----------------------------------------------------------------------------
+	//! text（UTF-8）の字のうち、fontが持っていない字の数を返す。
+	//! @detail メニューのFontは字を絞っているので、出す文言が全部入っているかを、これで確かめる。
+	//----------------------------------------------------------------------------
 	int GameUI::CountMissingGlyphs(const ImFont* font, const char* text) noexcept
 	{
 		if (!font || !text) {
@@ -178,6 +214,9 @@ namespace Engine {
 		return missing;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 解除の印が付いた登録を消す。
+	//----------------------------------------------------------------------------
 	void GameUI::RemoveInactiveFunctions()
 	{
 		m_functions.erase(

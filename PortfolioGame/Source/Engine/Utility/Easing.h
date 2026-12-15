@@ -1,21 +1,29 @@
-﻿#pragma once
+﻿//! @file Easing.h
+//! @brief 動きの始めと終わりを緩やかにする計算（イージング）
+//! @detail カメラの切り替え・モーションの切り替えで使う。
+
+#pragma once
 
 #include <algorithm>
 #include <cmath>
 
 namespace Engine {
-	// 動きの始めと終わりを緩やかにする計算（イージング）。カメラの切り替え・モーションの切り替えで使う。
 	namespace Easing {
-		// 0〜1の割合を、出だしと終わりが緩やかな曲線にする（切り替えの始めと終わりで動きが急に変わらないように）。範囲の外は0・1に収める。
+		//! 0〜1の割合を、出だしと終わりが緩やかな曲線にする。
+		//! @detail 切り替えの始めと終わりで動きが急に変わらないようにする。範囲の外は0・1に収める。
+		//! @param [in] ratio 割合
+		//! @return 曲線にした割合（0〜1）
 		inline float SmoothStep(float ratio) noexcept
 		{
 			const float clamped = std::clamp(ratio, 0.0f, 1.0f);
 			return clamped * clamped * (3.0f - 2.0f * clamped);
 		}
 
-		// 目標へ「残りの一定の割合ずつ」近づける時の、このフレームで進める割合（0〜1）。
-		// secondsは、差が約37%（1/e）になるまでの秒数。フレームの長さが変わっても、同じ時間で同じだけ近づく。
-		// secondsが0以下なら1（一瞬で合わせる）。deltaTimeが0以下なら0（進めない）。
+		//! 目標へ「残りの一定の割合ずつ」近づける時の、このフレームで進める割合を返す。
+		//! @detail フレームの長さが変わっても、同じ時間で同じだけ近づく。
+		//! @param [in] deltaTime 前のフレームからの経過秒数
+		//! @param [in] seconds   差が約37%（1/e）になるまでの秒数
+		//! @return 進める割合（0〜1）。secondsが0以下なら1（一瞬で合わせる）。deltaTimeが0以下なら0（進めない）
 		inline float ApproachRatio(float deltaTime, float seconds) noexcept
 		{
 			if (!(seconds > 0.0f)) {
@@ -27,8 +35,14 @@ namespace Engine {
 			return 1.0f - std::exp(-deltaTime / seconds);
 		}
 
-		// currentをtargetへ、ばねで引くように滑らかに近づける（動き出しも止まり際も緩やか。行き過ぎない）。
-		// velocityは今の速さ（呼ぶ側が値ごとに1つ持ち、毎回渡す）。smoothSecondsは、だいたい追いつくまでの秒数。0以下なら一瞬で合わせる。
+		//! currentをtargetへ、ばねで引くように滑らかに近づける。
+		//! @detail 動き出しも止まり際も緩やか。行き過ぎない。
+		//! @param [in]     current       今の値
+		//! @param [in]     target        目標の値
+		//! @param [in,out] velocity      今の速さ（呼ぶ側が値ごとに1つ持ち、毎回渡す）
+		//! @param [in]     smoothSeconds だいたい追いつくまでの秒数。0以下なら一瞬で合わせる
+		//! @param [in]     deltaTime     前のフレームからの経過秒数。0以下なら動かさない
+		//! @return 近づけた値
 		inline float SmoothDamp(float current, float target, float& velocity, float smoothSeconds, float deltaTime) noexcept
 		{
 			if (!(smoothSeconds > 0.0f)) {

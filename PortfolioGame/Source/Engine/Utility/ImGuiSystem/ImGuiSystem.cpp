@@ -1,4 +1,7 @@
-﻿#include "ImGuiSystem.h"
+﻿//! @file ImGuiSystem.cpp
+//! @brief ImGuiSystemの実装
+
+#include "ImGuiSystem.h"
 
 #include <cfloat>
 #include <filesystem>
@@ -10,12 +13,13 @@
 #include "../DebugUI/DebugUI.h"
 #include "../GameUI/GameUI.h"
 
+//! ImGui Win32用のWndProcハンドラ（ImGuiのWin32の受け口が定義する）。
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 	HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace Engine {
 	namespace {
-		// 既定Font（シーンエディタの文字）の大きさ。Unityの文字に近い大きさにする。
+		//! 既定Font（シーンエディタの文字）の大きさ。Unityの文字に近い大きさにする。
 		constexpr float DefaultFontSize = 15.0f;
 	}
 
@@ -26,6 +30,11 @@ namespace Engine {
 	int ImGuiSystem::m_fontAtlasWidth = 0;
 	int ImGuiSystem::m_fontAtlasHeight = 0;
 
+	//----------------------------------------------------------------------------
+	//! ImGuiを初期化し、既定Fontとゲームの字体を読んで文字の画像を組み立てる。
+	//! @detail 組み立てた文字の画像はここでGPUへ渡し、CPU側の画像とFontファイルの中身は捨てる。
+	//! このため、デバイスを作り直す時は、Initからやり直す。
+	//----------------------------------------------------------------------------
 	void ImGuiSystem::Init(ID3D11Device* device, ID3D11DeviceContext* context, const char* menuCharacters)
 	{
 		// ImGui本体、Win32入力、Direct3D描画Backendを同じContextへ接続する。
@@ -121,6 +130,9 @@ namespace Engine {
 		LogInfo("文字の画像: " + std::to_string(m_fontAtlasWidth) + " x " + std::to_string(m_fontAtlasHeight) + " 画素");
 	}
 
+	//----------------------------------------------------------------------------
+	//! ImGuiの終了処理。ゲームUIの登録を消してから、ImGuiを終える。
+	//----------------------------------------------------------------------------
 	void ImGuiSystem::Uninit()
 	{
 		// Sceneより先に終了しても、破棄済みComponentを次回参照しないよう、ゲームUIの登録を消す。
@@ -133,6 +145,9 @@ namespace Engine {
 		m_mouseInputEnabled = true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! ImGuiの1フレームを作って描く（ゲームUI → デバッグ表示の順）。
+	//----------------------------------------------------------------------------
 	void ImGuiSystem::Render()
 	{
 		// Backendの新規Frame→Window構築→GPU描画を1回の描画処理として完結させる。
@@ -161,6 +176,9 @@ namespace Engine {
 		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 	}
 
+	//----------------------------------------------------------------------------
+	//! ImGuiが現在マウス入力を使用しているか取得する。
+	//----------------------------------------------------------------------------
 	bool ImGuiSystem::WantsMouseInput() noexcept
 	{
 		// 初期化前や終了後に呼ばれても安全にfalseを返す。
@@ -168,6 +186,11 @@ namespace Engine {
 			ImGui::GetIO().WantCaptureMouse;
 	}
 
+	//----------------------------------------------------------------------------
+	//! ImGuiへマウス入力を渡すかを決める。
+	//! @detail ゲームがカーソルを捕捉している間、ImGuiへのマウス入力だけを止める。
+	//! 切り替える時は、ImGuiが覚えているマウスのボタンと位置を消す。
+	//----------------------------------------------------------------------------
 	void ImGuiSystem::SetMouseInputEnabled(bool enabled) noexcept
 	{
 		if (m_mouseInputEnabled == enabled) {

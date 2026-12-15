@@ -1,15 +1,25 @@
+//! @file FrameProfiler.cpp
+//! @brief FrameProfilerの実装
+
 #include "FrameProfiler.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace Engine {
+	//----------------------------------------------------------------------------
+	//! ただ1つのインスタンスを返す。
+	//----------------------------------------------------------------------------
 	FrameProfiler& FrameProfiler::Instance()
 	{
 		static FrameProfiler instance;
 		return instance;
 	}
 
+	//----------------------------------------------------------------------------
+	//! フレームの最初に1回呼ぶ（Game::RunFrame）。
+	//! @detail このフレームの時間と回数を0に戻し、有効なら前のフレームの始まりからの間隔を測る。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::BeginFrame() noexcept
 	{
 		m_currentSections.fill(0.0);
@@ -26,6 +36,10 @@ namespace Engine {
 		m_hasFrameStart = true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! フレームの最後に1回呼ぶ（Game::RunFrame）。
+	//! @detail このフレームの回数を「直前のフレームの回数」として残し、記録中なら時間と回数を集計へ加える。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::EndFrame()
 	{
 		m_lastCounters = m_currentCounters;
@@ -38,6 +52,9 @@ namespace Engine {
 		m_frameIntervals.push_back(m_lastFrameInterval);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 区切りの時間を測り始める。無効な時は何もしない。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::Begin(Section section) noexcept
 	{
 		if (m_isEnabled) {
@@ -45,6 +62,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 区切りの時間を測り終え、このフレームの分へ足す。無効な時は何もしない。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::End(Section section) noexcept
 	{
 		if (m_isEnabled) {
@@ -66,6 +86,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 集計を空にして記録を始める。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::StartRecording()
 	{
 		m_sectionSamples.clear();
@@ -78,6 +101,10 @@ namespace Engine {
 		m_isRecording = true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! GPUの時間を1フレーム分足す。
+	//! @detail 有効で記録中の時だけ集計に入る。測れたフレームだけ来る（数フレーム遅れ）。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::AddGpuSample(const std::array<double, GpuSectionCount>& milliseconds, double occlusionMilliseconds)
 	{
 		if (m_isEnabled && m_isRecording) {
@@ -86,11 +113,17 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 本番の描画のうち、深度の下描きと環境光の遮蔽の計算に掛かった時間を集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetGpuOcclusionSummary() const
 	{
 		return Summarize(std::vector<double>(m_gpuOcclusionSamples));
 	}
 
+	//----------------------------------------------------------------------------
+	//! GPUの時間を区切りごとに集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetGpuSummary(GpuSection section) const
 	{
 		std::vector<double> values;
@@ -101,6 +134,9 @@ namespace Engine {
 		return Summarize(std::move(values));
 	}
 
+	//----------------------------------------------------------------------------
+	//! 3つの区切りを足した、GPUの1フレームの時間を集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetGpuTotalSummary() const
 	{
 		std::vector<double> values;
@@ -115,6 +151,10 @@ namespace Engine {
 		return Summarize(std::move(values));
 	}
 
+	//----------------------------------------------------------------------------
+	//! 起動時の読み込みの時間を足す。同じ名前は足し合わせる。
+	//! @detail 有効かどうかに関係なく、いつも覚える。
+	//----------------------------------------------------------------------------
 	void FrameProfiler::AddStartupTime(const char* label, double milliseconds)
 	{
 		for (auto& entry : m_startupTimes) {
@@ -126,6 +166,9 @@ namespace Engine {
 		m_startupTimes.emplace_back(label, milliseconds);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 値の並びから、平均・95%の値・最大を求める。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::Summarize(std::vector<double> values)
 	{
 		Summary summary;
@@ -146,6 +189,9 @@ namespace Engine {
 		return summary;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 区切りの時間を集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetSectionSummary(Section section) const
 	{
 		std::vector<double> values;
@@ -156,6 +202,9 @@ namespace Engine {
 		return Summarize(std::move(values));
 	}
 
+	//----------------------------------------------------------------------------
+	//! Present（垂直同期の待ち）を除いた、CPUが働いた時間の合計を集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetWorkSummary() const
 	{
 		std::vector<double> values;
@@ -173,11 +222,17 @@ namespace Engine {
 		return Summarize(std::move(values));
 	}
 
+	//----------------------------------------------------------------------------
+	//! フレームの始まりから次の始まりまでの間隔を集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetFrameIntervalSummary() const
 	{
 		return Summarize(m_frameIntervals);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 回数を集計する。
+	//----------------------------------------------------------------------------
 	FrameProfiler::Summary FrameProfiler::GetCounterSummary(Counter counter) const
 	{
 		std::vector<double> values;
@@ -188,6 +243,9 @@ namespace Engine {
 		return Summarize(std::move(values));
 	}
 
+	//----------------------------------------------------------------------------
+	//! 処理の区切りの表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* FrameProfiler::GetSectionName(Section section) noexcept
 	{
 		switch (section) {
@@ -205,6 +263,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 回数の種類の表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* FrameProfiler::GetCounterName(Counter counter) noexcept
 	{
 		switch (counter) {
@@ -223,6 +284,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! GPUの時間の区切りの表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* FrameProfiler::GetGpuSectionName(GpuSection section) noexcept
 	{
 		switch (section) {

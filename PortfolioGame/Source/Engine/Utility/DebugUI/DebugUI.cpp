@@ -1,4 +1,7 @@
-﻿#include "DebugUI.h"
+﻿//! @file DebugUI.cpp
+//! @brief DebugUIの実装
+
+#include "DebugUI.h"
 
 #ifdef _DEBUG
 #include "../../Editor/EditorStyle/EditorStyle.h"
@@ -6,6 +9,10 @@
 #endif
 
 namespace Engine {
+	//----------------------------------------------------------------------------
+	//! ImGuiの窓の操作の設定と配色を決める。
+	//! @detail ImGuiSystem::Initから一度だけ呼ぶ。
+	//----------------------------------------------------------------------------
 	void DebugUI::Configure(ImGuiIO& io, ImGuiStyle& style)
 	{
 #ifdef _DEBUG
@@ -24,6 +31,9 @@ namespace Engine {
 #endif
 	}
 
+	//----------------------------------------------------------------------------
+	//! シーンエディタを出しているかを返す。
+	//----------------------------------------------------------------------------
 	bool DebugUI::IsEditing() noexcept
 	{
 #ifdef _DEBUG
@@ -33,6 +43,10 @@ namespace Engine {
 #endif
 	}
 
+	//----------------------------------------------------------------------------
+	//! デバッグ表示を描く。
+	//! @detail ImGuiのフレームの中で、ゲームUIの後に呼ぶ。
+	//----------------------------------------------------------------------------
 	void DebugUI::Draw()
 	{
 #ifdef _DEBUG

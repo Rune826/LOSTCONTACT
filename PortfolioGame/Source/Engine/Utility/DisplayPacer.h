@@ -1,4 +1,7 @@
-﻿#pragma once
+﻿//! @file DisplayPacer.h
+//! @brief 垂直同期で画面へ出す時の、コマの進め方を決めるDisplayPacer
+
+#pragma once
 
 #include <algorithm>
 #include <array>
@@ -6,18 +9,22 @@
 #include <cstddef>
 
 namespace Engine {
-	// 垂直同期で画面へ出す時の、コマの進め方を決める。Game::RunFrame が1つ持つ。
-	//  1. 進める時間をそろえる（AlignDeltaTime）: 測った経過時間を、画面の絵が替わる間隔（period）の整数倍へ直す。
-	//     絵は period ごとにしか替わらないのに、測った時間は毎回少しずれる（6.5ms・7.4ms…）。そのまま使うと、
-	//     同じ速さで動く物でも1コマに動く量がばらつき、細かく引っ掛かって見える。
-	//  2. 何回に1回出すかを決める（ReportFrame → GetSyncInterval）: 1コマの処理が period に間に合わないと、
-	//     「1回ぶん出るコマ」と「2回ぶん出るコマ」が混ざって、かえってカクつく。間に合わないコマが多い状態が続けば、
-	//     全部のコマを2回ぶん（3回ぶん…）にそろえる（144Hzなら72コマ）。余裕が戻れば、元へ戻す。
-	//     そろえ方: 絵を出した後、絵が替わる時まで待ってから次のコマを始める（Game::RunFrame が Renderer::WaitForDisplayRefresh で待つ）。
+	//! 垂直同期で画面へ出す時の、コマの進め方を決める。Game::RunFrame が1つ持つ。
+	//! @detail （1）進める時間をそろえる（AlignDeltaTime）: 測った経過時間を、画面の絵が替わる間隔（period）の整数倍へ直す。
+	//! 絵は period ごとにしか替わらないのに、測った時間は毎回少しずれる（6.5ms・7.4ms…）。そのまま使うと、
+	//! 同じ速さで動く物でも1コマに動く量がばらつき、細かく引っ掛かって見える。
+	//!
+	//! （2）何回に1回出すかを決める（ReportFrame → GetSyncInterval）: 1コマの処理が period に間に合わないと、
+	//! 「1回ぶん出るコマ」と「2回ぶん出るコマ」が混ざって、かえってカクつく。間に合わないコマが多い状態が続けば、
+	//! 全部のコマを2回ぶん（3回ぶん…）にそろえる（144Hzなら72コマ）。余裕が戻れば、元へ戻す。
+	//! そろえ方: 絵を出した後、絵が替わる時まで待ってから次のコマを始める（Game::RunFrame が Renderer::WaitForDisplayRefresh で待つ）。
 	class DisplayPacer {
 	public:
-		// 測った経過時間（秒）を、periodの整数倍へそろえて返す。
-		// 整数倍から離れている時（垂直同期が効いていない・最小化している）は、そろえずにそのまま返す。
+		//! 測った経過時間（秒）を、periodの整数倍へそろえて返す。
+		//! @detail そろえた分のずれは次のコマへ持ち越し、長い目で見たゲームの時間が実際の時間から離れないようにする。
+		//! @param [in] measuredSeconds 測った経過時間（秒）
+		//! @param [in] period          画面の絵が替わる間隔（秒）
+		//! @return そろえた経過時間（秒）。整数倍から離れている時（垂直同期が効いていない・最小化している）は、そろえずにそのまま返す
 		double AlignDeltaTime(double measuredSeconds, double period) noexcept
 		{
 			// 整数倍から、この割合（periodに対する）より離れていたら、そろえない。
@@ -42,8 +49,11 @@ namespace Engine {
 			return aligned;
 		}
 
-		// 終わった1コマの結果を知らせる。frameSecondsは、そのコマの始まりから次の始まりまで（垂直同期の待ちを含む）。
-		// workSecondsは、そのうち画面へ出す前までに働いた時間。
+		//! 終わった1コマの結果を知らせる。
+		//! @detail 一定の間隔ごとに、間に合わなかったコマの割合を見て、出す間隔（GetSyncInterval）を延ばすか戻すかを決める。
+		//! @param [in] workSeconds  そのコマのうち、画面へ出す前までに働いた時間（秒）
+		//! @param [in] frameSeconds そのコマの始まりから次の始まりまで（垂直同期の待ちを含む。秒）
+		//! @param [in] period       画面の絵が替わる間隔（秒）
 		void ReportFrame(double workSeconds, double frameSeconds, double period) noexcept
 		{
 			if (!(period > 0.0) || !(frameSeconds > 0.0)) {
@@ -101,11 +111,13 @@ namespace Engine {
 			m_windowSeconds = 0.0;
 		}
 
-		// 画面の絵が替わる何回に1回、絵を出すか（1〜4）。
+		//! 画面の絵が替わる何回に1回、絵を出すかを返す。
+		//! @return 何回に1回出すか（1〜4）
 		int GetSyncInterval() const noexcept { return m_syncInterval; }
 
 	private:
-		// 直近のコマの働いた時間のうち、重い方から1割の所の値（秒）。まだ記録が無ければ、とても大きい値（戻さない）。
+		//! 直近のコマの働いた時間のうち、重い方から1割の所の値を返す。
+		//! @return 働いた時間（秒）。まだ記録が無ければ、とても大きい値（戻さない）
 		double GetHeavyWork() const noexcept
 		{
 			if (m_recentWorkCount == 0) {
@@ -118,19 +130,19 @@ namespace Engine {
 			return sorted[index];
 		}
 
-		static constexpr int MaximumSyncInterval = 4;
-		static constexpr std::size_t RecentWorkCapacity = 256;
-		double m_carry = 0.0;
-		std::array<double, RecentWorkCapacity> m_recentWork{};
-		std::size_t m_recentWorkNext = 0;
-		std::size_t m_recentWorkCount = 0;
-		int m_syncInterval = 1;
-		int m_windowFrames = 0;
-		int m_windowMisses = 0;
-		int m_missWindows = 0;
-		double m_windowSeconds = 0.0;
-		double m_secondsSinceChange = 0.0;
-		double m_backoffSeconds = 2.0;
-		bool m_wasShortened = false;
+		static constexpr int MaximumSyncInterval = 4;				//!< 出す間隔の上限（絵が替わる何回に1回）
+		static constexpr std::size_t RecentWorkCapacity = 256;		//!< 働いた時間を覚えておくコマの数
+		double m_carry = 0.0;										//!< AlignDeltaTimeで次へ持ち越すずれ（秒）
+		std::array<double, RecentWorkCapacity> m_recentWork{};		//!< 直近のコマの働いた時間（秒。輪のように上書きする）
+		std::size_t m_recentWorkNext = 0;							//!< m_recentWorkの次に書く位置
+		std::size_t m_recentWorkCount = 0;							//!< m_recentWorkに入っている数
+		int m_syncInterval = 1;										//!< 画面の絵が替わる何回に1回、絵を出すか
+		int m_windowFrames = 0;										//!< 今の判断の間隔に入ったコマの数
+		int m_windowMisses = 0;										//!< 今の判断の間隔で、間に合わなかったコマの数
+		int m_missWindows = 0;										//!< 間に合わないコマが多かった判断の間隔が、続けて何回あったか
+		double m_windowSeconds = 0.0;								//!< 今の判断の間隔で経った秒数
+		double m_secondsSinceChange = 0.0;							//!< 出す間隔を最後に変えてからの秒数
+		double m_backoffSeconds = 2.0;								//!< 出す間隔を戻せるようになるまでの待ち（秒）
+		bool m_wasShortened = false;								//!< 最後の変更が、出す間隔を戻した（短くした）物か
 	};
 } // namespace Engine

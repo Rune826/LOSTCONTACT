@@ -1,16 +1,19 @@
-﻿#include <Windows.h>
+﻿//! @file Application.cpp
+//! @brief Applicationの実装
+
+#include <Windows.h>
 #include <algorithm>
 #include <cstdint>
 #include "Application.h"
 #include "../Utility/ImGuiSystem/ImGuiSystem.h"
 #include "../../Library/Imgui/imgui.h"
 
-// ImGui Win32用のWndProcハンドラ
+//! ImGui Win32用のWndProcハンドラ（ImGuiのWin32の受け口が定義する）。
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace Engine {
-    constexpr auto ClassName = TEXT("バージョン：0.5.0");        // ウィンドウクラス名
-    constexpr auto WindowName = TEXT("バージョン：0.5.0");       // ウィンドウ名
+    constexpr auto ClassName = TEXT("バージョン：0.5.0");        //!< ウィンドウクラス名
+    constexpr auto WindowName = TEXT("バージョン：0.5.0");       //!< ウィンドウ名
 
     HINSTANCE  Application::m_hInstance;        // インスタンスハンドル
     IApplicationClient* Application::m_client = nullptr;
@@ -31,15 +34,20 @@ namespace Engine {
     bool       Application::m_hasWindowedPlacement = false;
 
     namespace {
-		// これより小さくはできない（エディタの窓が並ぶ最低限の大きさ）。
+		//! クライアント領域の最小の幅。これより小さくはできない（エディタの窓が並ぶ最低限の大きさ）。
         constexpr LONG MinimumClientWidth = 640;
+		//! クライアント領域の最小の高さ。これより小さくはできない（エディタの窓が並ぶ最低限の大きさ）。
         constexpr LONG MinimumClientHeight = 360;
-		// サイズ変更・最大化・最小化ができる、通常のウィンドウ。
+		//! サイズ変更・最大化・最小化ができる、通常のウィンドウ。
         constexpr DWORD WindowStyle = WS_OVERLAPPEDWINDOW;
-		// 表示倍率100%の時のDPI。
+		//! 表示倍率100%の時のDPI。
         constexpr UINT DefaultDpi = USER_DEFAULT_SCREEN_DPI;
 
-		// 画面の作業領域（タスクバーを除く所）。分からなければ主な画面全体。
+		//----------------------------------------------------------------------------
+		//! 画面の作業領域（タスクバーを除く所）を返す。
+		//! @param [in] monitor 調べる画面
+		//! @return 作業領域（画面の座標）。分からなければ主な画面全体
+		//----------------------------------------------------------------------------
         RECT GetWorkArea(HMONITOR monitor) noexcept
         {
             MONITORINFO monitorInfo{};
@@ -50,8 +58,16 @@ namespace Engine {
             return RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
         }
 
-		// 窓で表示する時の外形（画面の座標）。クライアント領域を指定の大きさにし、作業領域の真ん中へ置く。
-		// 作業領域に入らない時は、縦横比を保って縮める。枠の太さは、その画面の倍率（frameDpi）で求める。
+		//----------------------------------------------------------------------------
+		//! 窓で表示する時の外形（画面の座標）を求める。
+		//! @detail クライアント領域を指定の大きさにし、作業領域の真ん中へ置く。
+		//! 作業領域に入らない時は、縦横比を保って縮める。枠の太さは、その画面の倍率（frameDpi）で求める。
+		//! @param [in] monitor      置く画面
+		//! @param [in] clientWidth  クライアント領域の幅
+		//! @param [in] clientHeight クライアント領域の高さ
+		//! @param [in] frameDpi     枠の太さを求める倍率（DPI）
+		//! @return 窓の外形（画面の座標）
+		//----------------------------------------------------------------------------
         RECT ComputeWindowedRect(HMONITOR monitor, LONG clientWidth, LONG clientHeight, UINT frameDpi) noexcept
         {
             const RECT workArea = GetWorkArea(monitor);
@@ -77,6 +93,12 @@ namespace Engine {
         }
     }
 
+	//----------------------------------------------------------------------------
+	//! 窓の形を、画面への出し方に合わせる。
+	//! @detail 窓：枠ありの窓（前に窓だった時の位置と大きさへ戻す）。
+	//! 仮想フルスクリーンとフルスクリーン：枠の無い窓で、乗っている画面全体を覆う（フルスクリーンの画面の独占は Renderer が行う）。
+	//! 大きさが変わればWM_SIZEが届き、次のフレームでBackBufferが作り直される。窓がまだ無い・同じ形なら何もしない。
+	//----------------------------------------------------------------------------
     void Application::SetDisplayMode(DisplayMode mode)
     {
         if (!m_hWnd || mode == m_displayMode) {
@@ -109,6 +131,12 @@ namespace Engine {
         FitToMonitor();
     }
 
+	//----------------------------------------------------------------------------
+	//! 窓の大きさを、表示倍率に合わせて広げるかを決める。
+	//! @detail 既定はtrue。自己検証・ステージの検査・性能の計測は、前の結果と比べられるよう false にして、
+	//! 倍率に関係なく基準の大きさ（1280×720）で描く。窓の時は、すぐその大きさへ変える。
+	//! 覚えていた窓の位置・大きさは使わなくなる。
+	//----------------------------------------------------------------------------
     void Application::SetWindowedSizeScaledByDpi(bool scaled)
     {
         m_scalesWindowedSizeByDpi = scaled;
@@ -121,6 +149,12 @@ namespace Engine {
         }
     }
 
+	//----------------------------------------------------------------------------
+	//! 窓の時のクライアント領域の大きさ（画面の画素）を決める。
+	//! @detail 幅か高さのどちらかが0なら、両方0（自動：基準の大きさ × 表示倍率）にする。
+	//! 窓の時は、すぐその大きさで画面の真ん中へ置く（作業領域に入らなければ、縦横比を保って縮める）。
+	//! 窓でない時は、次に窓へ戻した時に使う。
+	//----------------------------------------------------------------------------
     void Application::SetWindowedClientSize(uint32_t width, uint32_t height)
     {
         if (width == 0 || height == 0) {
@@ -142,6 +176,10 @@ namespace Engine {
         }
     }
 
+	//----------------------------------------------------------------------------
+	//! 窓が乗っている画面で、窓のクライアント領域にできる一番大きな大きさを返す。
+	//! @detail 作業領域から、その画面の倍率での枠の太さを除いた分。
+	//----------------------------------------------------------------------------
     bool Application::GetMaxWindowedClientSize(uint32_t& width, uint32_t& height)
     {
         if (!m_hWnd) {
@@ -161,6 +199,9 @@ namespace Engine {
         return true;
     }
 
+	//----------------------------------------------------------------------------
+	//! 枠の無い窓で、乗っている画面全体を覆う（仮想フルスクリーンとフルスクリーン）。
+	//----------------------------------------------------------------------------
     void Application::FitToMonitor()
     {
         MONITORINFO monitorInfo{};
@@ -175,6 +216,9 @@ namespace Engine {
             SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     }
 
+	//----------------------------------------------------------------------------
+	//! 枠ありの窓を、基準の大きさで画面の真ん中へ置く。
+	//----------------------------------------------------------------------------
     void Application::PlaceDefaultWindow()
     {
         const HMONITOR monitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
@@ -193,6 +237,10 @@ namespace Engine {
             SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     }
 
+	//----------------------------------------------------------------------------
+	//! ウィンドウの大きさが変わっていれば、新しいクライアント領域の大きさを返して画面サイズを更新する。
+	//! @detail 描画の前に呼ぶ。WM_SIZEで届いた大きさを1回だけ返し、同じ大きさのままならfalseを返す。
+	//----------------------------------------------------------------------------
     bool Application::ConsumeResize(uint32_t& width, uint32_t& height) noexcept
     {
         if (!m_hasPendingResize || m_isMinimized || m_pendingWidth == 0 || m_pendingHeight == 0) {
@@ -209,6 +257,9 @@ namespace Engine {
         return true;
     }
 
+	//----------------------------------------------------------------------------
+	//! 窓で表示する時の、表示倍率100%でのClient領域の幅・高さを設定する。
+	//----------------------------------------------------------------------------
     Application::Application(uint32_t width, uint32_t height)
     {
         // 窓で表示する時の基準の大きさ（表示倍率100%の時）。実際の大きさは、窓を作る時に倍率を掛けて決める。
@@ -218,11 +269,18 @@ namespace Engine {
         m_height = height;
     }
 
+	//----------------------------------------------------------------------------
+	//! 何もしない（窓の後始末はRunの終わりのUninitAppで済ませる）。
+	//----------------------------------------------------------------------------
     Application::~Application()
     {
 
     }
 
+	//----------------------------------------------------------------------------
+	//! Windowを生成し、WM_QUITを受け取るまでClientのフレーム処理を実行する。
+	//! @detail Clientの所有権はApplicationへ移さず、呼び出し中だけ参照する。
+	//----------------------------------------------------------------------------
     void Application::Run(IApplicationClient& client)
     {
 		// Windowが作れた場合だけClientを初期化し、対応するUninitまで実行する。
@@ -266,6 +324,9 @@ namespace Engine {
         UninitApp();
     }
 
+	//----------------------------------------------------------------------------
+	//! Win32 Window Classを登録し、Windowを生成する。
+	//----------------------------------------------------------------------------
     bool Application::InitApp()
     {
 		// Window Procedureを登録するClassを作り、Game用Windowを1つ生成する。
@@ -347,6 +408,9 @@ namespace Engine {
         return true;
     }
 
+	//----------------------------------------------------------------------------
+	//! Win32 Window Classの登録を解除する。
+	//----------------------------------------------------------------------------
     void Application::UninitApp()
     {
         // ウィンドウの登録を解除
@@ -359,6 +423,9 @@ namespace Engine {
         m_hWnd = nullptr;
     }
 
+	//----------------------------------------------------------------------------
+	//! OSから届くWindowイベントをImGuiと終了処理へ振り分ける。
+	//----------------------------------------------------------------------------
     LRESULT CALLBACK Application::WindowProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
     {
 		// カーソル捕捉中はマウスイベントだけImGuiから外し、DirectInputへ渡す。
