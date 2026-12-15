@@ -39,18 +39,31 @@ namespace Game {
 			constexpr float ReticleOutlineThickness = 4.0f;
 			constexpr ImU32 ReticleColor = IM_COL32(255, 255, 255, 235);
 			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 200);
-			// 残弾は、右下に大きな数字と、その左に最大弾数ぶんの縦長の弾の印を並べる（企画書「画面表示（HUD）」）。
-			// 残っている弾は塗り、撃った分は暗い枠だけにする。弾が無くなったら数字を赤くする。
+			// 残弾は、右下に大きな数字と、その左に最大弾数ぶんの弾の印を並べる（企画書「画面表示（HUD）」）。
+			// 後ろに右から濃くなる暗い帯と琥珀の細い線を敷き、ミニマップと同じ色味にそろえる。
+			// 残っている弾は塗り（先が丸く、根元が真鍮色）、撃った分は暗い枠だけ。撃った直後は使った弾の印と数字を光らせる。
+			// 残りが少ない時は数字を琥珀、無くなったら赤にする。
 			constexpr float AmmoMargin = 24.0f;
 			constexpr float AmmoNumberScale = 1.3f;		// メニューの太字（36px）に掛ける大きさ
-			constexpr float AmmoBulletWidth = 5.0f;
-			constexpr float AmmoBulletHeight = 17.0f;
+			constexpr float AmmoNumberPop = 0.12f;		// 撃った直後に数字を大きくする割合
+			constexpr float AmmoBulletWidth = 6.0f;
+			constexpr float AmmoBulletHeight = 18.0f;
 			constexpr float AmmoBulletGap = 3.0f;
-			constexpr float AmmoBulletRounding = 1.0f;
-			constexpr float AmmoNumberGap = 8.0f;		// 弾の印と数字の間
-			constexpr ImU32 AmmoColor = IM_COL32(240, 238, 230, 240);
-			constexpr ImU32 EmptyAmmoColor = IM_COL32(255, 120, 110, 240);
-			constexpr ImU32 SpentBulletColor = IM_COL32(240, 238, 230, 90);
+			constexpr float AmmoBulletCaseRatio = 0.32f;	// 弾の印のうち、根元の真鍮色の割合
+			constexpr float AmmoNumberGap = 10.0f;		// 弾の印と数字の間
+			constexpr float AmmoPanelPadding = 14.0f;	// 帯が文字と印からはみ出す量
+			constexpr float AmmoFlashSeconds = 0.35f;
+			constexpr float AmmoLowRatio = 0.25f;		// 残りがこの割合以下なら数字を琥珀にする
+			constexpr ImU32 AmmoColor = IM_COL32(240, 238, 230, 245);
+			constexpr ImU32 LowAmmoColor = IM_COL32(255, 176, 56, 245);
+			constexpr ImU32 EmptyAmmoColor = IM_COL32(255, 96, 86, 245);
+			constexpr ImU32 BulletTipColor = IM_COL32(236, 234, 226, 245);
+			constexpr ImU32 BulletCaseColor = IM_COL32(206, 160, 84, 245);
+			constexpr ImU32 SpentBulletColor = IM_COL32(240, 238, 230, 70);
+			constexpr ImU32 AmmoPanelColor = IM_COL32(0, 0, 0, 120);
+			constexpr ImU32 AmmoPanelClear = IM_COL32(0, 0, 0, 0);
+			constexpr ImU32 AmmoLineColor = IM_COL32(239, 159, 39, 190);
+			constexpr ImU32 AmmoLineClear = IM_COL32(239, 159, 39, 0);
 		}
 
 		PlayerTranquilizer::PlayerTranquilizer(PlayerController* controller, PlayerCamera* camera) noexcept
@@ -103,6 +116,7 @@ namespace Game {
 			if (m_cooldownTimer > 0.0f) {
 				m_cooldownTimer = (std::max)(0.0f, m_cooldownTimer - deltaTime);
 			}
+			m_ammoFlashTimer = (std::max)(0.0f, m_ammoFlashTimer - deltaTime);
 			const bool wantsFire = m_isFireRequested ||
 				(!m_hasScriptedAim && isMouseLocked &&
 					input.IsMouseTriggered(Engine::Manager::InputManager::MouseButton::LEFT));
@@ -189,6 +203,7 @@ namespace Game {
 		{
 			--m_ammo;
 			++m_shotCount;
+			m_ammoFlashTimer = AmmoFlashSeconds;
 			m_cooldownTimer = m_cooldownSeconds;
 			m_lastShot = {};
 			m_lastShot.Shooter = m_transform->GetPosition();
@@ -274,41 +289,85 @@ namespace Game {
 			if (!font) {
 				font = ImGui::GetFont();
 			}
+			const float flash = AmmoFlashSeconds > 0.0f ? m_ammoFlashTimer / AmmoFlashSeconds : 0.0f;
 			const std::string text = std::to_string(m_ammo);
-			const float fontSize = font->FontSize * AmmoNumberScale * scale;
+			// 字の大きさは撃った直後だけ少し大きくし、右下を基準に広げる。印の位置は普段の大きさで決める。
+			const float baseFontSize = font->FontSize * AmmoNumberScale * scale;
+			const float fontSize = baseFontSize * (1.0f + AmmoNumberPop * flash * flash);
+			const ImVec2 baseTextSize = font->CalcTextSizeA(baseFontSize, FLT_MAX, 0.0f, text.c_str());
 			const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str());
 			const float right = viewport.Pos.x + viewport.Size.x - AmmoMargin * scale;
 			const float bottom = viewport.Pos.y + viewport.Size.y - AmmoMargin * scale;
-			const ImVec2 textPosition(right - textSize.x, bottom - textSize.y);
+			const ImVec2 baseTextPosition(right - baseTextSize.x, bottom - baseTextSize.y);
+			// 字の下端（基準線）。メイリオは字の枠の下に余白があるので、Ascent までを字の高さとみなす。
+			const float baseline = baseTextPosition.y + font->Ascent * (baseFontSize / font->FontSize);
+			const float capTop = baseline - AmmoBulletHeight * 1.25f * scale;
+
+			// 弾の印の並びの左端。
+			const float bulletWidth = AmmoBulletWidth * scale;
+			const float bulletHeight = AmmoBulletHeight * scale;
+			const float bulletGap = AmmoBulletGap * scale;
+			const float bulletsRight = baseTextPosition.x - AmmoNumberGap * scale;
+			const float bulletsLeft = bulletsRight - m_maxAmmo * bulletWidth - (std::max)(0, m_maxAmmo - 1) * bulletGap;
+
+			// 後ろの帯（右から濃く）と、その下の琥珀の細い線（右から濃く）。
+			const float padding = AmmoPanelPadding * scale;
+			const float panelLeft = bulletsLeft - padding * 3.0f;
+			const float panelRight = viewport.Pos.x + viewport.Size.x;
+			const float panelTop = capTop - padding * 0.6f;
+			const float panelBottom = baseline + padding * 0.7f;
+			drawList.AddRectFilledMultiColor(ImVec2(panelLeft, panelTop), ImVec2(panelRight, panelBottom),
+				AmmoPanelClear, AmmoPanelColor, AmmoPanelColor, AmmoPanelClear);
+			drawList.AddRectFilledMultiColor(ImVec2(panelLeft + padding, panelBottom - 1.5f * scale), ImVec2(right, panelBottom),
+				AmmoLineClear, AmmoLineColor, AmmoLineColor, AmmoLineClear);
+
+			// 数字。黒い縁取りを付け、残りが少ないと琥珀、無いと赤。撃った直後は白く光る。
+			ImU32 numberColor = AmmoColor;
+			if (m_ammo <= 0) {
+				numberColor = EmptyAmmoColor;
+			}
+			else if (static_cast<float>(m_ammo) <= static_cast<float>(m_maxAmmo) * AmmoLowRatio) {
+				numberColor = LowAmmoColor;
+			}
+			const ImVec2 textPosition(right - textSize.x, bottom - textSize.y + (textSize.y - baseTextSize.y) * 0.5f);
 			const ImVec2 outlineOffsets[] = {
-				ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f) };
+				ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f), ImVec2(0.0f, 2.5f) };
 			for (const ImVec2& offset : outlineOffsets) {
 				drawList.AddText(font, fontSize,
 					ImVec2(textPosition.x + offset.x * scale, textPosition.y + offset.y * scale),
 					OutlineColor, text.c_str());
 			}
-			drawList.AddText(font, fontSize, textPosition, m_ammo > 0 ? AmmoColor : EmptyAmmoColor, text.c_str());
+			drawList.AddText(font, fontSize, textPosition, numberColor, text.c_str());
+			if (flash > 0.0f) {
+				drawList.AddText(font, fontSize, textPosition, IM_COL32(255, 255, 255, static_cast<int>(200.0f * flash)), text.c_str());
+			}
 
 			// 弾の印。数字の左へ、右から順に、残っている弾（塗り）→ 撃った弾（枠だけ）の並びにする（左ほど先に撃った弾）。
-			// 印の下端は、数字の字の下端（基準線の少し上）に合わせる。
-			const float bulletWidth = AmmoBulletWidth * scale;
-			const float bulletHeight = AmmoBulletHeight * scale;
-			const float bulletGap = AmmoBulletGap * scale;
-			const float rounding = AmmoBulletRounding * scale;
-			const float bulletBottom = textPosition.y + font->Ascent * (fontSize / font->FontSize);
-			float bulletRight = textPosition.x - AmmoNumberGap * scale;
+			// 先を丸くし、根元を真鍮色にして弾に見せる。印の下端は数字の基準線に合わせる。
+			const float rounding = bulletWidth * 0.5f;
+			float bulletRight = bulletsRight;
 			for (int index = 0; index < m_maxAmmo; ++index) {
-				const ImVec2 topLeft(bulletRight - bulletWidth, bulletBottom - bulletHeight);
-				const ImVec2 bottomRight(bulletRight, bulletBottom);
+				const ImVec2 topLeft(bulletRight - bulletWidth, baseline - bulletHeight);
+				const ImVec2 bottomRight(bulletRight, baseline);
 				const bool isLoaded = index < m_ammo;
+				const float outline = 1.0f * scale;
 				// 縁取り（暗い背景でも明るい背景でも見えるように）。
-				drawList.AddRect(ImVec2(topLeft.x - 1.0f * scale, topLeft.y - 1.0f * scale), ImVec2(bottomRight.x + 1.0f * scale, bottomRight.y + 1.0f * scale),
-					OutlineColor, rounding, 0, 2.0f * scale);
+				drawList.AddRectFilled(ImVec2(topLeft.x - outline, topLeft.y - outline), ImVec2(bottomRight.x + outline, bottomRight.y + outline),
+					OutlineColor, rounding + outline, ImDrawFlags_RoundCornersTop);
 				if (isLoaded) {
-					drawList.AddRectFilled(topLeft, bottomRight, AmmoColor, rounding);
+					const float caseTop = baseline - bulletHeight * AmmoBulletCaseRatio;
+					drawList.AddRectFilled(topLeft, ImVec2(bottomRight.x, caseTop), BulletTipColor, rounding, ImDrawFlags_RoundCornersTop);
+					drawList.AddRectFilled(ImVec2(topLeft.x, caseTop), bottomRight, BulletCaseColor);
+					// 縁の細い線で、先と根元の境を見せる。
+					drawList.AddLine(ImVec2(topLeft.x, caseTop), ImVec2(bottomRight.x, caseTop), OutlineColor, 1.0f * scale);
 				}
 				else {
-					drawList.AddRect(topLeft, bottomRight, SpentBulletColor, rounding, 0, 1.0f * scale);
+					drawList.AddRect(topLeft, bottomRight, SpentBulletColor, rounding, ImDrawFlags_RoundCornersTop, 1.0f * scale);
+					// 撃った直後の弾は、白く光ってから枠だけになる。
+					if (index == m_ammo && flash > 0.0f) {
+						drawList.AddRectFilled(topLeft, bottomRight, IM_COL32(255, 255, 255, static_cast<int>(230.0f * flash)),
+							rounding, ImDrawFlags_RoundCornersTop);
+					}
 				}
 				bulletRight -= bulletWidth + bulletGap;
 			}

@@ -90,6 +90,7 @@ namespace Game {
 			Engine::Component::Transform* m_transform = nullptr;	// 同じGameObjectが所有する。
 			int m_maxAmmo = 3;
 			int m_ammo = 3;
+			float m_ammoFlashTimer = 0.0f;	// 撃った直後に、使った弾の印と数字を光らせる残りの秒数
 			float m_range = 1000.0f;
 			float m_cooldownSeconds = 1.0f;
 			float m_sleepSeconds = 30.0f;
