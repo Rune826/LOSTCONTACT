@@ -1,3 +1,6 @@
+//! @file CapsuleCollider.cpp
+//! @brief CapsuleColliderの実装
+
 #include "CapsuleCollider.h"
 
 #include <algorithm>
@@ -13,10 +16,13 @@
 namespace Engine {
 		namespace Component {
 			namespace {
-				// 半径や軸がほぼ0のカプセルを判定対象から外すためのしきい値。
+				//! 半径や軸がほぼ0のカプセルを判定対象から外すためのしきい値。
 				constexpr float BoundsEpsilon = 1.0e-6f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 半径・高さ・中心を指定して作る。
+		//----------------------------------------------------------------------------
 		CapsuleCollider::CapsuleCollider(
 			float radius,
 			float height,
@@ -27,6 +33,10 @@ namespace Engine {
 			SetHeight(height);
 		}
 
+		//----------------------------------------------------------------------------
+		//! ModelRendererのモデル全体を包む半径・高さ・中心へ自動調整する。
+		//! @detail 半径・高さ・中心は、SyncBoundsのたびにモデルの境界から取り直す（モデルが同じなら前回の値を使う）。
+		//----------------------------------------------------------------------------
 		CapsuleCollider::CapsuleCollider(
 			ModelRenderer* modelRenderer) noexcept
 			: m_modelRenderer(modelRenderer),
@@ -34,6 +44,10 @@ namespace Engine {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! ColliderManagerへ登録し、自動調整なら合わせるModelRendererを確かめる。
+		//! @detail ModelRendererがnullptrか、別のGameObjectの物なら、エラーを出して境界を作らないようにする。
+		//----------------------------------------------------------------------------
 		void CapsuleCollider::Init()
 		{
 			Collider::Init();
@@ -56,6 +70,9 @@ namespace Engine {
 			RefreshModelBounds();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ColliderManagerから外し、ModelRendererとモデルへの参照を手放す。
+		//----------------------------------------------------------------------------
 		void CapsuleCollider::Uninit()
 		{
 			Collider::Uninit();
@@ -64,6 +81,10 @@ namespace Engine {
 			m_hasValidBounds = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 半径を設定する。
+		//! @detail 負なら絶対値にする。全高が直径より小さくなれば、全高を直径まで上げる。
+		//----------------------------------------------------------------------------
 		void CapsuleCollider::SetRadius(float radius) noexcept
 		{
 			m_radius = std::abs(radius);
@@ -72,12 +93,21 @@ namespace Engine {
 				(std::max)(m_height, m_radius * 2.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 上下の半球を含む全高を設定する。
+		//! @detail 負なら絶対値にし、直径より小さければ直径にする。
+		//----------------------------------------------------------------------------
 		void CapsuleCollider::SetHeight(float height) noexcept
 		{
 			m_height =
 				(std::max)(std::abs(height), m_radius * 2.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 現在のTransformから中心線・半径・AABBを再計算する。
+		//! @detail 長軸はTransformのローカルY軸。中心線の長さにはY方向の拡大率を掛ける。
+		//! 作れなかった時は、HasValidBoundsをfalseにする。
+		//----------------------------------------------------------------------------
 		bool CapsuleCollider::SyncBounds()
 		{
 			// 自動フィットではモデルの読み込み・差し替えを毎回確認する。
@@ -152,6 +182,11 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ModelRendererの共有モデルが差し替わった場合だけ、ローカル境界を再取得する。
+		//! @detail 高さはモデルのYの大きさ（直径より小さければ直径）にする。
+		//! 使えない間のエラーは1回だけログへ出す（使えるようになったら、また出せるように戻す）。
+		//----------------------------------------------------------------------------
 		bool CapsuleCollider::RefreshModelBounds()
 		{
 			if (!m_modelRenderer) {
@@ -200,6 +235,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 半径・高さ・中心を、表示だけの値としてvisitorへ渡す。
+		//! @detail 最後に基底の値（レイヤー・固定・Trigger）を足す。
+		//----------------------------------------------------------------------------
 		void CapsuleCollider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.Text("半径", Reflection::FormatFloat(m_radius));

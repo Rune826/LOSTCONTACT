@@ -1,4 +1,7 @@
-﻿#include "ColliderManager.h"
+﻿//! @file ColliderManager.cpp
+//! @brief ColliderManagerの実装
+
+#include "ColliderManager.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -13,19 +16,33 @@
 namespace Engine {
 		namespace Manager {
 			namespace {
-			// 境界がほぼ接している場合に、浮動小数点の誤差で候補から外れるのを防ぐ。
+			//! AABBどうしを重なりとみなす許容誤差。
+			//! @detail 境界がほぼ接している場合に、浮動小数点の誤差で候補から外れるのを防ぐ。
 			constexpr float AabbTolerance = 1.0e-4f;
-				// レイの正規化可否と、ほぼ同距離のヒット順を安定させる許容値。
+				//! レイの向きを正規化できるかを見分ける許容値（長さがこれ以下なら正規化しない）。
 				constexpr float RayDirectionEpsilon = 1.0e-6f;
+			//! ほぼ同距離のヒット順を安定させる許容値。
 			constexpr float RayDistanceTolerance = 1.0e-5f;
 
 			bool IsFiniteVector(const Vector3& value) noexcept;
 
+			//----------------------------------------------------------------------------
+			//! AABBの最小・最大の座標が、どれも有限かを調べる。
+			//! @param [in] bounds 調べる箱
+			//! @retval true  全部有限
+			//! @retval false 無限大かNaNが混ざっている
+			//----------------------------------------------------------------------------
 			bool IsFiniteBounds(const Component::AxisAlignedBoundingBox& bounds) noexcept
 			{
 				return IsFiniteVector(bounds.Min) && IsFiniteVector(bounds.Max);
 			}
 
+			//----------------------------------------------------------------------------
+			//! ベクトルの3成分が、どれも有限かを調べる。
+			//! @param [in] value 調べるベクトル
+			//! @retval true  3成分とも有限
+			//! @retval false 無限大かNaNの成分がある
+			//----------------------------------------------------------------------------
 			bool IsFiniteVector(const Vector3& value) noexcept
 			{
 				return std::isfinite(value.x) &&
@@ -34,6 +51,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1フレームの衝突処理（境界同期・候補抽出・詳細判定・めり込み解消・通知）を行う。
+		//! @detail GameObjectのUpdate後、LateUpdate前に1回だけ呼ぶ。
+		//! 非アクティブなColliderと、境界を作れないColliderは、そのフレームの判定から外す。
+		//----------------------------------------------------------------------------
 		void ColliderManager::Update()
 		{
 			// 前フレームの接触情報を消し、Transform更新後の境界を各Colliderへ同期する。
@@ -162,7 +184,9 @@ namespace Engine {
 			m_previousPairs = std::move(currentPairs);
 		}
 
-		// ColliderをColliderManagerの管理リストに追加する。すでに登録済みの場合は何もしない。
+		//----------------------------------------------------------------------------
+		//! ColliderをColliderManagerの管理リストに追加する。すでに登録済みの場合は何もしない。
+		//----------------------------------------------------------------------------
 		void ColliderManager::AddCollider(Component::Collider* collider)
 		{
 			if (collider && !IsRegistered(collider)) {
@@ -170,7 +194,10 @@ namespace Engine {
 			}
 		}
 
-		// ColliderをColliderManagerの管理リストから削除する。登録されていない場合は何もしない。
+		//----------------------------------------------------------------------------
+		//! ColliderをColliderManagerの管理リストから削除する。登録されていない場合は何もしない。
+		//! @detail 前フレームの接触ペアと、他のColliderに残る今フレームの接触情報からも取り除く。
+		//----------------------------------------------------------------------------
 		void ColliderManager::RemoveCollider(Component::Collider* collider)
 		{
 			if (!collider) {
@@ -190,7 +217,9 @@ namespace Engine {
 			}
 		}
 
-		// ColliderManagerの管理リストをクリアする。Colliderの登録状態と接触情報もリセットする。
+		//----------------------------------------------------------------------------
+		//! ColliderManagerの管理リストをクリアする。Colliderの登録状態と接触情報もリセットする。
+		//----------------------------------------------------------------------------
 		void ColliderManager::Clear() noexcept
 		{
 			for (Component::Collider* collider : m_colliders) {
@@ -203,6 +232,10 @@ namespace Engine {
 			m_previousPairs.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! LayerMaskやTrigger設定を無視し、2つのColliderが実際にめり込んでいるか調べる。
+		//! @detail 一時的に衝突を無効にした物を戻すときなど、通常の衝突対象から外した組の位置関係を確認するために使う。
+		//----------------------------------------------------------------------------
 		bool ColliderManager::Overlaps(
 			Component::Collider* first,
 			Component::Collider* second)
@@ -235,6 +268,13 @@ namespace Engine {
 			return contact.PenetrationDepth > 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 指定レイヤーのColliderから、レイが最初に当たる1件だけを返す。
+		//! @detail queryMaskはColliderの所属Layerにだけ使い、物理衝突用LayerMaskは参照しない。
+		//! filterを渡すと、条件を満たさないColliderを飛ばして次の候補を調べる。
+		//! Trigger（通り抜けられる判定）は、押し戻しや接地と同じく既定では対象にしない。includeTriggersで含める。
+		//! 非アクティブなColliderも対象にしない。
+		//----------------------------------------------------------------------------
 		bool ColliderManager::Raycast(
 			const Vector3& origin,
 			const Vector3& direction,
@@ -319,6 +359,9 @@ namespace Engine {
 			return found;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 2つのポインタを一定の順序に並べ、比較可能なCollisionPairを作る。
+		//----------------------------------------------------------------------------
 		Collision::CollisionPair ColliderManager::MakePair(
 			Component::Collider* first,
 			Component::Collider* second) noexcept
@@ -330,7 +373,10 @@ namespace Engine {
 			return { first, second };
 		}
 
-		// X・Y・Zの全軸で範囲が重なっている場合だけ、AABB同士が接触しているとみなす。
+		//----------------------------------------------------------------------------
+		//! 軸に沿った簡易境界（AABB）同士が重なっているかを判定する。
+		//! @detail X・Y・Zの全軸で範囲が重なっている場合だけ、AABB同士が接触しているとみなす。
+		//----------------------------------------------------------------------------
 		bool ColliderManager::AabbOverlaps(
 			const Component::AxisAlignedBoundingBox& first,
 			const Component::AxisAlignedBoundingBox& second) noexcept
@@ -343,7 +389,10 @@ namespace Engine {
 				first.Max.z + AabbTolerance >= second.Min.z;
 		}
 
-		// お互いのLayerMaskが相手のLayerを許可しているか判定する。双方の設定が一致した組だけを通す。
+		//----------------------------------------------------------------------------
+		//! 両方のLayerMaskが相手のLayerを許可しているかを判定する。
+		//! @detail お互いのLayerMaskが相手のLayerを許可しているか判定する。双方の設定が一致した組だけを通す。
+		//----------------------------------------------------------------------------
 		bool ColliderManager::PassesLayerFilter(
 			const Component::Collider& first,
 			const Component::Collider& second) noexcept
@@ -353,12 +402,20 @@ namespace Engine {
 				second.GetLayerMask().Contains(first.GetLayer());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 指定したColliderが現在の管理リストに残っているかを判定する。
+		//! @detail 一覧を線形検索する。ポインターの値を比べるだけで、デリファレンスはしない。
+		//----------------------------------------------------------------------------
 		bool ColliderManager::IsRegistered(const Component::Collider* collider) const noexcept
 		{
 			// イベント通知中に削除されたColliderへアクセスしないため、必要な箇所で再確認する。
 			return collider && std::find(m_colliders.begin(), m_colliders.end(), collider) != m_colliders.end();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1つの接触情報から、両Colliderそれぞれの視点の接触情報を保存する。
+		//! @detail SelfかOtherが無ければ何もしない。
+		//----------------------------------------------------------------------------
 		void ColliderManager::CacheContact(const Component::ContactManifold& contact)
 		{
 			if (!contact.Self || !contact.Other) {
@@ -376,6 +433,10 @@ namespace Engine {
 			contact.Other->AddContact(reverseContact);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 接触が始まった組の両方へ、OnCollisionEnterとOnCollisionを通知する。
+		//! @detail First側のGameObjectへ先に、続けてSecond側へ通知する。
+		//----------------------------------------------------------------------------
 		void ColliderManager::NotifyEnter(
 			const Collision::CollisionPair& pair)
 		{
@@ -395,6 +456,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 接触が続いている組の両方へ、OnCollisionStayとOnCollisionを通知する。
+		//! @detail First側のGameObjectへ先に、続けてSecond側へ通知する。
+		//----------------------------------------------------------------------------
 		void ColliderManager::NotifyStay(
 			const Collision::CollisionPair& pair)
 		{
@@ -413,6 +478,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 接触が終わった組の両方へ、OnCollisionExitを通知する。
+		//! @detail 両方がまだ登録されている時だけ通知する。片方が外れていれば、もう片方へも通知しない。
+		//----------------------------------------------------------------------------
 		void ColliderManager::NotifyExit(
 			const Collision::CollisionPair& pair)
 		{
@@ -425,6 +494,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 指定したColliderを含むペアを集合からすべて削除する。
+		//----------------------------------------------------------------------------
 		void ColliderManager::RemovePairsContaining(
 			CollisionPairSet& pairs,
 			const Component::Collider* collider) noexcept

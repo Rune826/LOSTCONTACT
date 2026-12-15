@@ -1,3 +1,6 @@
+//! @file SphereCollider.cpp
+//! @brief SphereColliderの実装
+
 #include "SphereCollider.h"
 
 #include <algorithm>
@@ -9,10 +12,13 @@
 namespace Engine {
 		namespace Component {
 			namespace {
-				// 半径がほぼ0の球を判定対象から外すためのしきい値。
+				//! 半径がほぼ0の球を判定対象から外すためのしきい値。
 				constexpr float BoundsEpsilon = 1.0e-6f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 半径と中心を指定して作る。
+		//----------------------------------------------------------------------------
 		SphereCollider::SphereCollider(
 			float radius,
 			const Vector3& center) noexcept
@@ -21,11 +27,19 @@ namespace Engine {
 			SetRadius(radius);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 半径を設定する。
+		//! @detail 負なら絶対値にする。
+		//----------------------------------------------------------------------------
 		void SphereCollider::SetRadius(float radius) noexcept
 		{
 			m_radius = std::abs(radius);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 現在のTransformから球と、それを包むAABBを再計算する。
+		//! @detail 作れなかった時は、HasValidBoundsをfalseにする。
+		//----------------------------------------------------------------------------
 		bool SphereCollider::SyncBounds()
 		{
 			// ローカル設定をTransformへ反映し、Detectorが直接使えるワールド境界を作る。
@@ -74,6 +88,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 半径と中心を、表示だけの値としてvisitorへ渡す。
+		//! @detail 最後に基底の値（レイヤー・固定・Trigger）を足す。
+		//----------------------------------------------------------------------------
 		void SphereCollider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.Text("半径", Reflection::FormatFloat(m_radius));

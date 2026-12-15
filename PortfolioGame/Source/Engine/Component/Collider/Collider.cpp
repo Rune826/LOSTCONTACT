@@ -1,4 +1,7 @@
-﻿#include "Collider.h"
+﻿//! @file Collider.cpp
+//! @brief Colliderの実装（登録・接触情報の一覧・インスペクターの表示）
+
+#include "Collider.h"
 
 #include <algorithm>
 
@@ -10,6 +13,11 @@
 namespace Engine {
 	namespace Component {
 		namespace {
+			//----------------------------------------------------------------------------
+			//! Layerの名前を、インスペクターに出す文字列で返す。
+			//! @param [in] layer Layer
+			//! @return Layerの名前。知らない値なら"Unknown"
+			//----------------------------------------------------------------------------
 			const char* GetLayerName(CollisionLayer layer) noexcept
 			{
 				switch (layer) {
@@ -25,6 +33,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! レイヤー・固定・Triggerを、表示だけの値としてvisitorへ渡す。
+		//! @detail インスペクターへ設定を表示する（変更はできない。大きさはTransformの拡大率で変える）。
+		//! 派生クラスは形の値を足してから、この基底の実装を呼ぶ。
+		//----------------------------------------------------------------------------
 		void Collider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.Text("レイヤー", GetLayerName(m_layer));
@@ -32,6 +45,10 @@ namespace Engine {
 			visitor.Text("Trigger", m_isTrigger ? "はい" : "いいえ");
 		}
 
+		//----------------------------------------------------------------------------
+		//! Transformを探して持ち、ColliderManagerへ登録する。
+		//! @detail 登録済みなら、もう一度は登録しない。
+		//----------------------------------------------------------------------------
 		void Collider::Init()
 		{
 			// Managerの最初の境界同期から位置を取得できるよう、登録前にTransformを解決する。
@@ -44,6 +61,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! ColliderManagerから外し、接触情報とTransformへの参照を手放す。
+		//----------------------------------------------------------------------------
 		void Collider::Uninit()
 		{
 			// 自身を指す接触ペアや他ColliderのContactも、Manager側で同時に取り除く。
@@ -56,7 +76,10 @@ namespace Engine {
 			m_transform = nullptr;
 		}
 
-		// 線形検索で、指定Colliderとの今フレームの接触情報を1件返す。
+		//----------------------------------------------------------------------------
+		//! 指定Colliderとの今フレームの接触情報を1件返す。
+		//! @detail 一覧を線形検索する。
+		//----------------------------------------------------------------------------
 		const ContactManifold* Collider::GetContactWith(const Collider* other) const noexcept
 		{
 			const auto contact = std::find_if(
@@ -69,7 +92,10 @@ namespace Engine {
 			return contact != m_contacts.end() ? &(*contact) : nullptr;
 		}
 
-		// Colliderが所属するGameObjectのTransformコンポーネントを取得し、m_transformへ保持する。
+		//----------------------------------------------------------------------------
+		//! Transformコンポーネントを自動的に取得し、m_transformへ保持する。
+		//! @detail Colliderが所属するGameObjectのTransformを使う。無ければ足す。所属が無ければnullptrにする。
+		//----------------------------------------------------------------------------
 		void Collider::ResolveTransform()
 		{
 			if (!m_owner) {
@@ -84,7 +110,10 @@ namespace Engine {
 			}
 		}
 
-		// 相手の破棄後に非所有ポインターが残らないよう、該当Contactをすべて削除する。
+		//----------------------------------------------------------------------------
+		//! 指定Colliderとの接触情報を全部消す。
+		//! @detail 相手の破棄後に非所有ポインターが残らないよう、該当Contactをすべて削除する。
+		//----------------------------------------------------------------------------
 		void Collider::RemoveContactWith(const Collider* other) noexcept
 		{
 			m_contacts.erase(

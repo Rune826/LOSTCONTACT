@@ -1,3 +1,6 @@
+//! @file BoxCollider.cpp
+//! @brief BoxColliderの実装
+
 #include "BoxCollider.h"
 
 #include <cmath>
@@ -12,10 +15,13 @@
 namespace Engine {
 		namespace Component {
 			namespace {
-				// 体積のない箱を有効な衝突形状として扱わないためのしきい値。
+				//! 体積のない箱を有効な衝突形状として扱わないためのしきい値。
 				constexpr float BoundsEpsilon = 1.0e-6f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 大きさと中心を指定して作る。
+		//----------------------------------------------------------------------------
 		BoxCollider::BoxCollider(
 			const Vector3& size,
 			const Vector3& center) noexcept
@@ -24,6 +30,10 @@ namespace Engine {
 			SetSize(size);
 		}
 
+		//----------------------------------------------------------------------------
+		//! ModelRendererのモデル全体を包むサイズと中心へ自動調整する。
+		//! @detail 大きさと中心は、SyncBoundsのたびにモデルの境界から取り直す（モデルが同じなら前回の値を使う）。
+		//----------------------------------------------------------------------------
 		BoxCollider::BoxCollider(
 			ModelRenderer* modelRenderer) noexcept
 			: m_modelRenderer(modelRenderer),
@@ -31,6 +41,10 @@ namespace Engine {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! ColliderManagerへ登録し、自動調整なら合わせるModelRendererを確かめる。
+		//! @detail ModelRendererがnullptrか、別のGameObjectの物なら、エラーを出して境界を作らないようにする。
+		//----------------------------------------------------------------------------
 		void BoxCollider::Init()
 		{
 			Collider::Init();
@@ -53,6 +67,9 @@ namespace Engine {
 			RefreshModelBounds();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ColliderManagerから外し、ModelRendererとモデルへの参照を手放す。
+		//----------------------------------------------------------------------------
 		void BoxCollider::Uninit()
 		{
 			Collider::Uninit();
@@ -61,6 +78,10 @@ namespace Engine {
 			m_hasValidBounds = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 大きさを設定する。
+		//! @detail 負の成分は絶対値にする。
+		//----------------------------------------------------------------------------
 		void BoxCollider::SetSize(const Vector3& size) noexcept
 		{
 			m_size = Vector3(
@@ -69,6 +90,11 @@ namespace Engine {
 				std::abs(size.z));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 現在のTransformからワールド境界を再計算する。
+		//! @detail 大きさにTransformの拡大率を掛け、回転と位置で中心と3軸を決めてから、全体を包むAABBを作る。
+		//! 作れなかった時は、HasValidBoundsをfalseにする。
+		//----------------------------------------------------------------------------
 		bool BoxCollider::SyncBounds()
 		{
 			// 自動フィットではモデルの読み込み・差し替えを毎回確認する。
@@ -139,6 +165,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ModelRendererの共有モデルが差し替わった場合だけ、ローカル境界を再取得する。
+		//! @detail 使えない間のエラーは1回だけログへ出す（使えるようになったら、また出せるように戻す）。
+		//----------------------------------------------------------------------------
 		bool BoxCollider::RefreshModelBounds()
 		{
 			if (!m_modelRenderer) {
@@ -181,6 +211,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 大きさと中心を、表示だけの値としてvisitorへ渡す。
+		//! @detail モデルに合わせる時は、大きさの代わりにその事を出し、中心は出さない。最後に基底の値を足す。
+		//----------------------------------------------------------------------------
 		void BoxCollider::Reflect(Reflection::PropertyVisitor& visitor)
 		{
 			visitor.Text("大きさ", m_useModelBounds ? "モデルに合わせる" : Reflection::FormatVector(m_size));

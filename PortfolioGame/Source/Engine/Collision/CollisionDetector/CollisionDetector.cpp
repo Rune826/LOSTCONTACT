@@ -1,3 +1,6 @@
+//! @file CollisionDetector.cpp
+//! @brief CollisionDetectorの実装（形状の組み合わせごとの接触と、形状ごとのレイ判定）
+
 #include "CollisionDetector.h"
 
 #include <algorithm>
@@ -13,11 +16,20 @@
 namespace Engine {
 	namespace Collision {
 		namespace {
-			// 退化形状、接触境界、レイ距離に用途別の許容誤差を使う。
+			//! 退化形状（長さ・面積がほぼ0）を見分ける許容誤差。
+			//! @detail 退化形状、接触境界、レイ距離に用途別の許容誤差を使う。
 			constexpr float BoundsEpsilon = 1.0e-6f;
+			//! 接触の判定と、点が形状の内側かの判定で、境界ちょうどの所を内側とみなす許容誤差。
 			constexpr float ContactTolerance = 1.0e-4f;
+			//! レイの距離の比較に使う許容誤差。
 			constexpr float RayDistanceTolerance = 1.0e-5f;
 
+			//----------------------------------------------------------------------------
+			//! ベクトルの成分を、軸の番号で取り出す。
+			//! @param [in] value 取り出す元のベクトル
+			//! @param [in] axis  軸の番号（0=X、1=Y、それ以外=Z）
+			//! @return 指定した軸の成分
+			//----------------------------------------------------------------------------
 			float GetComponent(const Vector3& value, std::size_t axis) noexcept
 			{
 				switch (axis) {
@@ -27,7 +39,13 @@ namespace Engine {
 				}
 			}
 
-			// 指定方向へ最も遠い箱の頂点を求め、代表接触点の計算に使う。
+			//----------------------------------------------------------------------------
+			//! 指定方向へ最も遠い箱の頂点を求める。
+			//! @detail 代表接触点の計算に使う。
+			//! @param [in] box       箱
+			//! @param [in] direction 向き（ワールド）
+			//! @return 向きへ最も遠い頂点（ワールド）
+			//----------------------------------------------------------------------------
 			Vector3 CalculateBoxSupportPoint(
 				const Component::OrientedBoundingBox& box,
 				const Vector3& direction) noexcept
@@ -45,7 +63,13 @@ namespace Engine {
 				return result;
 			}
 
-			// 回転箱を軸に沿う箱として計算できるよう、ワールド座標と箱ローカル座標を変換する。
+			//----------------------------------------------------------------------------
+			//! ワールド座標の点を、箱ローカル座標へ変換する。
+			//! @detail 回転箱を軸に沿う箱として計算できるよう、ワールド座標と箱ローカル座標を変換する（逆はToBoxWorld）。
+			//! @param [in] worldPoint 点（ワールド）
+			//! @param [in] box        箱
+			//! @return 箱の中心を原点、箱の3軸を座標軸にした点
+			//----------------------------------------------------------------------------
 			Vector3 ToBoxLocal(
 				const Vector3& worldPoint,
 				const Component::OrientedBoundingBox& box) noexcept
@@ -57,6 +81,12 @@ namespace Engine {
 					relative.Dot(box.Axis[2]));
 			}
 
+			//----------------------------------------------------------------------------
+			//! 箱ローカル座標の点を、ワールド座標へ戻す。
+			//! @param [in] localPoint 点（箱ローカル）
+			//! @param [in] box        箱
+			//! @return 点（ワールド）
+			//----------------------------------------------------------------------------
 			Vector3 ToBoxWorld(
 				const Vector3& localPoint,
 				const Component::OrientedBoundingBox& box) noexcept
@@ -67,6 +97,12 @@ namespace Engine {
 					box.Axis[2] * localPoint.z;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 箱ローカル座標の点を、箱の中へ収める。
+			//! @param [in] point   点（箱ローカル）
+			//! @param [in] extents 箱の半分の大きさ
+			//! @return 箱の中で点に最も近い点（箱ローカル）
+			//----------------------------------------------------------------------------
 			Vector3 ClampToBox(
 				const Vector3& point,
 				const Vector3& extents) noexcept
@@ -77,7 +113,15 @@ namespace Engine {
 					(std::clamp)(point.z, -extents.z, extents.z));
 			}
 
-			// 点を線分へ投影し、端から外れた場合は0～1へ収めて最近点を返す。
+			//----------------------------------------------------------------------------
+			//! 線分の上で、点に最も近い点を返す。
+			//! @detail 点を線分へ投影し、端から外れた場合は0～1へ収めて最近点を返す。
+			//! 線分の長さがほぼ0なら、pointAを返す。
+			//! @param [in] pointA 線分の始点
+			//! @param [in] pointB 線分の終点
+			//! @param [in] point  点
+			//! @return 線分の上の最近点
+			//----------------------------------------------------------------------------
 			Vector3 ClosestPointOnSegment(
 				const Vector3& pointA,
 				const Vector3& pointB,
@@ -96,7 +140,15 @@ namespace Engine {
 				return pointA + segment * parameter;
 			}
 
-			// 2本の有限線分上で距離が最小になる点を、平行・点形状も含めて求める。
+			//----------------------------------------------------------------------------
+			//! 2本の有限線分上で距離が最小になる点を、平行・点形状も含めて求める。
+			//! @param [in]  firstA      1本目の始点
+			//! @param [in]  firstB      1本目の終点
+			//! @param [in]  secondA     2本目の始点
+			//! @param [in]  secondB     2本目の終点
+			//! @param [out] firstPoint  1本目の上の最近点
+			//! @param [out] secondPoint 2本目の上の最近点
+			//----------------------------------------------------------------------------
 			void ClosestPointsBetweenSegments(
 				const Vector3& firstA,
 				const Vector3& firstB,
@@ -184,14 +236,23 @@ namespace Engine {
 					secondA + secondDirection * secondParameter;
 			}
 
-			// 箱ローカル空間で、カプセル中心線と箱の最近点をまとめる内部結果。
+			//! 箱ローカル空間で、カプセル中心線と箱の最近点をまとめる内部結果。
 			struct SegmentBoxClosestPoints {
-				Vector3 SegmentPoint = Vector3::Zero;
-				Vector3 BoxPoint = Vector3::Zero;
+				Vector3 SegmentPoint = Vector3::Zero;	//!< 線分の上の最近点（箱ローカル）
+				Vector3 BoxPoint = Vector3::Zero;		//!< 箱の中の最近点（箱ローカル）
+				//! 2点の距離の2乗。まだ求めていなければfloatの最大値
 				float DistanceSquared =
 					(std::numeric_limits<float>::max)();
 			};
 
+			//----------------------------------------------------------------------------
+			//! 線分の上のparameterの位置と箱との距離を測り、今までより近ければresultを書き換える。
+			//! @param [in]     start     線分の始点（箱ローカル）
+			//! @param [in]     direction 始点から終点までのベクトル
+			//! @param [in]     extents   箱の半分の大きさ
+			//! @param [in]     parameter 線分の上の位置（0=始点、1=終点）
+			//! @param [in,out] result    今までで最も近い点。近ければ書き換える
+			//----------------------------------------------------------------------------
 			void EvaluateSegmentBoxDistance(
 				const Vector3& start,
 				const Vector3& direction,
@@ -212,7 +273,15 @@ namespace Engine {
 				}
 			}
 
-			// 線分をAABB各面の境界で区切り、各区間の二次関数から最近点を求める。
+			//----------------------------------------------------------------------------
+			//! 箱ローカル空間で、線分と箱の最近点を求める。
+			//! @detail 線分をAABB各面の境界で区切り、各区間の二次関数から最近点を求める。
+			//! 各区間の両端と、距離の2乗が最小になる点を比べる。
+			//! @param [in] start   線分の始点（箱ローカル）
+			//! @param [in] end     線分の終点（箱ローカル）
+			//! @param [in] extents 箱の半分の大きさ
+			//! @return 線分と箱の最近点と、その距離の2乗
+			//----------------------------------------------------------------------------
 			SegmentBoxClosestPoints ClosestPointsSegmentBox(
 				const Vector3& start,
 				const Vector3& end,
@@ -320,7 +389,13 @@ namespace Engine {
 				return result;
 			}
 
-			// 中心が完全一致して方向を作れない場合、カプセル軸に直交する安定した法線を作る。
+			//----------------------------------------------------------------------------
+			//! カプセル軸に直交する、決まった向きの法線を作る。
+			//! @detail 中心が完全一致して方向を作れない場合に使う。
+			//! 軸とX軸の外積、だめならZ軸との外積、それもだめならX軸を返す。
+			//! @param [in] capsule カプセル
+			//! @return 長さ1の法線
+			//----------------------------------------------------------------------------
 			Vector3 MakeFallbackNormal(
 				const Component::BoundingCapsule& capsule) noexcept
 			{
@@ -337,13 +412,21 @@ namespace Engine {
 				return normal;
 			}
 
-			// 形状別レイ計算はCollider参照を持たず、距離と法線だけを返す。
+			//! 形状別のレイ計算の結果。
+			//! @detail 形状別レイ計算はCollider参照を持たず、距離と法線だけを返す。
 			struct RayShapeHit {
+				//! レイ原点からの距離。まだ当たっていなければfloatの最大値
 				float Distance =
 					(std::numeric_limits<float>::max)();
-				Vector3 Normal = Vector3::Zero;
+				Vector3 Normal = Vector3::Zero;	//!< 当たった所の外側向きの法線
 			};
 
+			//----------------------------------------------------------------------------
+			//! ベクトルの3成分が、どれも有限かを調べる。
+			//! @param [in] value 調べるベクトル
+			//! @retval true  3成分とも有限
+			//! @retval false 無限大かNaNの成分がある
+			//----------------------------------------------------------------------------
 			bool IsFiniteVector(const Vector3& value) noexcept
 			{
 				return std::isfinite(value.x) &&
@@ -351,7 +434,13 @@ namespace Engine {
 					std::isfinite(value.z);
 			}
 
-			// 計算済みBoundsに不正値が混ざると、比較結果が崩れて誤ヒットするため先に弾く。
+			//----------------------------------------------------------------------------
+			//! 箱の境界に、不正な値が混ざっていないかを調べる。
+			//! @detail 計算済みBoundsに不正値が混ざると、比較結果が崩れて誤ヒットするため先に弾く。
+			//! @param [in] box 調べる箱
+			//! @retval true  中心・大きさ・3軸が有限で、大きさが負でなく、軸の長さがほぼ0でない
+			//! @retval false 不正な値がある
+			//----------------------------------------------------------------------------
 			bool IsValidBoxBounds(
 				const Component::OrientedBoundingBox& box) noexcept
 			{
@@ -375,6 +464,12 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 球の境界に、不正な値が混ざっていないかを調べる。
+			//! @param [in] sphere 調べる球
+			//! @retval true  中心と半径が有限で、半径が負でない
+			//! @retval false 不正な値がある
+			//----------------------------------------------------------------------------
 			bool IsValidSphereBounds(
 				const Component::BoundingSphere& sphere) noexcept
 			{
@@ -383,6 +478,12 @@ namespace Engine {
 					sphere.Radius >= 0.0f;
 			}
 
+			//----------------------------------------------------------------------------
+			//! カプセルの境界に、不正な値が混ざっていないかを調べる。
+			//! @param [in] capsule 調べるカプセル
+			//! @retval true  中心・両端・軸・半径が有限で、半径が負でない
+			//! @retval false 不正な値がある
+			//----------------------------------------------------------------------------
 			bool IsValidCapsuleBounds(
 				const Component::BoundingCapsule& capsule) noexcept
 			{
@@ -394,6 +495,12 @@ namespace Engine {
 					capsule.Radius >= 0.0f;
 			}
 
+			//----------------------------------------------------------------------------
+			//! ベクトルの長さを1にそろえる。長さがほぼ0なら代わりの向きを返す。
+			//! @param [in] normal   そろえるベクトル
+			//! @param [in] fallback 長さがほぼ0の時に返す向き
+			//! @return 長さ1のnormal、またはfallback
+			//----------------------------------------------------------------------------
 			Vector3 NormalizeOrFallback(
 				Vector3 normal,
 				const Vector3& fallback) noexcept
@@ -407,7 +514,17 @@ namespace Engine {
 				return normal;
 			}
 
-			// 誤差範囲内の候補を距離範囲へ収め、現在より近い場合だけ保存する。
+			//----------------------------------------------------------------------------
+			//! レイの交点の候補を、今までより近い場合だけ保存する。
+			//! @detail 誤差範囲内の候補を距離範囲へ収め、現在より近い場合だけ保存する。
+			//! 有限でない距離と、0〜maxDistanceから誤差より外れた距離は捨てる。
+			//! @param [in]     distance       候補の距離
+			//! @param [in]     normal         候補の法線。長さは問わない
+			//! @param [in]     fallbackNormal normalの長さがほぼ0の時に使う法線
+			//! @param [in]     maxDistance    調べる最大距離
+			//! @param [in,out] found          今までに候補を保存したか。保存したらtrueにする
+			//! @param [in,out] closest        今までで最も近い候補。近ければ書き換える
+			//----------------------------------------------------------------------------
 			void StoreRayCandidate(
 				float distance,
 				const Vector3& normal,
@@ -439,6 +556,13 @@ namespace Engine {
 				found = true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 点が箱の中（境界から誤差の分の外まで含む）にあるかを調べる。
+			//! @param [in] point 点（ワールド）
+			//! @param [in] box   箱
+			//! @retval true  箱の中にある
+			//! @retval false 箱の外にある
+			//----------------------------------------------------------------------------
 			bool PointIsInsideBox(
 				const Vector3& point,
 				const Component::OrientedBoundingBox& box) noexcept
@@ -452,7 +576,18 @@ namespace Engine {
 					box.HalfExtents.z + ContactTolerance;
 			}
 
-			// Slab法: 箱の各軸でレイが内部にいる距離区間を絞り、共通区間の入口を採用する。
+			//----------------------------------------------------------------------------
+			//! レイと回転した箱の交差を、Slab法で求める。
+			//! @detail Slab法: 箱の各軸でレイが内部にいる距離区間を絞り、共通区間の入口を採用する。
+			//! 原点が箱の中なら、距離0・法線はレイと逆向きにする。
+			//! @param [in]  box         箱
+			//! @param [in]  origin      レイの原点（ワールド）
+			//! @param [in]  direction   レイの向き（長さ1）
+			//! @param [in]  maxDistance 調べる最大距離
+			//! @param [out] hit         当たった距離と法線
+			//! @retval true  当たった
+			//! @retval false 当たらない
+			//----------------------------------------------------------------------------
 			bool RaycastBoxBounds(
 				const Component::OrientedBoundingBox& box,
 				const Vector3& origin,
@@ -526,6 +661,14 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 点が球の中（境界から誤差の分の外まで含む）にあるかを調べる。
+			//! @param [in] point  点
+			//! @param [in] center 球の中心
+			//! @param [in] radius 球の半径
+			//! @retval true  球の中にある
+			//! @retval false 球の外にある
+			//----------------------------------------------------------------------------
 			bool PointIsInsideSphere(
 				const Vector3& point,
 				const Vector3& center,
@@ -537,7 +680,16 @@ namespace Engine {
 					expandedRadius * expandedRadius;
 			}
 
-			// 球面との2つの交点を調べ、距離範囲内の最短候補を保存する。
+			//----------------------------------------------------------------------------
+			//! 球面との2つの交点を調べ、距離範囲内の最短候補を保存する。
+			//! @param [in]     center      球の中心
+			//! @param [in]     radius      球の半径
+			//! @param [in]     origin      レイの原点
+			//! @param [in]     direction   レイの向き（長さ1）
+			//! @param [in]     maxDistance 調べる最大距離
+			//! @param [in,out] found       今までに候補を保存したか
+			//! @param [in,out] closest     今までで最も近い候補
+			//----------------------------------------------------------------------------
 			void AddSphereRayCandidates(
 				const Vector3& center,
 				float radius,
@@ -582,6 +734,17 @@ namespace Engine {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! レイと球の交差を求める。
+			//! @detail 原点が球の中なら、距離0・法線はレイと逆向きにする。
+			//! @param [in]  sphere      球
+			//! @param [in]  origin      レイの原点
+			//! @param [in]  direction   レイの向き（長さ1）
+			//! @param [in]  maxDistance 調べる最大距離
+			//! @param [out] hit         当たった距離と法線
+			//! @retval true  当たった
+			//! @retval false 当たらない
+			//----------------------------------------------------------------------------
 			bool RaycastSphereBounds(
 				const Component::BoundingSphere& sphere,
 				const Vector3& origin,
@@ -610,7 +773,18 @@ namespace Engine {
 				return found;
 			}
 
-			// 円柱側面と両端の球を別々に調べ、最も近い交点をカプセルのヒットにする。
+			//----------------------------------------------------------------------------
+			//! レイとカプセルの交差を求める。
+			//! @detail 円柱側面と両端の球を別々に調べ、最も近い交点をカプセルのヒットにする。
+			//! 原点がカプセルの中なら、距離0・法線はレイと逆向きにする。中心線の長さがほぼ0なら球として調べる。
+			//! @param [in]  capsule     カプセル
+			//! @param [in]  origin      レイの原点
+			//! @param [in]  direction   レイの向き（長さ1）
+			//! @param [in]  maxDistance 調べる最大距離
+			//! @param [out] hit         当たった距離と法線
+			//! @retval true  当たった
+			//! @retval false 当たらない
+			//----------------------------------------------------------------------------
 			bool RaycastCapsuleBounds(
 				const Component::BoundingCapsule& capsule,
 				const Vector3& origin,
@@ -744,6 +918,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 2つのColliderが重なっているかを調べ、重なっていれば接触情報を作る。
+		//! @detail 形状の組み合わせごとの関数は、片方の順にしか無い。
+		//! 逆の順の組は入れ替えて判定し、ReverseContactで元の順へ戻す。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateContact(
 			Component::Collider& first,
 			Component::Collider& second,
@@ -847,6 +1026,12 @@ namespace Engine {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1つのColliderとレイの交差を調べ、形状表面で最初のヒット情報を返す。
+		//! @detail 原点・向き・最大距離が有限でない時、最大距離が0以下の時、向きの長さがほぼ0の時は当たらない。
+		//! 形状の境界がまだ作られていない・不正な値を含む時も当たらない。
+		//! 当たらない時も、hitは空の値で上書きする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::Raycast(
 			Component::Collider& collider,
 			const Vector3& origin,
@@ -933,6 +1118,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 引数の形状順を入れ替えて共通判定を使った場合、Self・Other・Normalを戻す。
+		//----------------------------------------------------------------------------
 		void CollisionDetector::ReverseContact(
 			const Component::ContactManifold& source,
 			Component::Collider& first,
@@ -946,6 +1134,10 @@ namespace Engine {
 			destination.Normal = -source.Normal;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 2つの箱の接触を、分離軸で求める。
+		//! @detail 接触点は、firstの法線の向きへ最も遠い頂点と、secondの逆向きへ最も遠い頂点の中点にする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateBoxBoxContact(
 			Component::BoxCollider& first,
 			Component::BoxCollider& second,
@@ -1034,6 +1226,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 2つの球の接触を求める。
+		//! @detail 中心が重なって向きを作れない時は、法線を+Xにする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateSphereSphereContact(
 			Component::SphereCollider& first,
 			Component::SphereCollider& second,
@@ -1081,6 +1277,11 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 球と箱の接触を求める。
+		//! @detail 球の中心が箱の外なら、中心から箱の最近点への向きを法線にする。
+		//! 箱の中なら、最も近い面から球全体を外へ出す深さにする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateSphereBoxContact(
 			Component::SphereCollider& sphereCollider,
 			Component::BoxCollider& boxCollider,
@@ -1190,6 +1391,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 2つのカプセルの接触を、中心線どうしの最近点で求める。
+		//! @detail 最近点が重なって向きを作れない時は、中心どうしの向き、それも無ければfirstの軸に直交する向きを法線にする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateCapsuleCapsuleContact(
 			Component::CapsuleCollider& first,
 			Component::CapsuleCollider& second,
@@ -1260,6 +1465,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カプセルと球の接触を、中心線上の最近点で求める。
+		//! @detail 球の中心が中心線の上にあって向きを作れない時は、カプセルの軸に直交する向きを法線にする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateCapsuleSphereContact(
 			Component::CapsuleCollider& capsuleCollider,
 			Component::SphereCollider& sphereCollider,
@@ -1311,6 +1520,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カプセルと箱の接触を求める。
+		//! @detail 中心線が箱の外なら最近点どうしの向き、箱の中なら押し出す量が最も小さい面の向きを法線にする。
+		//----------------------------------------------------------------------------
 		bool CollisionDetector::GenerateCapsuleBoxContact(
 			Component::CapsuleCollider& capsuleCollider,
 			Component::BoxCollider& boxCollider,

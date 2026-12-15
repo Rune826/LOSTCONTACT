@@ -1,3 +1,6 @@
+//! @file CollisionSolver.cpp
+//! @brief CollisionSolverの実装
+
 #include "CollisionSolver.h"
 
 #include "../CollisionDetector/CollisionDetector.h"
@@ -7,12 +10,18 @@
 namespace Engine {
 	namespace Collision {
 		namespace {
-			// ごく小さいめり込みを無視し、不要な位置更新を防ぐ。
+			//! これ以下のめり込みは押し戻さない。
+			//! @detail ごく小さいめり込みを無視し、不要な位置更新を防ぐ。
 			constexpr float ResolutionEpsilon = 1.0e-6f;
-			// 複数のColliderに同時接触した場合の押し戻し回数。
+			//! 複数のColliderに同時接触した場合の押し戻し回数。
 			constexpr std::size_t SolverIterations = 4;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 候補の組のめり込みを、決まった回数まで繰り返して押し戻す。
+		//! @detail Triggerを含む組と、固定物どうしの組は押し戻さない。
+		//! ある反復で1つも動かなければ、残りの反復を打ち切る。
+		//----------------------------------------------------------------------------
 		void CollisionSolver::Solve(
 			std::span<const CollisionPair> candidates,
 			const CollisionDetector& detector) const
@@ -56,6 +65,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1つの接触のめり込みの分だけ、2つのColliderのTransformを動かす。
+		//! @detail 固定物は動かさず、もう片方だけを全部動かす。どちらも動く物なら半分ずつ動かす。
+		//! ColliderかTransformが欠けていれば何もしない。
+		//----------------------------------------------------------------------------
 		void CollisionSolver::ResolvePenetration(
 			const Component::ContactManifold& contact)
 		{
