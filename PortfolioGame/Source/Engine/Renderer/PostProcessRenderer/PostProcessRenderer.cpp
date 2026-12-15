@@ -1,4 +1,7 @@
-﻿#include "PostProcessRenderer.h"
+﻿//! @file PostProcessRenderer.cpp
+//! @brief PostProcessRendererの実装
+
+#include "PostProcessRenderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,38 +19,43 @@ using Microsoft::WRL::ComPtr;
 
 namespace Engine {
     namespace {
-        // 後処理の値（パス用の箱）。HLSLの PostProcessBufferHlsl と同じ並び。トーンマップのシェーダー（露出・画面全体の効果・
-        // にじんだ光を足す強さ）と、ブルームのシェーダー（露出・しきい値）が読む。後処理のシェーダーは、この箱だけを読む。
+        //! 後処理の値（パス用の箱）。HLSLの PostProcessBuffer と同じ並び（POST_PROCESS_BUFFER_HLSL）。
+        //! @detail トーンマップのシェーダー（露出・画面全体の効果・にじんだ光を足す強さ）と、
+        //! ブルームのシェーダー（露出・しきい値）が読む。後処理のシェーダーは、この箱だけを読む。
+        //! 画面全体の効果の値は、ScreenEffect の同じ名前の値を写す。
         struct PostProcessConstants {
-            float Damage;
-            float Flash;
-            float Desaturation;
-            float Pulse;
-            float Fade;
-            float EdgeWidth;
-            float OverlayWeight;
-            float DirectionStrength;
-            float DirectionX;
-            float DirectionY;
-            float Enabled;		// 1なら効果を掛ける。0なら何もしない（シェーダーは最初の分岐で抜ける）
-            float OverlaySpread;
-            float Tint;
-            float EdgeStrength;
-            float EdgeReach;
-            float BloomIntensity;	// トーンマップの前に、にじんだ光を足す強さ（0なら足さない。シェーダーは光を読まずに抜ける）
-            float BloomThreshold;	// にじみ始める明るさ
-            float BloomKneeStart;	// なめらかにつなぎ始める明るさ（しきい値 − つなぐ幅）
-            float BloomKneeWidth;	// つなぐ幅の2倍
-            float BloomKneeScale;	// 0.25 ÷ つなぐ幅
-            float Exposure;		// HDRの明るさに掛ける倍率（Renderer::GetExposure。カメラが毎フレーム決める）
-            float Brightness;	// 遊ぶ人が決める明るさ（トーンマップの後に掛けるガンマ。1なら何もしない）
-            float Padding[2];
+            float Damage;               //!< ScreenEffect::Damage
+            float Flash;                //!< ScreenEffect::Flash
+            float Desaturation;         //!< ScreenEffect::Desaturation
+            float Pulse;                //!< ScreenEffect::Pulse
+            float Fade;                 //!< ScreenEffect::Fade
+            float EdgeWidth;            //!< ScreenEffect::EdgeWidth
+            float OverlayWeight;        //!< ScreenEffect::OverlayWeight
+            float DirectionStrength;    //!< ScreenEffect::DirectionStrength
+            float DirectionX;           //!< ScreenEffect::DirectionX
+            float DirectionY;           //!< ScreenEffect::DirectionY
+            float Enabled;		//!< 1なら効果を掛ける。0なら何もしない（シェーダーは最初の分岐で抜ける）
+            float OverlaySpread;        //!< ScreenEffect::OverlaySpread
+            float Tint;                 //!< ScreenEffect::Tint
+            float EdgeStrength;         //!< ScreenEffect::EdgeStrength
+            float EdgeReach;            //!< ScreenEffect::EdgeReach
+            //! トーンマップの前に、にじんだ光を足す強さ（0なら足さない。シェーダーは光を読まずに抜ける）
+            float BloomIntensity;
+            float BloomThreshold;	//!< にじみ始める明るさ
+            float BloomKneeStart;	//!< なめらかにつなぎ始める明るさ（しきい値 − つなぐ幅）
+            float BloomKneeWidth;	//!< つなぐ幅の2倍
+            float BloomKneeScale;	//!< 0.25 ÷ つなぐ幅
+            float Exposure;		//!< HDRの明るさに掛ける倍率（Renderer::GetExposure。カメラが毎フレーム決める）
+            float Brightness;	//!< 遊ぶ人が決める明るさ（トーンマップの後に掛けるガンマ。1なら何もしない）
+            float Padding[2];   //!< 大きさを16の倍数にそろえる詰め物
         };
         static_assert(sizeof(PostProcessConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
-        constexpr UINT PostProcessConstantSlot = ShaderSlot::Pass;	// パス用の箱（Resolve が描く直前に付ける）
+        //! 後処理の値を付けるスロット（パス用の箱。Resolve が描く直前に付ける）。
+        constexpr UINT PostProcessConstantSlot = ShaderSlot::Pass;
 
-        // PostProcessConstants の HLSL の宣言。トーンマップとブルームのシェーダーの文字列が、同じこの宣言をつなげて使う
-        // （並びを書くのは、C++ の構造体とここの 2 か所だけ）。
+        //! PostProcessConstants の HLSL の宣言。
+        //! @detail トーンマップとブルームのシェーダーの文字列が、同じこの宣言をつなげて使う
+        //! （並びを書くのは、C++ の構造体とここの 2 か所だけ）。
 #define POST_PROCESS_BUFFER_HLSL \
         "cbuffer PostProcessBuffer : " HLSL_CBUFFER_REGISTER(CB_SLOT_PASS) "\n" \
         "{\n" \
@@ -58,43 +66,71 @@ namespace Engine {
         "    float BloomThreshold; float BloomKneeStart; float BloomKneeWidth; float BloomKneeScale;\n" \
         "    float Exposure; float Brightness; float2 PostProcessPadding;\n" \
         "}\n"
-        constexpr UINT BloomTextureSlot = 9;	// t9：トーンマップが読む、にじんだ光（ブルームの一番上の段）
+        //! にじんだ光を付けるスロット（t9：トーンマップが読む、ブルームの一番上の段）。
+        constexpr UINT BloomTextureSlot = 9;
 
+        //----------------------------------------------------------------------------
+        //! 値を0〜1へ収める。
+        //! @param [in] value 収める値
+        //! @return 0〜1へ収めた値。数でない値は0
+        //----------------------------------------------------------------------------
         float Clamp01(float value) noexcept
         {
             return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
         }
 
-        // トーンマップ（画面全体の三角形のシェーダー）。MSAAの画像は、標本ごとにトーンマップしてから平均する別のピクセルシェーダーで写す。
+        //! トーンマップの頂点シェーダー（画面全体の三角形）。ブルームの各段を描く時も使う。
         ComPtr<ID3D11VertexShader> s_toneMapVertexShader;
+        //! トーンマップのピクセルシェーダー（MSAAでない画像用）。
         ComPtr<ID3D11PixelShader> s_toneMapPixelShader;
+        //! MSAAの画像用のトーンマップのピクセルシェーダー（標本ごとにトーンマップしてから平均する）。
         ComPtr<ID3D11PixelShader> s_toneMapMultisamplePixelShader;
-        // FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）。
+        //! FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）のピクセルシェーダー。
         ComPtr<ID3D11PixelShader> s_fxaaPixelShader;
-        ComPtr<ID3D11SamplerState> s_postSampler;	// なめらかに読む・端で折り返さない（s3。FXAAが使う）
-        // 後処理の値（パス用の箱。露出・画面全体の効果・ブルーム）。
+        ComPtr<ID3D11SamplerState> s_postSampler;	//!< なめらかに読む・端で折り返さない（s3。FXAAが使う）
+        //! 後処理の値（パス用の箱。露出・画面全体の効果・ブルーム）の定数バッファ。
         ComPtr<ID3D11Buffer> s_postProcessBuffer;
-        // 画面全体へ掛ける効果（後処理の値・t7・s4。トーンマップのシェーダーが読む）。重ねる画像が無い時は、1×1の透明な画像を付ける。
+        //! 画面全体へ掛ける効果（後処理の値・t7・s4。トーンマップのシェーダーが読む）。
         ScreenEffect s_screenEffect;
+        //! 画面全体へ掛ける効果とブルームが使う、なめらかに読む・端で折り返さないサンプラー（s4）。
         ComPtr<ID3D11SamplerState> s_screenEffectSampler;
+        //! 効果で重ねる画像（t7）。無ければ s_screenEffectEmptyTexture を付ける。
         ComPtr<ID3D11ShaderResourceView> s_screenEffectTexture;
+        //! 重ねる画像が無い時に付ける、1×1の透明な画像。
         ComPtr<ID3D11ShaderResourceView> s_screenEffectEmptyTexture;
-        // 光のにじみ（ブルーム）。明るい所を取り出して半分にする（MSAAの画像用と、そうでない画像用）・さらに縮小する・拡大して混ぜる。
+        //! ブルーム：明るい所を取り出して半分にするシェーダー（MSAAでない画像用）。
         ComPtr<ID3D11PixelShader> s_bloomPrefilterPixelShader;
+        //! ブルーム：明るい所を取り出して半分にするシェーダー（MSAAの画像用）。
         ComPtr<ID3D11PixelShader> s_bloomPrefilterMultisamplePixelShader;
+        //! ブルーム：さらに縮小するシェーダー。
         ComPtr<ID3D11PixelShader> s_bloomDownsamplePixelShader;
+        //! ブルーム：拡大して混ぜるシェーダー。
         ComPtr<ID3D11PixelShader> s_bloomUpsamplePixelShader;
-        ComPtr<ID3D11BlendState> s_bloomBlendState;	// 拡大した光を、ブレンド係数（広がり）の割合で混ぜる
-        BloomParameters s_bloomParameters;
-        float s_brightness = 1.0f;
+        ComPtr<ID3D11BlendState> s_bloomBlendState;	//!< 拡大した光を、ブレンド係数（広がり）の割合で混ぜる
+        BloomParameters s_bloomParameters;			//!< ブルームの調整値
+        float s_brightness = 1.0f;					//!< 遊ぶ人が決める明るさ
 
+        //----------------------------------------------------------------------------
+        //! Rendererのデバイスを返す（短く書くため）。
+        //! @return Rendererのデバイス
+        //----------------------------------------------------------------------------
         ID3D11Device* Device() noexcept { return Renderer::GetDevice(); }
+        //----------------------------------------------------------------------------
+        //! Rendererのデバイスコンテキストを返す（短く書くため）。
+        //! @return Rendererのデバイスコンテキスト
+        //----------------------------------------------------------------------------
         ID3D11DeviceContext* Context() noexcept { return Renderer::GetDeviceContext(); }
 
+        //----------------------------------------------------------------------------
+        //! トーンマップのシェーダーと、画面全体へ掛ける効果が読む物を作る。
+        //! @detail MSAAの画像用のトーンマップ・効果のサンプラー・代わりの透明な画像は、作れなくても描けるので、エラーを記録するだけ。
+        //! @retval true  トーンマップ（MSAAでない画像用）を作れた
+        //! @retval false 作れなかった
+        //----------------------------------------------------------------------------
         bool CreateToneMapResources()
         {
             // 画面全体を覆う三角形を1枚描き、画素ごとにHDRの色を読んで、露出 → Hableの曲線（Uncharted 2）→ sRGB の順に直す。
-            // 曲線は、ACESの近似式（Narkowicz 2015）より暗い所の締めが弱い物を選んだ。黒いスーツの主人公や、影の中の警備兵が
+            // 曲線は、ACESの近似式（Narkowicz 2015）より暗い所の締めが弱い物を選んだ。黒いスーツのPlayerや、影の中のEnemyが
             // つぶれて黒い影絵にならないように（ACESでは、影の中の暗い色の物がほぼ黒になった。2026-11-17 に撮り比べて決めた）。
             // MSAAの画像（MULTISAMPLE）は、標本ごとにトーンマップしてから平均する。先に平均すると（ResolveSubresource）、
             // 明るい照明の前の縁は、平均した値もトーンマップで白へ飛び、ギザギザが残る。sRGBへ直すのは、平均した後。
@@ -126,10 +162,12 @@ namespace Engine {
                 "    return c <= 0.0031308f ? low : high;\n"
                 "}\n"
                 // 画面全体へ掛ける効果。colorは、明るさを画面に収めた後のリニアの色（0〜1）。uvは画面の左上が(0,0)。
-                // 1. 縁の赤み：中央からの距離で決める。Damageが大きいほど、赤みの始まる所が中央へ寄る（どこまで寄るかはEdgeReach。小さければ、中央は最後まで元の絵のまま見える）。撃たれた向きの側は、さらに内側まで。
+                // 1. 縁の赤み：中央からの距離で決める。Damageが大きいほど、赤みの始まる所が中央へ寄る
+                //    （どこまで寄るかはEdgeReach。小さければ、中央は最後まで元の絵のまま見える）。撃たれた向きの側は、さらに内側まで。
                 // 2. 色あせと赤み：全体の色を、明るさだけへ寄せ、Tintの分だけ全体を赤へ寄せる。
                 //    赤へ寄せるのは、緑と青を弱めて赤を少し足すだけ（色を掛ける）。明暗の差はそのまま残るので、物の形は見え続ける。
-                // 3. 血：重ねる画像の透明度を「現れる順」として使う。濃い所（縁の大きな染み）から現れ、Damageが増えると薄い所（内側の飛沫）まで出る（どこまで出すかはOverlaySpread）。
+                // 3. 血：重ねる画像の透明度を「現れる順」として使う。濃い所（縁の大きな染み）から現れ、
+                //    Damageが増えると薄い所（内側の飛沫）まで出る（どこまで出すかはOverlaySpread）。
                 //    現れた所は、画像の透明度のまま重ねる（薄い所は、下の絵が透ける）。
                 // 4. 赤い光：撃たれた瞬間、縁へ足す。中央にはほとんど足さない（撃たれている最中こそ、周りが見えなければ逃げられない）。
                 // 5. 暗い赤：倒れた時、全体を明るさだけ残した暗い赤へ沈める。
@@ -255,7 +293,10 @@ namespace Engine {
         }
 
 
-        // FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）のシェーダーとサンプラー。作れなくても描ける（FXAAなしになる）。
+        //----------------------------------------------------------------------------
+        //! FXAA（トーンマップした後の画像の縁を見つけて、ぼかす）のシェーダーとサンプラーを作る。
+        //! @detail 作れなくても描ける（FXAAなしになる）。作れなかった時は、エラーを記録する。
+        //----------------------------------------------------------------------------
         void CreateFxaaResources()
         {
             // トーンマップした後の画像（sRGBの値）を読み、明るさの差で縁を見つけてぼかす（FXAA 3.11 と同じ考え方を、自前で書いた物）。
@@ -368,13 +409,18 @@ namespace Engine {
             }
         }
 
-        // 光のにじみ（ブルーム）のシェーダー・混ぜ方・値の入れ物。作れなくても描ける（にじませないだけ）。
+        //----------------------------------------------------------------------------
+        //! 光のにじみ（ブルーム）のシェーダーと混ぜ方を作る。
+        //! @detail 作れなくても描ける（にじませないだけ）。MSAAの画像用の取り出しだけを作れない時は、MSAAの時だけにじませない。
+        //! 値の入れ物は、トーンマップと同じ後処理の値を使う。
+        //----------------------------------------------------------------------------
         void CreateBloomResources()
         {
             // Call of Duty: Advanced Warfare の方式（Jimenez 2014）に沿って、自前で書いた物。
             // 1. PSPrefilter：3Dを描き終えた画像を半分の大きさへ。2×2画素を、明るい画素ほど軽く数えて平均し（Karisの平均。
             //    1画素だけの強い光が、動くたびにちらつくのを抑える）、しきい値を超えた分だけを残す（しきい値の前後はなめらかにつなぐ）。
-            // 2. PSDownsample：さらに半分へ、を段の数だけ繰り返す。周りの13か所を、重みを付けて読む（縮小で光の点が欠けたり、ちらついたりしない）。
+            // 2. PSDownsample：さらに半分へ、を段の数だけ繰り返す。周りの13か所を、重みを付けて読む
+            //    （縮小で光の点が欠けたり、ちらついたりしない）。
             // 3. PSUpsample：一番小さい段から、1つ上の段へ拡大して混ぜる、を一番上の段まで繰り返す。周りの9か所をテント状の重みで読む。
             //    混ぜる割合は「広がり」（ブレンド係数）。大きいほど、深い段（広くぼけた光）の割合が増え、遠くまでにじむ。
             // 一番上の段が、にじんだ光になる。トーンマップのシェーダーが、なめらかに拡大して読み、露出を掛けた後の値へ足す。
@@ -542,6 +588,11 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
             }
         }
 
+        //----------------------------------------------------------------------------
+        //! ビューポートを、左上から width × height の全体にする。
+        //! @param [in] width  ビューポートの幅（画素）
+        //! @param [in] height ビューポートの高さ（画素）
+        //----------------------------------------------------------------------------
         void SetViewport(uint32_t width, uint32_t height)
         {
             D3D11_VIEWPORT viewport{};
@@ -551,8 +602,14 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
             Context()->RSSetViewports(1, &viewport);
         }
 
-        // にじんだ光を、target のブルームの段へ描く。返すのは一番上の段（トーンマップが読む）。描けない時はnullptr。
-        // 描いた後、ビューポートは target の全体へ戻す（描く先と読む物は、呼ぶ側が付け直す）。
+        //----------------------------------------------------------------------------
+        //! にじんだ光を、target のブルームの段へ描く。
+        //! @detail 描いた後、ビューポートは target の全体へ戻す（描く先と読む物は、呼ぶ側が付け直す）。
+        //! @param [in]     source         3Dを描き終えたHDRの画像
+        //! @param [in]     isMultisampled sourceがMSAAの画像か
+        //! @param [in,out] target         ブルームの段を借りるHDRの画像
+        //! @return 一番上の段（トーンマップが読む）。描けない時はnullptr
+        //----------------------------------------------------------------------------
         ID3D11ShaderResourceView* RenderBloom(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget& target)
         {
             ID3D11PixelShader* prefilter =
@@ -595,6 +652,11 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         }
     }
 
+    //----------------------------------------------------------------------------
+    //! シェーダー・サンプラー・後処理の値を作る。
+    //! @detail false になるのは、後処理の値かトーンマップを作れなかった時だけ
+    //! （MSAA・FXAA・効果・ブルームの道具は、無くても描ける）。デバイスが無い時も false。
+    //----------------------------------------------------------------------------
     bool PostProcessRenderer::Init()
     {
         if (!Device() || !Context()) {
@@ -619,6 +681,9 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         return succeeded;
     }
 
+    //----------------------------------------------------------------------------
+    //! 作った物を手放し、効果・ブルームの調整値・明るさを初めの値へ戻す。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::Dispose() noexcept
     {
         s_toneMapVertexShader.Reset();
@@ -640,16 +705,27 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         s_brightness = 1.0f;
     }
 
+    //----------------------------------------------------------------------------
+    //! トーンマップのシェーダーがあるかを返す。
+    //----------------------------------------------------------------------------
     bool PostProcessRenderer::IsAvailable() noexcept
     {
         return s_toneMapPixelShader != nullptr;
     }
 
+    //----------------------------------------------------------------------------
+    //! MSAAの画像用のトーンマップがあるかを返す。
+    //----------------------------------------------------------------------------
     bool PostProcessRenderer::IsMultisampleAvailable() noexcept
     {
         return s_toneMapMultisamplePixelShader != nullptr;
     }
 
+    //----------------------------------------------------------------------------
+    //! sourceを、destinationへ写す（ブルーム → トーンマップ → 画面全体の効果 → 描画設定がFXAAならFXAA）。
+    //! @detail 露出は Renderer::GetExposure を読む。写す先は、sourceと同じ大きさ。
+    //! 描いた後は、t0・t7・t9を外す（シェーダー・ブレンド・深度は呼ぶ側が戻す。ビューポートは写す先の全体）。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::Resolve(ID3D11ShaderResourceView* source, bool isMultisampled, HdrColorTarget* sourceOwner,
         ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth)
     {
@@ -735,6 +811,10 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         Context()->PSSetShaderResources(0, 1, &released);
     }
 
+    //----------------------------------------------------------------------------
+    //! 画面全体へ掛ける効果を決める。
+    //! @detail 次の写す時から効く。EdgeWidth は 0〜1 でなく、決まった範囲へ収める（数でない値は初期値）。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::SetScreenEffect(const ScreenEffect& effect) noexcept
     {
         s_screenEffect.Damage = Clamp01(effect.Damage);
@@ -762,21 +842,36 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         }
     }
 
+    //----------------------------------------------------------------------------
+    //! 効果で重ねる画像を決める。
+    //! @detail PostProcessRendererが参照を持つ。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::SetScreenEffectTexture(ID3D11ShaderResourceView* texture) noexcept
     {
         s_screenEffectTexture = texture;
     }
 
+    //----------------------------------------------------------------------------
+    //! 画面全体へ掛ける効果を消す。
+    //! @detail 次の写す時から効く。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::ClearScreenEffect() noexcept
     {
         s_screenEffect = ScreenEffect{};
     }
 
+    //----------------------------------------------------------------------------
+    //! 画面全体へ掛ける効果を返す。
+    //----------------------------------------------------------------------------
     const ScreenEffect& PostProcessRenderer::GetScreenEffect() noexcept
     {
         return s_screenEffect;
     }
 
+    //----------------------------------------------------------------------------
+    //! ブルームの調整値を、使える範囲に収めて設定する。
+    //! @detail 次の写す時から効く。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::SetBloomParameters(const BloomParameters& parameters) noexcept
     {
         const BloomParameters defaults{};
@@ -789,21 +884,36 @@ float4 PSUpsample(float4 position : SV_Position) : SV_Target
         s_bloomParameters.Scatter = clamp(parameters.Scatter, 0.0f, 1.0f, defaults.Scatter);
     }
 
+    //----------------------------------------------------------------------------
+    //! ブルームの調整値を返す。
+    //----------------------------------------------------------------------------
     const BloomParameters& PostProcessRenderer::GetBloomParameters() noexcept
     {
         return s_bloomParameters;
     }
 
+    //----------------------------------------------------------------------------
+    //! 遊ぶ人が決める明るさを設定する。
+    //! @detail トーンマップと画面全体の効果の後、sRGBへ直す前に、色を (1 ÷ 明るさ) 乗する。
+    //! 1なら何もしない。大きいほど暗い所を持ち上げ、白（1）は白のまま。ImGuiで描く画面の字・メニューには掛からない。
+    //! MinimumBrightness〜MaximumBrightness へ収める（数でない値は1）。次の写す時から効く。
+    //----------------------------------------------------------------------------
     void PostProcessRenderer::SetBrightness(float brightness) noexcept
     {
         s_brightness = std::isfinite(brightness) ? std::clamp(brightness, MinimumBrightness, MaximumBrightness) : 1.0f;
     }
 
+    //----------------------------------------------------------------------------
+    //! 遊ぶ人が決める明るさを返す。
+    //----------------------------------------------------------------------------
     float PostProcessRenderer::GetBrightness() noexcept
     {
         return s_brightness;
     }
 
+    //----------------------------------------------------------------------------
+    //! ブルームのシェーダーを用意できたかを返す。
+    //----------------------------------------------------------------------------
     bool PostProcessRenderer::IsBloomAvailable() noexcept
     {
         return s_bloomPrefilterPixelShader != nullptr;

@@ -1,4 +1,7 @@
-﻿#include "ReflectionProbeRenderer.h"
+﻿//! @file ReflectionProbeRenderer.cpp
+//! @brief ReflectionProbeRendererの実装
+
+#include "ReflectionProbeRenderer.h"
 
 #include <algorithm>
 #include <cstring>
@@ -35,37 +38,49 @@ namespace Engine {
 	bool ReflectionProbeRenderer::s_isCapturing = false;
 
 	namespace {
-		// シェーダーのスロット。モデル用のシェーダー（ModelLighting.hlsli）と合わせる。
-		constexpr UINT ProbeTextureSlot = 6;	// t6 プローブの配列
-		constexpr UINT ProbeBufferSlot = ShaderSlot::Probe;	// プローブの値（定数バッファの番号は ShaderSlots.hlsli の表）
-		constexpr UINT ProbeSamplerSlot = 2;	// s2 プローブを読むサンプラー（なめらか・端で折り返さない）
-		// 粗さごとに入れる段の数（128 なら 128・64・32・16・8）。一番下の段（粗さ 1）は、拡散の環境光にも使う。
+		//! プローブの配列を付けるスロット（t6）。
+		//! @detail シェーダーのスロットは、モデル用のシェーダー（ModelLighting.hlsli）と合わせる。
+		constexpr UINT ProbeTextureSlot = 6;
+		//! プローブの値を付けるスロット（定数バッファの番号は ShaderSlots.hlsli の表）。
+		constexpr UINT ProbeBufferSlot = ShaderSlot::Probe;
+		//! プローブを読むサンプラーを付けるスロット（s2。なめらか・端で折り返さない）。
+		constexpr UINT ProbeSamplerSlot = 2;
+		//! 粗さごとに入れる段の数（128 なら 128・64・32・16・8）。
+		//! @detail 一番下の段（粗さ 1）は、拡散の環境光にも使う。
 		constexpr uint32_t ProbeMipCount = 5;
-		// 撮る時の近い面・遠い面。部屋の中を撮るので、近い面は小さく、遠い面はステージ全体が入る長さ。
+		//! 撮る時の近い面。
+		//! @detail 部屋の中を撮るので、近い面は小さく、遠い面はステージ全体が入る長さ。
 		constexpr float CaptureNear = 1.0f;
+		//! 撮る時の遠い面（ステージ全体が入る長さ）。
 		constexpr float CaptureFar = 4000.0f;
 
-		// HLSL の ProbeBuffer（b10）と同じ並び。
+		//! 光の計算のシェーダーへ渡すプローブの値。HLSL の ProbeBuffer と同じ並び。
 		struct ProbeConstants {
-			int32_t Count;
-			float MaxMip;		// 一番ぼけた段の番号（粗さ 1）
-			float Padding[2];
-			ReflectionProbeRenderer::ProbeData Probes[ReflectionProbeRenderer::MaxProbes];
+			int32_t Count;		//!< 渡すプローブの数（0 なら IBL なし）
+			float MaxMip;		//!< 一番ぼけた段の番号（粗さ 1）
+			float Padding[2];	//!< 並びを HLSL とそろえる詰め物
+			ReflectionProbeRenderer::ProbeData Probes[ReflectionProbeRenderer::MaxProbes];	//!< プローブごとの値
 		};
-		// ぼかすシェーダーの値。
+		//! ぼかすシェーダーの値。HLSL の PrefilterBuffer と同じ並び。
 		struct PrefilterConstants {
-			float Roughness;	// この段の粗さ（0 なら写すだけ）
-			float SourceSize;	// 撮った画像の一辺
-			uint32_t Face;		// 書いている面（0〜5）
-			float Padding;
+			float Roughness;	//!< この段の粗さ（0 なら写すだけ）
+			float SourceSize;	//!< 撮った画像の一辺
+			uint32_t Face;		//!< 書いている面（0〜5）
+			float Padding;		//!< 大きさを16の倍数にそろえる詰め物
 		};
 
-		// キューブマップの面ごとの、見る向きと上の向き（Direct3D の面の決まり。左手系）。
+		//! キューブマップの面ごとの、見る向き（Direct3D の面の決まり。左手系）。
 		const Vector3 FaceDirections[6] = {
 			Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(0, 0, -1) };
+		//! キューブマップの面ごとの、上の向き（Direct3D の面の決まり。左手系）。
 		const Vector3 FaceUps[6] = {
 			Vector3(0, 1, 0), Vector3(0, 1, 0), Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(0, 1, 0) };
 
+		//----------------------------------------------------------------------------
+		//! 一辺 size の画像の、縮小画像の段の数（1×1 まで）を数える。
+		//! @param [in] size 画像の一辺
+		//! @return 段の数
+		//----------------------------------------------------------------------------
 		uint32_t CountMips(uint32_t size) noexcept
 		{
 			uint32_t count = 1;
@@ -77,6 +92,11 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 描画設定の大きさで画像を作る。
+	//! @detail 先に定数バッファ・サンプラー・ぼかすシェーダーを作り、作れなかった時はエラーを記録して false を返す（IBL なしで描く）。
+	//! 作れたら、借りた番号を全部空け、描画設定を当て直して画像を作り、プローブなしの値を渡しておく。
+	//----------------------------------------------------------------------------
 	bool ReflectionProbeRenderer::Init()
 	{
 		ID3D11Device* device = Renderer::GetDevice();
@@ -109,6 +129,9 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 画像・シェーダー・定数バッファ・サンプラーを手放す。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::Dispose() noexcept
 	{
 		for (auto& view : s_captureFaceViews) {
@@ -128,6 +151,11 @@ namespace Engine {
 		s_size = 0;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 描画設定（大きさ・入り切り）が変わっていれば作り直す。
+	//! @detail 描画設定の版が前と同じなら何もしない。版が変わっても、大きさと入り切りが同じなら作り直さない。
+	//! 作り直した時は、画像を作り直した回数を増やし、プローブなしの値を渡す。
+	//----------------------------------------------------------------------------
 	bool ReflectionProbeRenderer::ApplyGraphicsSettings()
 	{
 		const GraphicsSettings& settings = GraphicsSettings::Instance();
@@ -151,6 +179,10 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 一辺 size の、撮る画像・深度・ぼかしたプローブの配列を作る。
+	//! @detail 前の画像は先に手放す。作れなかった時は、エラーを記録する。
+	//----------------------------------------------------------------------------
 	bool ReflectionProbeRenderer::CreateResources(uint32_t size)
 	{
 		ID3D11Device* device = Renderer::GetDevice();
@@ -165,7 +197,8 @@ namespace Engine {
 		s_size = size;
 		s_mipCount = (std::min)(ProbeMipCount, CountMips(size));
 
-		// 撮る画像：6 面のキューブマップ。縮小画像の段を全部持ち、GenerateMips で作る（ぼかす時に、遠くの方向を粗い段から読む）。
+		// 撮る画像：6 面のキューブマップ。縮小画像の段を全部持ち、GenerateMips で作る
+		// （ぼかす時に、遠くの方向を粗い段から読む）。
 		D3D11_TEXTURE2D_DESC captureDesc{};
 		captureDesc.Width = size;
 		captureDesc.Height = size;
@@ -227,9 +260,14 @@ namespace Engine {
 		return isCreated;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 撮った画像をぼかすシェーダーを作る。
+	//! @detail 作れなかった時は、コンパイルのエラーを記録する。
+	//----------------------------------------------------------------------------
 	bool ReflectionProbeRenderer::CreateShaders()
 	{
-		// 画面全体を覆う三角形を 1 枚描き、画素ごとに「その面のその方向」を、撮った画像から GGX の分布でたくさん読んで混ぜる。
+		// 画面全体を覆う三角形を 1 枚描き、画素ごとに「その面のその方向」を、
+		// 撮った画像から GGX の分布でたくさん読んで混ぜる。
 		// 遠い方向ほど粗い段から読む（読む数が少なくても、ちらつかない。Filtered Importance Sampling）。
 		static const char source[] = R"(
 TextureCube Source : register(t0);
@@ -329,6 +367,10 @@ float4 PS(VSOut input) : SV_Target
 		return isCreated;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 配列の番号を 1 つ借りる。
+	//! @detail 空いている中で一番小さい番号を借りる。
+	//----------------------------------------------------------------------------
 	int ReflectionProbeRenderer::AcquireSlot() noexcept
 	{
 		for (uint32_t slot = 0; slot < MaxProbes; ++slot) {
@@ -340,6 +382,9 @@ float4 PS(VSOut input) : SV_Target
 		return -1;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 借りた配列の番号を返す。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::ReleaseSlot(int slot) noexcept
 	{
 		if (slot >= 0 && slot < static_cast<int>(MaxProbes)) {
@@ -347,6 +392,11 @@ float4 PS(VSOut input) : SV_Target
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 面 face を、位置 position から撮り始める。
+	//! @detail 撮っている間は IBL を使わない（上下 2 色の環境光で描く）。Renderer::IsProbeCapture() が true になる。
+	//! 撮る前のカメラの行列は覚えておき、EndCaptureFace で戻す。
+	//----------------------------------------------------------------------------
 	bool ReflectionProbeRenderer::BeginCaptureFace(uint32_t face, const Vector3& position)
 	{
 		if (!s_isAvailable || face >= 6 || s_isCapturing) {
@@ -387,6 +437,10 @@ float4 PS(VSOut input) : SV_Target
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 撮り終えて、カメラの行列と描画先を戻す。
+	//! @detail 撮っていなければ何もしない。描画先は外すだけなので、呼ぶ側が付け直す。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::EndCaptureFace()
 	{
 		if (!s_isCapturing) {
@@ -400,6 +454,11 @@ float4 PS(VSOut input) : SV_Target
 		Renderer::GetDeviceContext()->OMSetRenderTargets(0, nullptr, nullptr);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 撮った 6 面をぼかして、配列の番号 slot へ入れる。
+	//! @detail 撮った画像の縮小画像の段を作ってから、ぼかした物の段ごと・面ごとに描く。段 m の粗さは m ÷ (段の数 − 1)。
+	//! 使えない時・番号が範囲の外の時は何もしない。終わったらブレンドと深度の設定を、ふつうの描画の物へ戻す。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::FinishCapture(int slot)
 	{
 		if (!s_isAvailable || slot < 0 || slot >= static_cast<int>(MaxProbes)) {
@@ -457,6 +516,10 @@ float4 PS(VSOut input) : SV_Target
 		Renderer::SetDepthMode(DepthMode::ReadWrite);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 今のプローブを、プローブの定数バッファと t6 で渡す。
+	//! @detail 使えない時・probes が nullptr の時は、0 個として渡す（IBL なし）。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::SetProbes(const ProbeData* probes, uint32_t count)
 	{
 		ID3D11DeviceContext* context = Renderer::GetDeviceContext();
@@ -474,6 +537,10 @@ float4 PS(VSOut input) : SV_Target
 		BindForShading();
 	}
 
+	//----------------------------------------------------------------------------
+	//! プローブの定数バッファ・配列・サンプラーを、光の計算のシェーダーへ付ける。
+	//! @detail 使えない時は、t6 を空にする（配列を付けない）。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::BindForShading()
 	{
 		ID3D11DeviceContext* context = Renderer::GetDeviceContext();
@@ -483,6 +550,10 @@ float4 PS(VSOut input) : SV_Target
 		context->PSSetSamplers(ProbeSamplerSlot, 1, s_sampler.GetAddressOf());
 	}
 
+	//----------------------------------------------------------------------------
+	//! プローブの配列を、読む物から外す（書く前に呼ぶ）。
+	//! @detail 同じ画像を、読む物と描画先に同時には付けられないため。
+	//----------------------------------------------------------------------------
 	void ReflectionProbeRenderer::UnbindForWriting()
 	{
 		ID3D11DeviceContext* context = Renderer::GetDeviceContext();

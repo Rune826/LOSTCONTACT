@@ -1,4 +1,7 @@
-﻿#include "AmbientOcclusionRenderer.h"
+﻿//! @file AmbientOcclusionRenderer.cpp
+//! @brief AmbientOcclusionRendererの実装
+
+#include "AmbientOcclusionRenderer.h"
 
 #include <algorithm>
 #include <string>
@@ -16,29 +19,45 @@ using Microsoft::WRL::ComPtr;
 
 namespace Engine {
 	namespace {
-		// シェーダーのスロット。光の計算のシェーダー（ModelLighting.hlsli）と合わせる（定数バッファの番号は ShaderSlots.hlsli の表）。
-		constexpr UINT LitTextureSlot = 8;		// t8：遮蔽の画像
-		constexpr UINT PassConstantSlot = ShaderSlot::Pass;	// 遮蔽を計算・ぼかすシェーダーの値（パス用の箱。描く直前に付ける）
+		//! 遮蔽の画像を付けるスロット（t8）。
+		//! @detail シェーダーのスロットは、光の計算のシェーダー（ModelLighting.hlsli）と合わせる（定数バッファの番号は ShaderSlots.hlsli の表）。
+		constexpr UINT LitTextureSlot = 8;
+		//! 遮蔽を計算・ぼかすシェーダーの値を付けるスロット（パス用の箱。描く直前に付ける）。
+		constexpr UINT PassConstantSlot = ShaderSlot::Pass;
 
-		// 面とほぼ平らな向きの点は、遮る物として数えない（面の向きを深度から求める時の誤差で、平らな面が暗くならないように）。
+		//! 面とほぼ平らな向きの点を、遮る物として数えない傾き。
+		//! @detail 面の向きを深度から求める時の誤差で、平らな面が暗くならないように。
 		constexpr float AngleBias = 0.1f;
-		// ぼかす時、奥行きがこの割合より違う画素は混ぜない（1 ÷ この値。物の縁をまたいで、暗さがにじまないように）。
+		//! ぼかす時の、奥行きの違いへの厳しさ。
+		//! @detail 奥行きがこの割合より違う画素は混ぜない（1 ÷ この値。物の縁をまたいで、暗さがにじまないように）。
 		constexpr float BlurDepthSharpness = 30.0f;
 
-		// 遮蔽を計算・ぼかすシェーダーへ渡す値（パス用の箱）。HLSL の OcclusionPassBuffer と同じ並び。
+		//! 遮蔽を計算・ぼかすシェーダーへ渡す値（パス用の箱）。HLSL の OcclusionPassBuffer と同じ並び。
 		struct PassConstants {
-			float Projection[4];	// 射影行列の _11・_22・_33・_43（深度からカメラ空間の位置へ戻すのに使う）
-			float ScreenSize[4];	// xy：画素の数、zw：その逆数
-			float Shape[4];			// x：調べる半径、y：濃さ、z：暗さの乗数、w：数えない傾き
-			float Range[4];			// x：薄くし始める距離、y：遮蔽なしになる距離、z：調べる点の数
-			float Blur[4];			// xy：ぼかす向き（画素）、z：奥行きの違いへの厳しさ
+			float Projection[4];	//!< 射影行列の _11・_22・_33・_43（深度からカメラ空間の位置へ戻すのに使う）
+			float ScreenSize[4];	//!< xy：画素の数、zw：その逆数
+			float Shape[4];			//!< x：調べる半径、y：濃さ、z：暗さの乗数、w：数えない傾き
+			float Range[4];			//!< x：薄くし始める距離、y：遮蔽なしになる距離、z：調べる点の数
+			float Blur[4];			//!< xy：ぼかす向き（画素）、z：奥行きの違いへの厳しさ
 		};
 
+		//! 画面全体を覆う三角形の頂点シェーダー。
 		ComPtr<ID3D11VertexShader> s_vertexShader;
+		//! 遮蔽を計算するピクセルシェーダー。
 		ComPtr<ID3D11PixelShader> s_occlusionPixelShader;
+		//! 遮蔽の画像を 1 方向へぼかすピクセルシェーダー。
 		ComPtr<ID3D11PixelShader> s_blurPixelShader;
+		//! 遮蔽を計算・ぼかすシェーダーへ渡す値の定数バッファ。
 		ComPtr<ID3D11Buffer> s_passBuffer;
 
+		//----------------------------------------------------------------------------
+		//! 定数バッファを作る。
+		//! @param [in]     device     作るデバイス
+		//! @param [in]     byteWidth  バッファの大きさ（バイト）
+		//! @param [in,out] buffer     作ったバッファを入れる先（前の物は手放す）
+		//! @retval true  作れた
+		//! @retval false 作れなかった
+		//----------------------------------------------------------------------------
 		bool CreateConstantBuffer(ID3D11Device* device, UINT byteWidth, ComPtr<ID3D11Buffer>& buffer)
 		{
 			D3D11_BUFFER_DESC desc{};
@@ -54,6 +73,10 @@ namespace Engine {
 	bool AmbientOcclusionRenderer::s_isDebugView = false;
 	AmbientOcclusionRenderer::Parameters AmbientOcclusionRenderer::s_parameters{};
 
+	//----------------------------------------------------------------------------
+	//! シェーダーと定数バッファを作る。
+	//! @detail 作れなかった時は、エラーを記録し、遮蔽なしで描く。
+	//----------------------------------------------------------------------------
 	bool AmbientOcclusionRenderer::Init()
 	{
 		ID3D11Device* device = Renderer::GetDevice();
@@ -63,7 +86,8 @@ namespace Engine {
 		if (!device || !context) {
 			return false;
 		}
-		// 遮蔽の使い方（視点の箱）は、遮蔽を計算できない時も「使わない」にしておく（光の計算のシェーダーが、いつも読むため）。
+		// 遮蔽の使い方（視点の箱）は、遮蔽を計算できない時も「使わない」にしておく
+		// （光の計算のシェーダーが、いつも読むため）。
 		UploadLitConstants(false);
 		s_isAvailable = CreateConstantBuffer(device, sizeof(PassConstants), s_passBuffer) && CreateShaders();
 		if (!s_isAvailable) {
@@ -72,6 +96,9 @@ namespace Engine {
 		return s_isAvailable;
 	}
 
+	//----------------------------------------------------------------------------
+	//! シェーダーと定数バッファを手放す。
+	//----------------------------------------------------------------------------
 	void AmbientOcclusionRenderer::Dispose() noexcept
 	{
 		s_isAvailable = false;
@@ -82,6 +109,10 @@ namespace Engine {
 		s_passBuffer.Reset();
 	}
 
+	//----------------------------------------------------------------------------
+	//! 見た目の調整値を、使える範囲に収めて設定する。
+	//! @detail FadeEnd は、FadeStart より必ず遠くする。
+	//----------------------------------------------------------------------------
 	void AmbientOcclusionRenderer::SetParameters(const Parameters& parameters) noexcept
 	{
 		s_parameters.Strength = std::clamp(parameters.Strength, 0.0f, 4.0f);
@@ -91,6 +122,10 @@ namespace Engine {
 		s_parameters.FadeEnd = (std::max)(parameters.FadeEnd, s_parameters.FadeStart + 1.0f);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 遮蔽を計算するシェーダーと、ぼかすシェーダーを作る。
+	//! @detail 作れなかった時は、コンパイルのエラーを記録する。
+	//----------------------------------------------------------------------------
 	bool AmbientOcclusionRenderer::CreateShaders()
 	{
 		// 画面全体を覆う三角形を 1 枚描く。PSOcclusion が遮蔽を計算し、PSBlur が 1 方向へぼかす（横・縦の 2 回）。
@@ -230,12 +265,21 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		return isCreated;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 光の計算のシェーダーへ、遮蔽の使い方を渡す。
+	//! @detail 遮蔽の画像だけを見る時は、使う代わりに遮蔽の値だけを描かせる。
+	//----------------------------------------------------------------------------
 	void AmbientOcclusionRenderer::UploadLitConstants(bool enabled)
 	{
 		// 光の計算のシェーダーへ、遮蔽の使い方を渡す（Renderer の視点の箱。0：使わない、1：使う、2：遮蔽の値だけを描く）。
 		Renderer::SetScreenOcclusionMode(!enabled ? 0.0f : s_isDebugView ? 2.0f : 1.0f);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 深度の下描きを始める。
+	//! @detail true を返した時だけ、呼ぶ側が不透明な物を描いてから EndDepthPrepass を呼ぶ。
+	//! 始めた時は、GPU の遮蔽の計算の時間を測り始める（GpuTimer::BeginOcclusion）。
+	//----------------------------------------------------------------------------
 	bool AmbientOcclusionRenderer::BeginDepthPrepass()
 	{
 		// カメラの視点で、HDR の画像へ描いている時だけ使う。
@@ -257,6 +301,11 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 下描きを終え、遮蔽を計算してぼかし、描画先を元へ戻して、光の計算のシェーダーへ渡す。
+	//! @detail 渡す物は、遮蔽の画像（t8）と、視点の箱の遮蔽の使い方。
+	//! 遠近のある投影でない時は、遮蔽を計算せず、描画先だけを戻す。
+	//----------------------------------------------------------------------------
 	void AmbientOcclusionRenderer::EndDepthPrepass()
 	{
 		Renderer::SetDepthPrepass(false);
@@ -292,7 +341,8 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 
 		ID3D11ShaderResourceView* const none[2] = { nullptr, nullptr };
 		ID3D11ShaderResourceView* depth = target->PrepassDepthResourceView.Get();
-		// ぼかしは t1 も使う。t1 は本番の光の計算が読む平行光源の影の地図（描く前の準備で付けた物）なので、覚えておいて最後に付け直す。
+		// ぼかしは t1 も使う。t1 は本番の光の計算が読む平行光源の影の地図（描く前の準備で付けた物）なので、
+		// 覚えておいて最後に付け直す。
 		ComPtr<ID3D11ShaderResourceView> directionalShadowMap;
 		context->PSGetShaderResources(1, 1, directionalShadowMap.GetAddressOf());
 		// 1. 遮蔽を計算する：深度 → 遮蔽の画像[0]。描画先を替えると、下描きの深度が描画先から外れて、読めるようになる。
@@ -341,6 +391,10 @@ float PSBlur(float4 position : SV_Position) : SV_Target
 		GpuTimer::EndOcclusion();
 	}
 
+	//----------------------------------------------------------------------------
+	//! 不透明な物を描き終えた時に、遮蔽の画像を外す。
+	//! @detail 半透明の物・次の視点・反射のプローブの撮影では、遮蔽を使わない。遮蔽の使い方も「使わない」へ戻す。
+	//----------------------------------------------------------------------------
 	void AmbientOcclusionRenderer::EndOpaque()
 	{
 		if (!s_isBoundForShading) {

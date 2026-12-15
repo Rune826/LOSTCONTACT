@@ -1,4 +1,7 @@
-﻿#include "ShadowMapRenderer.h"
+﻿//! @file ShadowMapRenderer.cpp
+//! @brief ShadowMapRendererの実装
+
+#include "ShadowMapRenderer.h"
 
 #include <algorithm>
 #include <array>
@@ -18,83 +21,112 @@ using Microsoft::WRL::ComPtr;
 
 namespace Engine {
 	namespace {
-		// HLSLのShadowBufferと同じ並び。
+		//! 影の値。HLSLのShadowBufferと同じ並び。
 		struct ShadowConstants {
-			Matrix4x4 LightViewProjection;	// ワールドの位置を、光から見た画面の位置へ直す行列
-			float Enable;					// 1なら影を付ける。0ならシャドウマップを読まない
-			float Strength;					// 影の濃さ（0〜1）
-			float TexelSize;				// シャドウマップ1画素の幅（UVで）
-			float DepthBias;				// 自分の面を自分の影にしないための、距離の余裕（深度の値で）
-			float NormalOffset;				// 比べる位置を、面の外向きへずらす距離（ワールド単位）
-			float FilterTaps;				// 影の縁をならすために比べる数（1・4・9。描画設定）
-			float FilterFadeDistance;		// カメラからこれより遠い画素は1か所だけ比べる（0なら減らさない。描画設定）
-			float LocalTexelSize;			// 明かりごとの影の地図1画素の幅（UVで）
-			float LocalFilterTaps;			// 明かりごとの影で、縁をならすために比べる数（1・4。描画設定）
-			Vector3 CameraPosition;			// カメラの位置（遠い画素のならしを減らすために、距離を測る）
+			Matrix4x4 LightViewProjection;	//!< ワールドの位置を、光から見た画面の位置へ直す行列
+			float Enable;					//!< 1なら影を付ける。0ならシャドウマップを読まない
+			float Strength;					//!< 影の濃さ（0〜1）
+			float TexelSize;				//!< シャドウマップ1画素の幅（UVで）
+			float DepthBias;				//!< 自分の面を自分の影にしないための、距離の余裕（深度の値で）
+			float NormalOffset;				//!< 比べる位置を、面の外向きへずらす距離（ワールド単位）
+			float FilterTaps;				//!< 影の縁をならすために比べる数（1・4・9。描画設定）
+			float FilterFadeDistance;		//!< カメラからこれより遠い画素は1か所だけ比べる（0なら減らさない。描画設定）
+			float LocalTexelSize;			//!< 明かりごとの影の地図1画素の幅（UVで）
+			float LocalFilterTaps;			//!< 明かりごとの影で、縁をならすために比べる数（1・4。描画設定）
+			Vector3 CameraPosition;			//!< カメラの位置（遠い画素のならしを減らすために、距離を測る）
 		};
-		// 余裕は、ワールド単位で決めて、光の描画距離で割って深度の値へ直す。
+		//! 自分の面を自分の影にしないための、距離の余裕（ワールド単位）。
+		//! @detail 余裕は、ワールド単位で決めて、光の描画距離で割って深度の値へ直す。
 		constexpr float ShadowDepthBiasUnits = 1.5f;
+		//! 比べる位置を、面の外向きへずらす距離（ワールド単位）。
 		constexpr float ShadowNormalOffsetUnits = 1.5f;
-		// 光の位置を、影を落とす範囲の球からさらにこれだけ離す（範囲の外の高い物の影も入るように）。
+		//! 光の位置を、影を落とす範囲の球からさらに離す距離。
+		//! @detail 範囲の外の高い物の影も入るように。
 		constexpr float ShadowLightMargin = 200.0f;
+		//! 明かりごとの影の地図の層の数（ShadowMapRenderer::MaxLocalShadows を短く書くため）。
 		constexpr uint32_t MaxLocalShadows = ShadowMapRenderer::MaxLocalShadows;
 
-		// 影の値。光から見た行列と、影の設定。ピクセルシェーダーだけが読む。
+		//! 影の値の定数バッファ。光から見た行列と、影の設定。ピクセルシェーダーだけが読む。
 		ComPtr<ID3D11Buffer> s_shadowBuffer;
-		// シャドウマップ（光から見た距離だけを書いた画像）。書く時は深度の描画先、読む時はテクスチャ（t1）として使う。
+		//! 平行光源の使う地図（光から見た距離だけを書いた画像）。
+		//! @detail 書く時は深度の描画先、読む時はテクスチャ（t1）として使う。
 		ComPtr<ID3D11Texture2D> s_shadowTexture;
+		//! 平行光源の使う地図の、書く側のView。
 		ComPtr<ID3D11DepthStencilView> s_shadowDepthView;
+		//! 平行光源の使う地図の、読む側のView（t1）。
 		ComPtr<ID3D11ShaderResourceView> s_shadowResourceView;
-		// 焼いた地図（動かない物だけ）と、その書く側・読む側のView。
+		//! 平行光源の焼いた地図（動かない物だけ）。
 		ComPtr<ID3D11Texture2D> s_shadowStaticTexture;
+		//! 平行光源の焼いた地図の、書く側のView。
 		ComPtr<ID3D11DepthStencilView> s_shadowStaticDepthView;
+		//! 平行光源の焼いた地図の、読む側のView。
 		ComPtr<ID3D11ShaderResourceView> s_shadowStaticResourceView;
-		// 焼いた地図から、四角い範囲だけを使う地図へ戻すための道具（画面全体の三角形・深度をそのまま書く設定・範囲を切る設定）。
+		//! 焼いた地図を使う地図へ戻す道具：画面全体の三角形の頂点シェーダー。
 		ComPtr<ID3D11VertexShader> s_restoreVertexShader;
+		//! 焼いた地図を使う地図へ戻す道具：深度をそのまま書くピクセルシェーダー（平行光源の地図用）。
 		ComPtr<ID3D11PixelShader> s_restorePixelShader;
+		//! 焼いた地図を使う地図へ戻す道具：深度をそのまま書くピクセルシェーダー（明かりごとの地図の1層用）。
 		ComPtr<ID3D11PixelShader> s_restoreArrayPixelShader;
+		//! 焼いた地図を使う地図へ戻す道具：深度を比べずに、そのまま書く設定。
 		ComPtr<ID3D11DepthStencilState> s_depthStateAlwaysWrite;
+		//! 焼いた地図を使う地図へ戻す道具：四角い範囲の外へは書かない（範囲を切る）設定。
 		ComPtr<ID3D11RasterizerState> s_rasterizerStateScissor;
-		// シャドウマップを「この距離より手前か」で読む、比較用のサンプラー（s1）。
+		//! シャドウマップを「この距離より手前か」で読む、比較用のサンプラー（s1）。
 		ComPtr<ID3D11SamplerState> s_shadowSampler;
-		uint32_t s_shadowMapSize = 0;
-		uint32_t s_localShadowMapSize = 0;
-		// 平行光源の影の、今のフレームの見え方と、焼いた時の様子。
-		Matrix4x4 s_shadowView = Matrix4x4::Identity;
-		Matrix4x4 s_shadowProjection = Matrix4x4::Identity;
-		float s_shadowDepthRange = 1.0f;
-		float s_shadowTexelsPerUnit = 1.0f;
-		bool s_isShadowPrepared = false;
-		bool s_isShadowBaked = false;
-		bool s_isStaticShadowPass = false;
-		Matrix4x4 s_bakedShadowViewProjection = Matrix4x4::Identity;
-		uint32_t s_bakedShadowSceneVersion = 0;
-		// 前のフレームで動く物を描いた範囲（地図の画素）。次のフレームで、焼いた地図から戻す。
+		uint32_t s_shadowMapSize = 0;			//!< 平行光源の影の地図の一辺（画素）
+		uint32_t s_localShadowMapSize = 0;		//!< 明かりごとの影の地図の一辺（画素）
+		Matrix4x4 s_shadowView = Matrix4x4::Identity;		//!< 平行光源の影の、今のフレームのビュー行列
+		Matrix4x4 s_shadowProjection = Matrix4x4::Identity;	//!< 平行光源の影の、今のフレームの射影行列
+		float s_shadowDepthRange = 1.0f;		//!< 平行光源の影の、光の描画距離
+		float s_shadowTexelsPerUnit = 1.0f;		//!< 平行光源の影の地図の、ワールドの長さ1あたりの画素の数
+		bool s_isShadowPrepared = false;		//!< 今のフレームの見え方を決めたか（PrepareShadowPass）
+		bool s_isShadowBaked = false;			//!< 焼いた地図を焼いたか（地図を作り直すと false）
+		bool s_isStaticShadowPass = false;		//!< 今描いているのが、焼いた地図か
+		Matrix4x4 s_bakedShadowViewProjection = Matrix4x4::Identity;	//!< 焼いた時の、光から見た行列
+		uint32_t s_bakedShadowSceneVersion = 0;	//!< 焼いた時の、動かない物の配置の版
+		//! 前のフレームで動く物を描いた範囲（地図の画素）。次のフレームで、焼いた地図から戻す。
 		std::vector<D3D11_RECT> s_shadowMovingRects;
-		// 平行光源の影の地図を、シェーダーへ付けているか（UploadShadowConstantsで決まる）。
+		//! 平行光源の影の地図を、シェーダーへ付けているか（UploadShadowConstantsで決まる）。
 		bool s_isShadowMapBound = false;
-		bool s_isShadowEnabled = true;
-		float s_shadowStrength = 1.0f;
+		bool s_isShadowEnabled = true;			//!< 影を付けるか
+		float s_shadowStrength = 1.0f;			//!< 影の濃さ（0〜1）
 
-		// 場所ごとの明かりの影：使う地図（配列テクスチャ）と、層ごとの書く側のView、全体を読む側のView。番号の貸し出しの有無。
-		// 焼いた地図（動かない物だけ）と、その層ごとの書く側のView。描いている途中の番号と種類。
+		//! 明かりごとの使う地図（明かり1つにつき1層の配列テクスチャ）。
 		ComPtr<ID3D11Texture2D> s_localShadowTexture;
+		//! 明かりごとの使う地図の、層ごとの書く側のView。
 		std::array<ComPtr<ID3D11DepthStencilView>, MaxLocalShadows> s_localShadowDepthViews;
+		//! 明かりごとの焼いた地図（動かない物だけ）。
 		ComPtr<ID3D11Texture2D> s_localShadowStaticTexture;
+		//! 明かりごとの焼いた地図の、層ごとの書く側のView。
 		std::array<ComPtr<ID3D11DepthStencilView>, MaxLocalShadows> s_localShadowStaticDepthViews;
-		// 焼いた地図を、層ごとに読む側のView（使う地図へ戻す時に読む）。
+		//! 焼いた地図を、層ごとに読む側のView（使う地図へ戻す時に読む）。
 		std::array<ComPtr<ID3D11ShaderResourceView>, MaxLocalShadows> s_localShadowStaticSliceViews;
+		//! 明かりごとの使う地図の、全体を読む側のView（t2）。
 		ComPtr<ID3D11ShaderResourceView> s_localShadowResourceView;
-		// 焼いた地図の全体を読む側のView（反射のプローブを撮る間だけ、t2へ付ける）。
+		//! 焼いた地図の全体を読む側のView（反射のプローブを撮る間だけ、t2へ付ける）。
 		ComPtr<ID3D11ShaderResourceView> s_localShadowStaticResourceView;
-		std::array<bool, MaxLocalShadows> s_localShadowSlotUsed{};
-		int s_localShadowPassSlot = -1;
-		bool s_isLocalShadowPassStatic = false;
+		std::array<bool, MaxLocalShadows> s_localShadowSlotUsed{};	//!< 層ごとの、借りられているか
+		int s_localShadowPassSlot = -1;				//!< 描いている途中の層の番号（描いていなければ-1）
+		bool s_isLocalShadowPassStatic = false;		//!< 描いている途中の種類が、焼いた地図か
 
+		//----------------------------------------------------------------------------
+		//! Rendererのデバイスを返す（短く書くため）。
+		//! @return Rendererのデバイス
+		//----------------------------------------------------------------------------
 		ID3D11Device* Device() noexcept { return Renderer::GetDevice(); }
+		//----------------------------------------------------------------------------
+		//! Rendererのデバイスコンテキストを返す（短く書くため）。
+		//! @return Rendererのデバイスコンテキスト
+		//----------------------------------------------------------------------------
 		ID3D11DeviceContext* Context() noexcept { return Renderer::GetDeviceContext(); }
 
-		// 影のシェーダー用の値を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
+		//----------------------------------------------------------------------------
+		//! 影のシェーダー用の値を送り、シャドウマップとサンプラーをピクセルシェーダーへ設定する。
+		//! @detail 影なしの時は、平行光源の影の地図（t1）を外す。
+		//! @param [in] enabled             平行光源の影を付けるか
+		//! @param [in] lightViewProjection ワールドの位置を、光から見た画面の位置へ直す行列
+		//! @param [in] depthRange          光の描画距離（距離の余裕を深度の値へ直すのに使う）
+		//----------------------------------------------------------------------------
 		void UploadShadowConstants(bool enabled, const Matrix4x4& lightViewProjection, float depthRange)
 		{
 			if (!s_shadowBuffer) {
@@ -114,7 +146,8 @@ namespace Engine {
 			constants.FilterFadeDistance = graphics.ShadowFilterFadeDistance;
 			constants.LocalTexelSize = 1.0f / static_cast<float>((std::max)(s_localShadowMapSize, 1u));
 			constants.LocalFilterTaps = static_cast<float>(graphics.LocalShadowFilterTaps);
-			// カメラの位置は、直前に描いた時の物（この後のカメラの描画で1フレーム分だけ新しくなる。ならしを減らす境目にしか使わない）。
+			// カメラの位置は、直前に描いた時の物
+			// （この後のカメラの描画で1フレーム分だけ新しくなる。ならしを減らす境目にしか使わない）。
 			constants.CameraPosition = Renderer::GetCurrentViewMatrix().Invert().Translation();
 			Context()->UpdateSubresource(s_shadowBuffer.Get(), 0, nullptr, &constants, 0, 0);
 			Context()->PSSetConstantBuffers(ShaderSlot::Shadow, 1, s_shadowBuffer.GetAddressOf());
@@ -125,7 +158,14 @@ namespace Engine {
 			Context()->PSSetSamplers(1, 1, s_shadowSampler.GetAddressOf());
 		}
 
-		// 影の地図を作る（描画設定の大きさで。設定が変わった時は作り直す）。
+		//----------------------------------------------------------------------------
+		//! 平行光源の影の地図（使う地図と焼いた地図）を作る。
+		//! @detail 描画設定の大きさで作り、設定が変わった時は作り直す。前の地図は先に手放し、焼いた地図はまだ焼いていない扱いにする。
+		//! 作れなかった時は、エラーを記録する（平行光源の影は付かない）。
+		//! @param [in] size 地図の一辺（画素）
+		//! @retval true  作れた
+		//! @retval false 作れなかった
+		//----------------------------------------------------------------------------
 		bool CreateShadowMaps(uint32_t size)
 		{
 			s_shadowResourceView.Reset();
@@ -138,7 +178,8 @@ namespace Engine {
 			s_isShadowBaked = false;
 			s_shadowMapSize = size;
 
-			// 同じ画像を「深度の描画先（D32）」と「読むテクスチャ（R32）」の両方に使うので、型を決めない形式で作り、Viewで型を決める。
+			// 同じ画像を「深度の描画先（D32）」と「読むテクスチャ（R32）」の両方に使うので、
+			// 型を決めない形式で作り、Viewで型を決める。
 			D3D11_TEXTURE2D_DESC shadowDesc{};
 			shadowDesc.Width = size;
 			shadowDesc.Height = size;
@@ -170,6 +211,14 @@ namespace Engine {
 			return isCreated;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 明かりごとの影の地図（使う地図と焼いた地図）を作る。
+		//! @detail 前の地図は先に手放す。作った地図は、どこも「一番遠い」（影なし）にしておく。
+		//! 作れなかった時は、エラーを記録する（照明の影は付かない）。どちらの時も、明かりに影を全部描き直させる。
+		//! @param [in] size 地図の一辺（画素）
+		//! @retval true  作れた
+		//! @retval false 作れなかった
+		//----------------------------------------------------------------------------
 		bool CreateLocalShadowMaps(uint32_t size)
 		{
 			s_localShadowResourceView.Reset();
@@ -240,9 +289,16 @@ namespace Engine {
 			return isCreated;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 焼いた地図を使う地図へ戻す道具（シェーダー・深度の設定・範囲を切る設定）を作る。
+		//! @detail 作れなかった時は、エラーを記録する（平行光源の影は付かない）。
+		//! @retval true  作れた
+		//! @retval false 作れなかった
+		//----------------------------------------------------------------------------
 		bool CreateShadowRestoreResources()
 		{
-			// 焼いた地図の深度を、そのまま使う地図へ書く。画面全体を覆う三角形を1枚描き、範囲はシザー（切り抜き）で絞る。
+			// 焼いた地図の深度を、そのまま使う地図へ書く。
+			// 画面全体を覆う三角形を1枚描き、範囲はシザー（切り抜き）で絞る。
 			static const char source[] =
 				"Texture2D StaticMap : register(t0);\n"
 				"float4 VS(uint id : SV_VertexID) : SV_Position {\n"
@@ -292,7 +348,11 @@ namespace Engine {
 			return isCreated;
 		}
 
-		// 焼いた地図の深度を、四角い範囲ごとに、使う地図へそのまま書く。
+		//----------------------------------------------------------------------------
+		//! 焼いた地図の深度を、四角い範囲ごとに、使う地図へそのまま書く。
+		//! @detail 使う地図を描画先にして、ビューポートを地図の大きさにしてから呼ぶ。
+		//! @param [in] rects 戻す範囲（地図の画素）。空なら何もしない
+		//----------------------------------------------------------------------------
 		void RestoreShadowRects(const std::vector<D3D11_RECT>& rects)
 		{
 			if (rects.empty()) {
@@ -318,9 +378,13 @@ namespace Engine {
 			Renderer::ResetRasterizerAndDepthState();
 		}
 
-		// 焼いた地図の層を、使う地図の同じ層へ戻す。深度の画像を複製（Copy）すると重いので、
-		// 焼いた地図を読んで深度をそのまま書く三角形を1枚描く（平行光源の影を戻すのと同じ道具）。
-		// 使う地図の層を描画先にして、ビューポートを地図の大きさにしてから呼ぶ。
+		//----------------------------------------------------------------------------
+		//! 焼いた地図の層を、使う地図の同じ層へ戻す。
+		//! @detail 深度の画像を複製（Copy）すると重いので、
+		//! 焼いた地図を読んで深度をそのまま書く三角形を1枚描く（平行光源の影を戻すのと同じ道具）。
+		//! 使う地図の層を描画先にして、ビューポートを地図の大きさにしてから呼ぶ。
+		//! @param [in] slot 戻す層の番号
+		//----------------------------------------------------------------------------
 		void DrawLocalShadowFromStatic(int slot)
 		{
 			// 焼いた地図の1層を読んで、その深度を、今の描画先（使う地図の同じ層）の全体へそのまま書く。
@@ -344,6 +408,11 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 地図・影の値・比べるサンプラー（s1）・焼いた地図を戻す道具を作る。
+	//! @detail 作れなかった物は、名前か理由をログへ出す。全部作れた時だけ、影なしの値を送っておく
+	//! （最初のシャドウパスが終わるまで、影は「無し」）。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::Init()
 	{
 		ID3D11Device* device = Device();
@@ -395,6 +464,9 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 作った物を全部手放す。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::Dispose() noexcept
 	{
 		s_localShadowResourceView.Reset();
@@ -429,6 +501,10 @@ namespace Engine {
 		s_shadowBuffer.Reset();
 	}
 
+	//----------------------------------------------------------------------------
+	//! 描画設定の地図の大きさが変わっていれば、地図を作り直す。
+	//! @detail Renderer::ApplyGraphicsSettings から呼ぶ。平行光源の地図と明かりごとの地図を、別々に見る。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::ApplyGraphicsSettings(const GraphicsSettingsData& data)
 	{
 		// 作り直しが要るのは、地図の大きさが変わった時だけ。ほかの値は、毎フレームの定数として読まれる。
@@ -444,17 +520,27 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影の有無と濃さを決める。
+	//! @detail 影の有無は次の PrepareShadowPass から、濃さは次に影の値を送る時から効く。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::SetShadowSettings(bool enabled, float strength) noexcept
 	{
 		s_isShadowEnabled = enabled;
 		s_shadowStrength = (std::min)((std::max)(strength, 0.0f), 1.0f);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影を付けるかを返す。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::IsShadowEnabled() noexcept
 	{
 		return s_isShadowEnabled;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影の濃さを返す。
+	//----------------------------------------------------------------------------
 	float ShadowMapRenderer::GetShadowStrength() noexcept
 	{
 		return s_shadowStrength;
@@ -463,17 +549,25 @@ namespace Engine {
 	// -----------------------------------------------------------------------------
 	// 平行光源の影
 	// -----------------------------------------------------------------------------
+	//----------------------------------------------------------------------------
+	//! 平行光源の影の地図の一辺を返す。
+	//----------------------------------------------------------------------------
 	uint32_t ShadowMapRenderer::GetShadowMapSize() noexcept
 	{
 		return s_shadowMapSize;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影を落とす範囲（中心と半径の球）と今の光の向きから、地図の見え方（平行投影）を決める。
+	//! @detail 見え方を決めた時だけ、このフレームの BeginStaticShadowPass・BeginMovingShadowPass・FinishShadowPass が動く。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::PrepareShadowPass(const Vector3& center, float radius)
 	{
 		s_isShadowPrepared = false;
 		const LIGHT light = Renderer::GetLight();
 		Vector3 direction(light.Direction.x, light.Direction.y, light.Direction.z);
-		// 書く間は、同じ画像をテクスチャとして読ませない（影なしの値を送って外す）。影を付けられない時も、このまま影なしになる。
+		// 書く間は、同じ画像をテクスチャとして読ませない（影なしの値を送って外す）。
+		// 影を付けられない時も、このまま影なしになる。
 		UploadShadowConstants(false, Matrix4x4::Identity, 1.0f);
 		if (!s_isShadowEnabled || light.Enable == FALSE || !s_shadowDepthView || !s_shadowResourceView ||
 			!s_shadowStaticDepthView || !s_shadowStaticResourceView || !s_restorePixelShader ||
@@ -496,12 +590,20 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 焼いた地図が古いかを返す。
+	//! @detail 焼いた時の、動かない物の配置の版と光から見た行列を、今の物と比べる。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::NeedsStaticShadowBake() noexcept
 	{
 		return !s_isShadowBaked || s_bakedShadowSceneVersion != Renderer::GetStaticSceneVersion() ||
 			s_bakedShadowViewProjection != s_shadowView * s_shadowProjection;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 焼いた地図を消して、動かない物を描き始める。
+	//! @detail EndShadowPassで、使う地図へ全体を写す。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::BeginStaticShadowPass()
 	{
 		if (!s_isShadowPrepared) {
@@ -519,6 +621,11 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 前のフレームで動く物を描いた所を焼いた地図から戻し、今のフレームの動く物を描き始める。
+	//! @detail 地図全体を写すと重いので、四角い範囲だけ戻す。今のフレームの範囲は、次のフレームで戻すために覚えておく。
+	//! 前のフレームにも今のフレームにも範囲が無ければ、何もせずに false を返す。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::BeginMovingShadowPass(const ShadowCaster* casters, uint32_t count)
 	{
 		if (!s_isShadowPrepared || !s_isShadowBaked) {
@@ -563,6 +670,10 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影の地図へ描くのを終え、カメラの行列と描画先を戻す。
+	//! @detail 描いていなければ何もしない。焼いた地図を描いた時は、使う地図へ全体を写し、焼いた時の様子を覚える。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::EndShadowPass()
 	{
 		// 「今のカメラ」を、影を描く前の物へ戻す。戻さないと、次にカメラが描かれるまでの間、光から見た行列が
@@ -573,7 +684,8 @@ namespace Engine {
 		// 深度の描画先から外す（描画先は、この後のBeginが戻す）。
 		Context()->OMSetRenderTargets(0, nullptr, nullptr);
 		if (s_isStaticShadowPass) {
-			// 動かない物を焼いた時は、使う地図へ全体を写す（焼き直した時の1回だけ）。動く物を描いた範囲の覚えも消す。
+			// 動かない物を焼いた時は、使う地図へ全体を写す（焼き直した時の1回だけ）。
+			// 動く物を描いた範囲の覚えも消す。
 			Context()->CopyResource(s_shadowTexture.Get(), s_shadowStaticTexture.Get());
 			s_shadowMovingRects.clear();
 			s_isShadowBaked = true;
@@ -583,6 +695,10 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影の描き込みを終えて、ふつうの描画のシェーダーが地図を読めるようにする。
+	//! @detail このフレームの見え方を決めていなければ何もしない（影なしのまま）。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::FinishShadowPass()
 	{
 		if (!s_isShadowPrepared) {
@@ -594,11 +710,18 @@ namespace Engine {
 	// -----------------------------------------------------------------------------
 	// 場所ごとの明かりの影
 	// -----------------------------------------------------------------------------
+	//----------------------------------------------------------------------------
+	//! 明かりごとの影の地図の一辺を返す。
+	//----------------------------------------------------------------------------
 	uint32_t ShadowMapRenderer::GetLocalShadowMapSize() noexcept
 	{
 		return s_localShadowMapSize;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 影の地図の番号（層）を1つ借りる。
+	//! @detail 空いていて、その層の地図（使う地図と焼いた地図）を作れている中で、一番小さい番号を借りる。
+	//----------------------------------------------------------------------------
 	int ShadowMapRenderer::AcquireLocalShadowSlot() noexcept
 	{
 		for (uint32_t slot = 0; slot < MaxLocalShadows; ++slot) {
@@ -610,6 +733,9 @@ namespace Engine {
 		return -1;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 借りた影の地図の番号（層）を返す。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::ReleaseLocalShadowSlot(int slot) noexcept
 	{
 		if (slot >= 0 && slot < static_cast<int>(MaxLocalShadows)) {
@@ -617,6 +743,11 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 番号slotの使う地図を、焼いた地図（動かない物だけ）へ戻す。
+	//! @detail 動く物が照らす範囲から居なくなった時に使う。焼いた地図を描いた後（EndLocalShadowPass）にも使う。
+	//! 番号が範囲の外・その層の地図が無い時は何もしない。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::RestoreLocalShadow(int slot)
 	{
 		if (slot < 0 || slot >= static_cast<int>(MaxLocalShadows) ||
@@ -632,6 +763,10 @@ namespace Engine {
 		Context()->OMSetRenderTargets(0, nullptr, nullptr);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 番号slotの層へ、明かりから見た行列で描き始める。
+	//! @detail 描き終えたら、EndLocalShadowPass を呼ぶ。
+	//----------------------------------------------------------------------------
 	bool ShadowMapRenderer::BeginLocalShadowPass(int slot, LocalShadowPass pass, const Matrix4x4& view, const Matrix4x4& projection)
 	{
 		if (slot < 0 || slot >= static_cast<int>(MaxLocalShadows) ||
@@ -664,6 +799,10 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 明かりごとの影の地図へ描くのを終え、カメラの行列と描画先を戻す。
+	//! @detail 描いていなければ何もしない。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::EndLocalShadowPass()
 	{
 		if (!Renderer::EndLightView()) {
@@ -678,6 +817,10 @@ namespace Engine {
 		s_localShadowPassSlot = -1;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 明かりごとの影の地図（t2）と比べるサンプラー（s1）を、シェーダーへ付ける。
+	//! @detail Renderer::SetLocalLights から呼ぶ。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::BindLocalShadowMaps()
 	{
 		// 明かりごとの影の地図（t2）。比較用のサンプラー（s1）は、平行光源の影と同じ物を使う。
@@ -685,6 +828,11 @@ namespace Engine {
 		Context()->PSSetSamplers(1, 1, s_shadowSampler.GetAddressOf());
 	}
 
+	//----------------------------------------------------------------------------
+	//! シェーダーに読ませる影の地図を、「焼いた地図」（動かない物だけ）にする。
+	//! @detail 反射のプローブを撮る間だけtrueにする。撮るのは動かない物だけなので、使う地図を読むと、写っていない人物の影だけが
+	//! 床や壁に残った景色が撮られ、撮り直すまで映り込みに残る。平行光源（t1）と明かりごと（t2）の両方を切り替える。
+	//----------------------------------------------------------------------------
 	void ShadowMapRenderer::SetStaticShadowMapsOnly(bool staticOnly)
 	{
 		// 影の値（影の値・場所ごとの明かりの行列や番号）は、焼いた地図と使う地図で同じなので、読む画像だけを替える。
