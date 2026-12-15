@@ -571,7 +571,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 モデル・骨で動かすモデル・モーションは、**ゲームが Assimp を呼ばずに読める形へ、先に変換しておく**。
 画像（PNG・JPG）も、**縮小画像付きの圧縮画像（DDS）へ先に変換しておく**（→ 下の「圧縮した画像」）。
-以前は起動のたびに Assimp で FBX・OBJ を解析していた（Release で約 0.36 秒、Debug で約 2.0 秒。→ [最適化資料](../最適化資料_記録.md)）。
+以前は起動のたびに Assimp で FBX・OBJ を解析していた（Release で約 0.36 秒、Debug で約 2.0 秒。→ [最適化資料](../記録/最適化資料_記録.md)）。
 
 | 役割 | 場所 | Assimp |
 | --- | --- | --- |
