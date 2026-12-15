@@ -1,4 +1,7 @@
-﻿#pragma once
+﻿//! @file TitleScene.h
+//! @brief タイトル画面のTitleScene
+
+#pragma once
 
 #include <memory>
 
@@ -10,11 +13,14 @@ namespace Engine {
 
 namespace Game {
 	namespace Scene {
-		// タイトル画面（企画書「タイトル画面」）のScene。絵・明かり・メニューはTitleScreenが受け持ち、ここはそれを持つ物を1つ作って片付けるだけ。
-		// マップを使わないので、DocumentSceneではなくSceneBaseから作る。調整値はPrefabs.jsonの種類「Title」から読む。
+		//! タイトル画面（企画書「タイトル画面」）のScene。
+		//! @detail 絵・明かり・メニューはTitleScreenが受け持ち、ここはそれを持つ物を1つ作って片付けるだけ。
+		//! マップを使わないので、DocumentSceneではなくSceneBaseから作る。調整値はPrefabs.jsonの種類「Title」から読む。
 		class TitleScene final : public Engine::Scene::SceneBase {
 		public:
+			//  何も持たないタイトル画面を作る。物はInitで作る。
 			TitleScene() noexcept;
+			//  タイトル画面を破棄する。
 			~TitleScene() override;
 
 			void Init() override;
@@ -23,7 +29,7 @@ namespace Game {
 			void Uninit() override;
 
 		private:
-			std::unique_ptr<Engine::GameObject> m_screen;
+			std::unique_ptr<Engine::GameObject> m_screen;	//!< TitleScreenを持つ物
 		};
 	} // namespace Scene
 } // namespace Game

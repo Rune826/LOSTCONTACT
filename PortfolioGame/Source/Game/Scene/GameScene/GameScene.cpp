@@ -1,4 +1,7 @@
-﻿#include "GameScene.h"
+﻿//! @file GameScene.cpp
+//! @brief GameSceneの実装（物の組み立てとつなぎ。確認の組み立てはGameSceneDiagnostics.cpp）
+
+#include "GameScene.h"
 
 #include <algorithm>
 #include <string>
@@ -43,17 +46,25 @@ namespace Game {
 			using Game::Map::MapObjectRecord;
 			namespace Kind = Game::Prefab::Kind;
 
-			// 施設の環境音（ElevenLabsのループで作った20秒の音）と、鳴らす大きさ（0～1。これに設定画面の環境音の音量が掛かる）。
-			// 足音や銃声の邪魔にならないよう、控えめにする（0.6 だとうるさかったので、0.4 を経て 0.1 へ下げた）。
+			//! 施設の環境音（ElevenLabsのループで作った20秒の音）。
 			constexpr const char* AmbienceSoundPath = "Assets/Sounds/Ambience_Facility.wav";
+			//! 施設の環境音を鳴らす大きさ（0～1。これに設定画面の環境音の音量が掛かる）。
+			//! @detail 足音や銃声の邪魔にならないよう、控えめにする（0.6 だとうるさかったので、0.4 を経て 0.1 へ下げた）。
 			constexpr float AmbienceVolume = 0.1f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 種類SceneType::GameのSceneとして作る。
+		//----------------------------------------------------------------------------
 		GameScene::GameScene() noexcept
 			: DocumentScene(SceneType::Game)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 使うマップを選ぶ。
+		//! @detail 自己検証（Debugビルド）なら検証用の部屋、それ以外はステージ。
+		//----------------------------------------------------------------------------
 		const char* GameScene::SelectMap() const
 		{
 			// 自己検証は、配置を決めてある検証用の部屋（読み取り専用）で行う。それ以外はステージで遊ぶ。
@@ -65,16 +76,22 @@ namespace Game {
 			return Map::MapList::Stage01;
 		}
 
+		//----------------------------------------------------------------------------
+		//! マップの物を作ってつなぐ。
+		//! @detail Player・カメラ → 床・壁・柱 → 目標地点・箱・小物 → 隠れ場所・照明・プローブ → Enemy → 進行 →
+		//! 名前の無い物（ミニマップ・ギズモ・粒子・設定画面・環境音）→ 確認 の順に作り、最後に経路探索のメッシュを組み立てる。
+		//! カメラ・Player・目標地点・進行が1つずつ揃っていなければ、何も置かない。
+		//----------------------------------------------------------------------------
 		void GameScene::OnBuild()
 		{
-			// 前のSceneの物音・警備兵の声・飛んでいる粒子と経路探索のメッシュを持ち越さない。
+			// 前のSceneの物音・Enemyの声・飛んでいる粒子と経路探索のメッシュを持ち越さない。
 			Engine::Manager::EffectManager::Instance().ClearLoose();
 			Game::Manager::FlashLightManager::Instance().Clear();
 			Game::Manager::NoiseManager::Instance().Clear();
 			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
 
-			// 遊べる形に必要な物（カメラ・主人公・目標地点・進行が1つずつ）が揃っていなければ、何も置かない。
+			// 遊べる形に必要な物（カメラ・Player・目標地点・進行が1つずつ）が揃っていなければ、何も置かない。
 			const std::vector<MapObjectRecord>& records = GetRecords();
 			const MapObjectRecord* cameraRecord = Map::FindSingleRecord(records, Kind::Camera);
 			const MapObjectRecord* playerRecord = Map::FindSingleRecord(records, Kind::Player);
@@ -87,9 +104,9 @@ namespace Game {
 				return;
 			}
 
-			// 主人公とカメラ（カメラが先に作られ、先に更新される）。開始位置はマップの主人公の位置。
+			// Playerとカメラ（カメラが先に作られ、先に更新される）。開始位置はマップのPlayerの位置。
 			// 組み立て方のコードの値が初期値で、Spawnがマップの調整値と置き方をその上から読み込む。
-			// カメラは主人公の向きを基準に追従の角度を決めるので、主人公を先に読む。カメラの位置は追従が決める。
+			// カメラはPlayerの向きを基準に追従の角度を決めるので、Playerを先に読む。カメラの位置は追従が決める。
 			Prefab::PlayerParts parts = Prefab::CreatePlayer(Map::ReadRecordPosition(*playerRecord));
 			m_player = Spawn(std::move(parts.Player), *playerRecord);
 			parts.Camera->SetTransformDerived(true);
@@ -115,7 +132,7 @@ namespace Game {
 				SpawnEach(definition.Kind, [&](const MapObjectRecord&) { return Prefab::CreateProp(definition); });
 			}
 
-			// 隠れ場所を置き、主人公が出入りできるよう登録する。
+			// 隠れ場所を置き、Playerが出入りできるよう登録する。
 			auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>();
 			for (GameObject* locker : SpawnEach(Kind::Locker, [](const MapObjectRecord&) { return Prefab::CreateHidingSpot(); })) {
 				auto* spot = locker->GetComponent<Game::Component::HidingSpot>();
@@ -126,7 +143,7 @@ namespace Game {
 			SpawnEach(Kind::Lamp, [](const MapObjectRecord&) { return Prefab::CreateLamp(); });
 			SpawnEach(Kind::ReflectionProbe, [](const MapObjectRecord&) { return Prefab::CreateReflectionProbe(); });
 
-			// 鬼を置く。巡回路は壁を避け、開始直後に主人公が視界へ入らない向きから歩き出す（--stagecheckで確かめる）。
+			// Enemyを置く。巡回路は壁を避け、開始直後にPlayerが視界へ入らない向きから歩き出す（--stagecheckで確かめる）。
 			Transform* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			stage.Enemies = SpawnEach(Kind::Enemy, [&](const MapObjectRecord& record) {
@@ -136,14 +153,14 @@ namespace Game {
 			std::vector<Game::Component::EnemyController*> enemyControllers;
 			for (GameObject* enemy : stage.Enemies) {
 				enemyControllers.push_back(enemy->GetComponent<Game::Component::EnemyController>());
-				// 隠れる瞬間を見ているかを、鬼ごとの視界で調べる。
+				// 隠れる瞬間を見ているかを、Enemyごとの視界で調べる。
 				playerHiding->AddWatcher(enemy->GetComponent<Game::Component::EnemyVision>());
 			}
 			// 声で名乗る番号を、置いた順に1から振る（自分の声を聞かない・譲る順を決める）。
 			for (std::size_t index = 0; index < enemyControllers.size(); ++index) {
 				enemyControllers[index]->SetCalloutId(static_cast<std::uint32_t>(index + 1));
 			}
-			// 眠っている仲間に気づけるよう、鬼どうしを互いに登録する。
+			// 眠っている仲間に気づけるよう、Enemyどうしを互いに登録する。
 			for (Game::Component::EnemyController* watcher : enemyControllers) {
 				for (Game::Component::EnemyController* ally : enemyControllers) {
 					if (watcher != ally) {
@@ -152,7 +169,7 @@ namespace Game {
 				}
 			}
 
-			// ステージの決着と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらの後に作る。
+			// ステージの決着と結果表示・リトライ。PlayerとEnemyのLateUpdateの後で判定するため、それらの後に作る。
 			GameObject* flow = SpawnSingle(Kind::StageFlow, [&](const MapObjectRecord&) {
 				return Prefab::CreateStageFlow(
 					playerTransform, playerController, playerHiding, m_player->GetComponent<Game::Component::PlayerHealth>(),
@@ -199,10 +216,15 @@ namespace Game {
 
 			InstallDiagnostics(stage);
 
-			// 置いた物（診断が置く物も含む）が全部そろってから、警備兵が経路を引くメッシュを組み立てる。
+			// 置いた物（診断が置く物も含む）が全部そろってから、Enemyが経路を引くメッシュを組み立てる。
 			Game::Manager::NavigationManager::Instance().Build();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物音を、出たフレームと次のフレームだけ聞こえるよう片付けてから、全GameObjectを更新する。
+		//! @detail ゲーム中の設定画面（ESC）は先に動かし、一時停止している間は、ほかの物を更新しない。
+		//! Enemyの声と一瞬の明かり（銃口の閃光）の時間も、ここで進める。
+		//----------------------------------------------------------------------------
 		void GameScene::Update(float deltaTime)
 		{
 			// ゲーム中の設定画面（ESC）。止めている間も動かし、止めている間はほかの物を更新しない。
@@ -214,13 +236,17 @@ namespace Game {
 			}
 			// 物音は出たフレームと次のフレームだけ聞こえる。Componentが出す前に、古い物音を片付ける。
 			Game::Manager::NoiseManager::Instance().BeginFrame();
-			// 警備兵の声の時刻を進め、届く時刻になった声を、このフレームに聞ける声へ移す。
+			// Enemyの声の時刻を進め、届く時刻になった声を、このフレームに聞ける声へ移す。
 			Game::Manager::CalloutManager::Instance().BeginFrame(deltaTime);
 			// 一瞬の明かり（銃口の閃光）の時間を進め、切れた物を消す。
 			Game::Manager::FlashLightManager::Instance().Update(deltaTime);
 			DocumentScene::Update(deltaTime);
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタへ登録するかを返す。
+		//! @detail 組み立てられて（Playerがいて）、確認を置いていない時だけ登録する。
+		//----------------------------------------------------------------------------
 		bool GameScene::ShouldRegisterEditor() const
 		{
 			// 自己検証・ステージの検査・性能の計測の間は、決まった配置と操作で測るので登録しない
@@ -228,6 +254,10 @@ namespace Game {
 			return m_player && !m_diagnostics;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 種類ごとの調整値（Prefabs.json）を、作った物へ読み込むかを返す。
+		//! @detail 自己検証（Debugビルド）の時だけ読み込まない。
+		//----------------------------------------------------------------------------
 		bool GameScene::ShouldApplySavedKindValues() const
 		{
 			// 自己検証は、コードの初期値で動かす。調整値（Prefabs.json）はエディタで頻繁に変えるので、
@@ -240,6 +270,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタから足せる種類（ほかの物とつなぐ必要が無いか、つなぎ方が決まっている物）を返す。
+		//! @detail 照明・反射のプローブ・箱・隠れ場所・壁・柱・床と、小物の表にある全部の種類。
+		//----------------------------------------------------------------------------
 		std::vector<std::string> GameScene::GetSpawnableKinds() const
 		{
 			std::vector<std::string> kinds = { Kind::Lamp, Kind::ReflectionProbe, Kind::Crate, Kind::Locker, Kind::Wall, Kind::Pillar, Kind::Floor };
@@ -249,9 +283,13 @@ namespace Game {
 			return kinds;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足す位置の高さを、種類に合わせて直す。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 GameScene::AdjustAddPosition(std::string_view kind, const Engine::Vector3& position) const
 		{
-			// 照明は壁の上の縁あたりの高さ、反射のプローブは人の目の高さ（部屋の真ん中あたり）、床は厚みの分だけ下（上面がY=0になる）、ほかは床の上。
+			// 照明は壁の上の縁あたりの高さ、反射のプローブは人の目の高さ（部屋の真ん中あたり）、
+			// 床は厚みの分だけ下（上面がY=0になる）、ほかは床の上。
 			constexpr float LampHeight = 170.0f;
 			constexpr float ProbeHeight = 90.0f;
 			Engine::Vector3 adjusted(position.x, 0.0f, position.z);
@@ -267,9 +305,13 @@ namespace Game {
 			return adjusted;
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタで足した記録の物を、今のSceneへ作る。
+		//----------------------------------------------------------------------------
 		Engine::GameObject* GameScene::SpawnAddedRecord(const MapObjectRecord& record)
 		{
-			// OnBuildと同じ作り方で1つ作る。プレイヤー・警備兵・進行など、ほかの物とのつなぎを組み直す必要がある種類は足せない。
+			// OnBuildと同じ作り方で1つ作る。
+			// Player・Enemy・進行など、ほかの物とのつなぎを組み直す必要がある種類は足せない。
 			if (record.Kind == Kind::Lamp) {
 				return Spawn(Prefab::CreateLamp(), record);
 			}
@@ -292,7 +334,7 @@ namespace Game {
 				return Spawn(Prefab::CreateProp(*definition), record);
 			}
 			if (record.Kind == Kind::Locker && m_player) {
-				// 隠れ場所は、プレイヤーが出入りできるよう登録する（OnBuildと同じ）。
+				// 隠れ場所は、Playerが出入りできるよう登録する（OnBuildと同じ）。
 				GameObject* locker = Spawn(Prefab::CreateHidingSpot(), record);
 				if (auto* playerHiding = m_player->GetComponent<Game::Component::PlayerHiding>()) {
 					playerHiding->AddHidingSpot(locker->GetComponent<Game::Component::HidingSpot>());
@@ -302,6 +344,9 @@ namespace Game {
 			return nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カメラ・Player・確認への参照を手放し、物音・Enemyの声・経路探索のメッシュ・持ち主の居ない粒子・一瞬の明かりを片付ける。
+		//----------------------------------------------------------------------------
 		void GameScene::OnDestroyed()
 		{
 			m_camera = nullptr;

@@ -1,4 +1,7 @@
-﻿#include "UserSettings.h"
+﻿//! @file UserSettings.cpp
+//! @brief UserSettingsの実装
+
+#include "UserSettings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,9 +16,17 @@
 
 namespace Game {
 	namespace {
+		//! 設定ファイルの場所（実行フォルダから）。
 		constexpr const char* SettingsFilePath = "Settings/Game.json";
 
-		// 数でない値（NaN）は初めの値へ、範囲の外は端へ収める。
+		//----------------------------------------------------------------------------
+		//! 数でない値（NaN）は初めの値へ、範囲の外は端へ収める。
+		//! @param [in] value    収める値
+		//! @param [in] minimum  範囲の最小
+		//! @param [in] maximum  範囲の最大
+		//! @param [in] fallback 数でない時に使う初めの値
+		//! @return 収めた値
+		//----------------------------------------------------------------------------
 		float ClampValue(float value, float minimum, float maximum, float fallback) noexcept
 		{
 			if (!std::isfinite(value)) {
@@ -25,17 +36,27 @@ namespace Game {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! ただ1つのUserSettingsを返す。
+	//----------------------------------------------------------------------------
 	UserSettings& UserSettings::Instance()
 	{
 		static UserSettings instance;
 		return instance;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 設定ファイルの場所を返す。
+	//----------------------------------------------------------------------------
 	const char* UserSettings::GetFilePath() noexcept
 	{
 		return SettingsFilePath;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 数でない値は初めの値へ、範囲の外の値は端へ収める。
+	//! @detail 音量は0〜1、ほかは「値の範囲」の定数の範囲へ収める。
+	//----------------------------------------------------------------------------
 	UserSettingsData UserSettings::Sanitize(UserSettingsData data) noexcept
 	{
 		const UserSettingsData defaults;
@@ -49,6 +70,10 @@ namespace Game {
 		return data;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 値を変える。範囲の外の値は収める。
+	//! @detail 収めた値が今の値と同じなら何もしない。変わった時だけ GetVersion が増える。
+	//----------------------------------------------------------------------------
 	void UserSettings::Set(const UserSettingsData& data)
 	{
 		const UserSettingsData sanitized = Sanitize(data);
@@ -59,6 +84,11 @@ namespace Game {
 		++m_version;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 設定ファイルを読む。
+	//! @detail 先頭のBOMは読み飛ばす。JSONの形が正しくなければ、エラーを出して今の値のままにする。
+	//! 知らない項目と型の違う値は読み飛ばし、無い項目は初めの値を使う。読んだ値は Set で範囲へ収める。
+	//----------------------------------------------------------------------------
 	bool UserSettings::Load()
 	{
 		std::ifstream file(SettingsFilePath, std::ios::binary);
@@ -104,6 +134,10 @@ namespace Game {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 今の値を設定ファイルへ書く。
+	//! @detail フォルダーが無ければ作る。書き込めなければエラーを出す。
+	//----------------------------------------------------------------------------
 	bool UserSettings::Save() const
 	{
 		nlohmann::ordered_json root;

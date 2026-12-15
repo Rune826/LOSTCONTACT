@@ -1,6 +1,9 @@
-// GameSceneの、自己検証（--selftest）・ステージの検査（--stagecheck）・性能の計測（--perf）・
-// キャラクターの確認（--charpreview）・結果の画面の確認（--resultpreview）の設置。
-// 遊ぶための組み立て（GameScene.cpp）と分けておく。どれも組み立てた物を全て参照するので、OnBuildの最後に作る。
+//! @file GameSceneDiagnostics.cpp
+//! @brief GameSceneの、ゲームのSceneの中で動く確認（自己検証・ステージの検査・性能の計測など）の設置
+//! @detail 置くのは、自己検証（`--selftest`）・ステージの検査（`--stagecheck`）・性能の計測（`--perf`）・
+//! キャラクターの確認（`--charpreview`）・キットの確認（`--kitpreview`）・結果の画面の確認（`--resultpreview`）。
+//! 遊ぶための組み立て（GameScene.cpp）と分けておく。どれも組み立てた物を全て参照するので、OnBuildの最後に作る。
+
 #include "GameScene.h"
 
 #include <cwchar>
@@ -38,26 +41,50 @@
 namespace Game {
 	namespace Scene {
 		namespace {
-			// キャラクターの確認（--charpreview）で並べる、モデルとモーション。主人公の開始位置の右前の空いた床に、カメラの方を向けて並べる。
-			constexpr const char* AlienSoldierModel = "Assets/Characters/AlienSoldier/AlienSoldier.fbx";
-			constexpr const char* GasMaskModel = "Assets/Characters/GasMask/GasMask.fbx";
-			constexpr float PreviewForward = 60.0f;		// 主人公の開始位置から前（+Z）への距離
-			constexpr float PreviewRight = 50.0f;		// 主人公の開始位置から右（+X）への、1体目までの距離
-			constexpr float PreviewSpacing = 55.0f;		// 並べる間隔
-			constexpr float PreviewSecondsPerClip = 3.0f;
+			//--------------------------------------------------------------
+			//! @name キャラクターの確認（`--charpreview`）
+			//! @detail 並べるモデルとモーション。Playerの開始位置の右前の空いた床に、カメラの方を向けて並べる。
+			//--------------------------------------------------------------
+			//!@{
 
-			// SFのモジュールキットの確認（--kitpreview）。ステージの外の離れた所に小部屋を組み、主人公をその中へ置く。
-			constexpr const wchar_t* KitPreviewArgument = L"--kitpreview";
-			const Engine::Vector3 KitPreviewOrigin(-1500.0f, 0.0f, 300.0f);
-			// 小部屋の中心から、主人公を置く所まで（南の開いた側の少し内側）。
+			constexpr const char* AlienSoldierModel = "Assets/Characters/AlienSoldier/AlienSoldier.fbx";	//!< Playerのモデル
+			constexpr const char* GasMaskModel = "Assets/Characters/GasMask/GasMask.fbx";					//!< Enemyのモデル
+			constexpr float PreviewForward = 60.0f;		//!< Playerの開始位置から前（+Z）への距離
+			constexpr float PreviewRight = 50.0f;		//!< Playerの開始位置から右（+X）への、1体目までの距離
+			constexpr float PreviewSpacing = 55.0f;		//!< 並べる間隔
+			constexpr float PreviewSecondsPerClip = 3.0f;	//!< 1つのモーションを再生する秒数
+
+			//!@}
+
+			//--------------------------------------------------------------
+			//! @name SFのモジュールキットの確認（`--kitpreview`）
+			//! @detail ステージの外の離れた所に小部屋を組み、Playerをその中へ置く。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr const wchar_t* KitPreviewArgument = L"--kitpreview";	//!< 確認を頼む起動引数
+			const Engine::Vector3 KitPreviewOrigin(-1500.0f, 0.0f, 300.0f);		//!< 小部屋を組む位置
+			//! 小部屋の中心から、Playerを置く所まで（南の開いた側の少し内側）。
 			const Engine::Vector3 KitPreviewPlayerOffset(0.0f, Prefab::PlayerStartHeight, -150.0f);
 
+			//!@}
+
+			//----------------------------------------------------------------------------
+			//! SFのモジュールキットの確認（`--kitpreview`）を頼まれているかを返す。
+			//! @retval true  頼まれている
+			//! @retval false 頼まれていない
+			//----------------------------------------------------------------------------
 			bool IsKitPreviewRequested() noexcept
 			{
 				return Engine::LaunchOptions::Has(KitPreviewArgument);
 			}
 
-			// 結果の画面の確認（--resultpreview=down|clear）はDebugビルドだけ。
+			//----------------------------------------------------------------------------
+			//! 結果の画面の確認（`--resultpreview=down|clear`）を頼まれているかを返す。
+			//! @detail Debugビルドだけ。Releaseビルドでは、いつもfalse。
+			//! @retval true  頼まれていて、まだ起こしていない
+			//! @retval false 頼まれていない、またはもう起こした
+			//----------------------------------------------------------------------------
 			bool IsResultPreviewRequested() noexcept
 			{
 #ifdef _DEBUG
@@ -68,6 +95,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動引数で、ゲームのSceneの中で動く確認を頼まれているかを返す。
+		//! @detail 診断の結果ファイル・キャラクターの確認・キットの確認・結果の画面の確認のどれかを頼まれていればtrue。
+		//! 頼まれていれば、最初のSceneをタイトル画面ではなくゲームにする。
+		//----------------------------------------------------------------------------
 		bool GameScene::IsDiagnosticRunRequested() noexcept
 		{
 			return Utility::DiagnosticRun::GetRequestedResultFile() != nullptr ||
@@ -76,6 +108,13 @@ namespace Game {
 				IsResultPreviewRequested();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動引数に応じて、自己検証・ステージの検査・性能の計測のどれかを最後に作る。
+		//! @detail 自己検証（`--selftest`）・ステージの検査（`--stagecheck`）・結果の画面の確認はDebugビルドだけで、
+		//! どれか1つを置いたら、ほかは置かない。性能の計測（`--perf`）は、それらを置かなかった時だけ置く。
+		//! キットの確認とキャラクターの確認は見るだけの物で、ほかの確認と同時に置ける。
+		//! 確認は全てを参照するので、逆順の破棄で最初に消える。
+		//----------------------------------------------------------------------------
 		void GameScene::InstallDiagnostics(const StageParts& parts)
 		{
 			using Engine::GameObject;
@@ -83,7 +122,7 @@ namespace Game {
 			auto* playerTransform = m_player->GetComponent<Transform>();
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 
-			// --kitpreview 付きで起動した時は、SFのモジュールキットで組んだ小部屋をステージの外に置き、主人公をその中へ動かす。
+			// --kitpreview 付きで起動した時は、SFのモジュールキットで組んだ小部屋をステージの外に置き、Playerをその中へ動かす。
 			// 見るだけの物で、エディタ（F1）も使える。ステージの配置（マップ）は変えない。
 			if (IsKitPreviewRequested()) {
 				for (auto& object : Prefab::CreateSciFiKitTrialRoom(KitPreviewOrigin)) {
@@ -92,8 +131,8 @@ namespace Game {
 				playerTransform->SetPosition(KitPreviewOrigin + KitPreviewPlayerOffset);
 			}
 
-			// --charpreview 付きで起動した時は、骨で動かすモデルを主人公の前に並べ、モーションを順に再生する。
-			// 見るだけの物で、ほかの診断とも同時に置ける。主人公・鬼の見た目は変えない。
+			// --charpreview 付きで起動した時は、骨で動かすモデルをPlayerの前に並べ、モーションを順に再生する。
+			// 見るだけの物で、ほかの診断とも同時に置ける。Player・Enemyの見た目は変えない。
 			if (Game::Component::CharacterPreview::IsRequested()) {
 				const Engine::Vector3 origin =
 					playerTransform->GetPosition() + Engine::Vector3(PreviewRight, -Prefab::PlayerStartHeight, PreviewForward);
@@ -157,7 +196,7 @@ namespace Game {
 				layered.UpperBone = "mixamorig:Spine";
 				layered.UpperClipPath = "Assets/Characters/GasMask/Rifle Idle.fbx";
 
-				// 警備兵のしゃがみ待機を1体に1本ずつ（左：Crouch Idle、右：Idle Crouching）。
+				// Enemyのしゃがみ待機を1体に1本ずつ（左：Crouch Idle、右：Idle Crouching）。
 				Prefab::CharacterPreviewDesc guardCrouchA;
 				guardCrouchA.Position = origin + Engine::Vector3(PreviewSpacing, 0.0f, -PreviewSpacing);
 				guardCrouchA.Yaw = Engine::PI;
