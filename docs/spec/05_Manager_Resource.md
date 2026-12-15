@@ -333,7 +333,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## TextureManager（`Source/Engine/Manager/TextureManager/` — 49 / 101 行）
+## TextureManager（`Source/Engine/Manager/TextureManager/` — 84 / 110 行）
 
 - **役割**: 正規化済みファイルパスをキーに `TextureResource` をキャッシュし、
   同一画像のデコードと GPU 転送を防ぐ。**`ModelManager` と対称な設計。**
@@ -341,9 +341,12 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   （`Instance` / `Load` / `Get` / `Contains` / `Unload` / `Clear` / `GetCount` / `GetLastError`）
 - **キャッシュ**: `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>> m_textures`。
   キー生成ロジックは `ModelManager` と同一。
+  ただし、値の画像（`TextureColorSpace::Linear`）で読んだ物は、キーの終わりに `|linear` の印を付けて、色として読んだ同じファイルと分ける。
+  印を付けるのは `CreateKey(filePath, colorSpace)` の 1 か所で、`Load` / `Get` / `Contains` / `Unload` はどれも同じ `colorSpace`（既定は sRGB）を受けて同じキーで探す
+  （`3805f02`、2026-12-15。それまで `Get` / `Contains` / `Unload` は印を付けずに探していて、Linear で読んだ画像を見つけられなかった。呼んでいる所は無く、実害は出ていなかった）。
 - **重複回避は 1 段のみ**（`ModelManager` との差分）。
   ロード前パスのキーで find してヒットなら即 return。成功後は解決済みパスのキーで `emplace` するが、
-  **再チェックはしない**（`TextureManager.cpp:52-69`）。
+  **再チェックはしない**（`TextureManager.cpp:44-61`）。
 - **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:89`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
 - **読み込まれる実パス**
   - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `PostProcessRenderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
@@ -550,6 +553,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `MaterialResource() noexcept` / `explicit MaterialResource(const MaterialData&) noexcept` /
   `SetData` / `GetData` / `SetAmbient` / `SetDiffuse` / `SetSpecular` / `SetEmission` /
   `SetShininess` / `SetMetallic` / `SetRoughness` / `SetTextureEnabled(bool)` / `void Apply() const`。
+  `SetTextureEnabled` は、`TextureEnabled` の色の画像のビット（`TextureDiffuseBit`）だけを立てる・下ろす（`055067d`、2026-12-15。それまでは 1 / 0 を入れていて、法線などのビットも消える作りだった。呼ぶのは `SkinnedModelResource::Load` の 1 か所で、結果は変わらない）。
   `Ambient` / `Specular` / `Shininess` は、今どのシェーダーも読まない（光の計算は `Surface` の金属・粗さを使う）
 - **既定値**（`MaterialResource.cpp:14-23`。モデル側に材質情報がなくても暗くなり過ぎない値）:
   `Ambient(0.25, 0.25, 0.25, 1)` / `Diffuse(0.85, 0.85, 0.85, 1)` / `Specular(0.1, 0.1, 0.1, 1)` /
