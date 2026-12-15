@@ -44,9 +44,9 @@ namespace Game {
 			namespace Kind = Game::Prefab::Kind;
 
 			// 施設の環境音（ElevenLabsのループで作った20秒の音）と、鳴らす大きさ（0～1。これに設定画面の環境音の音量が掛かる）。
-			// 足音や銃声の邪魔にならないよう、控えめにする（0.6 だとうるさかったので 0.4 へ下げた）。
+			// 足音や銃声の邪魔にならないよう、控えめにする（0.6 だとうるさかったので、0.4 を経て 0.1 へ下げた）。
 			constexpr const char* AmbienceSoundPath = "Assets/Sounds/Ambience_Facility.wav";
-			constexpr float AmbienceVolume = 0.4f;
+			constexpr float AmbienceVolume = 0.1f;
 		}
 
 		GameScene::GameScene() noexcept
