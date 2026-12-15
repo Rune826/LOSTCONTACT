@@ -87,11 +87,12 @@ namespace Engine {
 			//! @param [in] shininess 光沢の鋭さ
 			void SetShininess(float shininess) noexcept { m_material.Shininess = shininess; }
 			//! 色の画像を貼ったかを設定する。
-			//! @detail TextureEnabledを、trueなら色の画像のビット（TextureDiffuseBit）だけにし、falseなら0にする。
-			//! 法線などのビットも消えるので、ほかの画像を使う時はSetDataで設定する。
+			//! @detail TextureEnabledの、色の画像のビット（TextureDiffuseBit）だけを立てる・下ろす。法線などのビットはそのまま。
 			//! @param [in] enabled trueで色の画像を使う
 			void SetTextureEnabled(bool enabled) noexcept {
-				m_material.TextureEnabled = enabled ? 1 : 0;
+				m_material.TextureEnabled = enabled
+					? (m_material.TextureEnabled | MaterialData::TextureDiffuseBit)
+					: (m_material.TextureEnabled & ~MaterialData::TextureDiffuseBit);
 			}
 
 			//  現在の材質情報をRenderer経由でHLSLの材質の定数バッファ（ShaderSlot::Material）へ送る。
