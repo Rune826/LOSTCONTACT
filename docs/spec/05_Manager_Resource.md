@@ -16,20 +16,20 @@ Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 
 | Manager | 名前空間 | シングルトン | 責務 | 所有 Resource | コンテナとキー | 更新呼び出し元 | 解放 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ColliderManager` | `Engine::Manager` | `Instance()` / `final : NonCopyable` | 衝突判定・押し戻し・レイキャストの駆動 | **なし** | `std::vector<Collider*>`（非所有） | `Game::Update`（`Game.cpp:60`） | `Game::Uninit`（`Game.cpp:92`）で `Clear()` |
-| `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、持ち主の居ない一度だけの粒子、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` / 持ち主の居ない粒子: 定義ごとの `vector<LooseState>` | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:95`）で `Clear()` |
+| `ColliderManager` | `Engine::Manager` | `Instance()` / `final : NonCopyable` | 衝突判定・押し戻し・レイキャストの駆動 | **なし** | `std::vector<Collider*>`（非所有） | `Game::Update`（`Game.cpp:67`） | `Game::Uninit`（`Game.cpp:107`）で `Clear()` |
+| `EffectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | Effect JSONのキャッシュ、Emitter登録、持ち主の居ない一度だけの粒子、CPU更新、粒子描画 | **`EffectResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>` / Emitter: handle付き`unordered_map` / 持ち主の居ない粒子: 定義ごとの `vector<LooseState>` | `Game::Update`（`Game.cpp:64`） | `Game::Uninit`（`Game.cpp:110`）で `Clear()` |
 | `GameObjectManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 全 `GameObject` の一括 Update / LateUpdate / Draw | **なし** | `std::vector<GameObject*>`（非所有） | `DocumentScene::Update` / `Draw`、`LateUpdate` は `Game::Update` から直接 | `DocumentScene::Uninit` で `ClearGameObjects()` |
-| `InputManager` | `Engine::Manager` | `Instance()` / 自前 `= delete` | 生入力を Pressed / Triggered / Released + 保持時間へ変換、端で中央へ戻すカーソル捕捉と ImGui 入力切替 | **なし** | `KeyInfo m_keys[256]` / `m_mouseButtons[8]`（固定長配列） | `Game::Update` 冒頭（`Game.cpp:51`） | 解放処理なし（`SetMouseLocked(false)` のみ） |
+| `InputManager` | `Engine::Manager` | `Instance()` / 自前 `= delete` | 生入力を Pressed / Triggered / Released + 保持時間へ変換、端で中央へ戻すカーソル捕捉と ImGui 入力切替 | **なし** | `KeyInfo m_keys[256]` / `m_mouseButtons[8]`（固定長配列） | `Game::Update` 冒頭（`Game.cpp:54`） | 解放処理なし（`SetMouseLocked(false)` のみ） |
 | `AnimationManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 骨で動かすモデルとアニメーションクリップのロードとキャッシュ | **`SkinnedModelResource`** / **`AnimationClipResource`** | `unordered_map<wstring, shared_ptr<...>>` を 2 つ / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit` で `Clear()`（`ModelManager` の前） |
-| `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:98`）で `Clear()` |
-| `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:101`）で `Clear()` |
-| `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:104`）で `Clear()` |
-| `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生（1 回だけ・止めるまで繰り返す）、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:80`） | `Game::Uninit`（`Game.cpp:109`）で `Uninit()` |
+| `ModelManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | モデルのロードとキャッシュ | **`ModelResource`** | `std::unordered_map<std::wstring, std::shared_ptr<ModelResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:113`）で `Clear()` |
+| `ShaderManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | HLSL のコンパイルとキャッシュ | **`ShaderResource`** | `std::unordered_map<std::string, std::shared_ptr<ShaderResource>>` / キー = **論理名** | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:116`）で `Clear()` |
+| `TextureManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | 画像のロードとキャッシュ | **`TextureResource`** | `std::unordered_map<std::wstring, std::shared_ptr<TextureResource>>` / キー = 正規化パスの小文字 | 更新なし（遅延ロード） | `Game::Uninit`（`Game.cpp:119`）で `Clear()` |
+| `AudioManager` | `Engine::Manager` | `Instance()` / `NonCopyable` | XAudio2 での効果音の再生（1 回だけ・止めるまで繰り返す）、消音、鳴り終わったボイスの片付け | **`SoundResource`** | Resource: `unordered_map<wstring, shared_ptr<...>>`（キー = 正規化パスの小文字）/ 再生中: `vector<ActiveVoice>` | `Game::Update` の最後（`Game.cpp:92`） | `Game::Uninit`（`Game.cpp:124`）で `Uninit()` |
 | `NoiseManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | ゲーム内の物音（位置と届く半径）を鬼へ渡す。音は鳴らさない | **なし** | `vector<Noise>` を今のフレームと 1 つ前のフレームの 2 つ | `GameScene::Update` の冒頭で `BeginFrame()` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
 | `NavigationManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 今のステージの経路探索のメッシュ（`Engine::Navigation::NavMesh`）を 1 つ持ち、経路を引く。メッシュから見分けた部屋と出入口も持つ（→ [14](14_経路探索.md)） | **なし** | `NavMesh` を値で 1 つ（マス目・長方形・出入口）と、見分けた部屋と出入口（`NavMeshRegions`）、物陰の候補点（`NavMeshCoverPoints`）、組み立てた時の置き方のしるし | `GameScene::OnBuild` の最後で `Build()`。`Game.cpp` の描く前の準備で、動かない物の配置が変わったら `RebuildIfChanged()` | `GameScene::OnBuild` の冒頭 / `OnDestroyed` で `Clear()` |
 | `CalloutManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 警備兵の声（内部の知らせ。音は鳴らさない）を、決めた遅れの後に届く半径の内側へ運ぶ。ゲームの時刻も数える。警備兵の発見・居場所の叫びが使う | **なし** | `vector<Callout>` を届く途中と、このフレームに届いた声の 2 つ | `GameScene::Update` の冒頭（`NoiseManager` の後）で `BeginFrame(deltaTime)` | `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` |
 | `FlashLightManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 一瞬だけ光る明かり（銃口の閃光）を置き、描く前に場所ごとの明かりより先に `Renderer` へ渡す | **なし** | `vector<Flash>`（同時に 4 つまで） | `GameScene::Update` の冒頭で `Update(deltaTime)`。`RenderPreparation.cpp` の `SendLocalLights` が `AppendLightData` | `GameScene::OnBuild` / `OnDestroyed` で `Clear()` |
-| `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:54`） | `Game::Uninit`（`Game.cpp:89`）で `Uninit()` |
+| `SceneManager` | **`Game::Manager`** | `Instance()` / `NonCopyable` | 現在 Scene の排他所有と切り替え、Scene ファクトリ | **なし**（`SceneBase` を所有） | `std::unique_ptr<SceneBase>`（**排他所有**） | `Game::Update`（`Game.cpp:57`） | `Game::Uninit`（`Game.cpp:104`）で `Uninit()` |
 
 ### 共通する設計
 
@@ -45,7 +45,7 @@ Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 
 - private なデフォルトコンストラクタで外部からの生成を防ぐ。
 - コピー禁止は 2 系統。`NonCopyable` 継承が 7 本、`InputManager` だけ自前の `= delete`
-  （**ムーブも明示削除している唯一の Manager**、`InputManager.h:43-46`）。
+  （**ムーブも明示削除している唯一の Manager**、`InputManager.h:52-55`）。
 - **`Initialize()` を持つ Manager は 1 つもない。** リソース系 4 本は初回 `Load` の遅延初期化、
   登録系 3 本は初回 `Add` で動き始める。`SceneManager` だけ `Init()` を持つ。
 - Manager はプロセス終了まで static として生き続ける。そのため
@@ -96,7 +96,7 @@ flowchart LR
    Resource を持つのは `ModelManager` / `ShaderManager` / `TextureManager` / `EffectManager` / `AnimationManager` の 5 本
    （`AudioManager` の `SoundResource` は CPU のみ）。
 2. `MaterialResource` はどの Manager にも管理されない。**`ModelResource` が `std::vector` で内包する**
-   （`ModelResource.h:71`）。
+   （`ModelResource.h:77`）。
 
 ---
 
@@ -116,12 +116,12 @@ flowchart LR
     const Collider* ignoredCollider = nullptr, const RaycastFilter& filter = nullptr)`
   - `size_t GetColliderCount() const noexcept`
 - **保持するもの**（すべて非所有 / 値メンバ、**Resource なし**）
-  - `std::vector<Component::Collider*> m_colliders`（`ColliderManager.h:95`）
+  - `std::vector<Component::Collider*> m_colliders`（`ColliderManager.h:147`）
   - `CollisionPairSet m_previousPairs`（前フレームの接触ペア。Enter / Exit 判定用）
   - `Collision::CollisionDetector m_collisionDetector` / `Collision::CollisionSolver m_collisionSolver`
     （**値で所有**。どちらも状態を持たない計算器）
-- **登録 / 解除**: `Collider::Init()` が `AddCollider(this)`（`Collider.cpp:18`）、
-  `Collider::Uninit()` が `RemoveCollider(this)`（`Collider.cpp:27`）。
+- **登録 / 解除**: `Collider::Init()` が `AddCollider(this)`（`Collider.cpp:26`）、
+  `Collider::Uninit()` が `RemoveCollider(this)`（`Collider.cpp:40`）。
   重複登録は `IsRegistered()` の線形検索で防ぐ。
 - **アセット**: 読み込まない。
 - 判定アルゴリズムの詳細は → [07 衝突判定](07_衝突判定.md)
@@ -171,12 +171,12 @@ flowchart LR
     `DrawShadowCasters(filter)` は不透明だけ
   - `void AddGameObject(GameObject*)` / `void RemoveGameObject(GameObject*)` / `void ClearGameObjects()`
     （3 つともヘッダ内 inline 実装）
-- **保持するもの**: `std::vector<GameObject*> m_gameObjects`（`GameObjectManager.h:49`、**非所有**）。
+- **保持するもの**: `std::vector<GameObject*> m_gameObjects`（`GameObjectManager.h:65`、**非所有**）。
   所有権は Scene の `unique_ptr`。
-- **登録 / 解除**: `GameObject` のコンストラクタ / デストラクタから自動（`GameObject.cpp:8, 62`）。
+- **登録 / 解除**: `GameObject` のコンストラクタ / デストラクタから自動（`GameObject.cpp:14, 62`）。
   `AddGameObject` は `std::find` で重複を弾く。
 - **注意**: `Update` / `Draw` は `GameScene` 経由（`GameScene.cpp:633, 638`）だが、
-  **`LateUpdate` は `Game::Update` から直接呼ばれる**（`Game.cpp:63`）。Scene を経由しない。
+  **`LateUpdate` は `Game::Update` から直接呼ばれる**（`Game.cpp:70`）。Scene を経由しない。
 - `Draw()` の 2 パス分割は → [03 描画フェーズ](03_処理の流れ.md#描画フェーズgamedrawgamecpp55-69)
 
 ---
@@ -197,26 +197,26 @@ flowchart LR
   - 実際の入力を止める: `void SetDeviceInputBlocked(bool) noexcept` / `bool IsDeviceInputBlocked() const noexcept`。止めている間はキー・マウスボタンを押していない扱いにし、マウスの移動量も捨てる（止めた時にマウスの取り込みも解く）。自己検証（`SelfTest`）とステージの検査（`StageCheck`）が、手で触った入力を結果へ混ぜないために使う
 - **保持するもの**（**動的コンテナを使わない唯一の Manager**）
   - `struct KeyInfo { bool isPressed; bool wasPressed; DWORD pressStartTime;
-    DWORD pressDuration; DWORD lastHoldTime; }`（`InputManager.h:17-24`）
+    DWORD pressDuration; DWORD lastHoldTime; }`（`InputManager.h:23-29`）
   - `KeyInfo m_keys[256]{}` / `KeyInfo m_mouseButtons[8]{}`（実使用は 3）/ `bool m_isMouseLocked` /
     `bool m_ignoreNextMouseDelta`（マウスを捕まえた・放した直後の 1 フレームの移動量を捨てる）
-- **`Update()` はフレーム 1 回厳守**（`InputManager.cpp:110` にコメント）。
+- **`Update()` はフレーム 1 回厳守**（`InputManager.cpp:143` にコメント）。
   2 回呼ぶと `Triggered` / `Released` が失われる。
 - **設計意図 / 注意点**
   - `Update()` 冒頭で `Application::GetWindowHandle()` と `GetForegroundWindow()` を比較し、
-    フォーカスを失ったら自動でカーソルロックを解除する（`InputManager.cpp:113-119`）。Alt + Tab 対策。
+    フォーカスを失ったら自動でカーソルロックを解除する（`InputManager.cpp:146-152`）。Alt + Tab 対策。
   - DirectInput の状態取得後、カーソル捕捉中にクライアント領域端から 32 px 以内へ来たら中央へ戻す。
     **この時、相対移動量は捨てない。** 移動量は DirectInput が機器から直接読む相対値で、カーソルを置き直しても変わらない
     （一定の速さでマウスを動かし続けて測ると、置き直したフレームも次のフレームも、ほかのフレームと同じ値だった）。
     以前は、端へ着いたフレームと次のフレームの移動量を捨てていて、視点を回し続けると、端へ着くたびに視点が 2 フレーム止まっていた（第 68 段階で直した）。
-  - 時刻源は `GetTickCount()`（`InputManager.cpp:139`）。
+  - 時刻源は `GetTickCount()`（`InputManager.cpp:172`）。
   - キー系は `keyCode < 0 || >= 256` を範囲外として `false` / `0` を返す。
     **マウス系は範囲チェックなし**（enum 前提）。
   - `SetMouseLocked(true)` は前景でないと no-op。`GetClientRect` → `ClientToScreen` で
     画面座標へ変換してから `ClipCursor` し、カーソルを非表示にして中央へ置く。解除時は `ClipCursor(nullptr)` と
     表示復帰を行う。切替時には `ImGuiSystem::SetMouseInputEnabled` を呼び、捕捉中だけ ImGui のマウス入力を止める
-    （`InputManager.cpp:205-238`）。カーソル表示は `ShowCursor` の内部カウンタを目的の状態まで回す実装
-    （`InputManager.cpp:66-76`）。
+    （`InputManager.cpp:250-298`）。カーソル表示は `ShowCursor` の内部カウンタを目的の状態まで回す実装
+    （`InputManager.cpp:91-101`）。
   - `keyCode` は DirectInput の `DIK_*` 定数。
 - **被参照**: `PlayerController` / `PlayerCamera`
 
@@ -267,13 +267,13 @@ flowchart LR
   2. 相対パスなら `current_path() / "PortfolioGame" / filePath` を試す
      （**ソリューション直下から起動した場合の救済**）
   3. どちらも無ければ `absolute(filePath).lexically_normal()`（`Get` / `Unload` とキーを一致させるため）
-- **重複回避は 2 段**（`ModelManager.cpp:45-62`）
+- **重複回避は 2 段**（`ModelManager.cpp:52-76`）
   1. `Load()` 冒頭、**ロード前パス**のキーで検索。ヒットしたら即 return（ファイルの読み込みと GPU 生成をスキップ）
   2. `ModelResource::Load()` 成功後、**Resource が解決した実在パス** `model->GetFilePath()` から
      `resolvedKey` を作り直して再検索。ヒットすれば新規 Resource を捨てて既存を返す
 - **`Unload` は `erase` のみ。** 利用側が `shared_ptr` を持っていれば GPU リソースは延命される
-  （`ModelManager.cpp:83` のコメント）。
-- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:147`）
+  （`ModelManager.cpp:103` のコメント）。
+- **呼び出し元**: `ModelRenderer::SetModel`（`ModelRenderer.cpp:166`）
 - **読み込まれる実パス**（Manager 自身はリテラルを持たない。すべて `GameScene.cpp` 由来）
   - `Assets/Models/SampleCube.obj`（隠れ場所・物陰の箱・目標地点、`GameScene.cpp` の `PlayerModelPath`）
   - `Assets/Stage/SciFiKit/` + 部品名 + `.fbx`（`StagePrefabs.cpp` の `AddSciFiKitModel` / `CreateSciFiKitPiece`）。
@@ -285,7 +285,7 @@ flowchart LR
 ## ShaderManager（`Source/Engine/Manager/ShaderManager/` — 52 / 60 行）
 
 - **役割**: `ShaderResource` を**用途別の任意名キー**で管理し、同一 HLSL の重複コンパイルを防ぐ。
-  同じファイルでも入力レイアウトが違い得るため、キーは呼び出し側が決める（`ShaderManager.h:20-21`）。
+  同じファイルでも入力レイアウトが違い得るため、キーは呼び出し側が決める（`ShaderManager.h:23-24`）。
 - **公開 API**
   - `static ShaderManager& Instance()`
   - `std::shared_ptr<Resource::ShaderResource> Load(const std::string& key,
@@ -300,7 +300,7 @@ flowchart LR
 - **キャッシュ**: `std::unordered_map<std::string, std::shared_ptr<ShaderResource>> m_shaders`。
   キーは**ファイルパスではなく論理名**で、パス正規化は一切しない。
 - **重複回避**: `Load()` 冒頭で `find(key)` がヒットしたら、
-  **引数の `filePath` / `inputElements` / エントリポイントを無視して既存を返す**（`ShaderManager.cpp:21-24`）。
+  **引数の `filePath` / `inputElements` / エントリポイントを無視して既存を返す**（`ShaderManager.cpp:28-31`）。
   同じキーに別ファイルを渡しても黙って無視されるので、キーの付け方に注意する。
 
 ### キーと HLSL の対応（実質的なシェーダープリセット表）
@@ -310,7 +310,7 @@ flowchart LR
 
 | キー | HLSL | 定義位置 | 入力レイアウト |
 | --- | --- | --- | --- |
-| `__engine_builtin_model_lit` | `Shaders/Builtin/ModelLit.hlsl` | `ModelRenderer.cpp:22-23` | `ModelResource::GetInputLayout()` |
+| `__engine_builtin_model_lit` | `Shaders/Builtin/ModelLit.hlsl` | `ModelRenderer.cpp:25-26` | `ModelResource::GetInputLayout()` |
 | `__engine_builtin_model_skinned` | `Shaders/Builtin/ModelSkinned.hlsl` | `SkinnedModelRenderer.cpp` | `SkinnedModelResource::GetInputLayout()`（POSITION / NORMAL / TEXCOORD / BLENDINDICES / BLENDWEIGHT） |
 | `__engine_builtin_effect_billboard` | `Shaders/Builtin/EffectBillboard.hlsl` | `EffectManager.cpp` | `EffectVertex`（POSITION / TEXCOORD0-2 / COLOR0） |
 
@@ -329,7 +329,7 @@ if (cached && !cached->IsLoaded()) {
 auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 ```
 
-`ModelRenderer::EnsureDefaultShader`（`ModelRenderer.cpp:320-329`）。
+`ModelRenderer::EnsureDefaultShader`（`ModelRenderer.cpp:363-375`）。
 
 ---
 
@@ -343,8 +343,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   キー生成ロジックは `ModelManager` と同一。
 - **重複回避は 1 段のみ**（`ModelManager` との差分）。
   ロード前パスのキーで find してヒットなら即 return。成功後は解決済みパスのキーで `emplace` するが、
-  **再チェックはしない**（`TextureManager.cpp:45-58`）。
-- **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:68`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
+  **再チェックはしない**（`TextureManager.cpp:52-69`）。
+- **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:89`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
 - **読み込まれる実パス**
   - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `PostProcessRenderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
   - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む）。
@@ -367,11 +367,11 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - `void QuitWithFade()`（暗転してから `WM_CLOSE`。タイトル画面の EXIT）/ `bool IsFadingOut() const noexcept`
   - `Engine::Scene::SceneBase* GetCurrentScene() const`
 - **保持するもの**
-  - `std::unique_ptr<Engine::Scene::SceneBase> m_currentScene`（`SceneManager.h:34`、
+  - `std::unique_ptr<Engine::Scene::SceneBase> m_currentScene`（`SceneManager.h:45`、
     **8 本中唯一の排他所有**）
   - `Scene::SceneType m_nextScene = SceneType::None`（`None` = 切り替え要求なし）
   - 暗転: `m_fadePhase`（`None`・`Out` 黒くしていく・`In` 黒から戻す）、`m_fadeAmount`（黒さ 0〜1）、`m_fadeTarget`（黒くしきった時に切り替える Scene）、`m_quitAfterFade`
-- **切り替えプロトコル**（`SceneManager.cpp:18-38`）
+- **切り替えプロトコル**（`SceneManager.cpp:22-48`）
   1. `ChangeScene(type)` は暗転を始めるだけ（`m_fadeTarget` に覚えて `Out`。`Immediate` は `m_nextScene` に書くだけ）。**その場では何も破棄しない**
      暗転は `Update` の中で `ApplyPendingSceneChange` の後に進め（`UpdateFade`。0.35 秒で黒く、1 フレームに 1/30 秒まで）、黒くしきったら `m_nextScene` に書いて `In` にする（`QuitWithFade` の時は `WM_CLOSE` を送り、`In` にする。閉じるのをやめた時に、黒いまま確認の窓を覆わないように。`6d53d47`）。
      黒から戻る途中にもう一度呼ばれたら、今の黒さから黒くしていく。
@@ -381,9 +381,9 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   3. 暗転を進め（`In` なら 0.45 秒で黒から戻す）、その後 `m_currentScene->Update(deltaTime)`
   4. 暗転は `Init` で `GameUI::SetTopLayer` へ渡した `DrawFade` が、ゲームUIの一番上（前面の描画先）に黒い四角を描く（黒さは SmoothStep で曲げる）。`Uninit` で外す。
 
-  現在 Scene の `Update` 中に自分自身を破棄する事故を防ぐための遅延切り替え（`SceneManager.cpp:20`）。
+  現在 Scene の `Update` 中に自分自身を破棄する事故を防ぐための遅延切り替え（`SceneManager.cpp:25`）。
   複数回呼ばれた場合は**最後の指定が採用される**。
-- **ファクトリの実装状況**（`CreateScene`、`SceneManager.cpp:160-181`）
+- **ファクトリの実装状況**（`CreateScene`、`SceneManager.cpp:201-222`）
 
   | `SceneType` | 生成 |
   | --- | --- |
@@ -393,8 +393,8 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `Clear` | `std::make_unique<Scene::ClearScene>()`（`4e0d222`。クリア画面） |
   | `Ending` | **コメントアウト（未実装）** |
 
-  初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:24-34`）。
-- **`ChangeScene` の外部呼び出しは `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）と `StageResultOverlay`（倒れた時のメニューの RETRY・TITLE を決めた時の `Decide`、クリアして間を置いた時の `UpdateCleared` で `Clear`）と `ClearScreen::Decide`（RETRY・TITLE）の 4 つ**（どれも暗転を挟む。ほかにエディタの作り直し `DocumentScene.cpp:384` は `Immediate`）。
+  初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:33-44`）。
+- **`ChangeScene` の外部呼び出しは `TitleScreen::Decide`（GAME START）と `PauseMenu::Decide`（RESTART・QUIT）と `StageResultOverlay`（倒れた時のメニューの RETRY・TITLE を決めた時の `Decide`、クリアして間を置いた時の `UpdateCleared` で `Clear`）と `ClearScreen::Decide`（RETRY・TITLE）の 4 つ**（どれも暗転を挟む。ほかにエディタの作り直し `DocumentScene.cpp:481` は `Immediate`）。
 
 ---
 
@@ -528,7 +528,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 - **役割**: モデル表面の色・光沢・テクスチャ使用状態を保持する CPU 側のみのリソース。
   **4 Resource 中唯一 DX11 オブジェクトを何もラップしない。**
-- **`struct MaterialData`（`MaterialResource.h:11-25`）** — HLSL の `cbuffer MaterialBuffer : register(CB_SLOT(CB_SLOT_MATERIAL))`（今は b2）
+- **`struct MaterialData`（`MaterialResource.h:14-26`）** — HLSL の `cbuffer MaterialBuffer : register(CB_SLOT(CB_SLOT_MATERIAL))`（今は b2）
   と 1 対 1 のメモリレイアウト
 
   | オフセット | 型 | フィールド | 意味 |
@@ -544,26 +544,26 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | 96 | `Vector4` | `Surface` | 物理ベースの表面の性質。`x` = 金属（既定 0）、`y` = 粗さ（既定 0.6）、`z` = 法線の画像の強さ、`w` = 遮蔽の画像の強さ（z・w は画像を使う時だけ効く。既定 1） |
 
   `sizeof(MaterialData) == 112`。`static_assert(sizeof(MaterialData) % 16 == 0)` で 16 バイト境界を保証
-  （`MaterialResource.h:26`）。
+  （`MaterialResource.h:28`）。
   **`EffectHeightBounds` と `EffectParameters` は、元は 16 バイト境界用のパディングだった枠を
-  前作の演出用に転用したもの**（`MaterialResource.h:18-20`）。現在それを読むシェーダーはない。
+  前作の演出用に転用したもの**（`MaterialResource.h:21-22`）。現在それを読むシェーダーはない。
 - **公開 API**: `MaterialResource() noexcept` / `explicit MaterialResource(const MaterialData&) noexcept` /
   `SetData` / `GetData` / `SetAmbient` / `SetDiffuse` / `SetSpecular` / `SetEmission` /
   `SetShininess` / `SetMetallic` / `SetRoughness` / `SetTextureEnabled(bool)` / `void Apply() const`。
   `Ambient` / `Specular` / `Shininess` は、今どのシェーダーも読まない（光の計算は `Surface` の金属・粗さを使う）
-- **既定値**（`MaterialResource.cpp:7-16`。モデル側に材質情報がなくても暗くなり過ぎない値）:
+- **既定値**（`MaterialResource.cpp:14-23`。モデル側に材質情報がなくても暗くなり過ぎない値）:
   `Ambient(0.25, 0.25, 0.25, 1)` / `Diffuse(0.85, 0.85, 0.85, 1)` / `Specular(0.1, 0.1, 0.1, 1)` /
   `Emission(0, 0, 0, 1)` / `Shininess = 16.0f` / `TextureEnabled = 0`
 - **コピー可能**（他 4 Resource はコピー削除）。`std::vector<MaterialResource>` で保持できるようにするため。
 - **注意**: `Apply()`（→ `Renderer::SetMaterial`）は**実質デッドコード**。
   実運用では `ModelRenderer::Draw` が `GetData()` のコピーを取り、
   `TextureEnabled` / `Diffuse.w *= m_opacity` / `EffectParameters` / `EffectHeightBounds` を
-  差し込んでから `Renderer::SetMaterial` を直接呼ぶ（`ModelRenderer.cpp:107-119`）。
+  差し込んでから `Renderer::SetMaterial` を直接呼ぶ（`ModelRenderer.cpp:126-138`）。
   **共有 `MaterialResource` は書き換えず、その描画だけへ個体値を渡す設計。**
 
 ---
 
-## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 447 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,531 行）
+## 自前形式のファイルと変換ツール（`Source/Engine/Resource/Model/AssetBinaryFormat.h` 538 行・`AssetBinaryLoader` 30 / 79 行・`Tools/AssetConverter/` 5 ファイル 1,531 行）
 
 モデル・骨で動かすモデル・モーションは、**ゲームが Assimp を呼ばずに読める形へ、先に変換しておく**。
 画像（PNG・JPG）も、**縮小画像付きの圧縮画像（DDS）へ先に変換しておく**（→ 下の「圧縮した画像」）。
@@ -701,7 +701,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - `bool HasBounds() const noexcept` / `const ModelBounds& GetBounds() const noexcept`
   - **`static const std::vector<D3D11_INPUT_ELEMENT_DESC>& GetInputLayout() noexcept`**
   - `const MaterialResource& GetMaterial(uint32_t materialIndex) const noexcept`
-- **`GetInputLayout()`**（`ModelResource.cpp:242-254`、関数内 static。モデル系 3 種のシェーダーで共用）
+- **`GetInputLayout()`**（`ModelResource.cpp:267-279`、関数内 static。モデル系 3 種のシェーダーで共用）
 
   | セマンティクス | フォーマット | オフセット |
   | --- | --- | --- |
@@ -840,27 +840,27 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - `void Unload() noexcept` / `bool Bind() const noexcept` / `bool IsLoaded() const noexcept`
   - `const std::filesystem::path& GetFilePath()` / `const std::string& GetLastError()`
 - **コンパイル方式**（詳細は → [08 描画とシェーダー](08_描画とシェーダー.md)）
-  - `#pragma comment(lib, "d3dcompiler.lib")`（`ShaderResource.cpp:11`）
+  - `#pragma comment(lib, "d3dcompiler.lib")`（`ShaderResource.cpp:14`）
   - **`D3DCompileFromFile` ではなく `D3DCompile`** を使い、ファイルは `std::ifstream` で自前読み込み。
-    理由は「Debug 用フラグとコンパイルエラーを一元管理する」（`ShaderResource.cpp:54`）
-  - **UTF-8 BOM（EF BB BF）を明示的にスキップ**（`ShaderResource.cpp:75-81`）
+    理由は「Debug 用フラグとコンパイルエラーを一元管理する」（`ShaderResource.cpp:70`）
+  - **UTF-8 BOM（EF BB BF）を明示的にスキップ**（`ShaderResource.cpp:105-111`）
   - フラグ: `D3DCOMPILE_ENABLE_STRICTNESS`、`_DEBUG` 時は
     `| D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION`
-  - `pInclude = D3D_COMPILE_STANDARD_FILE_INCLUDE`（`ShaderResource.cpp:95`）。
+  - `pInclude = D3D_COMPILE_STANDARD_FILE_INCLUDE`（`ShaderResource.cpp:125`）。
     これが `#include "ModelLighting.hlsli"` を解決する
-  - シェーダーモデルは **`vs_5_0` / `ps_5_0` をハードコード**（`ShaderResource.cpp:152, 185`）
+  - シェーダーモデルは **`vs_5_0` / `ps_5_0` をハードコード**（`ShaderResource.cpp:193, 185`）
 - **`Load` の順序と失敗時の扱い**
   1. 冒頭で `Unload()`。途中失敗時に前回のシェーダーを使い続けないため
   2. `inputElements.empty()` → `"シェーダーの入力レイアウトが空です。"`
   3. VS コンパイル → `CreateVertexShader`
-  4. **`CreateInputLayout` は VS の blob を使って検証する**（`ShaderResource.cpp:170-175`）。
+  4. **`CreateInputLayout` は VS の blob を使って検証する**（`ShaderResource.cpp:211-216`）。
      頂点レイアウトと HLSL の `VSInput` の不一致はここで失敗する
   5. PS コンパイル → `CreatePixelShader`
-  6. **全段成功後にのみ** `std::move` でメンバへ移す（`ShaderResource.cpp:203-205`）。
+  6. **全段成功後にのみ** `std::move` でメンバへ移す（`ShaderResource.cpp:256-258`）。
      半端に読み込めた状態を作らない
 - **`Bind()`**: `IASetInputLayout` / `VSSetShader` / `PSSetShader` の 3 段を同じ Resource へそろえる。
 - **`IsLoaded()`**: VS・PS・InputLayout の **3 点すべて**が揃っているかどうか。
-- **注意**: `ResolveShaderPath` は `weakly_canonical` を掛けない（`ShaderResource.cpp:24-25`）。
+- **注意**: `ResolveShaderPath` は `weakly_canonical` を掛けない（`ShaderResource.cpp:32-33`）。
   `ModelResource` / `TextureResource` とパス解決の挙動が微妙に異なる。
 - **被参照**: `ShaderManager`、`ModelRenderer`（`m_defaultShader` / `m_shaderOverride`）
 
@@ -895,7 +895,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   **読み方は `TextureColorSpace` で選ぶ**: `Srgb`（既定。色の画像・発光。sRGB の形式で作り、シェーダーが読む時に GPU がリニアへ直す。→ [08 色の空間と HDR](08_描画とシェーダー.md)）/
   `Linear`（法線・ORM。WIC は `WIC_LOADER_IGNORE_SRGB`、DDS は `forceSRGB = false` で、値をそのまま読む）。
   `TextureManager::Load(path, colorSpace)` は、`Linear` の時は管理キーの終わりに `|linear` を付けて、同じファイルを色として読んだ物と分ける。
-  **ゲームは DirectXTex を使っていない**（圧縮画像を作るのは変換ツール）。WIC を使うため `main.cpp:19` の `CoInitializeEx` が前提になる。
+  **ゲームは DirectXTex を使っていない**（圧縮画像を作るのは変換ツール）。WIC を使うため `main.cpp:28` の `CoInitializeEx` が前提になる。
 - **Load の検証**: device / context が null → `"Rendererの初期化前にテクスチャを読み込もうとしました。"`、
   パス不在 → `"テクスチャファイルが見つかりません: " + path`、
   `texture.As(&texture2D)` 失敗 → `"読み込んだ画像は2Dテクスチャではありません。"`。

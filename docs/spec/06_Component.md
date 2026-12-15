@@ -50,9 +50,9 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   `CollisionSolver`（押し戻し）、各 Collider の `SyncBounds`、`GameScene`、Game 側 Component 多数
 - **設計意図 / 注意点**
   - **親子階層はない。dirty flag もない。** 全 Setter が末尾で `RebuildMatrix()` を呼ぶ
-    **即時再計算方式**（`Transform.cpp:42, 61, 71, 102`）。
-    理由はコードのコメントどおり「個別値とキャッシュ行列が食い違わないよう」（`Transform.cpp:40`）。
-  - **行列の合成順**（`Transform.cpp:146-152`）
+    **即時再計算方式**（`Transform.cpp:56, 61, 71, 102`）。
+    理由はコードのコメントどおり「個別値とキャッシュ行列が食い違わないよう」（`Transform.cpp:51`）。
+  - **行列の合成順**（`Transform.cpp:195-201`）
 
     ```cpp
     m_matrix = Matrix4x4::CreateScale(m_scale)
@@ -61,13 +61,13 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
     ```
 
     行ベクトル規約（DirectXTK SimpleMath）なので、頂点には Scale → Rotation → Translation の順に適用される。
-  - `RotationEpsilon = 1.0e-8f`（`Transform.cpp:10`）。長さがほぼ 0 の Quaternion は `Identity` へ差し替える。
-  - `SetEulerAngles` は `Quaternion::CreateFromYawPitchRoll(y, x, z)`（`Transform.cpp:67-70`）。**引数順に注意。**
+  - `RotationEpsilon = 1.0e-8f`（`Transform.cpp:13`）。長さがほぼ 0 の Quaternion は `Identity` へ差し替える。
+  - `SetEulerAngles` は `Quaternion::CreateFromYawPitchRoll(y, x, z)`（`Transform.cpp:91-94`）。**引数順に注意。**
   - `GetEulerAngles()` は手書きの逆変換で **`Vector3(pitch, yaw, roll)`**（= x, y, z）を返す。
-    `asin` の入力は `std::clamp(-1, 1)` している（`Transform.cpp:79-97`）。
+    `asin` の入力は `std::clamp(-1, 1)` している（`Transform.cpp:106-127`）。
   - `SetMatrix` は `Matrix::Decompose` を使うが、DirectXTK の `Decompose` が非 const なので
-    **行列を複製してから**分解する（`Transform.cpp:122`）。失敗時は何も変更せず `false` を返し、
-    部分適用を防ぐ（`Transform.cpp:125-127`）。
+    **行列を複製してから**分解する（`Transform.cpp:162`）。失敗時は何も変更せず `false` を返し、
+    部分適用を防ぐ（`Transform.cpp:169-171`）。
   - `noexcept` を全面的に付けている。
 
 ---
@@ -82,17 +82,17 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
     `explicit ModelRenderer(std::shared_ptr<Resource::ModelResource>) noexcept`
   - `Init()` / `Draw()` / `Uninit()` override
   - **`RenderPass GetRenderPass() const noexcept override`** → `m_opacity < 1.0f ? Transparent : Opaque`
-    （`ModelRenderer.h:33-37`）
+    （`ModelRenderer.h:40-45`）
   - モデル: `bool SetModel(const std::filesystem::path&)` /
     `bool SetModel(std::shared_ptr<ModelResource>)` / `GetModel()` / `GetModelFilePath()`
   - 回転補正: `SetRotationOffset(const Quaternion&)` / `GetRotationOffset()` /
     `SetRotationOffsetEuler(const Vector3&)` / `GetRotationOffsetEuler()`
   - 見た目用の追加行列: `SetPoseOffset(const Matrix4x4&)` / `GetPoseOffset()` / `ClearPoseOffset()`
-    （`ModelRenderer.h:56-66`、既定は `Matrix4x4::Identity`）
+    （`ModelRenderer.h:82-95`、既定は `Matrix4x4::Identity`）
   - 透明度: `SetOpacity(float)`（0〜1 にクランプ、非有限は無視）/ `GetOpacity()`
   - 拡散色の置き換え: `SetDiffuseColorOverride(const Color&)` / `ClearDiffuseColorOverride()` /
-    `HasDiffuseColorOverride()` / `GetDiffuseColorOverride()`（`ModelRenderer.h:75`）。
-    設定中は全メッシュの `MaterialData::Diffuse` の RGB だけを指定色に置き換える（`ModelRenderer.cpp:111`）。
+    `HasDiffuseColorOverride()` / `GetDiffuseColorOverride()`（`ModelRenderer.h:108`）。
+    設定中は全メッシュの `MaterialData::Diffuse` の RGB だけを指定色に置き換える（`ModelRenderer.cpp:130`）。
     α は元のマテリアルと透明度に従う。共有 `ModelResource` は書き換えないので、同じモデルを個体ごとに色分けできる。
     `Uninit()` で解除される
   - 金属・粗さの置き換え: `SetSurfaceOverride(metallic, roughness)` / `ClearSurfaceOverride()` / `HasSurfaceOverride()`。
@@ -107,11 +107,11 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   `ShaderManager.h` / `Renderer.h` / `MaterialResource.h` / `ModelResource.h` / `ShaderResource.h` / `Debug.h`
 - **被参照**: `BoxCollider` / `CapsuleCollider`（境界の自動フィット）、`GameScene`
 - **内蔵シェーダー**: キー `"__engine_builtin_model_lit"`、パス `"Shaders/Builtin/ModelLit.hlsl"`
-  （`ModelRenderer.cpp:22-23`）。入力レイアウトは `ModelResource::GetInputLayout()`。
+  （`ModelRenderer.cpp:25-26`）。入力レイアウトは `ModelResource::GetInputLayout()`。
 
-### `Draw()` の手順（`ModelRenderer.cpp:63-122`）
+### `Draw()` の手順（`ModelRenderer.cpp:78-141`）
 
-1. ワールド行列を作る（`ModelRenderer.cpp:79-82`）
+1. ワールド行列を作る（`ModelRenderer.cpp:98-101`）
 
    ```cpp
    worldMatrix = Matrix4x4::CreateFromQuaternion(m_rotationOffset) * m_poseOffset * m_transform->GetMatrix();
@@ -133,7 +133,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    添える画像（法線・ORM・発光）も `Resource::BindCompanionTextures` で `t3`〜`t5` へ貼り、貼った画像を `TextureEnabled` のビットで伝える
    （ORM・発光を貼った時は、送る材質の写しの金属・粗さ・発光の色も、ここで「画像の値をそのまま使う」値にする）。`SkinnedModelRenderer` も同じ。
    以前は同じ `GameObject` の `TextureRenderer` の画像で上書きできたが、付ける所が無くなったので `2def1c2` で消した。
-4. メッシュごとのループ（`ModelRenderer.cpp:101-121`）
+4. メッシュごとのループ（`ModelRenderer.cpp:120-140`）
    - `IASetVertexBuffers`（stride = `sizeof(ModelVertex)` = 48）
    - `IASetIndexBuffer(DXGI_FORMAT_R32_UINT)`
    - **`MaterialData` をコピーして個体値を差し込む**
@@ -147,12 +147,12 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
      Renderer::SetMaterial(material);
      ```
 
-     **共有 `MaterialResource` は書き換えない。** この描画だけへ反映する（`ModelRenderer.cpp:111, 116`）。
+     **共有 `MaterialResource` は書き換えない。** この描画だけへ反映する（`ModelRenderer.cpp:130, 116`）。
    - `DrawIndexed(mesh.IndexCount, 0, 0)`
 
 ### 設計意図 / 注意点
 
-- `ResolveTransform()`（`ModelRenderer.cpp:299-311`）は Transform が無ければ
+- `ResolveTransform()`（`ModelRenderer.cpp:342-354`）は Transform が無ければ
   `AddComponent<Transform>()` で**自動補完する**。`Collider` と `CameraController` も同じパターン。
 - エラーは例外を投げず `m_lastError` に文字列で蓄積し、`Debug::LogError` へ出す。
 - `GetRenderPass()` の自動切替により、`SetOpacity(0.9f)` としただけで半透明パスへ移る。
@@ -335,7 +335,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   - `const Matrix4x4& GetViewMatrix()` / `GetProjectionMatrix()`
 - **露出**: 調整値 `exposure`（「露出（明るさの倍率）」。種類ごと。0.05〜8）。`Draw()` が `Renderer::SetExposure` へ渡し、
   HDR の画像を画面に収める時（`Renderer::ResolveScene`）に掛かる（→ [08 色の空間と HDR](08_描画とシェーダー.md)）。
-- **既定値**（`CameraController.h:72-75`）
+- **既定値**（`CameraController.h:109-112`）
 
   | パラメータ | 既定値 |
   | --- | --- |
@@ -349,24 +349,24 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - **依存（cpp）**: `Transform.h` / `Application.h` / `GameObject.h` / `Renderer.h`
 - **被参照**: `PlayerCamera`（継承）、`PlayerController`（`GetForward()`）、`GameScene`
 - **設計意図 / 注意点**
-  - `Update`（`CameraController.cpp:37-48`）で毎フレーム View と Projection を再構築する。
+  - `Update`（`CameraController.cpp:48-62`）で毎フレーム View と Projection を再構築する。
     画面サイズや Transform の移動に追従させるため。`deltaTime` は `(void)deltaTime` で明示的に未使用。
-  - `RebuildViewMatrix`（`CameraController.cpp:143-174`）は `XMMatrixLookAtLH(position, position + direction, up)`。
+  - `RebuildViewMatrix`（`CameraController.cpp:188-226`）は `XMMatrixLookAtLH(position, position + direction, up)`。
     **正面と up がほぼ平行（`|dot| >= ParallelThreshold = 0.999f`）の場合は up を `UnitY` / `UnitZ` へ切り替える**
-    （`CameraController.cpp:164-168`）。真上・真下を向いたときの破綻対策。
-  - `RebuildProjectionMatrix`（`CameraController.cpp:176-192`）は `XMMatrixPerspectiveFovLH`。
+    （`CameraController.cpp:212-216`）。真上・真下を向いたときの破綻対策。
+  - `RebuildProjectionMatrix`（`CameraController.cpp:228-244`）は `XMMatrixPerspectiveFovLH`。
     `aspect = width / height` で、height が 0 のときは 1.0f を使って 0 除算を避ける。
-  - `GetForward()`（`CameraController.cpp:50-74`）は Transform 回転モードなら
+  - `GetForward()`（`CameraController.cpp:64-92`）は Transform 回転モードなら
     `Vector3::Transform(Vector3::UnitZ, rotation)`（**左手系なので +Z が正面**）、
     注視点モードなら `m_lookAt - position`。長さがほぼ 0 なら `UnitZ` を返す。
   - `SetPerspective` は `0 < fov < PI` かつ `0 < near < far` を検証し、
-    不正なら `false` を返して既存値を保つ（`CameraController.cpp:112-115`）。
-  - `SetLookAt()` は副作用で `m_useTransformRotation = false` にする（`CameraController.cpp:92`）。
-  - **`Draw()` は物体を描かず行列を転送するだけ**（`CameraController.cpp:76-82`）。
+    不正なら `false` を返して既存値を保つ（`CameraController.cpp:147-150`）。
+  - `SetLookAt()` は副作用で `m_useTransformRotation = false` にする（`CameraController.cpp:116`）。
+  - **`Draw()` は物体を描かず行列を転送するだけ**（`CameraController.cpp:94-103`）。
     `GetRenderPass()` を上書きしていないので `Opaque` パスの中で他モデルと同じ順番に並ぶ。
     → **カメラの `GameObject` を他のモデルより先に生成する必要がある。**
     `CreatePlayer` がカメラを最初に作っているので成立している（→ [03](03_処理の流れ.md)）。
-  - 定数: `VectorEpsilon = 1.0e-8f` / `ParallelThreshold = 0.999f`（`CameraController.cpp:14-15`）。
+  - 定数: `VectorEpsilon = 1.0e-8f` / `ParallelThreshold = 0.999f`（`CameraController.cpp:17-18`）。
 
 ---
 
