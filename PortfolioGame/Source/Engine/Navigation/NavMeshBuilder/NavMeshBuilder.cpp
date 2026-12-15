@@ -1,4 +1,7 @@
-﻿#include "NavMeshBuilder.h"
+﻿//! @file NavMeshBuilder.cpp
+//! @brief NavMeshBuilderの実装（床のマス目・障害物の塗り・長方形へのまとめ・出入口）
+
+#include "NavMeshBuilder.h"
 
 #include <algorithm>
 #include <chrono>
@@ -15,26 +18,38 @@
 namespace Engine {
 	namespace Navigation {
 		namespace {
-			// 出入口の両端を、角から内側へ縮める量（マスの幅に対する割合）。角ぴったりを曲がると、境目のどちらのマスか決まらない。
+			//! 出入口の両端を、角から内側へ縮める量（マスの幅に対する割合）。
+			//! @detail 角ぴったりを曲がると、境目のどちらのマスか決まらない。
 			constexpr float PortalInsetRatio = 0.2f;
-			// マス目の数の上限（床が途方もなく広い時に、メモリを使い切らないため）。
+			//! マス目の数の上限（床が途方もなく広い時に、メモリを使い切らないため）。
 			constexpr std::size_t MaxCellCount = 16u * 1024u * 1024u;
 
-			// Colliderの水平な形（X・Zへ映した凸多角形。反時計回り）と、高さの範囲。
+			//! Colliderの水平な形（X・Zへ映した凸多角形。反時計回り）と、高さの範囲。
 			struct Footprint {
-				std::vector<Vector2> Hull;
-				Vector2 Min = Vector2::Zero;
-				Vector2 Max = Vector2::Zero;
-				float MinY = 0.0f;
-				float MaxY = 0.0f;
+				std::vector<Vector2> Hull;		//!< 水平な形（X・Zへ映した凸多角形。反時計回り）
+				Vector2 Min = Vector2::Zero;	//!< Hullを包む範囲の-X・-Zの角
+				Vector2 Max = Vector2::Zero;	//!< Hullを包む範囲の+X・+Zの角
+				float MinY = 0.0f;				//!< 高さの範囲の下
+				float MaxY = 0.0f;				//!< 高さの範囲の上（上面）
 			};
 
+			//----------------------------------------------------------------------------
+			//! origin→aとorigin→bの2次元の外積を返す。
+			//! @param [in] origin 基準の点
+			//! @param [in] a      1つ目の点
+			//! @param [in] b      2つ目の点
+			//! @return 外積。origin→bがorigin→aの反時計回りの側にあれば正
+			//----------------------------------------------------------------------------
 			float Cross(const Vector2& origin, const Vector2& a, const Vector2& b) noexcept
 			{
 				return (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
 			}
 
-			// 点の集まりを包む凸多角形（反時計回り。Andrewの方法）。
+			//----------------------------------------------------------------------------
+			//! 点の集まりを包む凸多角形を作る（反時計回り。Andrewの方法）。
+			//! @param [in] points 包む点（値で受け取り、並べ替えて使う）
+			//! @return 凸多角形の頂点。重なりを除いた点が3つより少なければ、その点をそのまま返す
+			//----------------------------------------------------------------------------
 			std::vector<Vector2> ConvexHull(std::vector<Vector2> points)
 			{
 				std::sort(points.begin(), points.end(), [](const Vector2& a, const Vector2& b) {
@@ -66,7 +81,12 @@ namespace Engine {
 				return hull;
 			}
 
-			// 点から凸多角形までの水平距離。中にあれば0。
+			//----------------------------------------------------------------------------
+			//! 点から凸多角形までの水平距離を返す。
+			//! @param [in] hull  凸多角形（反時計回り）
+			//! @param [in] point 点（X・Z）
+			//! @return 水平距離。中にあれば0。hullが空ならfloatの最大
+			//----------------------------------------------------------------------------
 			float DistanceToHull(const std::vector<Vector2>& hull, const Vector2& point) noexcept
 			{
 				if (hull.empty()) {
@@ -93,14 +113,27 @@ namespace Engine {
 				return isInside ? 0.0f : std::sqrt(nearestSquared);
 			}
 
-			// 使うColliderか（有効・動かない・通り抜けられない・指定のレイヤー）。
+			//----------------------------------------------------------------------------
+			//! 組み立てに使うColliderかを調べる。
+			//! @param [in] collider 調べるCollider。nullptrでもよい
+			//! @param [in] mask     使うレイヤー
+			//! @retval true  有効・動かない・通り抜けられない・指定のレイヤー
+			//! @retval false 使わない
+			//----------------------------------------------------------------------------
 			bool IsSource(const Component::Collider* collider, LayerMask mask) noexcept
 			{
 				return collider && collider->IsActive() && collider->IsStatic() && !collider->IsTrigger() &&
 					mask.Contains(collider->GetLayer());
 			}
 
-			// Colliderの水平な形を作る。箱は回った8つの角を、ほかの形は軸に沿った境界の4つの角を、X・Zへ映して包む。
+			//----------------------------------------------------------------------------
+			//! Colliderの水平な形を作る。
+			//! @detail 箱は回った8つの角を、ほかの形は軸に沿った境界の4つの角を、X・Zへ映して包む。
+			//! @param [in,out] collider 形を作るCollider（境界をSyncBoundsで最新にする）
+			//! @param [out]    out      作った形
+			//! @retval true  作った
+			//! @retval false 境界が求められない・有限でない・包む形が作れない
+			//----------------------------------------------------------------------------
 			bool MakeFootprint(Component::Collider& collider, Footprint& out)
 			{
 				if (!collider.SyncBounds()) {
@@ -142,7 +175,11 @@ namespace Engine {
 				return true;
 			}
 
-			// 指定のレイヤーの、使うColliderの水平な形を集める。
+			//----------------------------------------------------------------------------
+			//! 指定のレイヤーの、使うColliderの水平な形を集める。
+			//! @param [in] mask 集めるレイヤー
+			//! @return 集めた形。形を作れなかったColliderは入れない
+			//----------------------------------------------------------------------------
 			std::vector<Footprint> CollectFootprints(LayerMask mask)
 			{
 				std::vector<Footprint> footprints;
@@ -158,15 +195,20 @@ namespace Engine {
 				return footprints;
 			}
 
-			// 長方形どうしの出入口を作るための、共有する辺の重なり（マスの範囲）。
+			//! 長方形どうしの出入口を作るための、共有する辺の重なり（マスの範囲）。
 			struct SharedEdge {
-				int Line = 0;	// 辺の位置（Xの線ならX、Zの線ならZのマスの境目の番号）
-				int Low = (std::numeric_limits<int>::max)();
-				int High = (std::numeric_limits<int>::min)();
-				bool IsXLine = true;	// X = Line の線（左右に並ぶ長方形）か
+				int Line = 0;	//!< 辺の位置（Xの線ならX、Zの線ならZのマスの境目の番号）
+				int Low = (std::numeric_limits<int>::max)();	//!< 重なりの始めのマスの番号（含む）
+				int High = (std::numeric_limits<int>::min)();	//!< 重なりの終わりのマスの番号（含まない）
+				bool IsXLine = true;	//!< X = Line の線（左右に並ぶ長方形）か
 			};
 		}
 
+		//----------------------------------------------------------------------------
+		//! Colliderからメッシュを組み立てる。
+		//! @detail 手順（1）・（2）をここで行い、（3）・（4）はBuildPolygonsへ任せる。
+		//! 塞いだ物の高さ（物陰の高さ）もここで求めてメッシュへ持たせる。掛かった時間は、失敗した時もoutStatsへ入れる。
+		//----------------------------------------------------------------------------
 		bool NavMeshBuilder::Build(const NavMeshBuildSettings& settings, NavMesh& outMesh, NavMeshBuildStats* outStats)
 		{
 			const auto beginTime = std::chrono::steady_clock::now();
@@ -260,6 +302,10 @@ namespace Engine {
 			return finish(true);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 手順（3）・（4）：通れるマスを長方形へまとめ、隣り合う長方形を出入口でつなぐ。
+		//! @detail 出入口は、長方形ごとに隣の番号の順で並べる（毎回同じ並びになる）。
+		//----------------------------------------------------------------------------
 		void NavMeshBuilder::BuildPolygons(const std::vector<unsigned char>& walkable, int width, int depth,
 			const Vector2& minimum, float cellSize, float floorHeight, int maxPolygonCells, NavMesh& outMesh, NavMeshBuildStats& stats)
 		{
@@ -388,6 +434,11 @@ namespace Engine {
 			stats.PortalCount = outMesh.m_portals.size();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 通れるマスの並びから、手順（3）・（4）だけでメッシュを組み立てる。
+		//! @detail 当たり判定を使わずに、決まった形のメッシュで計算を確かめる（自己検証）ために使う。
+		//! 床のあるマスの数は、すべてのマスの数とする。blockHeightsの数がwalkableと合わなければ、塞いだ物の高さは持たせない。
+		//----------------------------------------------------------------------------
 		bool NavMeshBuilder::BuildFromGrid(const std::vector<unsigned char>& walkable, int width, int depth,
 			const Vector2& origin, float cellSize, float height, int maxPolygonCells, NavMesh& outMesh,
 			const std::vector<float>* blockHeights)
@@ -409,6 +460,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 組み立てに使うColliderの置き方の「しるし」を求める。
+		//! @detail 床と障害物のレイヤーの使うColliderそれぞれの、レイヤー・軸に沿った境界（箱は回り方も）を、FNV-1aの要領で混ぜる。
+		//----------------------------------------------------------------------------
 		std::uint64_t NavMeshBuilder::ComputeSourceSignature(const NavMeshBuildSettings& settings)
 		{
 			std::uint64_t hash = 1469598103934665603ull;

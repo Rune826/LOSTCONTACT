@@ -1,4 +1,7 @@
-﻿#include "NavMeshRegions.h"
+﻿//! @file NavMeshRegions.cpp
+//! @brief NavMeshRegionsの実装（出入口の候補・まとめ・部屋の塗り分け・探す地点）
+
+#include "NavMeshRegions.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,31 +13,38 @@
 namespace Engine {
 	namespace Navigation {
 		namespace {
-			// 出入口の候補。Axisが0なら、行（Z=Line）の上でXの[Begin, End)が通り道。1なら、列（X=Line）の上でZの[Begin, End)。
+			//! 出入口の候補（1つの行か列の上の通り道）。
+			//! @detail Axisが0なら、行（Z=Line）の上でXの Begin 以上 End 未満が通り道。1なら、列（X=Line）の上でZの同じ範囲。
 			struct Candidate {
-				int Axis = 0;
-				int Line = 0;
-				int Begin = 0;
-				int End = 0;
+				int Axis = 0;	//!< 0：行の上でXに沿う。1：列の上でZに沿う
+				int Line = 0;	//!< 行（Z）・列（X）の番号
+				int Begin = 0;	//!< 通り道の始めのマス（含む）
+				int End = 0;	//!< 通り道の終わりのマス（含まない）
 			};
 
-			// 隣り合う行（列）の候補をまとめた物。
+			//! 隣り合う行（列）の候補をまとめた物。
 			struct Group {
-				int Axis = 0;
-				int LastLine = 0;
-				int Begin = 0;
-				int End = 0;
-				std::vector<Candidate> Rows;
+				int Axis = 0;					//!< 候補の向き（Candidate::Axisと同じ）
+				int LastLine = 0;				//!< 最後に加えた候補の行（列）の番号
+				int Begin = 0;					//!< 最後に加えた候補の通り道の始め
+				int End = 0;					//!< 最後に加えた候補の通り道の終わり
+				std::vector<Candidate> Rows;	//!< まとめた候補（行・列の番号順）
 			};
 
-			// まとめた候補の、出入口の線にする行と、その両側の部屋。
+			//! まとめた候補の、出入口の線にする行と、その両側の部屋。
 			struct DoorLine {
-				Candidate Row;
-				int RoomNegative = -1;
-				int RoomPositive = -1;
+				Candidate Row;			//!< 出入口の線にする行（列）
+				int RoomNegative = -1;	//!< 線の負の側の部屋の番号
+				int RoomPositive = -1;	//!< 線の正の側の部屋の番号
 			};
 
-			// 部屋を塗る時に、出入口の線の向こうへ回り込まないよう、線のマスを塞ぐ。
+			//----------------------------------------------------------------------------
+			//! 出入口の線のマスに印を付ける。
+			//! @detail 部屋を塗る時に、出入口の線の向こうへ回り込まないよう、線のマスを塞ぐ。
+			//! @param [in]     row   出入口の線にする行（列）
+			//! @param [in]     width Xのマスの数
+			//! @param [in,out] cells マスごとの印。線のマスを1にする
+			//----------------------------------------------------------------------------
 			void MarkDoorCells(const Candidate& row, int width, std::vector<char>& cells)
 			{
 				for (int u = row.Begin; u < row.End; ++u) {
@@ -45,6 +55,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出入口と部屋をすべて消す。
+		//----------------------------------------------------------------------------
 		void NavMeshRegions::Clear() noexcept
 		{
 			m_width = 0;
@@ -56,6 +69,10 @@ namespace Engine {
 			m_candidateCount = 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! meshのマス目から、出入口と部屋を見分け直す。
+		//! @detail 手順（1）〜（4）はクラスの説明のとおりで、関数の中に番号を振ってある。meshが空なら、何も持たないまま戻る。
+		//----------------------------------------------------------------------------
 		void NavMeshRegions::Build(const NavMesh& mesh, const NavMeshRegionSettings& settings)
 		{
 			Clear();
@@ -356,6 +373,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 点がある部屋の番号を返す。
+		//----------------------------------------------------------------------------
 		int NavMeshRegions::FindRoom(const Vector3& point) const noexcept
 		{
 			if (m_cellRooms.empty() || !std::isfinite(point.x) || !std::isfinite(point.z)) {
@@ -369,6 +389,10 @@ namespace Engine {
 			return m_cellRooms[static_cast<std::size_t>(cellZ) * static_cast<std::size_t>(m_width) + static_cast<std::size_t>(cellX)];
 		}
 
+		//----------------------------------------------------------------------------
+		//! マス目を文字で描いた図を作る（調査用）。
+		//! @detail 通れるマスは、出入口の線でなければどれかの部屋に入るので、部屋の英字で描く。
+		//----------------------------------------------------------------------------
 		std::string NavMeshRegions::DescribeGrid() const
 		{
 			std::string text;

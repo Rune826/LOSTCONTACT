@@ -1,4 +1,7 @@
-﻿#include "NavMeshCoverPoints.h"
+﻿//! @file NavMeshCoverPoints.cpp
+//! @brief NavMeshCoverPointsの実装
+
+#include "NavMeshCoverPoints.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,17 +12,28 @@
 namespace Engine {
 	namespace Navigation {
 		namespace {
-			// 障害物のある向き（マスの番号で1つ隣）。0：-X、1：+X、2：-Z、3：+Z。
+			//! 障害物のある向きの、Xのマスの番号の差（1つ隣）。
+			//! @detail 向きの番号は 0：-X、1：+X、2：-Z、3：+Z。
 			constexpr int DirectionX[4] = { -1, 1, 0, 0 };
+			//! 障害物のある向きの、Zのマスの番号の差（1つ隣）。並びはDirectionXと同じ。
 			constexpr int DirectionZ[4] = { 0, 0, -1, 1 };
 		}
 
+		//----------------------------------------------------------------------------
+		//! 種類ごとの数を数える（調査用）。
+		//----------------------------------------------------------------------------
 		std::size_t NavMeshCoverPoints::CountKind(Kind kind) const noexcept
 		{
 			return static_cast<std::size_t>(std::count_if(m_points.begin(), m_points.end(),
 				[kind](const Point& point) { return point.CoverKind == kind; }));
 		}
 
+		//----------------------------------------------------------------------------
+		//! meshの縁から、物陰の候補点を作り直す。
+		//! @detail 4つの向きごとに、障害物で塞がれたマスの脇に続く通れるマスを、同じ種類が続く所で1本の線にまとめ、
+		//! 線の上に間隔をあけて点を置く。物陰に沿ってMinRunLengthより短い線は使わない。
+		//! 高い物陰は、身を出す点が1つも取れない点を使わない。meshが空なら、点は0のまま。
+		//----------------------------------------------------------------------------
 		void NavMeshCoverPoints::Build(const NavMesh& mesh, const NavMeshRegions* regions, const NavMeshCoverSettings& settings)
 		{
 			Clear();

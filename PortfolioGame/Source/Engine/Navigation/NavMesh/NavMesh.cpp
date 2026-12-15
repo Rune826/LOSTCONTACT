@@ -1,4 +1,7 @@
-﻿#include "NavMesh.h"
+﻿//! @file NavMesh.cpp
+//! @brief NavMeshの実装（点の問い合わせ・A*とファンネルによる経路・距離の場）
+
+#include "NavMesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,19 +13,33 @@
 namespace Engine {
 	namespace Navigation {
 		namespace {
-			// 2点が同じとみなす距離の2乗（ファンネルで、頂点が動いていないかを見る）。
+			//! 2点が同じとみなす距離の2乗（ファンネルで、頂点が動いていないかを見る）。
 			constexpr float SamePointDistanceSquared = 1.0e-6f;
-			// マスの境目の上の点は、隣のどちらかのマスが通れれば通れるとみなす（マスの幅に対する割合）。
+			//! マスの境目の上の点を通れるとみなす幅（マスの幅に対する割合）。
+			//! @detail 境目の上の点は、隣のどちらかのマスが通れれば通れるとみなす。
 			constexpr float BoundaryToleranceRatio = 1.0e-3f;
-			// 寄せた点を置く時に、マスの縁から内側へ離す量（マスの幅に対する割合）。境目の上に置くと、どのマスか決まらない。
+			//! 寄せた点を置く時に、マスの縁から内側へ離す量（マスの幅に対する割合）。
+			//! @detail 境目の上に置くと、どのマスか決まらない。
 			constexpr float SnapInsetRatio = 0.05f;
 
+			//----------------------------------------------------------------------------
+			//! 2次元の外積（a.x * b.y - a.y * b.x）を返す。
+			//! @param [in] a 1つ目のベクトル
+			//! @param [in] b 2つ目のベクトル
+			//! @return 外積。bがaの反時計回りの側にあれば正
+			//----------------------------------------------------------------------------
 			float Cross(const Vector2& a, const Vector2& b) noexcept
 			{
 				return a.x * b.y - a.y * b.x;
 			}
 
-			// a→bの線に対して、cがどちらの側にあるか（ファンネルの左右の判定）。
+			//----------------------------------------------------------------------------
+			//! a→bの線に対して、cがどちらの側にあるかを返す（ファンネルの左右の判定）。
+			//! @param [in] a 線の始め
+			//! @param [in] b 線の終わり
+			//! @param [in] c 調べる点
+			//! @return 3点の三角形の面積の2倍（符号つき）。cがa→bの線の上なら0
+			//----------------------------------------------------------------------------
 			float TriArea2(const Vector2& a, const Vector2& b, const Vector2& c) noexcept
 			{
 				const float ax = b.x - a.x;
@@ -32,11 +49,25 @@ namespace Engine {
 				return bx * ay - ax * by;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 2点が同じとみなせるかを調べる。
+			//! @param [in] a 1つ目の点
+			//! @param [in] b 2つ目の点
+			//! @retval true  距離の2乗がSamePointDistanceSquaredより小さい
+			//! @retval false 離れている
+			//----------------------------------------------------------------------------
 			bool IsSamePoint(const Vector2& a, const Vector2& b) noexcept
 			{
 				return Vector2::DistanceSquared(a, b) < SamePointDistanceSquared;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 線分の上で、pointにいちばん近い点を返す。
+			//! @param [in] start 線分の始め
+			//! @param [in] end   線分の終わり
+			//! @param [in] point 元の点
+			//! @return 線分の上のいちばん近い点。線分の長さが0ならstart
+			//----------------------------------------------------------------------------
 			Vector2 ClosestPointOnSegment(const Vector2& start, const Vector2& end, const Vector2& point) noexcept
 			{
 				const Vector2 segment = end - start;
@@ -48,12 +79,22 @@ namespace Engine {
 				return start + segment * ratio;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 点のX・Y・Zがすべて有限かを調べる。
+			//! @param [in] point 調べる点
+			//! @retval true  すべて有限
+			//! @retval false 無限か非数が含まれる
+			//----------------------------------------------------------------------------
 			bool IsFinitePoint(const Vector3& point) noexcept
 			{
 				return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 持っている物をすべて消し、組み立てる前の状態へ戻す。
+		//! @detail A*の作業用の値も消す。寄せてよい距離の上限（SetMaxSnapDistanceの値）は残す。
+		//----------------------------------------------------------------------------
 		void NavMesh::Clear() noexcept
 		{
 			m_originX = 0.0f;
@@ -71,6 +112,9 @@ namespace Engine {
 			m_searchVisit = 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 始点・終点を通れる所へ寄せてよい距離の上限を設定する。
+		//----------------------------------------------------------------------------
 		void NavMesh::SetMaxSnapDistance(float distance) noexcept
 		{
 			if (std::isfinite(distance) && distance >= 0.0f) {
@@ -78,6 +122,9 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! ワールドの点(x, z)があるマスの番号を返す。
+		//----------------------------------------------------------------------------
 		int NavMesh::CellIndexAt(float x, float z) const noexcept
 		{
 			if (m_width <= 0 || m_depth <= 0 || !std::isfinite(x) || !std::isfinite(z)) {
@@ -92,17 +139,26 @@ namespace Engine {
 			return static_cast<int>(cellZ) * m_width + static_cast<int>(cellX);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 点がある長方形の番号を返す。
+		//----------------------------------------------------------------------------
 		int NavMesh::FindPolygon(const Vector3& point) const noexcept
 		{
 			const int cell = CellIndexAt(point.x, point.z);
 			return cell >= 0 ? m_cellPolygons[static_cast<std::size_t>(cell)] : -1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 点が通れる所（通れるマスの上）にあるかを調べる。
+		//----------------------------------------------------------------------------
 		bool NavMesh::IsWalkable(const Vector3& point) const noexcept
 		{
 			return FindPolygon(point) >= 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 長方形のワールドでの範囲（X・Z）を求める。
+		//----------------------------------------------------------------------------
 		void NavMesh::GetPolygonRect(const Polygon& polygon, Vector2& outMin, Vector2& outMax) const noexcept
 		{
 			outMin = Vector2(m_originX + static_cast<float>(polygon.MinX) * m_cellSize,
@@ -111,6 +167,10 @@ namespace Engine {
 				m_originZ + static_cast<float>(polygon.MaxZ) * m_cellSize);
 		}
 
+		//----------------------------------------------------------------------------
+		//! pointからmaxDistance以内で、いちばん近い通れる点を探す。
+		//! @detail 見つけた点は、マスの縁から少し内側（SnapInsetRatio）へ離して置く。境目の上に置くと、どのマスか決まらないため。
+		//----------------------------------------------------------------------------
 		bool NavMesh::ClosestWalkable(const Vector3& point, float maxDistance, Vector3& outPoint) const
 		{
 			if (IsEmpty() || !IsFinitePoint(point) || !std::isfinite(maxDistance) || maxDistance < 0.0f) {
@@ -153,6 +213,10 @@ namespace Engine {
 			return found;
 		}
 
+		//----------------------------------------------------------------------------
+		//! fromからtoへ、まっすぐ歩いて通れない所を通らずに行けるかを調べる。
+		//! @detail 水平（X・Z）だけを見る。線分の上を細かくたどって調べる（たどり方は関数の中）。
+		//----------------------------------------------------------------------------
 		bool NavMesh::IsStraightWalkable(const Vector3& from, const Vector3& to) const
 		{
 			if (IsEmpty() || !IsFinitePoint(from) || !IsFinitePoint(to)) {
@@ -179,7 +243,7 @@ namespace Engine {
 			// 線分が通るマスを、端から順に1つずつたどる（マスの縦横の境目を越える所で次のマスへ移る）。
 			// 線分がマスの中を通る区間ごとに、その区間の真ん中の点を調べる（境目に沿って通る区間は、隣のどちらかが通れれば通れる）。
 			// 以前は線分の上を一定の間隔（マスの幅の1/4）の点で調べていたので、通れないマスの角を点と点の間でかすめると見落とし、
-			// 警備兵が柱の角をかすめて通れないマスへ1フレーム入る事があった（コマの長さで、かすめるかどうかが変わった）。
+			// Enemyが柱の角をかすめて通れないマスへ1フレーム入る事があった（コマの長さで、かすめるかどうかが変わった）。
 			const float gridStartX = (start.x - m_originX) / m_cellSize;
 			const float gridStartZ = (start.y - m_originZ) / m_cellSize;
 			const float gridDeltaX = (end.x - start.x) / m_cellSize;
@@ -223,6 +287,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! fromからtoまでの経路を求める。
+		//! @detail 長方形の上でA*を行い、通った出入口の並びから、角だけで曲がる折れ線を作る（ファンネル。StringPull）。
+		//----------------------------------------------------------------------------
 		bool NavMesh::FindPath(const Vector3& from, const Vector3& to, std::vector<Vector3>& outPoints) const
 		{
 			outPoints.clear();
@@ -320,6 +388,12 @@ namespace Engine {
 			return !outPoints.empty();
 		}
 
+		//----------------------------------------------------------------------------
+		//! fromから、maxDistance以内の長方形すべてへの長さを、長方形の上のダイクストラで求める。
+		//! @detail A*と同じ測り方（出入口の上で、手前の点にいちばん近い所から入る）をする。
+		//! 何人ものEnemyの行き先の候補を比べる時に、経路を1本ずつ引かずに済む。
+		//! costScaleの倍率は、有限でなければ1、1より小さければ1にそろえてoutField.Scaleへ写す。
+		//----------------------------------------------------------------------------
 		bool NavMesh::ComputeDistanceField(const Vector3& from, float maxDistance, DistanceField& outField,
 			const std::vector<float>* costScale) const
 		{
@@ -383,6 +457,11 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! fieldの始点からpointまでの長さを返す。
+		//! @detail pointの長方形へは、隣の長方形それぞれの入った点からpointへの線が出入口を横切る所を通ったとして、いちばん短い物を採る
+		//! （入る点を行き先に合わせて選び直すので、広い部屋の奥の点でも長く出過ぎない）。
+		//----------------------------------------------------------------------------
 		float NavMesh::GetFieldDistance(const DistanceField& field, const Vector3& point) const
 		{
 			constexpr float Infinite = (std::numeric_limits<float>::max)();
@@ -441,6 +520,10 @@ namespace Engine {
 			return best;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 長方形の番号の並び（A*の結果）と始点・終点から、角だけで曲がる折れ線を作る。
+		//! @detail 並びの隣どうしをつなぐ出入口が見つからない所は飛ばす。
+		//----------------------------------------------------------------------------
 		void NavMesh::StringPull(const std::vector<int>& corridor, const Vector2& start, const Vector2& goal,
 			float height, std::vector<Vector3>& outPoints) const
 		{
