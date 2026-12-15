@@ -34,20 +34,28 @@ namespace Engine {
 			std::shared_ptr<Resource::TextureResource> Load(
 				const std::filesystem::path& filePath,
 				Resource::TextureColorSpace colorSpace = Resource::TextureColorSpace::Srgb);
-			//  sRGBで読み込み済みの画像を返す。
-			//! @param [in] filePath 画像のファイルパス
-			//! @return 読み込み済みの画像。無ければnullptr。Linearで読んだ物は見つからない
+			//  colorSpaceの読み方で読み込み済みの画像を返す。
+			//! @param [in] filePath   画像のファイルパス
+			//! @param [in] colorSpace 読み込んだ時の読み方（Loadと同じ既定値）
+			//! @return 読み込み済みの画像。無ければnullptr（同じファイルを別の読み方で読んだ物も見つからない）
 			std::shared_ptr<Resource::TextureResource> Get(
-				const std::filesystem::path& filePath) const;
+				const std::filesystem::path& filePath,
+				Resource::TextureColorSpace colorSpace = Resource::TextureColorSpace::Srgb) const;
 
-			//  画像をsRGBで読み込み済みかを返す。
-			//! @param [in] filePath 画像のファイルパス
-			//! @retval true  sRGBで読み込み済み
-			//! @retval false 読み込んでいない（Linearで読んだ物だけの時も含む）
-			bool Contains(const std::filesystem::path& filePath) const;
-			//  sRGBで読んだ画像を共有の一覧から外す。
-			//! @param [in] filePath 画像のファイルパス。Linearで読んだ物は外さない
-			void Unload(const std::filesystem::path& filePath);
+			//  画像をcolorSpaceの読み方で読み込み済みかを返す。
+			//! @param [in] filePath   画像のファイルパス
+			//! @param [in] colorSpace 読み込んだ時の読み方（Loadと同じ既定値）
+			//! @retval true  colorSpaceの読み方で読み込み済み
+			//! @retval false 読み込んでいない（別の読み方で読んだ物だけの時も含む）
+			bool Contains(
+				const std::filesystem::path& filePath,
+				Resource::TextureColorSpace colorSpace = Resource::TextureColorSpace::Srgb) const;
+			//  colorSpaceの読み方で読んだ画像を共有の一覧から外す。
+			//! @param [in] filePath   画像のファイルパス
+			//! @param [in] colorSpace 読み込んだ時の読み方（Loadと同じ既定値）。別の読み方で読んだ物は外さない
+			void Unload(
+				const std::filesystem::path& filePath,
+				Resource::TextureColorSpace colorSpace = Resource::TextureColorSpace::Srgb);
 			//  共有している全ての画像を手放す。
 			void Clear() noexcept;
 
@@ -62,10 +70,11 @@ namespace Engine {
 			//! Instance()からのみ作れるよう、コンストラクターを非公開にする。
 			TextureManager() = default;
 
-			//  ファイルパスから管理キーを作る。
-			//! @param [in] filePath 画像のファイルパス
+			//  ファイルパスと読み方から管理キーを作る。
+			//! @param [in] filePath   画像のファイルパス
+			//! @param [in] colorSpace 読み方。Linearの時は終わりに印を付け、sRGBで読んだ同じファイルと分ける
 			//! @return 管理キー。表記の違う同一Windowsパスは同じキーになる
-			static std::wstring CreateKey(const std::filesystem::path& filePath);
+			static std::wstring CreateKey(const std::filesystem::path& filePath, Resource::TextureColorSpace colorSpace);
 
 			//! 画像の一覧（キーはCreateKeyで作る。Linearで読んだ物は、終わりに印を付ける）
 			std::unordered_map<std::wstring, std::shared_ptr<Resource::TextureResource>> m_textures;
