@@ -126,6 +126,9 @@
     <ClCompile Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.cpp">
       <Filter>Game</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Component\EnemyFootsteps\EnemyFootsteps.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Component\HidingSpot\HidingSpot.cpp">
       <Filter>Game</Filter>
     </ClCompile>
@@ -585,6 +588,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\PlayerFootsteps\PlayerFootsteps.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Component\EnemyFootsteps\EnemyFootsteps.h">
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Component\HidingSpot\HidingSpot.h">

@@ -13,6 +13,7 @@
 #include "../../Component/CharacterFigure/CharacterFigure.h"
 #include "../../Component/CharacterPreview/CharacterPreview.h"
 #include "../../Component/EnemyController/EnemyController.h"
+#include "../../Component/EnemyFootsteps/EnemyFootsteps.h"
 #include "../../Component/EnemyGun/EnemyGun.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PerfProbe/PerfProbe.h"
@@ -195,7 +196,8 @@ namespace Game {
 						enemy->GetComponent<Game::Component::EnemyController>(),
 						enemy->GetComponent<Game::Component::EnemyVision>(),
 						enemy->GetComponent<Transform>(),
-						enemy->GetComponent<Game::Component::EnemyGun>() });
+						enemy->GetComponent<Game::Component::EnemyGun>(),
+						enemy->GetComponent<Game::Component::EnemyFootsteps>() });
 				}
 				targets.Footsteps = m_player->GetComponent<Game::Component::PlayerFootsteps>();
 				targets.Hiding = m_player->GetComponent<Game::Component::PlayerHiding>();

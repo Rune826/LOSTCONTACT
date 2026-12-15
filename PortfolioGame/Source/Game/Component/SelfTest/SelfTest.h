@@ -26,6 +26,7 @@ namespace Game {
 		class PlayerCover;
 		class PlayerDamageScreen;
 		class PlayerFootsteps;
+		class EnemyFootsteps;
 		class PlayerHealth;
 		class PlayerHiding;
 		class PlayerTranquilizer;
@@ -43,6 +44,7 @@ namespace Game {
 				EnemyVision* Vision = nullptr;
 				Engine::Component::Transform* Body = nullptr;
 				EnemyGun* Gun = nullptr;
+				EnemyFootsteps* Footsteps = nullptr;
 			};
 
 			struct Targets {
@@ -118,6 +120,7 @@ namespace Game {
 				NoiseRange,		// 足音の物音が、決めた半径の内側には届き、外側には届かないことを確かめる。
 				NoiseSilent,	// 物音が出ていないことを確かめる。
 				StepCount,		// 足音を鳴らす回数（間隔）と、消音中は実際には鳴らないことを確かめる。
+				EnemyStepSound,	// 歩く警備兵の足音が、聞こえる距離の内で足が床に着くたびに鳴り、カメラから見た左右へ振り分けられることを確かめる。
 				Investigate,	// 物音を聞いた鬼が、音の地点へ捜索しに行き、見回して、警戒を経て巡回へ戻ることを確かめる。
 				MuteCheck,		// 自己検証の間、音を一度も鳴らしていないことを確かめる。
 				SoundAsset,		// 足音のWAVを読み込め、音声の出力先も作れていることを確かめる（鳴らさない）。
@@ -232,6 +235,8 @@ namespace Game {
 			void PlaceCoverFight();
 			void PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted);
 			void ParkEnemies();
+			// 全員の警備兵の足音を鳴らそうとした回数の合計。
+			std::uint64_t CountEnemySteps() const noexcept;
 			// 鬼の射程を、最初に読んだ値へ戻す（項目の始めは0＝撃たない。銃の項目が配置の中で呼ぶ）。
 			void UseGun(std::size_t index);
 			void PlacePlayer(const Engine::Vector3& position, bool crouching);
@@ -268,6 +273,13 @@ namespace Game {
 			float m_soundTimes[2] = { -1.0f, -1.0f };
 			std::uint64_t m_startPlayRequests = 0;
 			std::uint64_t m_startPlayed = 0;
+			// 項目を始めた時の、警備兵の足音を鳴らそうとした回数（全員の合計）。主人公の足音の再生の要求を数える項目で差し引く。
+			std::uint64_t m_startEnemySteps = 0;
+			// 警備兵の足音の項目。前のフレームまでに見た鳴らした回数と、鳴らすたびに確かめた左右のずれの最大・音量の範囲。
+			std::uint64_t m_enemyStepsSeen = 0;
+			float m_enemyPanMaxError = 0.0f;
+			float m_enemyPanMinAbs = 1.0f;
+			bool m_enemyVolumeOk = true;
 			float m_minimumDistance = 0.0f;
 			// 項目ごとのフレーム数と、1フレームの経過時間の最大（遅いフレームが結果に効いたかを見る）。
 			int m_caseFrames = 0;

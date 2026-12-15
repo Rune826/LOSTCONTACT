@@ -14,6 +14,7 @@
 #include "../../../Engine/Component/EffectEmitter/LooseEffectLayer/LooseEffectLayer.h"
 #include "../../../Engine/Manager/EffectManager/EffectManager.h"
 #include "../../Component/PauseMenu/PauseMenu.h"
+#include "../../Component/PlayerCamera/PlayerCamera.h"
 #include "../../Component/PlayerController/PlayerController.h"
 #include "../../Component/PlayerHealth/PlayerHealth.h"
 #include "../../Component/PlayerHiding/PlayerHiding.h"
@@ -127,7 +128,7 @@ namespace Game {
 			auto* playerController = m_player->GetComponent<Game::Component::PlayerController>();
 			stage.Enemies = SpawnEach(Kind::Enemy, [&](const MapObjectRecord& record) {
 				return Prefab::CreateEnemy(Map::ReadRecordWaypoints(record), playerTransform, playerController, playerHiding,
-					m_player->GetComponent<Game::Component::PlayerHealth>());
+					m_player->GetComponent<Game::Component::PlayerHealth>(), m_camera->GetComponent<Game::Component::PlayerCamera>());
 			});
 			std::vector<Game::Component::EnemyController*> enemyControllers;
 			for (GameObject* enemy : stage.Enemies) {

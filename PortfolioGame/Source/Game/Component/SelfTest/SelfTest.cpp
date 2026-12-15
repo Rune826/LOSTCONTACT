@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "../EnemyController/EnemyController.h"
+#include "../EnemyFootsteps/EnemyFootsteps.h"
 #include "../EnemyGun/EnemyGun.h"
 #include "../EnemyVision/EnemyVision.h"
 #include "../CharacterFigure/CharacterFigure.h"
@@ -255,6 +256,10 @@ namespace Game {
 			constexpr float NoiseRangeMargin = 5.0f;
 			constexpr float NoiseCheckDelay = 0.2f;
 			constexpr float StepMeasureSeconds = 1.6f;
+			// 警備兵の足音の項目。歩かせる秒数と、鳴らした左右と、カメラの実際の位置から求めた左右とのずれの許し
+			// （カメラと警備兵のLateUpdateの順で、1フレームぶん向きがずれる分）。
+			constexpr float EnemyStepMeasureSeconds = 4.0f;
+			constexpr float EnemyStepPanTolerance = 0.15f;
 			// 倒れる音を鳴らした時刻の、許す誤差（秒。3フレームぶん）。
 			constexpr float CollapseSoundTolerance = 0.05f;
 			constexpr float InvestigateTimeout = 30.0f;
@@ -1043,6 +1048,21 @@ namespace Game {
 				m_noisePosition = Engine::Vector3(300.0f, 0.0f, 300.0f);
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, 400.0f);
 			} });
+			// 警備兵の足音。鬼Bの視界を切り、主人公の東の物音へ歩かせる。主人公は止まったまま、鬼Bは主人公の東（右前）を通る。
+			// 足が床に着くたびに、聞こえる距離の内なら鳴らし（消音中なので数えるだけ）、左右をカメラの実際の位置から求めた向きと比べる。
+			m_cases.push_back({ "警備兵の足音は、足が床に着くたびに、遠いほど小さく、カメラから見た左右へ振り分けて鳴る（消音のまま）",
+				CaseKind::EnemyStepSound, [this]() {
+				m_enemyStepsSeen = m_targets.Enemies[EnemyB].Footsteps ? m_targets.Enemies[EnemyB].Footsteps->GetStepCount() : 0;
+				m_enemyPanMaxError = 0.0f;
+				m_enemyPanMinAbs = 1.0f;
+				m_enemyVolumeOk = true;
+				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 600.0f), FaceForward, false);
+				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
+				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
+				m_noisePosition = Engine::Vector3(300.0f, 0.0f, 300.0f);
+				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, 400.0f);
+			} });
 			// 隠れ場所。正面の立ち位置で入り、正面から使える距離（60）より遠いと入れない。
 			m_cases.push_back({ "隠れ場所の正面でEを押すと隠れる", CaseKind::HideEnter, [this]() {
 				PlacePlayer(LockerFront, false);
@@ -1524,6 +1544,7 @@ namespace Game {
 			m_soundTimes[0] = m_soundTimes[1] = -1.0f;
 			m_startPlayRequests = Engine::Manager::AudioManager::Instance().GetPlayRequestCount();
 			m_startPlayed = Engine::Manager::AudioManager::Instance().GetPlayedCount();
+			m_startEnemySteps = CountEnemySteps();
 			m_minimumDistance = 1.0e9f;
 			m_sawChase = false;
 			m_enemySawCaution = false;
@@ -2003,8 +2024,10 @@ namespace Game {
 			case CaseKind::StepCount:
 				if (m_caseTime >= StepMeasureSeconds) {
 					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
+					// 警備兵の足音も同じAudioManagerへ要求するので、その分を差し引く。
 					const std::uint64_t requests =
-						Engine::Manager::AudioManager::Instance().GetPlayRequestCount() - m_startPlayRequests;
+						Engine::Manager::AudioManager::Instance().GetPlayRequestCount() - m_startPlayRequests -
+						(CountEnemySteps() - m_startEnemySteps);
 					const std::uint64_t played =
 						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
 					// 足音は、見た目の足が床に着いたフレームに鳴らす。足が着いた数と同じだけ、鳴らそうとしているか
@@ -2030,6 +2053,54 @@ namespace Game {
 						(muted ? "（消音中）" : "（消音になっていない）"));
 				}
 				break;
+			case CaseKind::EnemyStepSound: {
+				const EnemyFootsteps* footsteps = m_targets.Enemies[EnemyB].Footsteps;
+				const Engine::GameObject* cameraOwner = m_targets.Camera ? m_targets.Camera->GetOwner() : nullptr;
+				const auto* cameraTransform = cameraOwner ? cameraOwner->GetComponent<Engine::Component::Transform>() : nullptr;
+				if (!footsteps || !cameraTransform) {
+					FinishCase(false, "警備兵の足音かカメラが無い");
+					break;
+				}
+				// このフレームに鳴らしていれば、その左右を、カメラの実際の位置（主人公の後ろ）から求めた右向きと比べる。
+				const std::uint64_t steps = footsteps->GetStepCount();
+				if (steps != m_enemyStepsSeen) {
+					m_enemyStepsSeen = steps;
+					const Engine::Vector3 listener = m_targets.Player->GetPosition();
+					const Engine::Vector3 toEnemy = m_targets.Enemies[EnemyB].Body->GetPosition() - listener;
+					Engine::Vector3 forward = listener - cameraTransform->GetPosition();
+					forward.y = 0.0f;
+					const float toEnemyLength = std::sqrt(toEnemy.x * toEnemy.x + toEnemy.z * toEnemy.z);
+					if (forward.LengthSquared() > 1.0f && toEnemyLength > 1.0f) {
+						forward.Normalize();
+						// 左手系（Xが右・Zが奥）で、前（x, z）の右は（z, -x）。
+						const float expected = (toEnemy.x * forward.z - toEnemy.z * forward.x) / toEnemyLength;
+						m_enemyPanMaxError = (std::max)(m_enemyPanMaxError, std::abs(footsteps->GetLastStepPan() - expected));
+					}
+					m_enemyPanMinAbs = (std::min)(m_enemyPanMinAbs, std::abs(footsteps->GetLastStepPan()));
+					const float volume = footsteps->GetLastStepVolume();
+					m_enemyVolumeOk = m_enemyVolumeOk && volume > 0.0f && volume <= 1.0f;
+				}
+				if (m_caseTime >= EnemyStepMeasureSeconds) {
+					const std::uint64_t enemySteps = CountEnemySteps() - m_startEnemySteps;
+					const std::uint64_t played =
+						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
+					// 聞こえる距離の内か外かは、鬼の今の位置で確かめる（内）と、聞こえる距離の少し先（外）で確かめる。
+					const Engine::Vector3 enemyPosition = m_targets.Enemies[EnemyB].Body->GetPosition();
+					const bool audibleNear = footsteps->IsAudibleFrom(m_targets.Player->GetPosition());
+					const bool audibleFar = footsteps->IsAudibleFrom(
+						enemyPosition + Engine::Vector3(footsteps->GetAudibleDistance() + 10.0f, 0.0f, 0.0f));
+					const bool panOk = m_enemyPanMaxError <= EnemyStepPanTolerance;
+					FinishCase(enemySteps >= 3 && panOk && m_enemyVolumeOk && audibleNear && !audibleFar && played == 0,
+						Format("%.1f 秒で警備兵の足音 %.0f 歩", m_caseTime, static_cast<double>(enemySteps)) +
+						Format("、左右のずれの最大 %.3f（許し %.2f）・左右の小ささの最小 %.2f", m_enemyPanMaxError, EnemyStepPanTolerance,
+							m_enemyPanMinAbs) +
+						(m_enemyVolumeOk ? "、大きさは0～1" : "、大きさが0～1の外") +
+						(audibleNear ? "、主人公から聞こえる" : "、主人公から聞こえない") +
+						(audibleFar ? "・距離の外でも聞こえる" : "・距離の外では聞こえない") +
+						Format("、実際に鳴らした回数 %.0f 回", static_cast<double>(played)));
+				}
+				break;
+			}
 			case CaseKind::Investigate: {
 				EnemyController* enemy = m_targets.Enemies[EnemyB].Controller;
 				const float distance = HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition);
@@ -6047,6 +6118,15 @@ namespace Game {
 				}
 			}
 			m_gun.SeenShots = shots;
+		}
+
+		std::uint64_t SelfTest::CountEnemySteps() const noexcept
+		{
+			std::uint64_t total = 0;
+			for (const EnemyRefs& enemy : m_targets.Enemies) {
+				total += enemy.Footsteps ? enemy.Footsteps->GetStepCount() : 0;
+			}
+			return total;
 		}
 
 		void SelfTest::ParkEnemies()

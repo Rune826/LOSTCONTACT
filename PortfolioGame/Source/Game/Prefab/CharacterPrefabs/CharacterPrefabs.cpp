@@ -16,6 +16,7 @@
 #include "../../Component/CharacterPreview/CharacterPreview.h"
 #include "../../Component/EnemyAwarenessHud/EnemyAwarenessHud.h"
 #include "../../Component/EnemyController/EnemyController.h"
+#include "../../Component/EnemyFootsteps/EnemyFootsteps.h"
 #include "../../Component/EnemyGun/EnemyGun.h"
 #include "../../Component/EnemyVision/EnemyVision.h"
 #include "../../Component/PlayerCamera/PlayerCamera.h"
@@ -36,6 +37,9 @@ namespace Game {
 		namespace {
 			// 足音の効果音（歩きと走りで同じ音。大きさだけ違う）。
 			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
+			// 警備兵の足音（主人公に聞かせる効果音。歩きと走りで別の音）。
+			constexpr const char* EnemyWalkFootstepSoundPath = "Assets/Sounds/Footstep_Walk.wav";
+			constexpr const char* EnemyRunFootstepSoundPath = "Assets/Sounds/Footstep_Run.wav";
 			// 体力が減った時に画面の端へ重ねる血しぶきの画像（透明度つき。透明度の濃い所から順に現れる）と、撃たれた時の音。
 			// どちらも、無ければ無い物として動く（画面は赤みだけ・音は鳴らない）。
 			constexpr const char* BloodOverlayPath = "Assets/Texture/blood.png";
@@ -424,7 +428,8 @@ namespace Game {
 			Transform* player,
 			const Game::Component::PlayerController* playerPosture,
 			const Game::Component::PlayerHiding* playerHiding,
-			Game::Component::PlayerHealth* playerHealth)
+			Game::Component::PlayerHealth* playerHealth,
+			const Game::Component::PlayerCamera* playerCamera)
 		{
 			auto enemy = std::make_unique<GameObject>();
 			// 鬼の位置と向きは巡回路の最初の地点から決まる（EnemyController）。Transformは保存しない。
@@ -460,6 +465,10 @@ namespace Game {
 			if (figure) {
 				figure->SetEnemySource(controller);
 			}
+			// 足音（主人公に聞かせる効果音）。見た目がそのフレームに数えた、足が床に着いた回数を読むため、見た目の後に追加する。
+			auto* footsteps = enemy->AddComponent<Game::Component::EnemyFootsteps>(
+				controller, figure, EnemyWalkFootstepSoundPath, EnemyRunFootstepSoundPath);
+			footsteps->SetListener(player, playerCamera);
 			// 銃。止まって構えている間だけ撃つ。そのフレームの視界の結果と、見た目の銃口の位置を使うので、視界・見た目の後に追加する。
 			Game::Component::EnemyGun::Sounds gunSounds;
 			gunSounds.Shot = GunShotSoundPath;
