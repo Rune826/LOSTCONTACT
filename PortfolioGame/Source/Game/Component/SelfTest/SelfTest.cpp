@@ -692,7 +692,7 @@ namespace Game {
 		void SelfTest::BuildCases()
 		{
 			// 音は鳴らさず、読み込みと出力先の準備だけを確かめる。
-			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある。足音は何本かあり、続けて同じ音を選ばない（鳴らさない）", CaseKind::SoundAsset, nullptr });
+			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある。足音は何本かあり、続けて同じ音を選ばない。麻酔銃の発射音も読めている（鳴らさない）", CaseKind::SoundAsset, nullptr });
 			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "ツリー：優先の高い枝へ移ると、走っていた行動を中断して片付け、条件が崩れると戻る", CaseKind::BehaviorTreeSwitch, nullptr });
 			m_cases.push_back({ "連携：声は決めた遅れの後に、半径の内側にだけ届き、届いたフレームの間だけ読める", CaseKind::CalloutDelivery, nullptr });
@@ -5760,11 +5760,13 @@ namespace Game {
 						Format(" %.0f 本（%.0f 本を選んだ", static_cast<double>(sounds.GetCount()), static_cast<double>(seen.size())) +
 						(repeated ? "・続けて同じ音）" : "）");
 				}
-				FinishCase(loaded && audio.IsAvailable() && variationsOk,
+				const bool tranquilizerSoundOk = m_targets.Tranquilizer && m_targets.Tranquilizer->HasShotSound();
+				FinishCase(loaded && audio.IsAvailable() && variationsOk && tranquilizerSoundOk,
 					loaded
 						? Format("%.0f Hz・%.0f ch・%.0f bit", format->nSamplesPerSec, format->nChannels, format->wBitsPerSample) +
 							Format("・%.0f バイト", static_cast<double>(sound->GetData().size())) +
-							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない") + variations
+							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない") + variations +
+							(tranquilizerSoundOk ? "、麻酔銃の発射音あり" : "、麻酔銃の発射音を読めていない")
 						: std::string("読み込めない: ") + audio.GetLastError());
 				break;
 			}
