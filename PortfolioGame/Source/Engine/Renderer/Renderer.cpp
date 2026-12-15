@@ -1,4 +1,7 @@
-﻿#include <algorithm>
+﻿//! @file Renderer.cpp
+//! @brief Renderer・HdrColorTarget・RenderTargetの実装
+
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -15,7 +18,9 @@
 // 実行ファイルがこの名前の値を書き出していると、ドライバーが高性能なGPUを選ぶ。下のDXGIでの選び方と合わせて使う
 // （DXGIで選べない古いWindowsや、ドライバーの設定で選ばれる場合のため）。
 extern "C" {
+    //! NVIDIA Optimusへ、外付けのGPUで動かしてほしいと伝える印。
     __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+    //! AMDの切り替えへ、外付けのGPUで動かしてほしいと伝える印。
     __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 #include "renderer.h"
@@ -99,24 +104,30 @@ namespace Engine {
     HdrColorTarget* Renderer::m_ResolveTarget = nullptr;
 
     namespace {
-        // HLSLのCameraBuffer（CameraBuffer.hlsli）と同じ並び。描く視点の値。
+        //! 描く視点の値。HLSLのCameraBuffer（CameraBuffer.hlsli）と同じ並び。
         struct CameraConstants {
-            Matrix4x4 View;				// 転置して入れる
-            Matrix4x4 Projection;		// 転置して入れる
-            Vector3 CameraPosition;		// 今の視点の位置（ワールド）
-            float ScreenOcclusion;		// 環境光の遮蔽の使い方（0：使わない、1：使う、2：遮蔽の値だけを描く。AmbientOcclusionRenderer が決める）
+            Matrix4x4 View;				//!< ビュー行列（転置して入れる）
+            Matrix4x4 Projection;		//!< 射影行列（転置して入れる）
+            Vector3 CameraPosition;		//!< 今の視点の位置（ワールド）
+            //! 環境光の遮蔽の使い方（0：使わない、1：使う、2：遮蔽の値だけを描く。AmbientOcclusionRenderer が決める）。
+            float ScreenOcclusion;
         };
         static_assert(sizeof(CameraConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
-        // 今の視点の値。SetViewMatrix・SetProjectionMatrix・SetScreenOcclusionMode が書き、そのたびに送る。
+        //! 今の視点の値。SetViewMatrix・SetProjectionMatrix・SetScreenOcclusionMode が書き、そのたびに送る。
         CameraConstants g_cameraConstants{};
-        // HLSLのLocalLightBufferと同じ並び。
+        //! 場所ごとの明かりの定数バッファの中身。HLSLのLocalLightBufferと同じ並び。
         struct LocalLightConstants {
-            int32_t Count;
-            int32_t Padding[3];
-            LocalLightData Lights[Renderer::MaxLocalLights];
+            int32_t Count;			//!< 明かりの数
+            int32_t Padding[3];		//!< 並びを16バイトにそろえるための詰め物
+            LocalLightData Lights[Renderer::MaxLocalLights];	//!< 明かりの並び
         };
-        // GPUを、DXGIに「性能の高い順」（または「消費電力の低い順」）で並べさせて、先頭のハードウェアのGPUを返す。
-        // 並べられない（古いWindows）・見つからない時はnullptr（Windowsの既定のGPUで作る）。
+        //----------------------------------------------------------------------------
+        //! 描くGPUを選ぶ。
+        //! @detail GPUを、DXGIに「性能の高い順」（または「消費電力の低い順」）で並べさせて、先頭のハードウェアのGPUを返す。
+        //! ソフトウェアで描く物は選ばない。
+        //! @param [in] preference 並べ方（性能の高い順か、消費電力の低い順か）
+        //! @return 選んだGPU。並べられない（古いWindows）・見つからない時はnullptr（Windowsの既定のGPUで作る）
+        //----------------------------------------------------------------------------
         ComPtr<IDXGIAdapter1> FindAdapter(DXGI_GPU_PREFERENCE preference)
         {
             ComPtr<IDXGIFactory1> factory;
@@ -139,28 +150,35 @@ namespace Engine {
             }
         }
 
-        // デバッグ層の知らせの受け口（--gpudebug の時だけある）と、もう出した知らせの番号。
+        //! デバッグ層の知らせの受け口（`--gpudebug` の時だけある）。
         ComPtr<ID3D11InfoQueue> g_debugInfoQueue;
+        //! もう出した知らせの番号（同じ種類は1回だけ出す）。
         std::vector<int> g_reportedDebugMessages;
-        // HLSLのObjectLightBufferと同じ並び。
+        //! 物ごとの、届く明かりの一覧と補助光。HLSLのObjectLightBufferと同じ並び。
         struct ObjectLightConstants {
-            int32_t Count;		// 調べる明かりの数。負なら、全部の明かりを調べる
-            int32_t Padding[3];
-            int32_t Indices[Renderer::MaxObjectLights];	// 明かりの番号（LocalLightsの添字）
-            Vector4 FillDirection;		// 補助光：xyz 面から光への向き（正規化済み）
-            Vector4 FillRadiance;		// 補助光：rgb 色 × 明るさ（0なら照らさない）
+            int32_t Count;		//!< 調べる明かりの数。負なら、全部の明かりを調べる
+            int32_t Padding[3];	//!< 並びを16バイトにそろえるための詰め物
+            int32_t Indices[Renderer::MaxObjectLights];	//!< 明かりの番号（LocalLightsの添字）
+            Vector4 FillDirection;		//!< 補助光：xyz 面から光への向き（正規化済み）
+            Vector4 FillRadiance;		//!< 補助光：rgb 色 × 明るさ（0なら照らさない）
         };
-        // HLSLのObjectBufferと同じ並び。物ごとの値を1つの箱にまとめる（頂点シェーダーがワールド行列を、ピクセルシェーダーが明かりの一覧を読む）。
+        //! 物ごとの値を1つの箱にまとめた物。HLSLのObjectBufferと同じ並び。
+        //! @detail 頂点シェーダーがワールド行列を、ピクセルシェーダーが明かりの一覧を読む。
         struct ObjectConstants {
-            Matrix4x4 World;				// 転置して入れる
-            ObjectLightConstants Lights;
+            Matrix4x4 World;				//!< ワールド行列（転置して入れる）
+            ObjectLightConstants Lights;	//!< 届く明かりの一覧と補助光
         };
         static_assert(sizeof(ObjectConstants) % 16 == 0, "定数バッファの大きさは16の倍数にします。");
-        // 次に送る物ごとの値。SetWorldMatrix・SetObjectLights が書き、CommitObjectConstants が描く前に1回だけ送る。
+        //! 次に送る物ごとの値。SetWorldMatrix・SetObjectLights が書き、CommitObjectConstants が描く前に1回だけ送る。
         ObjectConstants g_objectConstants{};
+        //! g_objectConstantsを、最後に送ってから書き換えたか。
         bool g_isObjectConstantsDirty = true;
 
-        // 補助光を、送る形（向きは正規化、明るさは負やNaNを0）へ直して書く。nullptr・向きが無い時は 0（照らさない）。
+        //----------------------------------------------------------------------------
+        //! 補助光を、送る形（向きは正規化、明るさは負やNaNを0）へ直して書く。
+        //! @param [in,out] constants 書く先
+        //! @param [in]     fill      補助光。nullptr・向きが無い・明るさが0の時は 0（照らさない）を書く
+        //----------------------------------------------------------------------------
         void WriteFillLight(ObjectLightConstants& constants, const ObjectFillLight* fill)
         {
             constants.FillDirection = Vector4::Zero;
@@ -182,12 +200,18 @@ namespace Engine {
             constants.FillRadiance = Vector4(radiance.x, radiance.y, radiance.z, 0.0f);
         }
 
-        // 描画先の左上を原点とし、全体を覆うビューポートを設定する。
-        // 今のビューポートの高さ（画面上での物の大きさを画素で出すために覚える）。
+        //! 今のビューポートの高さ（画面上での物の大きさを画素で出すために覚える）。
         float g_viewportHeight = 720.0f;
-        // 最後に送った材質（同じ中身なら送り直さない）。
+        //! 最後に送った材質（同じ中身なら送り直さない）。
         Resource::MaterialData g_lastMaterial{};
 
+        //----------------------------------------------------------------------------
+        //! 描画先の左上を原点とし、全体を覆うビューポートを設定する。
+        //! @detail ビューポートの高さは g_viewportHeight へ覚える。
+        //! @param [in] context 設定するデバイスコンテキスト
+        //! @param [in] width   幅（画素）
+        //! @param [in] height  高さ（画素）
+        //----------------------------------------------------------------------------
         void SetFullViewport(ID3D11DeviceContext* context, uint32_t width, uint32_t height)
         {
             g_viewportHeight = static_cast<float>(height);
@@ -201,7 +225,16 @@ namespace Engine {
             context->RSSetViewports(1, &viewport);
         }
 
-        // 深度Buffer（D32_FLOAT）とそのViewを作る。sampleCountは、一緒に使う色の画像の標本の数（MSAAでなければ1）。
+        //----------------------------------------------------------------------------
+        //! 深度Buffer（D32_FLOAT）とそのViewを作る。
+        //! @param [in]  device      作るデバイス
+        //! @param [in]  width       幅（画素）
+        //! @param [in]  height      高さ（画素）
+        //! @param [out] view        作ったView
+        //! @param [in]  sampleCount 一緒に使う色の画像の標本の数（MSAAでなければ1）
+        //! @retval true  作れた
+        //! @retval false 作れなかった
+        //----------------------------------------------------------------------------
         bool CreateDepthBuffer(ID3D11Device* device, uint32_t width, uint32_t height, ComPtr<ID3D11DepthStencilView>& view,
             uint32_t sampleCount = 1)
         {
@@ -228,6 +261,12 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // HdrColorTarget（3Dを描く途中の、頭打ちにしない色の画像）
     // -----------------------------------------------------------------------------
+
+    //----------------------------------------------------------------------------
+    //! 大きさ・形式・標本の数がこの通りでなければ作り直す。
+    //! @detail 作り直す時は、FXAA・遮蔽・ブルームの画像も含めて全部を手放してから、色の画像とその深度を作る。
+    //! 作れなかった時は空のまま。
+    //----------------------------------------------------------------------------
     bool HdrColorTarget::Ensure(uint32_t width, uint32_t height, DXGI_FORMAT format, uint32_t sampleCount)
     {
         sampleCount = (std::max)(sampleCount, 1u);
@@ -263,6 +302,10 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! トーンマップした後の画像を、今の大きさで用意する（Ensureの後に呼ぶ）。
+    //! @detail もう作ってあれば何もしない。色の画像がまだ無い時は作らない。
+    //----------------------------------------------------------------------------
     bool HdrColorTarget::EnsurePostImage()
     {
         if (PostRenderTargetView) {
@@ -292,6 +335,10 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 深度の下描きの先と遮蔽の画像を、今の大きさで用意する（Ensureの後に呼ぶ）。
+    //! @detail もう作ってあれば何もしない。色の画像がまだ無い時は作らない。どれかを作れなければ、全部を手放す。
+    //----------------------------------------------------------------------------
     bool HdrColorTarget::EnsureOcclusionImages()
     {
         if (PrepassDepthView && OcclusionRenderTargetView[0] && OcclusionRenderTargetView[1]) {
@@ -346,6 +393,9 @@ namespace Engine {
         return isCreated;
     }
 
+    //----------------------------------------------------------------------------
+    //! 深度の下描きの先と遮蔽の画像を手放す。
+    //----------------------------------------------------------------------------
     void HdrColorTarget::ReleaseOcclusionImages() noexcept
     {
         for (int index = 0; index < 2; ++index) {
@@ -358,6 +408,10 @@ namespace Engine {
         PrepassDepthTexture.Reset();
     }
 
+    //----------------------------------------------------------------------------
+    //! ブルームの段を、今の大きさで用意する（Ensureの後に呼ぶ）。
+    //! @detail もう作ってあれば何もしない。色の画像がまだ無い時は作らない。どれかを作れなければ、全部を手放す。
+    //----------------------------------------------------------------------------
     bool HdrColorTarget::EnsureBloomImages()
     {
         if (BloomTexture) {
@@ -412,6 +466,9 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! ブルームの段を手放す。
+    //----------------------------------------------------------------------------
     void HdrColorTarget::ReleaseBloomImages() noexcept
     {
         for (int level = 0; level < BloomLevelMax; ++level) {
@@ -424,6 +481,9 @@ namespace Engine {
         BloomLevelCount = 0;
     }
 
+    //----------------------------------------------------------------------------
+    //! 全部の画像を手放し、大きさ・形式・標本の数を0に戻す。
+    //----------------------------------------------------------------------------
     void HdrColorTarget::Release() noexcept
     {
         ReleaseBloomImages();
@@ -444,6 +504,11 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // RenderTarget（オフスクリーンの描画先）
     // -----------------------------------------------------------------------------
+
+    //----------------------------------------------------------------------------
+    //! 大きさを変える。同じ大きさなら何もしない。
+    //! @detail 作り直す時は、HDRの画像も含めて全部を手放してから、色の画像とその深度を作る。作れなかった時は空のまま。
+    //----------------------------------------------------------------------------
     bool RenderTarget::Resize(uint32_t width, uint32_t height)
     {
         width = (std::max)(width, 1u);
@@ -477,6 +542,9 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 色・深度・HDRの画像を手放す。
+    //----------------------------------------------------------------------------
     void RenderTarget::Release() noexcept
     {
         m_HdrColor.Release();
@@ -492,13 +560,13 @@ namespace Engine {
     // Renderer クラスの各関数の実装
     //------------------------------------------------------------------------------
 
-    /**
-     * @brief Renderer の初期化処理を行います。
-     *
-     * Direct3D デバイスとスワップチェーンの作成、レンダーターゲットビュー、デプスステンシルビュー、
-     * ビューポート、ラスタライザ、ブレンドステート、深度ステンシルステート、サンプラーステート、
-     * 定数バッファの生成、初期ライトおよびマテリアルの設定などを実施します。
-     */
+    //----------------------------------------------------------------------------
+    //! デバイス・スワップチェーン・描画の状態・定数バッファを作る。
+    //! @detail Direct3D デバイスとスワップチェーンの作成、BackBufferの描画先と深度、ビューポート、ラスタライザ、
+    //! ブレンドステート、深度ステンシルステート、サンプラーステート、定数バッファの生成、初期ライトおよびマテリアルの設定などを行う。
+    //! 影・後処理も初期化する。反射のプローブと環境光の遮蔽は、作れなくても起動を続ける。
+    //! 作れなかった時はfalse（理由はログへ出す）。その時は描画しないこと。
+    //----------------------------------------------------------------------------
     bool Renderer::Init()
     {
         HRESULT hr = S_OK;
@@ -755,13 +823,11 @@ namespace Engine {
         return true;
     }
 
-    /**
-     * @brief 使用していたリソースを全て解放します。
-     *
-     * @details
-     * Direct3Dのリソースは明示的に解放しないとメモリリークが発生するため、
-     * ComPtr::Reset()で安全にリソースを開放しています。
-     */
+    //----------------------------------------------------------------------------
+    //! Rendererが持つGPUの物を全部手放す。
+    //! @detail Direct3Dのリソースは明示的に解放しないとメモリリークが発生するため、ComPtr::Reset()で解放する。
+    //! 影・後処理・反射のプローブ・環境光の遮蔽・GpuTimerの物も手放す。
+    //----------------------------------------------------------------------------
     void Renderer::Dispose()
     {
         // 画面を独占したままスワップチェーンを解放してはいけない（DXGIの決まり）。先に窓へ戻す。
@@ -807,15 +873,11 @@ namespace Engine {
         m_Device.Reset();
     }
 
-    /**
-     * @brief 1フレームの描画を開始します。
-     *
-     * @details
-     * - 画面を指定色（青色）でクリア
-     * - 深度バッファも初期化
-     *
-     * 毎フレーム必ず呼び出して、前のフレームの残像を消します。
-     */
+    //----------------------------------------------------------------------------
+    //! 1フレームの描画を始める（3Dを描くHDRの画像を、背景色と深度で消す）。
+    //! @detail 覚えているシェーダーと画像を捨て、BackBufferへ写すHDRの画像を、シーンの背景色（SceneClearColor）と深度で消す。
+    //! 毎フレーム必ず呼び出して、前のフレームの残像を消す。
+    //----------------------------------------------------------------------------
     void Renderer::Begin()
     {
 		// 3DはBackBufferと同じ大きさのHDRの画像へ描き、ResolveSceneでBackBufferへ写す。
@@ -823,6 +885,10 @@ namespace Engine {
         BeginSceneColor(m_SceneColor, m_RenderTargetView.Get(), m_DepthStencilView.Get(), m_BackBufferWidth, m_BackBufferHeight);
     }
 
+    //----------------------------------------------------------------------------
+    //! HDRの描画先へ切り替えて消し、ResolveSceneで写す先を覚える。
+    //! @detail HDRの画像を作れない時は、写す先へ直接描く（最初の1回だけエラーを出す）。
+    //----------------------------------------------------------------------------
     void Renderer::BeginSceneColor(HdrColorTarget& hdr, ID3D11RenderTargetView* destination, ID3D11DepthStencilView* depth,
         uint32_t width, uint32_t height)
     {
@@ -863,6 +929,10 @@ namespace Engine {
         m_DeviceContext->ClearDepthStencilView(targetDepth, D3D11_CLEAR_DEPTH, 1.0f, 0);
     }
 
+    //----------------------------------------------------------------------------
+    //! 3Dを描く画像の、1画素の標本の数を返す。
+    //! @detail 描画設定の数をこのPCが使えない時は、使える数まで半分ずつ下げる（下げた時は、最初に1回だけ警告を出す）。
+    //----------------------------------------------------------------------------
     uint32_t Renderer::GetSceneSampleCount()
     {
         const GraphicsSettingsData& settings = GraphicsSettings::Instance().Get();
@@ -903,17 +973,30 @@ namespace Engine {
         return count;
     }
 
+    //----------------------------------------------------------------------------
+    //! sRGBの値（画面で見た通りに決めた色）を、光の計算に使うリニアの値へ直す。
+    //! @detail 色はsRGBで持ち、明るさの倍率（ライトの強さなど）はリニアで持つ。シェーダーの ColorSpace.hlsli と同じ式。
+    //----------------------------------------------------------------------------
     float Renderer::SrgbToLinear(float value) noexcept
     {
         return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
     }
 
+    //----------------------------------------------------------------------------
+    //! 3Dを描くHDRの画像の形式を返す。
+    //----------------------------------------------------------------------------
     DXGI_FORMAT Renderer::GetSceneColorFormat() noexcept
     {
         // 描画設定で選ぶ。変わったら、次に描き始める時（BeginSceneColor）に作り直される。
         return GraphicsSettings::Instance().Get().HdrCompactFormat ? DXGI_FORMAT_R11G11B10_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
     }
 
+    //----------------------------------------------------------------------------
+    //! 3Dを描き終えた後に呼び、HDRの画像を、表示する描画先へ写す。
+    //! @detail HDRの画像の明るさを、露出を掛けてから画面に収め（Hableの曲線。PostProcessRenderer）、sRGBへ直して、
+    //! 表示する描画先（BackBufferか、BeginRenderTargetで選んだRenderTarget）へ写す。以降の描画（ImGui）はその描画先へ書く。
+    //! Begin・BeginRenderTargetの後に1回だけ効く（2回目以降は何もしない）。
+    //----------------------------------------------------------------------------
     void Renderer::ResolveScene()
     {
         ID3D11RenderTargetView* destination = m_ResolveDestination;
@@ -933,6 +1016,10 @@ namespace Engine {
         SetDepthMode(DepthMode::ReadWrite);
     }
 
+    //----------------------------------------------------------------------------
+    //! 描画先をBackBufferへ戻して、指定の色で消す（エディタの背景）。
+    //! @detail 深度も一番奥の値で消す。
+    //----------------------------------------------------------------------------
     void Renderer::BeginBackBuffer(const float clearColor[4])
     {
         BindBackBuffer();
@@ -940,6 +1027,10 @@ namespace Engine {
         m_DeviceContext->ClearDepthStencilView(m_DepthStencilView.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
     }
 
+    //----------------------------------------------------------------------------
+    //! 描画先をRenderTargetへ切り替えて、シーンの背景色と深度で消す。
+    //! @detail 3DはRenderTargetのHDRの画像へ描かれる。描き終えたらResolveSceneを呼ぶ。
+    //----------------------------------------------------------------------------
     bool Renderer::BeginRenderTarget(RenderTarget& target)
     {
         if (!target.m_RenderTargetView || !target.m_DepthStencilView) {
@@ -951,6 +1042,10 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 途中で別の画像へ描いた後（深度の下描き・遮蔽の計算）、描画先をHDRの画像とその深度へ戻す。
+    //! @detail ビューポート・ブレンド・深度の状態も、不透明な物を描く時の物へ戻す。HDRの画像へ描いていなければ何もしない。
+    //----------------------------------------------------------------------------
     void Renderer::BindSceneTarget()
     {
         if (!m_ResolveTarget || !m_ResolveTarget->RenderTargetView) {
@@ -963,6 +1058,10 @@ namespace Engine {
         SetDepthMode(DepthMode::ReadWrite);
     }
 
+    //----------------------------------------------------------------------------
+    //! 画面全体を覆う三角形を1枚描く準備をする（ブレンドなし・深度を使わない・頂点バッファなし）。
+    //! @detail シェーダーと描画先は呼ぶ側が付ける。
+    //----------------------------------------------------------------------------
     void Renderer::PrepareFullscreenPass()
     {
         m_DeviceContext->OMSetBlendState(m_BlendState[BS_NONE].Get(), nullptr, 0xffffffff);
@@ -972,12 +1071,19 @@ namespace Engine {
         m_DeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 
+    //----------------------------------------------------------------------------
+    //! BackBufferとその深度を、描画先とビューポートへ設定する。
+    //----------------------------------------------------------------------------
     void Renderer::BindBackBuffer()
     {
         m_DeviceContext->OMSetRenderTargets(1, m_RenderTargetView.GetAddressOf(), m_DepthStencilView.Get());
         SetFullViewport(m_DeviceContext.Get(), m_BackBufferWidth, m_BackBufferHeight);
     }
 
+    //----------------------------------------------------------------------------
+    //! BackBufferの描画先と、同じ大きさの深度Bufferを作る。
+    //! @detail 作れたら、その大きさを覚える。
+    //----------------------------------------------------------------------------
     bool Renderer::CreateBackBufferViews(uint32_t width, uint32_t height)
     {
         ComPtr<ID3D11Texture2D> backBuffer;
@@ -991,6 +1097,10 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! BackBufferの大きさを変える（ウィンドウのサイズ変更）。
+    //! @detail 0×0（最小化）の時は何もしない。同じ大きさなら作り直さない。
+    //----------------------------------------------------------------------------
     bool Renderer::ResizeBackBuffer(uint32_t width, uint32_t height)
     {
         if (!m_SwapChain || width == 0 || height == 0) {
@@ -1012,6 +1122,12 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! フルスクリーン（画面の独占）を始める・やめる。
+    //! @detail 窓は先に Application::SetDisplayMode で、画面全体を覆う枠の無い窓にしておく。
+    //! 画面の解像度とリフレッシュレートは変えない（今の画面の設定のまま独占する）。独占できなければfalse（窓のまま描き続ける）。
+    //! 大きさが変わればWM_SIZEが届き、次のフレームでBackBufferが作り直される。
+    //----------------------------------------------------------------------------
     bool Renderer::SetExclusiveFullscreen(bool fullscreen)
     {
         if (!m_SwapChain) {
@@ -1035,18 +1151,20 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 画面を独占しているかを、スワップチェーンに聞く。
+    //! @detail ほかのアプリへ切り替えると、DXGIが独占をやめる（最小化する）ので、毎回スワップチェーンに聞く。
+    //----------------------------------------------------------------------------
     bool Renderer::IsExclusiveFullscreen()
     {
         BOOL fullscreen = FALSE;
         return m_SwapChain && SUCCEEDED(m_SwapChain->GetFullscreenState(&fullscreen, nullptr)) && fullscreen;
     }
 
-    /**
-     * @brief 描画を終了して、画面に表示します。
-     *
-     * @details
-     * Presentでバックバッファとフロントバッファを入れ替えます。
-     */
+    //----------------------------------------------------------------------------
+    //! 描いた画面を表示する。
+    //! @detail Presentでバックバッファとフロントバッファを入れ替える。続けて、デバッグ層の知らせをログへ出す。
+    //----------------------------------------------------------------------------
     void Renderer::End()
     {
         // 垂直同期を待たずに出す設定（性能の計測用）の時は、待ち間隔0で出す。
@@ -1064,11 +1182,21 @@ namespace Engine {
         ReportDebugLayerMessages();
     }
 
+    //----------------------------------------------------------------------------
+    //! 画面の絵が次に替わる時まで待つ（ウィンドウを画面へ合成する仕組み＝DWMの、次の合成まで）。
+    //! @detail 1コマの処理が「絵が替わる間隔」に間に合わない時に、コマの始まりを絵の替わる時へそろえるのに使う
+    //! （Engine::DisplayPacer が決めた回数ぶん待つ）。
+    //! Present の待ち間隔を2以上にする方法は、ウィンドウ表示（今のスワップチェーンの方式）では守られなかったので使わない。
+    //----------------------------------------------------------------------------
     bool Renderer::WaitForDisplayRefresh() noexcept
     {
         return SUCCEEDED(DwmFlush());
     }
 
+    //----------------------------------------------------------------------------
+    //! ウィンドウが乗っている画面のリフレッシュレートを返す。
+    //! @detail 垂直同期で絵が画面に出る間隔（1÷この値）を知るのに使う。毎フレーム呼ぶ物ではない（OSへ問い合わせる）。
+    //----------------------------------------------------------------------------
     double Renderer::GetDisplayRefreshRate()
     {
         constexpr double FallbackRate = 60.0;
@@ -1118,6 +1246,10 @@ namespace Engine {
         return FallbackRate;
     }
 
+    //----------------------------------------------------------------------------
+    //! 描くのに使っているGPUの名前を返す。
+    //! @detail 性能の計測結果へ、測った時の条件として書く。
+    //----------------------------------------------------------------------------
     std::string Renderer::GetAdapterName()
     {
         // デバイス → DXGIのデバイス → アダプター（GPU）の順にたどって、説明の文字列を読む。
@@ -1138,6 +1270,10 @@ namespace Engine {
         return name;
     }
 
+    //----------------------------------------------------------------------------
+    //! デバッグ層の知らせを受け取ってログへ出す。
+    //! @detail Endから毎フレーム呼ぶ（Disposeからも呼ぶ）。デバッグ層を付けていなければ何もしない。
+    //----------------------------------------------------------------------------
     void Renderer::ReportDebugLayerMessages()
     {
         if (!g_debugInfoQueue) {
@@ -1177,12 +1313,10 @@ namespace Engine {
         g_debugInfoQueue->ClearStoredMessages();
     }
 
-    /**
-     * @brief 深度テスト（Zバッファ）の有効/無効を切り替えます。
-     * @param Enable trueなら有効、falseなら無効
-     * @details
-     * 深度テストは、奥にあるものを正しく手前のものの裏に描画するための機能です。
-     */
+	//----------------------------------------------------------------------------
+	//! 深度の判定と、深度バッファへの書き込み方を切り替える。
+	//! @detail 深度の判定は、奥にある物を正しく手前の物の裏に描くための機能。知らない値はReadWriteとして扱う。
+	//----------------------------------------------------------------------------
 	void Renderer::SetDepthMode(DepthMode mode)
 	{
 		// Stateを毎回生成せず、Init時に用意した3種類から用途に合うものを選ぶ。
@@ -1202,15 +1336,18 @@ namespace Engine {
 		m_DeviceContext->OMSetDepthStencilState(state, 0);
 	}
 
+    //----------------------------------------------------------------------------
+    //! 深度を使うか使わないかを切り替える。
+    //----------------------------------------------------------------------------
     void Renderer::SetDepthEnable(bool Enable)
     {
 		SetDepthMode(Enable ? DepthMode::ReadWrite : DepthMode::Disabled);
     }
 
-    /**
-     * @brief 任意のワールド行列をシェーダーにセットします。
-     * @param WorldMatrix ワールド行列へのポインタ
-     */
+    //----------------------------------------------------------------------------
+    //! ワールド行列を、物ごとの箱へ書いて覚える（送るのはCommitObjectConstants）。
+    //! @detail 物ごとの明かり（SetObjectLights）と合わせて、CommitObjectConstants で1回送る。
+    //----------------------------------------------------------------------------
     void Renderer::SetWorldMatrix(Matrix4x4* WorldMatrix)
     {
 		// DirectXMath側とHLSL側の行列配置を合わせるため、転置して覚える（送るのは CommitObjectConstants）。
@@ -1218,6 +1355,10 @@ namespace Engine {
         g_isObjectConstantsDirty = true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 物ごとの値を、変わっていれば送る。物を描く前に呼ぶ。
+    //! @detail 送るのは、SetWorldMatrix・SetObjectLights・SetAllObjectLights で書いた物。
+    //----------------------------------------------------------------------------
     void Renderer::CommitObjectConstants()
     {
         if (!m_ObjectBuffer || !g_isObjectConstantsDirty) {
@@ -1227,10 +1368,10 @@ namespace Engine {
         g_isObjectConstantsDirty = false;
     }
 
-    /**
-     * @brief 任意のビュー行列をシェーダーにセットします。
-     * @param ViewMatrix ビュー行列へのポインタ
-     */
+    //----------------------------------------------------------------------------
+    //! ビュー行列を、視点の箱へ書いてすぐ送る。
+    //! @detail 視点の箱には、カメラの位置・環境光の遮蔽の使い方も一緒に入る。カメラの位置もこの行列から求める。
+    //----------------------------------------------------------------------------
     void Renderer::SetViewMatrix(Matrix4x4* ViewMatrix)
     {
 		// Cameraが作った行列を、HLSLの視点の箱（CameraBuffer）へ渡す。
@@ -1243,6 +1384,9 @@ namespace Engine {
         UploadCameraConstants();
     }
 
+    //----------------------------------------------------------------------------
+    //! 視点の箱（ビュー・射影の行列、カメラの位置、環境光の遮蔽の使い方）を、シェーダーへ送る。
+    //----------------------------------------------------------------------------
     void Renderer::UploadCameraConstants()
     {
         if (!m_CameraBuffer) {
@@ -1251,6 +1395,10 @@ namespace Engine {
         m_DeviceContext->UpdateSubresource(m_CameraBuffer.Get(), 0, nullptr, &g_cameraConstants, 0, 0);
     }
 
+    //----------------------------------------------------------------------------
+    //! 環境光の遮蔽の使い方を、視点の箱へ書いて送る。
+    //! @detail AmbientOcclusionRenderer が呼ぶ。今と同じ値なら送らない。
+    //----------------------------------------------------------------------------
     void Renderer::SetScreenOcclusionMode(float mode)
     {
         if (g_cameraConstants.ScreenOcclusion == mode) {
@@ -1260,10 +1408,11 @@ namespace Engine {
         UploadCameraConstants();
     }
 
-    /**
-     * @brief 任意のプロジェクション行列をシェーダーにセットします。
-     * @param ProjectionMatrix 射影行列へのポインタ
-     */
+    //----------------------------------------------------------------------------
+    //! カメラの行列を上書きし、その行列をすぐシェーダーへ送る（エディタの自由カメラ用）。
+    //! @detail 上書き中は、SetViewMatrix・SetProjectionMatrixへ何を渡されても、ここで渡した行列をシェーダーへ送る
+    //! （Scene側のカメラのDrawを変えずに視点だけ差し替える）。BeginLightViewも、光の行列をこれで差し替える。
+    //----------------------------------------------------------------------------
     void Renderer::SetCameraOverride(const Matrix4x4& view, const Matrix4x4& projection)
     {
         m_OverrideViewMatrix = view;
@@ -1274,6 +1423,10 @@ namespace Engine {
         SetProjectionMatrix(&m_OverrideProjectionMatrix);
     }
 
+    //----------------------------------------------------------------------------
+    //! 射影行列を、視点の箱へ書いてすぐ送る。
+    //! @detail 視点の箱には、カメラの位置・環境光の遮蔽の使い方も一緒に入る。
+    //----------------------------------------------------------------------------
     void Renderer::SetProjectionMatrix(Matrix4x4* ProjectionMatrix)
     {
 		// Cameraが作った行列を、HLSLの視点の箱（CameraBuffer）へ渡す。
@@ -1283,10 +1436,9 @@ namespace Engine {
         UploadCameraConstants();
     }
 
-    /**
-     * @brief マテリアル（表面材質）情報をセットします。
-     * @param Material マテリアル情報
-     */
+    //----------------------------------------------------------------------------
+    //! 材質を、材質の定数バッファへ送る。
+    //----------------------------------------------------------------------------
     void Renderer::SetMaterial(const Resource::MaterialData& Material)
     {
 		// 直前に送った材質と同じ中身なら、送り直さない（同じ材質の物が続くことが多い）。
@@ -1299,11 +1451,10 @@ namespace Engine {
         m_DeviceContext->UpdateSubresource(m_MaterialBuffer.Get(), 0, nullptr, &Material, 0, 0);
     }
 
-    /**
-     * @brief スキニング用のボーン行列をセットします。
-     * @param matrices 骨ごとのスキン行列の先頭
-     * @param count 行列の数
-     */
+    //----------------------------------------------------------------------------
+    //! スキニング用シェーダー（ModelSkinned）のBoneBufferへ、骨ごとのスキン行列を送る。
+    //! @detail 送った後、BoneBufferを頂点シェーダーへ付ける。
+    //----------------------------------------------------------------------------
     void Renderer::SetBoneMatrices(const Matrix4x4* matrices, uint32_t count)
     {
         if (!matrices || !m_BoneBuffer) {
@@ -1324,10 +1475,10 @@ namespace Engine {
         m_DeviceContext->VSSetConstantBuffers(ShaderSlot::Bone, 1, m_BoneBuffer.GetAddressOf());
     }
 
-    /**
-     * @brief ライト（光源）情報をセットします。
-     * @param Light ライト情報
-     */
+    //----------------------------------------------------------------------------
+    //! 平行光源を、平行光源の定数バッファへ送り、覚えておく。
+    //! @detail 送った後、平行光源の定数バッファを頂点・ピクセルの両方のシェーダーへ付ける。
+    //----------------------------------------------------------------------------
     void Renderer::SetLight(LIGHT Light)
     {
         m_DeviceContext->UpdateSubresource(m_LightBuffer.Get(), 0, nullptr, &Light, 0, 0);
@@ -1336,10 +1487,9 @@ namespace Engine {
         m_Light = Light;
     }
 
-    /**
-     * @brief ライト（光源）情報を取得します
-     * @param Light ライト情報
-     */
+    //----------------------------------------------------------------------------
+    //! 最後に送った平行光源を返す。
+    //----------------------------------------------------------------------------
     LIGHT Renderer::GetLight()
     {
         return m_Light;
@@ -1348,6 +1498,11 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // 同じ設定の繰り返しを省く / 見えない物を描かない
     // -----------------------------------------------------------------------------
+
+    //----------------------------------------------------------------------------
+    //! 覚えている、最後に設定したシェーダーと画像を捨てる。
+    //! @detail ShaderResource・TextureResourceを通さずに、シェーダーや画像を直接変えた後に呼ぶ。
+    //----------------------------------------------------------------------------
     void Renderer::InvalidateStateCache() noexcept
     {
         m_BoundShader = nullptr;
@@ -1356,6 +1511,9 @@ namespace Engine {
         }
     }
 
+    //----------------------------------------------------------------------------
+    //! 今のビュー・射影の行列から、見える範囲を囲む6枚の面を作り直す。
+    //----------------------------------------------------------------------------
     void Renderer::UpdateFrustumPlanes()
     {
         // 「ビュー × 射影」の行列から、見える範囲を囲む6枚の面を取り出す（左・右・下・上・手前・奥）。
@@ -1380,6 +1538,10 @@ namespace Engine {
         m_IsFrustumDirty = false;
     }
 
+    //----------------------------------------------------------------------------
+    //! 球が、映る範囲の中かを調べる（大きさは見ない）。
+    //! @detail 行列が変わっていれば、先に見える範囲の面を作り直す。球が6枚の面のどれか1枚の外側に出切っていれば、範囲の外。
+    //----------------------------------------------------------------------------
     bool Renderer::IsSphereInView(const Vector3& center, float radius)
     {
         if (m_IsFrustumDirty) {
@@ -1393,6 +1555,10 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 物を包む球が、今のカメラ（影の地図へ描いている時は、その光）から見えるかを調べる。
+    //! @detail 小さすぎるかは、描画設定の画素数が0より大きく、遠近のある投影で、影の地図へ描いていない時だけ調べる。
+    //----------------------------------------------------------------------------
     Renderer::Visibility Renderer::TestSphereVisibility(const Vector3& center, float radius)
     {
         if (!IsSphereInView(center, radius)) {
@@ -1418,6 +1584,12 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // 場所ごとの明かり（点光源・スポットライト）
     // -----------------------------------------------------------------------------
+
+    //----------------------------------------------------------------------------
+    //! 1フレームに描く明かりを、まとめてシェーダーへ送る。
+    //! @detail 送った明かりは、物ごとに選ぶ時のために覚える。明かりごとの影の地図も付け直し、
+    //! 物ごとの明かりの一覧は「全部を調べる」へ戻す。
+    //----------------------------------------------------------------------------
     void Renderer::SetLocalLights(const LocalLightData* lights, uint32_t count)
     {
         if (!m_LocalLightBuffer) {
@@ -1448,6 +1620,11 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // 物ごとの明かりの一覧
     // -----------------------------------------------------------------------------
+
+    //----------------------------------------------------------------------------
+    //! 全部の明かりを調べさせるよう、物ごとの値へ書く（物の大きさが分からない時など）。
+    //! @detail 前と同じ中身なら、送り直しの印を付けない。
+    //----------------------------------------------------------------------------
     void Renderer::SetAllObjectLights(const ObjectFillLight* fill)
     {
         ObjectLightConstants constants{};
@@ -1460,6 +1637,10 @@ namespace Engine {
         }
     }
 
+    //----------------------------------------------------------------------------
+    //! 明かりの光が、球（中心と半径）へ届くかもしれないかを調べる。
+    //! @detail 届く物を「届かない」と答えない（迷ったら届く、と答える）。届く距離と、スポットなら照らす円すいで調べる。
+    //----------------------------------------------------------------------------
     bool Renderer::DoesLightReachSphere(const LocalLightData& light, const Vector3& center, float radius) noexcept
     {
         const Vector3 toCenter(center.x - light.PositionRange.x, center.y - light.PositionRange.y, center.z - light.PositionRange.z);
@@ -1488,6 +1669,10 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 球へ光が届く明かりの番号を選び、物ごとの値へ書く（送るのはCommitObjectConstants）。
+    //! @detail 入り切らない時（MaxObjectLightsを超える時）は、全部を調べさせる。前と同じ中身なら、送り直しの印を付けない。
+    //----------------------------------------------------------------------------
     void Renderer::SetObjectLights(const Vector3& center, float radius, const ObjectFillLight* fill)
     {
         ObjectLightConstants constants{};
@@ -1510,6 +1695,10 @@ namespace Engine {
         }
     }
 
+    //----------------------------------------------------------------------------
+    //! 描画設定（GraphicsSettings）が変わっていれば、影の地図（ShadowMapRenderer）と画像のサンプラーを作り直す。
+    //! @detail 毎フレーム、描く前に呼ぶ。設定の版が変わっていなければ何もしない。焼いた影も描き直させる。
+    //----------------------------------------------------------------------------
     void Renderer::ApplyGraphicsSettings()
     {
         const GraphicsSettings& settings = GraphicsSettings::Instance();
@@ -1527,6 +1716,10 @@ namespace Engine {
         }
     }
 
+    //----------------------------------------------------------------------------
+    //! 画像のサンプラー（s0）を作り直して付ける。
+    //! @detail 作れなかった時は、エラーを出して前のサンプラーのまま描く。
+    //----------------------------------------------------------------------------
     HRESULT Renderer::CreateTextureSampler(uint32_t anisotropy, float minLod)
     {
         // 端は折り返し（画像を繰り返して貼る）。縮小画像は minLod の段から下を使う（テクスチャの品質。0なら全部の段）。
@@ -1555,6 +1748,12 @@ namespace Engine {
     // -----------------------------------------------------------------------------
     // 光から見た視点で描く（影の地図）
     // -----------------------------------------------------------------------------
+
+    //----------------------------------------------------------------------------
+    //! カメラの行列を光の行列へ差し替え、影の地図へ描き始める。
+    //! @detail 各物体のDrawは変えず、カメラの行列だけを光の行列へ差し替え、IsShadowPassをtrueにする。
+    //! 差し替える前のカメラの行列は覚えておく（EndLightViewで戻す）。
+    //----------------------------------------------------------------------------
     void Renderer::BeginLightView(const Matrix4x4& view, const Matrix4x4& projection)
     {
         // 差し替える前のカメラの行列は、終わったら戻せるように覚えておく。
@@ -1564,6 +1763,10 @@ namespace Engine {
         m_IsShadowPass = true;
     }
 
+    //----------------------------------------------------------------------------
+    //! カメラの行列を、BeginLightViewの前の物へ戻す。
+    //! @detail カメラの上書きをやめてから、覚えておいた行列をシェーダーへ送り直す。
+    //----------------------------------------------------------------------------
     bool Renderer::EndLightView()
     {
         if (!m_IsShadowPass) {
@@ -1576,21 +1779,26 @@ namespace Engine {
         return true;
     }
 
+    //----------------------------------------------------------------------------
+    //! 描画先の左上から、width × height を覆うビューポートにする。
+    //----------------------------------------------------------------------------
     void Renderer::SetViewportSize(uint32_t width, uint32_t height)
     {
         SetFullViewport(m_DeviceContext.Get(), width, height);
     }
 
+    //----------------------------------------------------------------------------
+    //! ラスタライザと深度の状態を、ふつうに描く時の物（裏面を省く・深度を比べて書く）へ戻す。
+    //----------------------------------------------------------------------------
     void Renderer::ResetRasterizerAndDepthState()
     {
         m_DeviceContext->RSSetState(m_RasterizerState.Get());
         m_DeviceContext->OMSetDepthStencilState(m_DepthStateEnable.Get(), 0);
     }
 
-    /**
-     * @brief 指定したブレンドステートをセットします。
-     * @param nBlendState 使用するブレンドステートの種類
-     */
+    //----------------------------------------------------------------------------
+    //! 色の混ぜ方を切り替える。
+    //----------------------------------------------------------------------------
     void Renderer::SetBlendState(int nBlendState)
     {
         if (nBlendState >= 0 && nBlendState < MAX_BLENDSTATE) {

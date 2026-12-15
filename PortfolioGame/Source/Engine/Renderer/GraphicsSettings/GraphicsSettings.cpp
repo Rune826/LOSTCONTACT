@@ -1,4 +1,7 @@
-﻿#include "GraphicsSettings.h"
+﻿//! @file GraphicsSettings.cpp
+//! @brief GraphicsSettingsの実装（段階ごとの値・設定ファイルの読み書き）
+
+#include "GraphicsSettings.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -13,9 +16,17 @@
 
 namespace Engine {
 	namespace {
+		//! 設定ファイルの場所（実行フォルダからの相対）。
 		constexpr const char* SettingsFilePath = "Settings/Graphics.json";
 
-		// 影の地図の一辺は、使える大きさ（2のべき）のうち一番近い物へ収める。
+		//----------------------------------------------------------------------------
+		//! 影の地図の一辺を、使える大きさ（2のべき）のうち、value以上で一番小さい物へ収める。
+		//! @detail minimumから2倍ずつ大きくし、value以上になるかmaximumに着いた所で止める（maximumは超えない）。
+		//! @param [in] value   収める前の一辺
+		//! @param [in] minimum 一番小さい一辺
+		//! @param [in] maximum 一番大きい一辺
+		//! @return 収めた一辺
+		//----------------------------------------------------------------------------
 		std::uint32_t SnapSize(std::uint32_t value, std::uint32_t minimum, std::uint32_t maximum) noexcept
 		{
 			std::uint32_t size = minimum;
@@ -25,7 +36,12 @@ namespace Engine {
 			return size;
 		}
 
-		// ならす数は、決まった値（1・4・9）のうち、指定を超えない一番大きい物へ収める。
+		//----------------------------------------------------------------------------
+		//! ならす数を、決まった値（1・4・9）のうち、指定を超えない一番大きい物へ収める。
+		//! @param [in] value     収める前の数
+		//! @param [in] allowNine trueなら9も使える（falseなら1・4だけ）
+		//! @return 収めた数
+		//----------------------------------------------------------------------------
 		int SnapTaps(int value, bool allowNine) noexcept
 		{
 			if (allowNine && value >= 9) {
@@ -34,6 +50,11 @@ namespace Engine {
 			return value >= 4 ? 4 : 1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 段階を、設定ファイルに書く文字列にする。
+		//! @param [in] quality 段階
+		//! @return 設定ファイルに書く文字列
+		//----------------------------------------------------------------------------
 		const char* QualityKey(GraphicsQuality quality) noexcept
 		{
 			switch (quality) {
@@ -44,6 +65,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! アンチエイリアスの方式を、設定ファイルに書く文字列にする。
+		//! @param [in] mode 方式
+		//! @return 設定ファイルに書く文字列
+		//----------------------------------------------------------------------------
 		const char* AntiAliasingKey(AntiAliasingMode mode) noexcept
 		{
 			switch (mode) {
@@ -53,6 +79,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! テクスチャの品質を、設定ファイルに書く文字列にする。
+		//! @param [in] quality テクスチャの品質
+		//! @return 設定ファイルに書く文字列
+		//----------------------------------------------------------------------------
 		const char* TextureQualityKey(TextureQuality quality) noexcept
 		{
 			switch (quality) {
@@ -62,6 +93,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面への出し方を、設定ファイルに書く文字列にする。
+		//! @param [in] mode 画面への出し方
+		//! @return 設定ファイルに書く文字列
+		//----------------------------------------------------------------------------
 		const char* DisplayModeKey(DisplayMode mode) noexcept
 		{
 			switch (mode) {
@@ -71,7 +107,11 @@ namespace Engine {
 			}
 		}
 
-		// MSAAの標本の数は、2・4・8のうち、指定を超えない一番大きい物へ収める（2より小さければ2）。
+		//----------------------------------------------------------------------------
+		//! MSAAの標本の数を、2・4・8のうち、指定を超えない一番大きい物へ収める（2より小さければ2）。
+		//! @param [in] value 収める前の数
+		//! @return 収めた数
+		//----------------------------------------------------------------------------
 		std::uint32_t SnapMsaaSamples(std::uint32_t value) noexcept
 		{
 			if (value >= 8) {
@@ -81,17 +121,28 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 「標準」の値で作る。
+	//----------------------------------------------------------------------------
 	GraphicsSettings::GraphicsSettings()
 		: m_data(MakePreset(GraphicsQuality::Standard))
 	{
 	}
 
+	//----------------------------------------------------------------------------
+	//! ただ1つの描画設定を返す。
+	//! @detail 初めて呼んだ時に作る。
+	//----------------------------------------------------------------------------
 	GraphicsSettings& GraphicsSettings::Instance()
 	{
 		static GraphicsSettings instance;
 		return instance;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 段階ごとの値を作る。
+	//! @detail 「個別」を渡した時は、「高」と同じ値（構造体の初期値）を返す。
+	//----------------------------------------------------------------------------
 	GraphicsSettingsData GraphicsSettings::MakePreset(GraphicsQuality quality) noexcept
 	{
 		// 「高」は構造体の初期値そのまま（何も省かない）。
@@ -140,6 +191,9 @@ namespace Engine {
 		return data;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 段階の表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* GraphicsSettings::GetQualityLabel(GraphicsQuality quality) noexcept
 	{
 		switch (quality) {
@@ -150,6 +204,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! アンチエイリアスの方式の表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* GraphicsSettings::GetAntiAliasingLabel(AntiAliasingMode mode) noexcept
 	{
 		switch (mode) {
@@ -159,6 +216,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! テクスチャの品質の表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* GraphicsSettings::GetTextureQualityLabel(TextureQuality quality) noexcept
 	{
 		switch (quality) {
@@ -168,6 +228,10 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 画面への出し方を変える。
+	//! @detail 変えると、次のフレームの初めに Game が窓と画面の独占を合わせる。
+	//----------------------------------------------------------------------------
 	void GraphicsSettings::SetDisplayMode(DisplayMode mode) noexcept
 	{
 		if (mode == DisplayMode::Windowed || mode == DisplayMode::Borderless || mode == DisplayMode::Fullscreen) {
@@ -175,6 +239,10 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 窓の時のクライアント領域の大きさを決める。
+	//! @detail 0×0なら自動（1280×720 × 表示倍率）。範囲の外の大きさも自動にする。
+	//----------------------------------------------------------------------------
 	void GraphicsSettings::SetWindowSize(std::uint32_t width, std::uint32_t height) noexcept
 	{
 		// 0（自動）か、窓の最小（640×360）から 8K までの大きさ。範囲の外なら自動にする。
@@ -189,6 +257,11 @@ namespace Engine {
 		m_windowHeight = height;
 	}
 
+	//----------------------------------------------------------------------------
+	//! コマを進める速さを決める。
+	//! @detail 垂直同期が入なら画面のリフレッシュレートに合わせ、切なら上限（毎秒のコマ。0なら上限なし）まで進める。
+	//! 上限は FrameRateLimit が受け付ける範囲へ収める。
+	//----------------------------------------------------------------------------
 	void GraphicsSettings::SetFrameRate(bool vsyncEnabled, int frameRateCap) noexcept
 	{
 		m_isVSyncEnabled = vsyncEnabled;
@@ -196,6 +269,10 @@ namespace Engine {
 		m_frameRateCap = frameRateCap <= 0 ? 0 : (std::clamp)(frameRateCap, FrameRateLimit::MinimumFps, FrameRateLimit::MaximumFps);
 	}
 
+	//----------------------------------------------------------------------------
+	//! コマを進める速さを、FrameRateLimit へ渡す。
+	//! @detail 起動引数 `--fps`・`--perf` の時は、呼ぶ側が渡さない。
+	//----------------------------------------------------------------------------
 	void GraphicsSettings::ApplyFrameRateLimit() const noexcept
 	{
 		if (m_isVSyncEnabled) {
@@ -209,6 +286,9 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 画面への出し方の表示名を返す。
+	//----------------------------------------------------------------------------
 	const char* GraphicsSettings::GetDisplayModeLabel(DisplayMode mode) noexcept
 	{
 		switch (mode) {
@@ -218,11 +298,18 @@ namespace Engine {
 		}
 	}
 
+	//----------------------------------------------------------------------------
+	//! 設定ファイルの場所を返す。
+	//----------------------------------------------------------------------------
 	const char* GraphicsSettings::GetFilePath() noexcept
 	{
 		return SettingsFilePath;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 範囲の外の値を収める。
+	//! @detail 大きさ・数は使える値へ、距離・画素数・明かりの数は範囲へ、知らない方式・品質は決まった値へ直す。
+	//----------------------------------------------------------------------------
 	GraphicsSettingsData GraphicsSettings::Sanitize(GraphicsSettingsData data) noexcept
 	{
 		data.ShadowMapSize = SnapSize(data.ShadowMapSize, 1024, 4096);
@@ -250,6 +337,10 @@ namespace Engine {
 		return data;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 段階を選ぶ（その段階の値へ全部そろえる）。
+	//! @detail Customを渡した時は、今の値のまま「個別」にする（版は増やさない）。値か段階が変わった時だけ版を増やす。
+	//----------------------------------------------------------------------------
 	void GraphicsSettings::SetQuality(GraphicsQuality quality)
 	{
 		if (quality == GraphicsQuality::Custom) {
@@ -265,6 +356,10 @@ namespace Engine {
 		++m_version;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 値を1項目ずつ変えた時に呼ぶ。範囲の外の値は収める。
+	//! @detail 収めた値がどれかの段階と同じならその段階、どれとも違えば「個別」になる。値か段階が変わった時だけ版を増やす。
+	//----------------------------------------------------------------------------
 	void GraphicsSettings::Set(const GraphicsSettingsData& data)
 	{
 		const GraphicsSettingsData sanitized = Sanitize(data);
@@ -284,6 +379,11 @@ namespace Engine {
 		++m_version;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 設定ファイルを読む。
+	//! @detail 設定ファイルは実行フォルダの `Settings/Graphics.json`。素材（Assets）とは分ける（遊ぶ人ごとの設定なので）。
+	//! 読めない・無い時は「標準」のままfalse。知らない項目は読み飛ばし、無い項目は段階の値を使う。
+	//----------------------------------------------------------------------------
 	bool GraphicsSettings::Load()
 	{
 		std::ifstream file(SettingsFilePath, std::ios::binary);
@@ -429,6 +529,10 @@ namespace Engine {
 		return true;
 	}
 
+	//----------------------------------------------------------------------------
+	//! 設定ファイルへ書く。
+	//! @detail 段階・画面への出し方・窓の大きさ・コマを進める速さと、全部の値を書く。フォルダが無ければ作る。
+	//----------------------------------------------------------------------------
 	bool GraphicsSettings::Save() const
 	{
 		nlohmann::ordered_json values;
@@ -475,6 +579,10 @@ namespace Engine {
 		return static_cast<bool>(file);
 	}
 
+	//----------------------------------------------------------------------------
+	//! 今の値の説明を作る。
+	//! @detail `--perf` の結果ファイルへ、測った時の条件として書く。
+	//----------------------------------------------------------------------------
 	std::string GraphicsSettings::Describe() const
 	{
 		// アンチエイリアスは「MSAA 4x」のように、標本の数も書く（FXAA・なしは、方式の名前だけ）。
