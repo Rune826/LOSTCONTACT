@@ -1,3 +1,6 @@
+//! @file StageCheck.cpp
+//! @brief StageCheckコンポーネントの実装
+
 #include "StageCheck.h"
 
 #include <algorithm>
@@ -29,24 +32,40 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! ステージの検査を求める起動引数。
 			constexpr const wchar_t* StageCheckArgument = L"--stagecheck";
+			//! 結果を書くファイル（実行フォルダ）。
 			constexpr const char* ResultFileName = "stagecheck_result.txt";
-			// 見分けた部屋と出入口の図（調べる時に開く）。
+			//! 見分けた部屋と出入口の図（調べる時に開く）。
 			constexpr const char* RegionsFileName = "stagecheck_regions.txt";
 
-			// 鬼と主人公の体の半径（15）より少し外側を、足元・胴・頭の高さで調べる。
+			//! 巡回路と隠れ場所の正面で、中心から左右へ調べる幅。
+			//! @detail EnemyとPlayerの体の半径（15）より少し外側を調べる。
 			constexpr float BodyClearance = 16.0f;
+			//! レイを飛ばす高さ（足元・胴・頭）。
 			constexpr std::array<float, 3> RayHeights = { 10.0f, 45.0f, 85.0f };
+			//! レイが当たる相手（壁の層）。
 			constexpr Engine::LayerMask BlockingMask =
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
+			//! これより短い巡回路の区間は、向きが決まらないので調べない。
 			constexpr float DirectionEpsilon = 1.0e-6f;
 
-			// 開始直後に気づかれないかを見る秒数。
+			//! 開始直後に気づかれないかを見る秒数。
 			constexpr float StartSafetySeconds = 5.0f;
-			// 巡回を一周させる間は速さを3倍にして、検査の時間を縮める（阻まれるかどうかは速さに依らない）。
+			//! 巡回を一周させる間の速さの倍率。
+			//! @detail 速さを3倍にして、検査の時間を縮める（阻まれるかどうかは速さに依らない）。
 			constexpr float PatrolSpeedMultiplier = 3.0f;
+			//! 巡回の一周を待つ最長の秒数。過ぎたら、そこまでの結果を出す。
 			constexpr float PatrolLapTimeout = 90.0f;
 
+			//----------------------------------------------------------------------------
+			//! 数値を最大3つ、printfの書式で文字列にする。
+			//! @param [in] format printfの書式（数値は double で受ける）
+			//! @param [in] a      1つ目の数値
+			//! @param [in] b      2つ目の数値
+			//! @param [in] c      3つ目の数値
+			//! @return 書式どおりの文字列（255文字まで）
+			//----------------------------------------------------------------------------
 			std::string Format(const char* format, double a, double b = 0.0, double c = 0.0)
 			{
 				char buffer[256];
@@ -55,16 +74,27 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動引数に `--stagecheck` が付いているかを返す。
+		//----------------------------------------------------------------------------
 		bool StageCheck::IsRequested() noexcept
 		{
 			return Engine::LaunchOptions::Has(StageCheckArgument);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 検査に使うステージの中身への参照を受け取って作る。
+		//----------------------------------------------------------------------------
 		StageCheck::StageCheck(Targets targets) noexcept
 			: m_targets(std::move(targets))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 参照が揃っているかを確かめ、Playerを止めて、保存データと歩いて行けるかを調べる。
+		//! @detail 床・Player・Enemyの参照が欠けていれば、検査を打ち切ってこのコンポーネントを止める。
+		//! 巡回路と隠れ場所の正面・部屋・物陰の検査は、最初のLateUpdateで行う。
+		//----------------------------------------------------------------------------
 		void StageCheck::Init()
 		{
 			if (m_targets.FloorCenters.empty() || m_targets.CellSize <= 0.0f ||
@@ -80,7 +110,7 @@ namespace Game {
 					return;
 				}
 			}
-			// 検査の間、キーボードで主人公が動かないよう、止まった入力を与え続け、実際の入力も読まない。
+			// 検査の間、キーボードでPlayerが動かないよう、止まった入力を与え続け、実際の入力も読まない。
 			m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			Engine::LogInfo("ステージの検査を開始します。");
@@ -88,6 +118,11 @@ namespace Game {
 			CheckReachability();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の段階の検査を進める。
+		//! @detail 最初のフレームで巡回路と隠れ場所の正面・部屋・物陰を調べ、
+		//! その後、開始直後の安全・巡回の一周の順に見る。
+		//----------------------------------------------------------------------------
 		void StageCheck::LateUpdate(float deltaTime)
 		{
 			if (m_step == Step::Done || !IsActive() || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -114,6 +149,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerへの止まった入力と、実際の入力の遮りを解き、参照を手放す。
+		//----------------------------------------------------------------------------
 		void StageCheck::Uninit()
 		{
 			if (m_targets.PlayerControl) {
@@ -123,6 +161,10 @@ namespace Game {
 			m_targets = {};
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今のシーンを書き出すと、読み込んだ保存データと同じになるかを調べる。
+		//! @detail 確かめる関数（Targets::CheckSavedScene）が渡されていなければ、何もしない。
+		//----------------------------------------------------------------------------
 		void StageCheck::CheckSavedScene()
 		{
 			if (!m_targets.CheckSavedScene) {
@@ -133,6 +175,11 @@ namespace Game {
 			Report(passed, "今のシーンを書き出すと、読み込んだ保存データと同じになる", detail);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 開始区画から目標地点の区画まで歩いて行けるか、閉じ込められた区画が無いかを調べる。
+		//! @detail Playerの足元の区画から、壁に隔てられていない隣の区画を幅優先でたどる。
+		//! Playerの足元か目標地点の下に床が無ければ、2項目とも不合格にする。
+		//----------------------------------------------------------------------------
 		void StageCheck::CheckReachability()
 		{
 			// 床1枚を1区画として、区画の番号（位置を区画の幅で割って丸めた値）から床を引けるようにする。
@@ -156,7 +203,8 @@ namespace Game {
 				return;
 			}
 
-			// 隣の区画の中心へ胴の高さでレイを飛ばし、種類が壁の物に当たらない時だけ隣へたどる（箱や隠れ場所は区画を隔てない）。
+			// 隣の区画の中心へ胴の高さでレイを飛ばし、種類が壁の物に当たらない時だけ隣へたどる。
+			// 箱や隠れ場所は区画を隔てない。
 			auto& colliders = Engine::Manager::ColliderManager::Instance();
 			const std::string& wallKind = m_targets.WallKind;
 			const auto isWall = [&wallKind](const Engine::Component::Collider& collider) {
@@ -198,10 +246,14 @@ namespace Game {
 				Format("行ける区画 %.0f / %.0f", reachedCells, totalCells));
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyの巡回路と隠れ場所の正面に、物が掛かっていないかをレイで調べる。
+		//! @detail 衝突の境界が揃った最初のLateUpdateで呼ぶ。結果はEnemyごとに1項目、隠れ場所でまとめて1項目。
+		//----------------------------------------------------------------------------
 		void StageCheck::CheckGeometry()
 		{
 			auto& colliders = Engine::Manager::ColliderManager::Instance();
-			// 鬼の巡回路。隣り合う地点の間（最後から先頭へ戻る区間も含む）を、体の幅の両端と中心、3つの高さで調べる。
+			// Enemyの巡回路。隣り合う地点の間（最後から先頭へ戻る区間も含む）を、体の幅の両端と中心、3つの高さで調べる。
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
 				const std::size_t count = enemy.Waypoints.size();
 				int blocked = 0;
@@ -260,6 +312,10 @@ namespace Game {
 					static_cast<double>(m_targets.HidingSpots.size()), blockedFronts));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 開始直後の数秒、止まっているPlayerがどのEnemyにも気づかれないかを見る。
+		//! @detail 視認係数の最大が0のままで、戦闘に入ったEnemyがいなければ合格。見終えたら巡回の一周へ進む。
+		//----------------------------------------------------------------------------
 		void StageCheck::UpdateStartSafety(float deltaTime)
 		{
 			m_stepTime += deltaTime;
@@ -275,9 +331,13 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyに巡回だけをさせ始める。
+		//! @detail 巡回の速さを上げ、今の「地点に着いた回数」と「阻まれた回数」を覚えておく（差で一周を数える）。
+		//----------------------------------------------------------------------------
 		void StageCheck::BeginPatrolLap()
 		{
-			// 主人公を見ないようにして、巡回だけをさせる。
+			// Playerを見ないようにして、巡回だけをさせる。
 			m_startArrived.clear();
 			m_startBlocked.clear();
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -291,6 +351,11 @@ namespace Game {
 			m_stepTime = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyが巡回路を一周するのを待ち、結果を出す。
+		//! @detail 全員の「着いた回数＋阻まれた回数」が地点の数に届くか、待つ最長の秒数を過ぎたら、
+		//! Enemyごとに結果を出して検査を終える。巡回以外の状態になったEnemyも不合格にする。
+		//----------------------------------------------------------------------------
 		void StageCheck::UpdatePatrolLap(float deltaTime)
 		{
 			m_stepTime += deltaTime;
@@ -319,6 +384,11 @@ namespace Game {
 			FinishAll();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 経路のメッシュから見分けた部屋と出入口を確かめ、マス目の図をファイルへ書く。
+		//! @detail 出入口・部屋の一覧とマス目の図を `stagecheck_regions.txt` へ書き直す。
+		//! 部屋が2つ以上で、目標地点の部屋の出入口が1つなら合格。
+		//----------------------------------------------------------------------------
 		void StageCheck::CheckRegions()
 		{
 			const Engine::Navigation::NavMeshRegions& regions = Game::Manager::NavigationManager::Instance().GetRegions();
@@ -351,6 +421,11 @@ namespace Game {
 				Format("、目標地点の部屋の出入口 %.0f", static_cast<double>(goalDoorways)));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 経路のメッシュから作った物陰の候補点を確かめ、部屋ごとの数を書く。
+		//! @detail 部屋ごとの低い・高い物陰の数を `stagecheck_regions.txt` の後ろへ足す（CheckRegionsの後に呼ぶ）。
+		//! 低い物陰が1つ以上あり、物陰のある部屋が半分以上なら合格。
+		//----------------------------------------------------------------------------
 		void StageCheck::CheckCoverPoints()
 		{
 			const auto& navigation = Game::Manager::NavigationManager::Instance();
@@ -386,6 +461,10 @@ namespace Game {
 				Format("、物陰のある部屋 %.0f / %.0f", static_cast<double>(roomsWithCover), static_cast<double>(rooms.size())));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1項目の結果を記録し、ログへ出す。
+		//! @detail 合格は情報、不合格はエラーとしてログへ出し、不合格の数を数える。
+		//----------------------------------------------------------------------------
 		void StageCheck::Report(bool passed, const std::string& name, const std::string& detail)
 		{
 			const std::string line = std::string(passed ? "[合格] " : "[不合格] ") + name + " : " + detail;
@@ -399,6 +478,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 結果をファイルへ書き、ゲームを閉じる。
+		//! @detail 各項目の結果と合否のまとめを `stagecheck_result.txt` へ書き、ログにもまとめを出す。
+		//----------------------------------------------------------------------------
 		void StageCheck::FinishAll()
 		{
 			m_step = Step::Done;

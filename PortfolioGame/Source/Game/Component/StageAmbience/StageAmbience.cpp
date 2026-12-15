@@ -1,4 +1,7 @@
-﻿#include "StageAmbience.h"
+﻿//! @file StageAmbience.cpp
+//! @brief StageAmbienceコンポーネントの実装
+
+#include "StageAmbience.h"
 
 #include <utility>
 
@@ -6,12 +9,18 @@
 
 namespace Game {
 	namespace Component {
+		//----------------------------------------------------------------------------
+		//! 鳴らす音のファイルと大きさを受け取って作る。
+		//----------------------------------------------------------------------------
 		StageAmbience::StageAmbience(std::filesystem::path soundPath, float volume) noexcept
 			: m_soundPath(std::move(soundPath)),
 			m_volume(volume)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 環境音を読み込み、繰り返し鳴らし始める。
+		//----------------------------------------------------------------------------
 		void StageAmbience::Init()
 		{
 			Engine::Manager::AudioManager& audio = Engine::Manager::AudioManager::Instance();
@@ -20,6 +29,9 @@ namespace Game {
 			m_voiceId = audio.PlayLoop(audio.Load(m_soundPath), m_volume, Engine::Manager::SoundCategory::Ambience);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 鳴らしている環境音を止める（Sceneを抜けた時）。
+		//----------------------------------------------------------------------------
 		void StageAmbience::Uninit()
 		{
 			Engine::Manager::AudioManager::Instance().Stop(m_voiceId);

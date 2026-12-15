@@ -1,4 +1,7 @@
-﻿#include "TitleParticles.h"
+﻿//! @file TitleParticles.cpp
+//! @brief TitleParticlesの実装
+
+#include "TitleParticles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,20 +12,21 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			constexpr float CanvasWidth = 1280.0f;
-			constexpr float CanvasHeight = 720.0f;
+			constexpr float CanvasWidth = 1280.0f;		//!< 絵の幅
+			constexpr float CanvasHeight = 720.0f;		//!< 絵の高さ
 
-			// 決まった刻み（1秒に120回）。画面のコマの数で、跳ね方が変わらないように。
+			//! 決まった刻み（1秒に120回）。画面のコマの数で、跳ね方が変わらないように。
 			constexpr float StepSeconds = 1.0f / 120.0f;
-			// 窓を動かしていた時など、長く止まった後に一度に進める上限。
+			//! 窓を動かしていた時など、長く止まった後に一度に進める上限。
 			constexpr float MaximumCatchUpSeconds = 0.25f;
 
-			// 粒が当たる面（左端・右端・高さ）。床と、箱・樽の上面（絵と合わせる）。
+			//! 粒が当たる面（左端・右端・高さ）。床と、箱・樽の上面（絵と合わせる）。
 			struct Surface {
-				float Left;
-				float Right;
-				float Y;
+				float Left;		//!< 左端（絵の座標）
+				float Right;	//!< 右端（絵の座標）
+				float Y;		//!< 高さ（絵の座標。下が正）
 			};
+			//! 粒が当たる面の一覧。
 			constexpr Surface Surfaces[] = {
 				{ 0.0f, CanvasWidth, 610.0f },	// 床
 				{ 560.0f, 690.0f, 500.0f },		// 下の大きい箱
@@ -33,40 +37,48 @@ namespace Game {
 				{ 890.0f, 942.0f, 540.0f },
 			};
 
-			// 火花：蛍光灯の右端から散る。重力で落ち、面に当たると跳ねて勢いを落とし、止まったら転がって冷める。
+			//! 火花が散る所のX（蛍光灯の右端。絵の座標）。
+			//! @detail 火花：蛍光灯の右端から散る。重力で落ち、面に当たると跳ねて勢いを落とし、止まったら転がって冷める。
 			constexpr float SparkOriginX = 1012.0f;
-			constexpr float SparkOriginY = 183.0f;
-			constexpr float SparkSpreadX = 330.0f;		// 横の速さの幅（左へ寄せる）
-			constexpr float SparkLeftBias = 0.68f;
-			constexpr float SparkUpSpeed = 170.0f;		// 上向きの速さの最大
-			constexpr float SparkDownSpeed = 20.0f;
-			constexpr float SparkGravity = 900.0f;
-			constexpr float SparkMinimumLife = 1.7f;
-			constexpr float SparkLifeRange = 1.0f;
-			constexpr float SparkKeepHorizontal = 0.75f;	// 跳ねた時に残る横の速さの割合
-			constexpr float SparkRestSpeed = 70.0f;			// これより遅く跳ね返る時は、面に載せて転がす
-			constexpr float SparkRollFriction = 2.5f;		// 転がる速さが、1秒にe^-2.5倍になる
-			constexpr float SparkStreakSeconds = 0.03f;		// 飛んでいる時の尾の長さ（速さ×秒）
-			constexpr float SparkLineWidth = 2.1f;
-			constexpr float RestingSparkRadius = 2.0f;
-			constexpr float RestingSparkGlowRadius = 10.0f;
+			constexpr float SparkOriginY = 183.0f;			//!< 火花が散る所のY
+			constexpr float SparkSpreadX = 330.0f;		//!< 横の速さの幅（左へ寄せる）
+			constexpr float SparkLeftBias = 0.68f;			//!< 横の速さを左へ寄せる度合い（0.5で左右が同じ）
+			constexpr float SparkUpSpeed = 170.0f;		//!< 上向きの速さの最大
+			constexpr float SparkDownSpeed = 20.0f;			//!< 下向きの速さの最大
+			constexpr float SparkGravity = 900.0f;			//!< 火花に掛かる重力
+			constexpr float SparkMinimumLife = 1.7f;		//!< 火花の寿命の最短（秒）
+			constexpr float SparkLifeRange = 1.0f;			//!< 火花の寿命の幅（最短にこの範囲で足す）
+			constexpr float SparkKeepHorizontal = 0.75f;	//!< 跳ねた時に残る横の速さの割合
+			constexpr float SparkRestSpeed = 70.0f;			//!< これより遅く跳ね返る時は、面に載せて転がす
+			constexpr float SparkRollFriction = 2.5f;		//!< 転がる速さが、1秒にe^-2.5倍になる
+			constexpr float SparkStreakSeconds = 0.03f;		//!< 飛んでいる時の尾の長さ（速さ×秒）
+			constexpr float SparkLineWidth = 2.1f;			//!< 飛んでいる火花の線の太さ
+			constexpr float RestingSparkRadius = 2.0f;		//!< 面に載った火花の半径
+			constexpr float RestingSparkGlowRadius = 10.0f;	//!< 面に載った火花の光の半径
 
-			// 水滴：配管の継ぎ目から落ち、面に当たると飛沫と波紋になる。
+			//! 水滴が落ちる所のX（配管の継ぎ目。絵の座標）。
+			//! @detail 水滴：配管の継ぎ目から落ち、面に当たると飛沫と波紋になる。
 			constexpr float DripX = 538.0f;
-			constexpr float DripY = 131.0f;
-			constexpr float DropGravity = 1300.0f;
-			constexpr float DropLife = 5.0f;
-			constexpr int SplashCount = 7;
-			constexpr float SplashSpreadX = 170.0f;
-			constexpr float SplashMinimumUpSpeed = 90.0f;
-			constexpr float SplashUpSpeedRange = 170.0f;
-			constexpr float SplashLife = 0.6f;
-			constexpr float RippleLife = 0.6f;
-			const ImVec4 WaterColor(175.0f / 255.0f, 210.0f / 255.0f, 235.0f / 255.0f, 1.0f);
+			constexpr float DripY = 131.0f;					//!< 水滴が落ちる所のY
+			constexpr float DropGravity = 1300.0f;			//!< 水滴と飛沫に掛かる重力
+			constexpr float DropLife = 5.0f;				//!< 水滴の寿命（秒）
+			constexpr int SplashCount = 7;					//!< 1回にはねる飛沫の数
+			constexpr float SplashSpreadX = 170.0f;			//!< 飛沫の横の速さの幅
+			constexpr float SplashMinimumUpSpeed = 90.0f;	//!< 飛沫の上向きの速さの最小
+			constexpr float SplashUpSpeedRange = 170.0f;	//!< 飛沫の上向きの速さの幅
+			constexpr float SplashLife = 0.6f;				//!< 飛沫の寿命（秒）
+			constexpr float RippleLife = 0.6f;				//!< 波紋の寿命（秒）
+			const ImVec4 WaterColor(175.0f / 255.0f, 210.0f / 255.0f, 235.0f / 255.0f, 1.0f);	//!< 水の色
 
-			// ほこり：光の中だけ光って見える。
+			//! ほこりの数。ほこりは光の中だけ光って見える。
 			constexpr int MoteCount = 170;
 
+			//----------------------------------------------------------------------------
+			//! 0〜1の決まった値を返す（同じ番号なら毎回同じ）。
+			//! @detail ほこりの並びを、毎回同じにするのに使う。
+			//! @param [in] n 番号
+			//! @return 0〜1の値
+			//----------------------------------------------------------------------------
 			float Hash01(unsigned int n) noexcept
 			{
 				n = (n << 13u) ^ n;
@@ -74,18 +86,35 @@ namespace Game {
 				return static_cast<float>(n & 0x7fffffffu) / 2147483647.0f;
 			}
 
+			//----------------------------------------------------------------------------
+			//! valueを0以上range未満へ巻き戻す（負の値も正の側へ）。
+			//! @param [in] value 巻き戻す値
+			//! @param [in] range 範囲の幅
+			//! @return 0以上range未満の値
+			//----------------------------------------------------------------------------
 			float WrapPositive(float value, float range) noexcept
 			{
 				const float wrapped = std::fmod(value, range);
 				return wrapped < 0.0f ? wrapped + range : wrapped;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 0〜1の色を、ImGuiの色へ変える。
+			//! @param [in] r 赤（0〜1）
+			//! @param [in] g 緑（0〜1）
+			//! @param [in] b 青（0〜1）
+			//! @param [in] a 不透明度。0〜1に収める
+			//! @return ImGuiの色
+			//----------------------------------------------------------------------------
 			ImU32 Color(float r, float g, float b, float a) noexcept
 			{
 				return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, std::clamp(a, 0.0f, 1.0f)));
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 漂うほこりを、決まった並びで用意して作る。
+		//----------------------------------------------------------------------------
 		TitleParticles::TitleParticles()
 		{
 			m_motes.reserve(MoteCount);
@@ -102,18 +131,29 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 動いている粒を全部消す（ほこりは残す）。
+		//----------------------------------------------------------------------------
 		void TitleParticles::Clear()
 		{
 			m_particles.clear();
 			m_pendingSeconds = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 次の乱数を返す。
+		//! @detail 線形合同法で進める。火花を散らす時に、種から作り直す（同じ種なら同じ散り方）。
+		//----------------------------------------------------------------------------
 		float TitleParticles::NextRandom() noexcept
 		{
 			m_random = m_random * 1664525u + 1013904223u;
 			return static_cast<float>(m_random >> 8) / 16777216.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 蛍光灯の右端から火花を散らす。
+		//! @detail 乱数をseedから作り直すので、seedが同じなら、同じ散り方になる。火花の数は0〜200に収める。
+		//----------------------------------------------------------------------------
 		void TitleParticles::EmitSparks(unsigned int seed, const Settings& settings)
 		{
 			m_random = seed * 2654435761u + 1u;
@@ -130,6 +170,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 配管の継ぎ目にふくらんだ水滴を落とす。
+		//----------------------------------------------------------------------------
 		void TitleParticles::ReleaseDrop()
 		{
 			Particle drop;
@@ -140,6 +183,9 @@ namespace Game {
 			m_particles.push_back(drop);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 水滴がはじけた所に、飛沫と波紋を出す。
+		//----------------------------------------------------------------------------
 		void TitleParticles::Splash(float x, float y)
 		{
 			for (int i = 0; i < SplashCount; ++i) {
@@ -160,6 +206,11 @@ namespace Game {
 			m_particles.push_back(ripple);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 粒を決まった刻みで進める。
+		//! @detail 画面のコマの数で跳ね方が変わらないよう、溜まった秒数を決まった刻みで進める。
+		//! 長く止まった後は、一度に進める秒数を上限で切る。
+		//----------------------------------------------------------------------------
 		void TitleParticles::Update(float deltaTime, const Settings& settings)
 		{
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -172,6 +223,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 粒を1刻みだけ進める（落ちる・面に当たる・転がる・寿命で消える）。
+		//! @detail 面に当たった時、水滴は飛沫と波紋になって消え、飛沫は消え、火花は跳ねる（遅ければ面に載せて転がす）。
+		//----------------------------------------------------------------------------
 		void TitleParticles::Step(float deltaTime, const Settings& settings)
 		{
 			const float bounce = std::clamp(settings.SparkBounce, 0.0f, 0.95f);
@@ -241,6 +296,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 蛍光灯の光が、絵の座標(x, y)にどれだけ届いているかを返す。
+		//! @detail 水滴の明るさと、ほこりが光って見えるかに使う。
+		//----------------------------------------------------------------------------
 		float TitleParticles::FixtureLightAt(float x, float y) noexcept
 		{
 			// 蛍光灯（高さ180）の下に、横長の楕円に広がる光（絵の光の形と合わせる）。
@@ -251,6 +310,11 @@ namespace Game {
 			return distance > 1.0f ? 0.0f : 1.0f - distance;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 粒を描く。
+		//! @detail 加算で重ねる前提（呼ぶ側が重ね方を切り替える）。
+		//! ほこり → 動いている粒 → 配管の継ぎ目でふくらんでいく次の水滴、の順に描く。
+		//----------------------------------------------------------------------------
 		void TitleParticles::Draw(ImDrawList& drawList, float scale, float originX, float originY, void* glow,
 			float light, float dripPhase, float elapsedSeconds) const
 		{

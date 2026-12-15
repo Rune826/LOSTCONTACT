@@ -1,3 +1,6 @@
+//! @file StageFlow.cpp
+//! @brief StageFlowコンポーネントの実装
+
 #include "StageFlow.h"
 
 #include <cmath>
@@ -14,6 +17,9 @@
 
 namespace Game {
 	namespace Component {
+		//----------------------------------------------------------------------------
+		//! Playerの足元のTransformと、決着した時に止める操作を受け取って作る。
+		//----------------------------------------------------------------------------
 		StageFlow::StageFlow(
 			Engine::Component::Transform* player,
 			PlayerController* playerController) noexcept
@@ -22,6 +28,10 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 決着前の状態から始める。
+		//! @detail PlayerのTransformかPlayerControllerが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void StageFlow::Init()
 		{
 			// Scene生成直後は必ず決着前から始め、古いSceneの結果を持ち越さない。
@@ -32,6 +42,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 目標地点に触れたか・体力が尽きたかを見て、決着させる。
+		//! @detail 押し戻し後の位置で判定するため、LateUpdateで行う。決着した後は何もしない。
+		//----------------------------------------------------------------------------
 		void StageFlow::LateUpdate(float deltaTime)
 		{
 			(void)deltaTime;
@@ -50,6 +64,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 目標地点を設定する。
+		//! @detail halfSizeが0以下か有限でない時、playerRadiusが負か有限でない時は、何もしない。
+		//----------------------------------------------------------------------------
 		void StageFlow::SetGoal(const Engine::Vector3& center, float halfSize, float playerRadius) noexcept
 		{
 			if (std::isfinite(halfSize) && halfSize > 0.0f && std::isfinite(playerRadius) && playerRadius >= 0.0f) {
@@ -60,6 +78,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 決着を取り消して遊べる状態へ戻す。
+		//! @detail Playerの操作・隠れ場所の出入り・体力（最大へ戻し、倒れた状態と無敵を解く）・Enemyの視界を戻す。
+		//! Enemyの停止は戻さない。
+		//! 1回の自己検証の中で、クリアと倒れた決着の両方を確かめるために使う。
+		//----------------------------------------------------------------------------
 		void StageFlow::ResetResult() noexcept
 		{
 			m_result = Result::Playing;
@@ -81,6 +105,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyの視界を止める・戻す。
+		//! @detail 決着の後ろで、視認のゲージが動かないようにする。同じGameObjectにEnemyVisionが無ければ何もしない。
+		//----------------------------------------------------------------------------
 		void StageFlow::SetVisionPaused(EnemyController& enemy, bool paused) noexcept
 		{
 			if (Engine::GameObject* owner = enemy.GetOwner()) {
@@ -90,6 +118,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの体が目標地点に触れているかを返す。
+		//----------------------------------------------------------------------------
 		bool StageFlow::IsTouchingGoal() const noexcept
 		{
 			if (!m_hasGoal || !m_player) {
@@ -99,7 +130,7 @@ namespace Game {
 			if (m_playerHiding && m_playerHiding->IsHidden()) {
 				return false;
 			}
-			// 主人公の体（円）と目標地点（正方形）が重なるかを、正方形の上で体の中心に一番近い点までの水平距離で見る。
+			// Playerの体（円）と目標地点（正方形）が重なるかを、正方形の上で体の中心に一番近い点までの水平距離で見る。
 			// 各軸の距離だけで見ると、正方形の角の斜め外側で、体が触れる前にクリアになってしまう。
 			const Engine::Vector3 offset = m_player->GetPosition() - m_goalCenter;
 			const float outsideX = (std::max)(0.0f, std::abs(offset.x) - m_goalHalfSize);
@@ -107,6 +138,9 @@ namespace Game {
 			return outsideX * outsideX + outsideZ * outsideZ <= m_playerRadius * m_playerRadius;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Player・Enemyへの参照を手放し、決着と目標地点を消す。
+		//----------------------------------------------------------------------------
 		void StageFlow::Uninit()
 		{
 			m_player = nullptr;
@@ -118,6 +152,9 @@ namespace Game {
 			m_hasGoal = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 決着した時に止めるEnemyを登録する。
+		//----------------------------------------------------------------------------
 		void StageFlow::AddEnemy(EnemyController* enemy)
 		{
 			if (enemy) {
@@ -125,6 +162,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 結果を確定し、Playerの操作・隠れ場所の出入り・すべてのEnemyを止める。
+		//! @detail 倒れた時は体力へ倒れた事を伝えて伏せた姿勢にし、クリアした時は体力を最大へ戻して無敵にする。
+		//----------------------------------------------------------------------------
 		void StageFlow::Finish(Result result) noexcept
 		{
 			// 結果を先に確定する。
