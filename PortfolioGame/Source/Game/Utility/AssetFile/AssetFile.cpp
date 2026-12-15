@@ -1,3 +1,6 @@
+//! @file AssetFile.cpp
+//! @brief Assets以下のテキストファイルの読み書きとJSONの書き出しの実装
+
 #include "AssetFile.h"
 
 #include <Windows.h>
@@ -14,16 +17,28 @@ namespace Game {
 			namespace {
 				using Engine::Reflection::Json;
 
-				// この幅に収まる配列・オブジェクトは1行で書く。
+				//! この幅に収まる配列・オブジェクトは1行で書く。
 				constexpr std::size_t InlineWidth = 200;
 
+				//----------------------------------------------------------------------------
+				//! パスを、区切りを「/」にしたUTF-8の文字列にする（ログ・画面に出す用）。
+				//! @param [in] path 文字列にするパス
+				//! @return UTF-8の文字列
+				//----------------------------------------------------------------------------
 				std::string ToUtf8(const std::filesystem::path& path)
 				{
 					const std::u8string text = path.generic_u8string();
 					return std::string(text.begin(), text.end());
 				}
 
-				// relativePathを探し、見つかった所の基準のフォルダ（実行フォルダなら空、リポジトリ直下からならPortfolioGame/）を返す。
+				//----------------------------------------------------------------------------
+				//! relativePathを探し、見つかった所の基準のフォルダを返す。
+				//! @detail 実行フォルダと、リポジトリ直下から起動した時のPortfolioGame/の順に探す。
+				//! @param [in]  relativePath 探すファイルの相対パス
+				//! @param [out] root         基準のフォルダ。実行フォルダなら空、リポジトリ直下からならPortfolioGame/
+				//! @retval true  見つかった
+				//! @retval false どちらにも無い
+				//----------------------------------------------------------------------------
 				bool FindRoot(const std::filesystem::path& relativePath, std::filesystem::path& root)
 				{
 					std::error_code error;
@@ -40,8 +55,11 @@ namespace Game {
 				}
 
 #ifdef _DEBUG
-				// 実行ファイルから親フォルダをたどり、PortfolioGame.vcxproj のあるソース側のプロジェクトフォルダを探す。
-				// ビルド後のコピーで実行フォルダのAssetsは上書きされるので、保存はソース側にも書く。見つからなければ空。
+				//----------------------------------------------------------------------------
+				//! 実行ファイルから親フォルダをたどり、PortfolioGame.vcxprojのあるソース側のプロジェクトフォルダを探す（Debugだけ）。
+				//! @detail ビルド後のコピーで実行フォルダのAssetsは上書きされるので、保存はソース側にも書く。
+				//! @return ソース側のプロジェクトフォルダ。見つからなければ空
+				//----------------------------------------------------------------------------
 				std::filesystem::path FindSourceProjectDirectory()
 				{
 					std::array<wchar_t, 1024> buffer{};
@@ -69,6 +87,14 @@ namespace Game {
 				}
 #endif
 
+				//----------------------------------------------------------------------------
+				//! pathへtextを書く。無いフォルダは作る。
+				//! @detail 名前の後ろに .tmp を付けた別名へ書いてから置き換えるので、途中で失敗しても元のファイルは壊れない。
+				//! @param [in] path 書く先のパス
+				//! @param [in] text 書く中身
+				//! @retval true  書けた
+				//! @retval false 開けない・書けない・置き換えられない
+				//----------------------------------------------------------------------------
 				bool WriteFile(const std::filesystem::path& path, const std::string& text)
 				{
 					std::error_code error;
@@ -99,7 +125,11 @@ namespace Game {
 					return true;
 				}
 
-				// 1行で書いた形。キーと値、要素の間に空白を入れる。
+				//----------------------------------------------------------------------------
+				//! valueを1行で書いた形の文字列にする。キーと値、要素の間に空白を入れる。
+				//! @param [in] value 書く値
+				//! @return 1行の文字列
+				//----------------------------------------------------------------------------
 				std::string DumpInline(const Json& value)
 				{
 					if (value.is_object()) {
@@ -132,7 +162,12 @@ namespace Game {
 					return value.dump();
 				}
 
-				// 幅に収まる物は1行、収まらない物は子を1つずつ改行して書く。
+				//----------------------------------------------------------------------------
+				//! 幅に収まる物は1行、収まらない物は子を1つずつ改行して書く。
+				//! @param [in] value 書く値
+				//! @param [in] depth 字下げの深さ（タブの数）。幅には字下げの分も数える
+				//! @return 書いた文字列
+				//----------------------------------------------------------------------------
 				std::string DumpPretty(const Json& value, int depth)
 				{
 					const std::string inlineText = DumpInline(value);
@@ -166,6 +201,10 @@ namespace Game {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! 相対パスのファイルを探し、見つかった所のパスを返す。
+			//! @detail 実行フォルダと、リポジトリ直下から起動した時のPortfolioGame/の両方から探す（他のリソースと同じ）。
+			//----------------------------------------------------------------------------
 			std::filesystem::path Resolve(const std::filesystem::path& relativePath)
 			{
 				std::filesystem::path root;
@@ -175,6 +214,9 @@ namespace Game {
 				return root.empty() ? relativePath : root / relativePath;
 			}
 
+			//----------------------------------------------------------------------------
+			//! ファイルを読む。先頭のBOMは読み飛ばす。
+			//----------------------------------------------------------------------------
 			bool ReadText(const std::filesystem::path& relativePath, std::string& text)
 			{
 				const std::filesystem::path path = Resolve(relativePath);
@@ -196,6 +238,12 @@ namespace Game {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! ファイルへ書く。
+			//! @detail 今読んでいる所（無ければ実行フォルダ）へ書く。
+			//! Debugビルドでは、次のビルドのコピーで消えないよう、ソース側のプロジェクトフォルダにも書く（同じフォルダなら1回だけ）。
+			//! 1か所で失敗しても、残りの書く先には書く。
+			//----------------------------------------------------------------------------
 			bool WriteText(const std::filesystem::path& relativePath, const std::string& text, std::string& locations, std::string& error)
 			{
 				locations.clear();
@@ -232,6 +280,11 @@ namespace Game {
 				return succeeded;
 			}
 
+			//----------------------------------------------------------------------------
+			//! JSONファイルの中身の文字列を作る。
+			//! @detail 最上位は必ず改行し、headerの各キー（"version" など）を1行ずつ、続けてbodyKeyの本体を書く。
+			//! 本体の要素は、幅200に収まれば1行で書く（置いてある物1体が1行になり、差分で読みやすい）。
+			//----------------------------------------------------------------------------
 			std::string DumpJson(const Json& header, const char* bodyKey, const Json& body)
 			{
 				std::string text = "{\n";

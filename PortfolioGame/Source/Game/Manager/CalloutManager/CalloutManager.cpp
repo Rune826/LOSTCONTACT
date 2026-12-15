@@ -1,10 +1,17 @@
-﻿#include "CalloutManager.h"
+﻿//! @file CalloutManager.cpp
+//! @brief CalloutManagerの実装
+
+#include "CalloutManager.h"
 
 #include <cmath>
 #include <utility>
 
 namespace Game {
 	namespace Manager {
+		//----------------------------------------------------------------------------
+		//! フレームの最初に呼ぶ。時刻を進め、届く時刻になった声を「今届いている声」へ移す。
+		//! @detail 前のフレームに届いた声は捨てる。
+		//----------------------------------------------------------------------------
 		void CalloutManager::BeginFrame(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
@@ -24,12 +31,20 @@ namespace Game {
 			m_pending.resize(kept);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 届く途中の声と届いた声をすべて捨てる（時刻はそのまま）。
+		//! @detail Sceneの開始・終了時と、自己検証の項目の始めに呼ぶ。
+		//----------------------------------------------------------------------------
 		void CalloutManager::Clear() noexcept
 		{
 			m_pending.clear();
 			m_arrived.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 叫ぶ。delaySecondsの後に届く。
+		//! @detail SentTime・ArriveTimeはここで決める。半径が0以下か有限でなければ何もしない。
+		//----------------------------------------------------------------------------
 		void CalloutManager::Emit(Callout callout, float delaySeconds)
 		{
 			if (!std::isfinite(callout.Radius) || callout.Radius <= 0.0f) {
@@ -41,6 +56,10 @@ namespace Game {
 			++m_emittedCount;
 		}
 
+		//----------------------------------------------------------------------------
+		//! listenerPositionに、このcalloutが届いているか（半径の内側か）を調べる。
+		//! @detail 高さは見ず、水平の距離だけで比べる。
+		//----------------------------------------------------------------------------
 		bool CalloutManager::Reaches(const Callout& callout, const Engine::Vector3& listenerPosition) noexcept
 		{
 			const float dx = listenerPosition.x - callout.SpeakerPosition.x;

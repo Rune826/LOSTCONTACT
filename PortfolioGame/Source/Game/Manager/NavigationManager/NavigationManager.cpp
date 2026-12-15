@@ -1,4 +1,7 @@
-﻿#include "NavigationManager.h"
+﻿//! @file NavigationManager.cpp
+//! @brief NavigationManagerの実装
+
+#include "NavigationManager.h"
 
 #include <cstdio>
 #include <string>
@@ -10,27 +13,33 @@
 namespace Game {
 	namespace Manager {
 		namespace {
-			// メッシュの縁を描く色と、床から浮かせる高さ（床と重なって見えなくならないよう）。
-			constexpr ImU32 PolygonEdgeColor = IM_COL32(80, 220, 160, 110);
+			constexpr ImU32 PolygonEdgeColor = IM_COL32(80, 220, 160, 110);	//!< メッシュの縁を描く色
+			//! ギズモを床から浮かせる高さ（床と重なって見えなくならないよう）。
 			constexpr float GizmoLift = 1.0f;
-			// 出入口の線（太く見えるよう2本）と、部屋の探す地点の色。
-			constexpr ImU32 DoorwayColor = IM_COL32(255, 120, 220, 230);
-			constexpr ImU32 RoomPointColor = IM_COL32(170, 140, 255, 200);
+			constexpr ImU32 DoorwayColor = IM_COL32(255, 120, 220, 230);	//!< 出入口の線の色
+			constexpr ImU32 RoomPointColor = IM_COL32(170, 140, 255, 200);	//!< 部屋の探す地点の色
+			//! 出入口の線を、太く見えるよう2本に分けて描く時の、中心からのずらし幅。
 			constexpr float DoorwayThickOffset = 2.0f;
-			// 物陰の候補点（低い物陰は黄緑・高い物陰は青）と、守る向きの線の長さ・身を出す点の色。
-			constexpr ImU32 LowCoverColor = IM_COL32(170, 230, 80, 220);
-			constexpr ImU32 HighCoverColor = IM_COL32(80, 150, 255, 220);
-			constexpr ImU32 PeekColor = IM_COL32(80, 150, 255, 140);
-			constexpr float CoverNormalLength = 18.0f;
+			constexpr ImU32 LowCoverColor = IM_COL32(170, 230, 80, 220);	//!< 低い物陰の候補点の色（黄緑）
+			constexpr ImU32 HighCoverColor = IM_COL32(80, 150, 255, 220);	//!< 高い物陰の候補点の色（青）
+			constexpr ImU32 PeekColor = IM_COL32(80, 150, 255, 140);		//!< 高い物陰から身を出す点への線の色
+			constexpr float CoverNormalLength = 18.0f;						//!< 物陰の守る向きの線の長さ
 		}
 
+		//----------------------------------------------------------------------------
+		//! 歩く者の大きさをEnemyの体に合わせて作る。
+		//----------------------------------------------------------------------------
 		NavigationManager::NavigationManager()
 		{
-			// 警備兵の体（主人公と同じ大きさ）に合わせる。
+			// Enemyの体（Playerと同じ大きさ）に合わせる。
 			m_settings.AgentRadius = Prefab::PlayerRadius;
 			m_settings.AgentHeight = Prefab::PlayerHeight;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今のシーンの動かない当たり判定から組み立てる。
+		//! @detail 床が無ければ空のメッシュになる。出入口と部屋・物陰の候補点も一緒に作り、規模をログに出す。
+		//----------------------------------------------------------------------------
 		void NavigationManager::Build()
 		{
 			m_signature = Engine::Navigation::NavMeshBuilder::ComputeSourceSignature(m_settings);
@@ -47,6 +56,10 @@ namespace Game {
 			Engine::LogInfo(std::string(text));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 組み立てに使う当たり判定の置き方が、前に組み立てた時と違えば組み立て直す。
+		//! @detail メッシュを持っていない時（Sceneが無い・終わった）は何もしない。
+		//----------------------------------------------------------------------------
 		bool NavigationManager::RebuildIfChanged()
 		{
 			if (!m_hasMesh) {
@@ -59,6 +72,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! メッシュを捨てる（Sceneの終了時）。
+		//! @detail 出入口と部屋・物陰の候補点・規模・しるしも捨てる。組み立てた回数は残す。
+		//----------------------------------------------------------------------------
 		void NavigationManager::Clear() noexcept
 		{
 			m_mesh.Clear();
@@ -69,6 +86,9 @@ namespace Game {
 			m_hasMesh = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 経路を引く（NavMesh::FindPath）。
+		//----------------------------------------------------------------------------
 		bool NavigationManager::FindPath(
 			const Engine::Vector3& from, const Engine::Vector3& to, std::vector<Engine::Vector3>& outPoints) const
 		{
@@ -79,6 +99,11 @@ namespace Game {
 			return m_mesh.FindPath(from, to, outPoints);
 		}
 
+		//----------------------------------------------------------------------------
+		//! メッシュと、出入口・部屋・物陰の候補点を、エディタのギズモとして床の上に描く。
+		//! @detail メッシュの長方形の縁と、出入口の線・部屋の探す地点・物陰の候補点を描く。
+		//! NavMeshGizmoのOnDrawGizmosから呼ぶ。メッシュが無い時と、ギズモを描いていない時は何もしない。
+		//----------------------------------------------------------------------------
 		void NavigationManager::DrawGizmos() const
 		{
 			if (!HasMesh() || !Engine::Editor::Gizmos::IsDrawing()) {

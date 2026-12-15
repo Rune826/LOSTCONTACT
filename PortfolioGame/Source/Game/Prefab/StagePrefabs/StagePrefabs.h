@@ -1,3 +1,8 @@
+//! @file StagePrefabs.h
+//! @brief 部屋の物（床・壁・柱・箱・隠れ場所・明かり・小物・ステージの決着など）の組み立て方
+//! @detail どれも原点に、その種類の初期の拡大率で作る。位置・向き・拡大率は、作った後にマップの値（Transform）で決まる。
+//! 見た目は、SFのモジュールキット（`Assets/Stage/SciFiKit`）の部品。当たり判定の大きさは、以前のBuilding Kitの時と同じ。
+
 #pragma once
 
 #include <memory>
@@ -23,35 +28,48 @@ namespace Game {
 	namespace Prefab {
 		struct PropDefinition;
 
-		// 部屋の物の組み立て方。どれも原点に、その種類の初期の拡大率で作る。
-		// 位置・向き・拡大率は、作った後にマップの値（Transform）で決まる。
-
-		// 見た目は、SFのモジュールキット（Assets/Stage/SciFiKit）の部品。当たり判定の大きさは、以前のBuilding Kitの時と同じ。
-
-		// 床。上面がY=0になるのは、マップで厚みの分だけ下げて置くため。
+		//  床を作る。
+		//! @return 床のGameObject
 		std::unique_ptr<Engine::GameObject> CreateFloor();
-		// 壁。Z方向に長いので、横の辺ではY軸へ90度回して置く。hasWindowなら窓のある壁。表と裏の両面に板を置く。
+		//  壁を作る。
+		//! @param [in] hasWindow trueなら窓のある壁
+		//! @return 壁のGameObject
 		std::unique_ptr<Engine::GameObject> CreateWall(bool hasWindow);
-		// 壁の接合部に立てる細い柱。
+		//  壁の接合部に立てる細い柱を作る。
+		//! @return 柱のGameObject
 		std::unique_ptr<Engine::GameObject> CreatePillar();
-		// 目標地点の見た目（床の印と、半透明の柱）。当たり判定は持たず、クリアの判定はStageFlowが位置で行う。
+		//  目標地点の見た目（床の印と、半透明の柱）を作る。
+		//! @return 目標地点の見た目のGameObject
 		std::unique_ptr<Engine::GameObject> CreateGoalMarker();
-		// 物陰の箱（企画書「ステージ（初版の値）」：腰の高さの箱、高さ60）。
+		//  物陰の箱（企画書「ステージ（初版の値）」：腰の高さの箱、高さ60）を作る。
+		//! @return 箱のGameObject
 		std::unique_ptr<Engine::GameObject> CreateCrate();
-		// 隠れ場所（ロッカー）。正面は+Zで、向きはTransformの回転で決める。
+		//  隠れ場所（ロッカー）を作る。
+		//! @return 隠れ場所のGameObject
 		std::unique_ptr<Engine::GameObject> CreateHidingSpot();
-		// 平行光源。位置を持たず、Rendererの光を調整するだけ。
+		//  平行光源を作る。
+		//! @return 平行光源のGameObject
 		std::unique_ptr<Engine::GameObject> CreateLight();
-		// 小物（PrefabKind.hの表の1行）。キットの部品を1つ、表の拡大率で置く。底が原点より下にある部品は、底が床に付くよう上げる。
-		// 当たり判定を持つ小物は、読んだモデルを包む箱を、壁や箱と同じ設定で付ける。
+		//  小物（PrefabKind.hの表の1行）を作る。
+		//! @param [in] definition 作る小物の表の行
+		//! @return 小物のGameObject。部品を読めなかった時は、見た目も当たり判定も無い物
 		std::unique_ptr<Engine::GameObject> CreateProp(const PropDefinition& definition);
-		// 照明（場所ごとの明かり）。置いた位置から真下を照らすスポットライトと、照明器具の見た目。当たり判定は持たない。
+		//  照明（場所ごとの明かり）を作る。
+		//! @return 照明のGameObject
 		std::unique_ptr<Engine::GameObject> CreateLamp();
-		// 反射のプローブ（IBL）。置いた位置から周りの景色を撮り、箱の中の物の環境光と映り込みに使う。見た目も当たり判定も持たない。
+		//  反射のプローブ（IBL）を作る。
+		//! @return 反射のプローブのGameObject
 		std::unique_ptr<Engine::GameObject> CreateReflectionProbe();
 
-		// ステージの決着（StageFlow）と結果表示・リトライ。主人公と鬼のLateUpdateの後で判定するため、それらより後に作る。
-		// 引数はどれも非所有参照で、作った物はこれらより先に破棄する。goalHalfSizeは目標地点の印の半分の幅。
+		//  ステージの決着（StageFlow）と結果表示・リトライを作る。
+		//! @param [in] player           PlayerのTransform（非所有）
+		//! @param [in] playerController PlayerのPlayerController（非所有）
+		//! @param [in] playerHiding     PlayerのPlayerHiding（非所有）
+		//! @param [in] playerHealth     PlayerのPlayerHealth（非所有）
+		//! @param [in] goalCenter       目標地点の印の中心
+		//! @param [in] goalHalfSize     目標地点の印の半分の幅
+		//! @param [in] enemies          EnemyのEnemyController（どれも非所有）
+		//! @return ステージの決着のGameObject
 		std::unique_ptr<Engine::GameObject> CreateStageFlow(
 			Engine::Component::Transform* player,
 			Game::Component::PlayerController* playerController,
@@ -61,19 +79,21 @@ namespace Game {
 			float goalHalfSize,
 			const std::vector<Game::Component::EnemyController*>& enemies);
 
-		// SFのモジュールキット（Assets/Stage/SciFiKit。Quaternius Modular Sci-Fi MegaKit、CC0）の確認用の小部屋（--kitpreview）。
-		// originを床の中心にして、3×3マス（1マス150）の部屋を組む。南（-Z）の壁は置かず、そこから中を見られる。
-		// 小物は、表（PrefabKind）にある物を全部並べる（ステージへ置く時と同じ作りなので、当たり判定を持つ小物は物陰として試せる）。
-		// 壁は見た目だけで、ほかに床の当たり判定を持つ。名前と種類は付けないので、保存もヒエラルキーへの表示もされない。
+		//  SFのモジュールキットの確認用の小部屋（`--kitpreview`）を組む。
+		//! @param [in] origin 部屋の床の中心
+		//! @return 小部屋を作るGameObjectの一覧。床の部品を読めなかった時は空
 		std::vector<std::unique_ptr<Engine::GameObject>> CreateSciFiKitTrialRoom(const Engine::Vector3& origin);
 
 #ifdef _DEBUG
-		// 自己検証で使う灰色の箱。床の下へ退かして作り、自己検証が使う時だけ所定の位置へ動かす。名前と種類は付けない。
-		// 低い物陰（幅80・高さ60・厚さ10。しゃがめば視線が通らない高さ）。
+		//  自己検証で使う低い物陰（幅80・高さ60・厚さ10）を作る。
+		//! @return 低い物陰のGameObject（床の下へ退かしてある）
 		std::unique_ptr<Engine::GameObject> CreateSelfTestLowCover();
-		// カバーで角を回り込む確認用の高い箱（60×110×60。どの面にも体が全部隠れる）。
+		//  カバーで角を回り込む確認用の高い箱（60×110×60）を作る。
+		//! @return 高い箱のGameObject（床の下へ退かしてある）
 		std::unique_ptr<Engine::GameObject> CreateSelfTestCornerBox();
-		// 仮の壁（大きさを決めて作る。高さは警備兵の背丈より高くする）。出口を押さえる確認用の小部屋を組む。
+		//  自己検証で使う仮の壁を、大きさを決めて作る。
+		//! @param [in] size 壁の大きさ（幅・高さ・奥行き）。高さはEnemyの背丈より高くする
+		//! @return 仮の壁のGameObject（床の下へ退かしてある）
 		std::unique_ptr<Engine::GameObject> CreateSelfTestWallPiece(const Engine::Vector3& size);
 #endif
 	} // namespace Prefab

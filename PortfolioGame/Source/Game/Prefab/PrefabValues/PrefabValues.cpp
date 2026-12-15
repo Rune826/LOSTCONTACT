@@ -1,3 +1,6 @@
+//! @file PrefabValues.cpp
+//! @brief PrefabValuesの実装
+
 #include "PrefabValues.h"
 
 #include <utility>
@@ -10,10 +13,14 @@ namespace Game {
 		namespace {
 			using Engine::Reflection::Json;
 
-			constexpr const char* FilePath = "Assets/Prefabs/Prefabs.json";
-			constexpr int FileVersion = 1;
+			constexpr const char* FilePath = "Assets/Prefabs/Prefabs.json";	//!< 調整値のファイル
+			constexpr int FileVersion = 1;									//!< 読み書きするファイルの版
 		}
 
+		//----------------------------------------------------------------------------
+		//! 調整値を、ファイルへ書く時と同じ文字列にする。
+		//! @detail 最上位に "version"、続けて "kinds" に調整値を書く。
+		//----------------------------------------------------------------------------
 		std::string PrefabValues::DumpKindValues(const Json& kindValues)
 		{
 			Json header = Json::object();
@@ -21,6 +28,11 @@ namespace Game {
 			return Utility::AssetFile::DumpJson(header, "kinds", kindValues.is_object() ? kindValues : Json::object());
 		}
 
+		//----------------------------------------------------------------------------
+		//! まだ読んでいなければファイルから読む。
+		//! @detail 無い時は空（コードの初期値）で続ける。
+		//! 読めない時も空で続けるが、その間は保存しない（初期値で上書きしないため）。
+		//----------------------------------------------------------------------------
 		void PrefabValues::EnsureLoaded()
 		{
 			if (!m_isLoaded) {
@@ -28,6 +40,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルを読み、読めた時だけ今の値と差し替える。
+		//----------------------------------------------------------------------------
 		bool PrefabValues::Reload()
 		{
 			Json kindValues;
@@ -38,6 +53,11 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルを読むだけ（今の値は変えない）。
+		//! @detail 読みに行った印（EnsureLoadedが見る）は、読めたかどうかに関わらず付ける。
+		//! ファイルが無い・読めない・知らない版の時は、ログに出す。
+		//----------------------------------------------------------------------------
 		bool PrefabValues::ReadFile(Json& kindValues)
 		{
 			m_isLoaded = true;
@@ -62,6 +82,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読んだ値へ差し替え、未保存の印を消す。
+		//! @detail 差し替えた後は、正しく読めた物として保存を許す。
+		//----------------------------------------------------------------------------
 		void PrefabValues::Replace(Json&& kindValues)
 		{
 			m_kindValues = std::move(kindValues);
@@ -69,6 +93,10 @@ namespace Game {
 			m_isDirty = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 保存してよいかを調べる。
+		//! @detail 一度も正しく読めていない（壊れている・知らない版の）ファイルは上書きしない。
+		//----------------------------------------------------------------------------
 		bool PrefabValues::CanSave(std::string& reason) const
 		{
 			if (!m_hasValidContents) {
@@ -78,6 +106,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルへ書く（→ AssetFile::WriteText）。
+		//! @detail CanSaveがfalseなら書かない。書けたら未保存の印を消し、書いた先をログに出す。
+		//----------------------------------------------------------------------------
 		bool PrefabValues::Save()
 		{
 			std::string error;

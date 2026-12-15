@@ -1,4 +1,7 @@
-﻿#include "FlashLightManager.h"
+﻿//! @file FlashLightManager.cpp
+//! @brief FlashLightManagerの実装
+
+#include "FlashLightManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,10 +9,15 @@
 namespace Game {
 	namespace Manager {
 		namespace {
-			// 一度に置ける数の上限（撃ち合いで重なっても、場所ごとの明かりの枠を食い尽くさない）。
+			//! 一度に置ける数の上限。
+			//! @detail 撃ち合いで重なっても、場所ごとの明かりの枠を食い尽くさない。
 			constexpr std::size_t MaxFlashes = 4;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 明かりを出す。
+		//! @detail 色はsRGBからリニアへ直し、明るさを掛けて持つ。上限を超える時は、いちばん古い明かりを捨てる。
+		//----------------------------------------------------------------------------
 		void FlashLightManager::Add(const Engine::Vector3& position, const Engine::Vector3& color, float intensity, float range, float seconds)
 		{
 			if (!std::isfinite(intensity) || intensity <= 0.0f || !std::isfinite(range) || range <= 0.0f ||
@@ -31,6 +39,9 @@ namespace Game {
 			m_flashes.push_back(flash);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 時間を進め、切れた明かりを消す（GameScene::Updateの始め）。
+		//----------------------------------------------------------------------------
 		void FlashLightManager::Update(float deltaTime)
 		{
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -42,6 +53,9 @@ namespace Game {
 			std::erase_if(m_flashes, [](const Flash& flash) { return flash.Age >= flash.Seconds; });
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の明かりを、Rendererへ渡す形で足す（明るさは、残り時間で落とした値）。
+		//----------------------------------------------------------------------------
 		void FlashLightManager::AppendLightData(std::vector<Engine::LocalLightData>& outLights) const
 		{
 			for (const Flash& flash : m_flashes) {

@@ -1,7 +1,16 @@
-﻿#include "main.h"
+﻿//! @file main.cpp
+//! @brief プログラムの入り口（main）の実装
+
+#include "main.h"
 #include "../../Engine/Application/Application.h"
 #include "../Core/Game/Game.h"
 
+//----------------------------------------------------------------------------
+//! プログラムの入り口。Windowsの準備をして、EngineのApplicationでGameを動かす。
+//! @detail 表示倍率への対応・WICのためのCOMの初期化を済ませてから、窓を作ってGameを回す。
+//! Debugでは終了時にメモリリークを報告し、Releaseでは補助コンソールを隠す。
+//! @return 正常に終わったら0。COMの初期化に失敗したら1
+//----------------------------------------------------------------------------
 int main(void)
 {
 #ifdef _DEBUG
@@ -16,8 +25,9 @@ int main(void)
 	// コンソールの文字コードをUTF-8に設定
 	SetConsoleOutputCP(CP_UTF8);
 
-	// 表示倍率（125%など）に対応すると、Windowsに伝える。伝えないと、Windowsは窓の中身を倍率どおりに引き伸ばして映すので、
-	// 描いた絵の画素が画面の画素とずれて、全体がぼやける。対応すると、窓の大きさは画面の画素で決まり、描いた絵がそのまま映る。
+	// 表示倍率（125%など）に対応すると、Windowsに伝える。
+	// 伝えないと、Windowsは窓の中身を倍率どおりに引き伸ばして映すので、描いた絵の画素が画面の画素とずれて、全体がぼやける。
+	// 対応すると、窓の大きさは画面の画素で決まり、描いた絵がそのまま映る。
 	// 画面ごとに倍率が違う時（ノートPCと外付けの画面）も、窓が乗っている画面の倍率を使う（Windows 10 1703 から）。
 	if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
 		SetProcessDPIAware();

@@ -1,13 +1,18 @@
+//! @file PrefabKind.cpp
+//! @brief 種類の表示名と小物の表の実装
+
 #include "PrefabKind.h"
 
 namespace Game {
 	namespace Prefab {
 		namespace {
+			//! 種類の名前と、エディタに出す表示名の組。
 			struct KindLabel {
-				const char* Kind;
-				const char* Label;
+				const char* Kind;	//!< 種類の名前
+				const char* Label;	//!< エディタに出す表示名
 			};
 
+			//! 小物以外の種類の表示名の表。
 			constexpr KindLabel KindLabels[] = {
 				{ Kind::Camera, "カメラ" },
 				{ Kind::Player, "主人公" },
@@ -24,10 +29,11 @@ namespace Game {
 				{ Kind::StageFlow, "進行" },
 			};
 
-			// 小物の表。拡大率は、立って使う物・置いてある物は箱（一辺100cmを60にしている）と同じ0.6、
-			// 床や壁に埋まっている設備（通気口）は、壁や床の板と同じ0.375。
+			//! 立って使う物・置いてある物の拡大率。箱（一辺100cmを60にしている）と同じ0.6。
 			constexpr float FurnitureScale = 0.6f;
+			//! 床や壁に埋まっている設備（通気口）の拡大率。壁や床の板と同じ0.375。
 			constexpr float FixtureScale = 0.375f;
+			//! 小物の表（エディタの「足す > 小物」に、この順で出す）。
 			constexpr PropDefinition PropDefinitions[] = {
 				// 当たり判定を持つ物（物陰になる）
 				{ "PropBarrel", "樽", "Prop_Barrel_Large", FurnitureScale, true },
@@ -46,6 +52,11 @@ namespace Game {
 				{ "PropAccessPoint", "壁の端末", "Prop_AccessPoint", FurnitureScale, false },
 			};
 
+			//----------------------------------------------------------------------------
+			//! 種類の名前から、小物以外の種類の表示名を引く。
+			//! @param [in] kind 種類の名前
+			//! @return 表の行。小物以外の種類に無ければnullptr
+			//----------------------------------------------------------------------------
 			const KindLabel* FindKind(std::string_view kind) noexcept
 			{
 				for (const KindLabel& entry : KindLabels) {
@@ -57,11 +68,17 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 小物の表を返す。
+		//----------------------------------------------------------------------------
 		std::span<const PropDefinition> GetPropDefinitions() noexcept
 		{
 			return PropDefinitions;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 種類の名前から小物を引く。
+		//----------------------------------------------------------------------------
 		const PropDefinition* FindPropDefinition(std::string_view kind) noexcept
 		{
 			for (const PropDefinition& definition : PropDefinitions) {
@@ -72,6 +89,10 @@ namespace Game {
 			return nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタのヒエラルキーに出す、種類の表示名を返す。
+		//! @detail 小物以外の種類の表、小物の表の順に引く。
+		//----------------------------------------------------------------------------
 		const char* GetKindDisplayLabel(std::string_view kind) noexcept
 		{
 			if (const KindLabel* entry = FindKind(kind)) {
@@ -81,6 +102,9 @@ namespace Game {
 			return prop ? prop->Label : "その他";
 		}
 
+		//----------------------------------------------------------------------------
+		//! 組み立て方を知っている種類かを調べる。
+		//----------------------------------------------------------------------------
 		bool IsKnownKind(std::string_view kind) noexcept
 		{
 			return FindKind(kind) != nullptr || FindPropDefinition(kind) != nullptr;

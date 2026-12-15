@@ -1,3 +1,6 @@
+//! @file ScreenProjection.cpp
+//! @brief ワールド座標から画面座標への変換と、UIの拡縮率の実装
+
 #include "ScreenProjection.h"
 
 #include <algorithm>
@@ -8,11 +11,15 @@
 namespace Game {
 	namespace Utility {
 		namespace {
-			constexpr float ReferenceScreenHeight = 720.0f;
-			constexpr float MinimumUiScale = 0.75f;
-			constexpr float MaximumUiScale = 2.0f;
+			constexpr float ReferenceScreenHeight = 720.0f;	//!< UIの拡縮率が1になる画面の高さ（px）
+			constexpr float MinimumUiScale = 0.75f;			//!< UIの拡縮率の下限
+			constexpr float MaximumUiScale = 2.0f;			//!< UIの拡縮率の上限
 		}
 
+		//----------------------------------------------------------------------------
+		//! 有効なPlayerCameraのView・Projectionで、ワールド座標をImGuiのメインビューポート上の座標へ変換する。
+		//! @detail 画面の外側でも奥行きが範囲内ならtrueを返すので、線の描画ではImGuiの切り抜きに任せられる。
+		//----------------------------------------------------------------------------
 		bool ProjectToScreen(const Engine::Vector3& worldPosition, ImVec2& outScreenPosition) noexcept
 		{
 			if (!ImGui::GetCurrentContext()) {
@@ -45,6 +52,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面の内側に収まっているかを調べる。
+		//! @detail 点で示すUIを、画面外へはみ出させないために使う。
+		//----------------------------------------------------------------------------
 		bool IsInsideViewport(const ImVec2& screenPosition) noexcept
 		{
 			if (!ImGui::GetCurrentContext()) {
@@ -58,6 +69,10 @@ namespace Game {
 				screenPosition.y <= viewport->Pos.y + viewport->Size.y;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面高720pxを基準にしたUIの拡縮率を返す。
+		//! @detail 下限と上限で挟み、極端な解像度でも小さすぎ・大きすぎを防ぐ。
+		//----------------------------------------------------------------------------
 		float GetUiScale() noexcept
 		{
 			if (!ImGui::GetCurrentContext()) {
