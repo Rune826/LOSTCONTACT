@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <fstream>
 #include <limits>
@@ -56,6 +57,7 @@
 #include "../../../Engine/Utility/GameUI/GameUI.h"
 #include "../../../Engine/Utility/LaunchOptions/LaunchOptions.h"
 #include "../../Utility/DiagnosticRun/DiagnosticRun.h"
+#include "../../Utility/SoundVariations/SoundVariations.h"
 #include "../../../Engine/AI/BehaviorTree.h"
 
 namespace Game {
@@ -64,6 +66,13 @@ namespace Game {
 			constexpr const wchar_t* SelfTestArgument = L"--selftest";
 			constexpr const char* ResultFileName = "selftest_result.txt";
 			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Player_Run_1.wav";
+			// 何本かから選んで鳴らす足音（CharacterPrefabs.cpp と同じ名前）。どれも2本以上あるはず。
+			constexpr const char* FootstepVariationStems[] = {
+				"Assets/Sounds/Footstep_Player_Walk", "Assets/Sounds/Footstep_Player_Run",
+				"Assets/Sounds/Footstep_Enemy_Walk", "Assets/Sounds/Footstep_Enemy_Run",
+			};
+			// 足音を選ばせる回数。
+			constexpr int FootstepVariationPicks = 60;
 			constexpr std::size_t EnemyA = 0;
 			constexpr std::size_t EnemyB = 1;
 
@@ -683,7 +692,7 @@ namespace Game {
 		void SelfTest::BuildCases()
 		{
 			// 音は鳴らさず、読み込みと出力先の準備だけを確かめる。
-			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある（鳴らさない）", CaseKind::SoundAsset, nullptr });
+			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある。足音は何本かあり、続けて同じ音を選ばない（鳴らさない）", CaseKind::SoundAsset, nullptr });
 			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "ツリー：優先の高い枝へ移ると、走っていた行動を中断して片付け、条件が崩れると戻る", CaseKind::BehaviorTreeSwitch, nullptr });
 			m_cases.push_back({ "連携：声は決めた遅れの後に、半径の内側にだけ届き、届いたフレームの間だけ読める", CaseKind::CalloutDelivery, nullptr });
@@ -5728,11 +5737,34 @@ namespace Game {
 				const auto sound = audio.Load(FootstepSoundPath);
 				const WAVEFORMATEX* format = sound ? sound->GetFormat() : nullptr;
 				const bool loaded = sound && sound->IsLoaded() && format;
-				FinishCase(loaded && audio.IsAvailable(),
+				// 足音の音の組ごとに、何本読めたか・続けて同じ音を選んだか・選ばれなかった音があるかを見る。
+				bool variationsOk = true;
+				std::string variations;
+				for (const char* stem : FootstepVariationStems) {
+					Utility::SoundVariations sounds;
+					sounds.Load(Utility::SoundVariations::FindNumbered(stem));
+					std::vector<const Engine::Resource::SoundResource*> seen;
+					const Engine::Resource::SoundResource* previous = nullptr;
+					bool repeated = false;
+					for (int i = 0; i < FootstepVariationPicks; ++i) {
+						const auto picked = sounds.Next();
+						repeated = repeated || !picked || picked.get() == previous;
+						previous = picked.get();
+						if (picked && std::find(seen.begin(), seen.end(), picked.get()) == seen.end()) {
+							seen.push_back(picked.get());
+						}
+					}
+					const bool ok = sounds.GetCount() >= 2 && !repeated && seen.size() == sounds.GetCount();
+					variationsOk = variationsOk && ok;
+					variations += std::string("、") + (std::strrchr(stem, '/') ? std::strrchr(stem, '/') + 1 : stem) +
+						Format(" %.0f 本（%.0f 本を選んだ", static_cast<double>(sounds.GetCount()), static_cast<double>(seen.size())) +
+						(repeated ? "・続けて同じ音）" : "）");
+				}
+				FinishCase(loaded && audio.IsAvailable() && variationsOk,
 					loaded
 						? Format("%.0f Hz・%.0f ch・%.0f bit", format->nSamplesPerSec, format->nChannels, format->wBitsPerSample) +
 							Format("・%.0f バイト", static_cast<double>(sound->GetData().size())) +
-							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない")
+							(audio.IsAvailable() ? "、出力先あり（消音中）" : "、音声の出力先を作れていない") + variations
 						: std::string("読み込めない: ") + audio.GetLastError());
 				break;
 			}
