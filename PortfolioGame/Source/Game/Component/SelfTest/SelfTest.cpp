@@ -1,4 +1,7 @@
-﻿#include "SelfTest.h"
+﻿//! @file SelfTest.cpp
+//! @brief SelfTestコンポーネント（自己検証の項目）の実装
+
+#include "SelfTest.h"
 
 #include <algorithm>
 #include <array>
@@ -63,459 +66,472 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			constexpr const wchar_t* SelfTestArgument = L"--selftest";
-			constexpr const char* ResultFileName = "selftest_result.txt";
+			constexpr const wchar_t* SelfTestArgument = L"--selftest";	//!< 自己検証を頼む起動引数
+			constexpr const char* ResultFileName = "selftest_result.txt";	//!< 結果を書き出すファイル（実行フォルダ）
+			//! 読み込めるかを確かめる足音のWAV。
 			constexpr const char* FootstepSoundPath = "Assets/Sounds/Footstep_Player_Run_1.wav";
-			// 何本かから選んで鳴らす足音（CharacterPrefabs.cpp と同じ名前）。どれも2本以上あるはず。
+			//! 何本かから選んで鳴らす足音の、番号を除いた名前（CharacterPrefabs.cpp と同じ名前）。
+			//! @detail どれも2本以上あるはず。
 			constexpr const char* FootstepVariationStems[] = {
 				"Assets/Sounds/Footstep_Player_Walk", "Assets/Sounds/Footstep_Player_Run",
 				"Assets/Sounds/Footstep_Enemy_Walk", "Assets/Sounds/Footstep_Enemy_Run",
 			};
-			// 足音を選ばせる回数。
-			constexpr int FootstepVariationPicks = 60;
-			constexpr std::size_t EnemyA = 0;
-			constexpr std::size_t EnemyB = 1;
+			constexpr int FootstepVariationPicks = 60;	//!< 足音を選ばせる回数。
+			constexpr std::size_t EnemyA = 0;	//!< Targets::EnemiesでのEnemyAの添字（検証中は端へ退かす）
+			constexpr std::size_t EnemyB = 1;	//!< Targets::EnemiesでのEnemyBの添字（検証に使う）
 
 			// 企画書の初版値。検証側でも書いておき、実装の値がずれたら失敗として気づけるようにする。
-			constexpr float SpecViewDistance = 600.0f;
-			constexpr float SpecNearDistance = 150.0f;
-			constexpr float SpecNearFillSeconds = 0.9f;
-			constexpr float SpecFarFillSeconds = 3.6f;
-			constexpr float SpecCrouchMultiplier = 0.5f;
-			constexpr float SpecRunMultiplier = 1.5f;
-			constexpr float SpecWalkSpeed = 90.0f;
-			constexpr float SpecRunSpeed = 240.0f;
-			constexpr float SpecCrouchSpeed = 60.0f;
+			constexpr float SpecViewDistance = 600.0f;		//!< 企画書の初版値：視界の距離
+			constexpr float SpecNearDistance = 150.0f;		//!< 企画書の初版値：近いとみなす距離
+			constexpr float SpecNearFillSeconds = 0.9f;		//!< 企画書の初版値：近い距離で視認係数が0から100になる秒数
+			constexpr float SpecFarFillSeconds = 3.6f;		//!< 企画書の初版値：視界の端で視認係数が0から100になる秒数
+			constexpr float SpecCrouchMultiplier = 0.5f;	//!< 企画書の初版値：しゃがんだ時の視認係数の上がる倍率
+			constexpr float SpecRunMultiplier = 1.5f;		//!< 企画書の初版値：走った時の視認係数の上がる倍率
+			constexpr float SpecWalkSpeed = 90.0f;			//!< 企画書の初版値：歩く速さ（毎秒）
+			constexpr float SpecRunSpeed = 240.0f;			//!< 企画書の初版値：走る速さ（毎秒）
+			constexpr float SpecCrouchSpeed = 60.0f;		//!< 企画書の初版値：しゃがみ歩きの速さ（毎秒）
 			// 企画書「匍匐（初版の値）」：毎秒30、視認係数の上がる倍率0.25倍、長押し0.3秒。
-			constexpr float SpecProneSpeed = 30.0f;
-			constexpr float SpecProneMultiplier = 0.25f;
-			constexpr float SpecProneHoldSeconds = 0.3f;
+			constexpr float SpecProneSpeed = 30.0f;			//!< 企画書「匍匐（初版の値）」：匍匐の速さ（毎秒）
+			constexpr float SpecProneMultiplier = 0.25f;	//!< 企画書「匍匐（初版の値）」：視認係数の上がる倍率
+			constexpr float SpecProneHoldSeconds = 0.3f;	//!< 企画書「匍匐（初版の値）」：伏せる長押しの秒数
 			// 匍匐の操作の項目で、短押しの長さと、押した・離した結果を見るまで待つ秒数。
-			constexpr float ProneTapSeconds = 0.1f;
-			constexpr float ProneCrawlSeconds = 1.0f;
-			constexpr float ProneTimeout = 4.0f;
-			// 伏せる・起きる途中に動いてよい距離（押し戻しのずれ）。
-			constexpr float ProneLockedMoveTolerance = 0.5f;
+			constexpr float ProneTapSeconds = 0.1f;		//!< 匍匐の操作の項目：短押しの長さ（秒）
+			constexpr float ProneCrawlSeconds = 1.0f;	//!< 匍匐の操作の項目：匍匐で這わせる秒数
+			constexpr float ProneTimeout = 4.0f;		//!< 匍匐の操作の項目：押した・離した結果を待つ上限（秒）
+			constexpr float ProneLockedMoveTolerance = 0.5f;	//!< 伏せる・起きる途中に動いてよい距離（押し戻しのずれ）。
 			// 匍匐と壁の項目。区画の間の壁（Z=225、X=75～225）の南で測る。壁までの距離は、伏せた体と同じ高さ（12）のレイで測る
 			// （壁の面は高さで少し違う）。見た目の体と壁の間の隙間とずらせる量は、PlayerControllerと同じ。
-			constexpr float ProneWallRayHeight = 12.0f;
-			constexpr float ProneWallClearance = 3.0f;
-			constexpr float ProneWallMaxShift = 30.0f;
-			// 壁際で伏せる所の、壁までの距離（体の前の長さ約63より短く、ずらせば収まる）。
+			constexpr float ProneWallRayHeight = 12.0f;	//!< 匍匐と壁の項目：壁までの距離を測るレイの高さ（伏せた体と同じ）
+			constexpr float ProneWallClearance = 3.0f;	//!< 匍匐と壁の項目：見た目の体と壁の間の隙間（PlayerControllerと同じ）
+			constexpr float ProneWallMaxShift = 30.0f;	//!< 匍匐と壁の項目：見た目の体をずらせる量（PlayerControllerと同じ）
+			//! 壁際で伏せる所の、壁までの距離（体の前の長さ約63より短く、ずらせば収まる）。
 			constexpr float ProneWallLieDistance = 45.0f;
-			constexpr float ProneWallCrawlSeconds = 3.0f;
-			constexpr float ProneWallSettleSeconds = 0.6f;
-			constexpr float ProneWallTurnSeconds = 1.5f;
+			constexpr float ProneWallCrawlSeconds = 3.0f;	//!< 匍匐と壁の項目：北の壁へ這い寄る秒数
+			constexpr float ProneWallSettleSeconds = 0.6f;	//!< 匍匐と壁の項目：壁際で伏せてから落ち着くまで待つ秒数
+			constexpr float ProneWallTurnSeconds = 1.5f;	//!< 匍匐と壁の項目：壁際で向きを変え終えるまで待つ秒数
 			// 壁沿いでほぼ反対へ向きを変える段階。入力の北向きの成分（西へ1に対して）と、回り終えるまで待つ秒数（約170°、毎秒180°）。
-			constexpr float ProneDetourForwardInput = 0.2f;
-			constexpr float ProneDetourSeconds = 2.5f;
+			constexpr float ProneDetourForwardInput = 0.2f;	//!< ほぼ反対へ向きを変える段階：入力の北向きの成分（西へ1に対して）
+			constexpr float ProneDetourSeconds = 2.5f;		//!< ほぼ反対へ向きを変える段階：回り終えるまで待つ秒数
 			// 足から下がる項目。開けた所で北を向いて伏せ、Sだけで1秒、S＋Dで0.5秒下がる。その後、区画の間の壁（Z=225）の南で
 			// 南を向いて伏せ、壁の方（足の側）へ下がり続ける。下がる速さの許容は、匍匐の速さの項目と同じ5%。
-			const Engine::Vector3 ProneBackOpenStart(300.0f, 0.0f, 100.0f);
-			const Engine::Vector3 ProneBackWallStart(150.0f, 0.0f, 120.0f);
-			constexpr float ProneBackSeconds = 1.0f;
-			constexpr float ProneBackTurnSeconds = 0.5f;
-			constexpr float ProneBackWallSeconds = 3.0f;
-			constexpr float ProneBackSpeedTolerance = 0.05f;
-			// S＋Dで0.5秒下がった時に、頭が左へ振れている角度の下限（向きを変える速さ180°/秒なら約90°）。
+			const Engine::Vector3 ProneBackOpenStart(300.0f, 0.0f, 100.0f);	//!< 足から下がる項目：開けた所で伏せる位置
+			const Engine::Vector3 ProneBackWallStart(150.0f, 0.0f, 120.0f);	//!< 足から下がる項目：壁の南で伏せる位置
+			constexpr float ProneBackSeconds = 1.0f;			//!< 足から下がる項目：Sだけで下がる秒数
+			constexpr float ProneBackTurnSeconds = 0.5f;		//!< 足から下がる項目：S＋Dで下がる秒数
+			constexpr float ProneBackWallSeconds = 3.0f;		//!< 足から下がる項目：壁の方へ下がり続ける秒数
+			constexpr float ProneBackSpeedTolerance = 0.05f;	//!< 足から下がる項目：下がる速さの許容（割合）
+			//! S＋Dで0.5秒下がった時に、頭が左へ振れている角度の下限（向きを変える速さ180°/秒なら約90°）。
 			constexpr float ProneBackMinTurnDegrees = 60.0f;
-			constexpr float SpecWalkNoiseRadius = 100.0f;
-			constexpr float SpecRunNoiseRadius = 250.0f;
-			constexpr float SpecHearingReactSeconds = 0.5f;
+			constexpr float SpecWalkNoiseRadius = 100.0f;		//!< 企画書の初版値：歩きの足音の物音の半径
+			constexpr float SpecRunNoiseRadius = 250.0f;		//!< 企画書の初版値：走りの足音の物音の半径
+			constexpr float SpecHearingReactSeconds = 0.5f;		//!< 企画書の初版値：物音を聞いてから反応するまでの秒数
 
 			// 実時間のフレームで測るため、2フレームぶんの誤差を許す。
-			constexpr float FillTolerance = 0.04f;
-			constexpr float NoFillSeconds = 3.0f;
-			constexpr float SpeedMeasureSeconds = 1.0f;
+			constexpr float FillTolerance = 0.04f;		//!< 視認係数が満ちる秒数の許す誤差（2フレームぶん）
+			constexpr float NoFillSeconds = 3.0f;		//!< 視認係数が上がらないことを見る秒数
+			constexpr float SpeedMeasureSeconds = 1.0f;	//!< 移動の速さを測る秒数
 			// 体力の項目。始める時の体力、戻った量を測る秒数、速さが変わり終わるのを待つ秒数、戻る速さの許す誤差（割合と、足す量）。
-			constexpr float HealthTestStart = 40.0f;
-			constexpr float HealthMeasureSeconds = 1.0f;
-			constexpr float HealthSettleSeconds = 0.3f;
-			constexpr float HealthRateTolerance = 0.05f;
-			constexpr float HealthGainSlack = 0.15f;
+			constexpr float HealthTestStart = 40.0f;		//!< 体力の項目：始める時の体力
+			constexpr float HealthMeasureSeconds = 1.0f;	//!< 体力の項目：戻った量を測る秒数
+			constexpr float HealthSettleSeconds = 0.3f;		//!< 体力の項目：速さが変わり終わるのを待つ秒数
+			constexpr float HealthRateTolerance = 0.05f;	//!< 体力の項目：戻る速さの許す誤差（割合）
+			constexpr float HealthGainSlack = 0.15f;		//!< 体力の項目：戻る速さの許す誤差（足す量）
 			// 撃たれる項目で減らす量と、撃った相手の位置。戻り始めるまでの秒数（PlayerHealthのコードの初期値）と、その許す誤差。
-			constexpr float HealthTestDamage = 30.0f;
-			const Engine::Vector3 HealthTestSource(300.0f, 0.0f, 400.0f);
-			constexpr float SpecHealthRegenDelay = 4.0f;
-			constexpr float HealthDelayTolerance = 0.05f;
-			constexpr float HealthDelayTimeout = 8.0f;
+			constexpr float HealthTestDamage = 30.0f;						//!< 撃たれる項目：減らす量
+			const Engine::Vector3 HealthTestSource(300.0f, 0.0f, 400.0f);	//!< 撃たれる項目：撃った相手の位置
+			constexpr float SpecHealthRegenDelay = 4.0f;	//!< 撃たれる項目：戻り始めるまでの秒数（PlayerHealthのコードの初期値）
+			constexpr float HealthDelayTolerance = 0.05f;	//!< 撃たれる項目：戻り始めるまでの秒数の許す誤差
+			constexpr float HealthDelayTimeout = 8.0f;		//!< 撃たれる項目：戻り始めるのを待つ上限（秒）
 			// 画面の項目。与えるダメージ（体力の最大に対する割合）、縁の赤みが落ち着くのを待つ秒数、広がりの許す誤差。
-			constexpr float ScreenTestDamageRatio = 0.7f;
-			constexpr float ScreenSettleSeconds = 2.5f;
-			constexpr float ScreenAmountTolerance = 0.03f;
-			// 銃の項目の配置。撃つ鬼B、近い的（距離150）、遠い的（距離350。射程380の内側）、射線に立つ仲間、銃声を聞く仲間。
-			const Engine::Vector3 GunShooterPosition(300.0f, 0.0f, 0.0f);
-			const Engine::Vector3 GunTargetNear(300.0f, 0.0f, 150.0f);
-			const Engine::Vector3 GunTargetFar(300.0f, 0.0f, 350.0f);
-			const Engine::Vector3 GunAllyBetween(300.0f, 0.0f, 75.0f);
-			// 主人公のすぐ向こう（外れた弾が、床に当たる前に届く所）。
+			constexpr float ScreenTestDamageRatio = 0.7f;	//!< 画面の項目：与えるダメージ（体力の最大に対する割合）
+			constexpr float ScreenSettleSeconds = 2.5f;		//!< 画面の項目：縁の赤みが落ち着くのを待つ秒数
+			constexpr float ScreenAmountTolerance = 0.03f;	//!< 画面の項目：縁の赤みの広がりの許す誤差
+			// 銃の項目の配置。撃つEnemyB、近い的（距離150）、遠い的（距離350。射程380の内側）、射線に立つ仲間、銃声を聞く仲間。
+			const Engine::Vector3 GunShooterPosition(300.0f, 0.0f, 0.0f);	//!< 銃の項目：撃つEnemyBの位置
+			const Engine::Vector3 GunTargetNear(300.0f, 0.0f, 150.0f);		//!< 銃の項目：近い的（Player）の位置
+			const Engine::Vector3 GunTargetFar(300.0f, 0.0f, 350.0f);		//!< 銃の項目：遠い的（Player）の位置
+			const Engine::Vector3 GunAllyBetween(300.0f, 0.0f, 75.0f);		//!< 銃の項目：射線に立つ仲間の位置
+			//! 銃の項目：Playerのすぐ向こう（外れた弾が、床に当たる前に届く所）に立つ仲間の位置。
 			const Engine::Vector3 GunAllyBeyond(300.0f, 0.0f, 220.0f);
-			const Engine::Vector3 GunListenerPosition(500.0f, 0.0f, 250.0f);
+			const Engine::Vector3 GunListenerPosition(500.0f, 0.0f, 250.0f);	//!< 銃の項目：銃声を聞く仲間の位置
 			// 銃の項目の打ち切りの秒数、連射の時間・弾倉を替える秒数の許す誤差、当たった数と「狙いの良さ」の合計の許す差。
-			constexpr float GunTimeout = 16.0f;
-			constexpr float GunTimingTolerance = 0.15f;
-			constexpr float GunHitTolerance = 1.01f;
+			constexpr float GunTimeout = 16.0f;			//!< 銃の項目の打ち切りの秒数
+			constexpr float GunTimingTolerance = 0.15f;	//!< 連射の時間・弾倉を替える秒数の許す誤差
+			constexpr float GunHitTolerance = 1.01f;	//!< 当たった数と「狙いの良さ」の合計の許す差
 			// 遠くでしゃがんだ時に数える発数と、その時の「狙いの良さ」の平均の上限。
-			constexpr std::uint32_t GunFarShots = 12;
-			constexpr float GunFarMaxQuality = 0.4f;
+			constexpr std::uint32_t GunFarShots = 12;	//!< 遠くでしゃがんだ時に数える発数
+			constexpr float GunFarMaxQuality = 0.4f;	//!< 遠くでしゃがんだ時の「狙いの良さ」の平均の上限
 			// 仲間が射線にいる間に待つ秒数、どいてから撃つまでの上限、銃声を聞いてから捜索になるまでの上限。
-			constexpr float GunAllyWatchSeconds = 2.0f;
-			constexpr float GunAllyClearTimeout = 2.0f;
-			constexpr float GunNoiseReactTimeout = 1.5f;
-			// 見られて隠れた後、撃たれて体力が減るまでの上限。
-			constexpr float HideSeenShotTimeout = 8.0f;
+			constexpr float GunAllyWatchSeconds = 2.0f;		//!< 仲間が射線にいる間に待つ秒数
+			constexpr float GunAllyClearTimeout = 2.0f;		//!< 仲間がどいてから撃つまでの上限（秒）
+			constexpr float GunNoiseReactTimeout = 1.5f;	//!< 銃声を聞いてから捜索になるまでの上限（秒）
+			constexpr float HideSeenShotTimeout = 8.0f;	//!< 見られて隠れた後、撃たれて体力が減るまでの上限（秒）。
 			// 倒れる項目。結果を出し始めるどれだけ手前で体と画面を見るか、その時の頭の高さの上限（倒れていれば床の近く）、画面の暗い赤の下限。
-			constexpr float DownCheckMargin = 0.1f;
-			constexpr float DownMaxHeadHeight = 45.0f;
-			constexpr float DownMinScreenFade = 0.5f;
+			constexpr float DownCheckMargin = 0.1f;		//!< 倒れる項目：結果を出し始めるどれだけ手前で体と画面を見るか（秒）
+			constexpr float DownMaxHeadHeight = 45.0f;	//!< 倒れる項目：その時の頭の高さの上限
+			constexpr float DownMinScreenFade = 0.5f;	//!< 倒れる項目：その時の画面の暗い赤の下限
 			// 企画書「見た目（初版の値）」の背丈90と、「走る・しゃがむ（初版の値）」のしゃがんだ背丈55。
-			constexpr float SpecFigureHeight = 90.0f;
-			constexpr float SpecCrouchFigureHeight = 55.0f;
-			constexpr float FigureHeightTolerance = 2.0f;
-			constexpr float CrouchFigureHeightTolerance = 4.0f;
-			constexpr float FigureSettleSeconds = 0.4f;
-			constexpr float FigureWalkSeconds = 1.0f;
+			constexpr float SpecFigureHeight = 90.0f;			//!< 企画書「見た目（初版の値）」の背丈
+			constexpr float SpecCrouchFigureHeight = 55.0f;		//!< 企画書「走る・しゃがむ（初版の値）」のしゃがんだ背丈
+			constexpr float FigureHeightTolerance = 2.0f;		//!< 立ちの背丈の許す誤差
+			constexpr float CrouchFigureHeightTolerance = 4.0f;	//!< しゃがんだ背丈の許す誤差
+			constexpr float FigureSettleSeconds = 0.4f;			//!< 姿勢・構えを変えてから落ち着くまで待つ秒数
+			constexpr float FigureWalkSeconds = 1.0f;			//!< 歩き・走りの1段階の秒数
 			// 歩き・走りで、動き出してから速さが落ち着くまで待つ秒数と、モーションの進む距離と実際に動いた距離の差の許容（割合）。
-			constexpr float FigureMotionSettleSeconds = 0.3f;
-			constexpr float FigureMotionMismatchTolerance = 0.08f;
+			constexpr float FigureMotionSettleSeconds = 0.3f;		//!< 動き出してから速さが落ち着くまで待つ秒数
+			constexpr float FigureMotionMismatchTolerance = 0.08f;	//!< モーションの進む距離と実際に動いた距離の差の許容（割合）
 			// 企画書「カバー（初版の値）」。検証用の部屋の、区画の間の壁（Z=225、X=75〜225）の南の面を使う。
 			// 背中と壁の隙間は、胴の高さから北へ飛ばしたレイで壁の面を測って確かめる。
-			const Engine::Vector3 CoverStartPosition(150.0f, 0.0f, 195.0f);
-			constexpr float SpecCoverPushSeconds = 0.2f;
-			constexpr float SpecCoverSideSpeed = 60.0f;
-			constexpr float CoverEarlyCheckSeconds = 0.1f;
-			constexpr float CoverEnteredCheckSeconds = 0.7f;
-			constexpr float CoverGapTolerance = 2.0f;
-			constexpr float CoverSlideSettleSeconds = 0.15f;
-			constexpr float CoverSlideMeasureSeconds = 0.5f;
-			constexpr float CoverSlideTotalSeconds = 4.0f;
+			const Engine::Vector3 CoverStartPosition(150.0f, 0.0f, 195.0f);	//!< カバーの項目：Playerが壁へ押し始める位置
+			constexpr float SpecCoverPushSeconds = 0.2f;	//!< 企画書「カバー（初版の値）」：壁へ押し続けてカバーに入るまでの秒数（今は使っていない）
+			constexpr float SpecCoverSideSpeed = 60.0f;		//!< 企画書「カバー（初版の値）」：カバー中に壁に沿って動く速さ
+			constexpr float CoverEarlyCheckSeconds = 0.1f;		//!< まだカバーに入っていないはずの時刻（押し始めてからの秒数）
+			constexpr float CoverEnteredCheckSeconds = 0.7f;	//!< もうカバーに入っているはずの時刻（押し始めてからの秒数）
+			constexpr float CoverGapTolerance = 2.0f;			//!< 背中と壁の隙間の許す誤差
+			constexpr float CoverSlideSettleSeconds = 0.15f;	//!< 壁に沿って動き出してから、速さを測り始めるまで待つ秒数
+			constexpr float CoverSlideMeasureSeconds = 0.5f;	//!< 壁に沿って動く速さを測る秒数
+			constexpr float CoverSlideTotalSeconds = 4.0f;		//!< 壁の端まで動かし続ける秒数
 			// 壁の東の端（X=225、柱あり）。体（半径15）が全部隠れる所で止まるので、中心は端より半径ほど内側になる。
-			constexpr float CoverEdgeMinX = 195.0f;
-			constexpr float CoverEdgeMaxX = 218.0f;
-			// 見た目の体の端を確かめるレイを、端から少し内側で飛ばす（PlayerCoverと同じ）。
-			constexpr float CoverFigureEdgeInset = 1.0f;
+			constexpr float CoverEdgeMinX = 195.0f;	//!< 壁の東の端で止まった時の、Playerの中心のXの下限
+			constexpr float CoverEdgeMaxX = 218.0f;	//!< 壁の東の端で止まった時の、Playerの中心のXの上限
+			constexpr float CoverFigureEdgeInset = 1.0f;	//!< 見た目の体の端を確かめるレイを、端から少し内側で飛ばす量（PlayerCoverと同じ）。
 			// 壁の東の端（X=225付近）の近くから押し始める位置と、東寄りの入力（壁へ向かう向きから約17度）。
-			const Engine::Vector3 CoverNearEdgeStartPosition(218.0f, 0.0f, 195.0f);
-			constexpr float CoverNearEdgeLateralInput = 0.3f;
-			// 企画書「カバー（初版の値）」：端で構えると体を端の外へ出す。出す距離32、0.15秒。
+			const Engine::Vector3 CoverNearEdgeStartPosition(218.0f, 0.0f, 195.0f);	//!< 壁の東の端の近くから押し始める位置
+			constexpr float CoverNearEdgeLateralInput = 0.3f;	//!< 壁の東の端の近くで押す時の、東寄りの入力
+			//! 企画書「カバー（初版の値）」：端で構えると体を端の外へ出す距離。
+			//! @detail 出す距離32、0.15秒。
 			constexpr float SpecCoverLeanDistance = 32.0f;
 			// 角の回り込み。内側の角は部屋の南西の隅（南の外壁に入って西へ動く）、外側の角は高い箱（60×110×60）の南東の角。
-			const Engine::Vector3 CornerInnerStartPosition(20.0f, 0.0f, -45.0f);
-			const Engine::Vector3 CornerBoxCenter(300.0f, 0.0f, 330.0f);
-			const Engine::Vector3 CornerOuterStartPosition(300.0f, 0.0f, 282.0f);
-			constexpr float CornerCheckSeconds = 4.0f;
+			const Engine::Vector3 CornerInnerStartPosition(20.0f, 0.0f, -45.0f);	//!< 内側の角の項目：Playerを置く位置
+			const Engine::Vector3 CornerBoxCenter(300.0f, 0.0f, 330.0f);			//!< 高い箱（と樽）を置く位置
+			const Engine::Vector3 CornerOuterStartPosition(300.0f, 0.0f, 282.0f);	//!< 外側の角の項目：Playerを置く位置
+			constexpr float CornerCheckSeconds = 4.0f;	//!< 角の項目：押し続けてから結果を見るまでの秒数
 			// 細い物へのカバー。高い箱（60×110×60）を0.7倍に縮めて幅42（体は陰に入るが、カバーできる幅45には足りない）にし、南から押す。
 			// 細いままで押し続ける秒数と、元の幅へ戻してから押し続ける秒数。
-			constexpr float NarrowCoverScale = 0.7f;
-			constexpr float NarrowCoverPushSeconds = 1.0f;
-			constexpr float WideCoverPushSeconds = 1.0f;
-			// 樽へのカバー。1本目を高い箱と同じ所へ置いて南から押し、次に2本目を東隣へ隙間なく並べて、2本の真ん中へ押す。
-			// 並べる間隔は、ステージの下書きと同じ29（樽の幅30より少し詰めて、当たり判定を重ねる）。
+			constexpr float NarrowCoverScale = 0.7f;		//!< 細い物の項目：高い箱を縮める倍率
+			constexpr float NarrowCoverPushSeconds = 1.0f;	//!< 細い物の項目：細いままで押し続ける秒数
+			constexpr float WideCoverPushSeconds = 1.0f;	//!< 細い物の項目：元の幅へ戻してから押し続ける秒数
+			//! 樽の項目：2本の樽を並べる間隔。
+			//! @detail 1本目を高い箱と同じ所へ置いて南から押し、次に2本目を東隣へ隙間なく並べて、2本の真ん中へ押す。
+			//! 並べる間隔は、ステージの下書きと同じ29（樽の幅30より少し詰めて、当たり判定を重ねる）。
 			constexpr float BarrelPairSpacing = 29.0f;
 			// 肩越しの寄せ方。置いてから落ち着くまで待つ秒数と、側を替えてから移り切るまで待つ秒数。
 			// 視点が横へ寄っているとみなす、カメラの横のずれの下限。距離が変わっていないとみなす許容。
 			// 落ち着くまでの秒数は、直前の項目がカバーで左へ寄せたままでも、右へ戻り切る長さにする（カバーを出た時の戻りは、ゆっくり移る）。
-			constexpr float ShoulderSettleSeconds = 1.5f;
-			constexpr float ShoulderSwitchWaitSeconds = 0.7f;
-			constexpr float ShoulderMinLateral = 5.0f;
-			constexpr float ShoulderDistanceTolerance = 1.0f;
+			constexpr float ShoulderSettleSeconds = 1.5f;		//!< 肩越しの項目：置いてから落ち着くまで待つ秒数
+			constexpr float ShoulderSwitchWaitSeconds = 0.7f;	//!< 肩越しの項目：側を替えてから移り切るまで待つ秒数
+			constexpr float ShoulderMinLateral = 5.0f;			//!< 視点が横へ寄っているとみなす、カメラの横のずれの下限
+			constexpr float ShoulderDistanceTolerance = 1.0f;	//!< カメラの距離が変わっていないとみなす許容
 			// 回った先の位置の許容（箱の東の面から体の半径＋隙間 = 345.5）。
-			constexpr float CornerOuterExpectedX = 330.0f + 15.0f + 0.5f;
-			constexpr float CornerPositionTolerance = 1.5f;
-			constexpr float CoverLeanCheckSeconds = 0.4f;
+			constexpr float CornerOuterExpectedX = 330.0f + 15.0f + 0.5f;	//!< 外側の角を回った先の、PlayerのXの期待値
+			constexpr float CornerPositionTolerance = 1.5f;					//!< 外側の角を回った先の位置の許容
+			constexpr float CoverLeanCheckSeconds = 0.4f;	//!< 壁の端で構える・離してから、結果を見るまで待つ秒数
 			// 企画書「カバー（初版の値）」：カバー中は腰を落とす（見た目の背丈が立ちの90より低い）。
 			// 立ちの背丈の許容（90 ± 2）より確かに低いことを見る（腰の深さ0.3で約85）。
-			constexpr float CoverMaxFigureHeight = 87.0f;
-			constexpr float CoverMinFigureHeight = 55.0f;
-			// 向きを変える間に、壁の方（北）を向いてよい上限（正面と北の内積）。
-			constexpr float CoverTurnMaxWallFacing = 0.1f;
-			constexpr float CoverTurnSeconds = 0.6f;
+			constexpr float CoverMaxFigureHeight = 87.0f;	//!< カバー中の見た目の背丈の上限
+			constexpr float CoverMinFigureHeight = 55.0f;	//!< カバー中の見た目の背丈の下限
+			constexpr float CoverTurnMaxWallFacing = 0.1f;	//!< 向きを変える間に、壁の方（北）を向いてよい上限（正面と北の内積）。
+			constexpr float CoverTurnSeconds = 0.6f;		//!< カバー中に向きを変える項目：反対へ入力し続ける秒数
 			// カバーで向きを変える滑らかさ。壁に沿って動かす秒数、止まってから視点・姿勢が落ち着くまで待つ秒数、
 			// 向きを変えてから視点が寄り切るまで・体が落ち着くまで待つ秒数、反対へ短く入力する秒数。
-			constexpr float CoverTurnMoveSeconds = 0.3f;
-			constexpr float CoverTurnSettleSeconds = 1.5f;
-			constexpr float CoverTurnCameraWaitSeconds = 1.5f;
-			constexpr float CoverTurnBodyWaitSeconds = 1.2f;
-			constexpr float CoverTurnTapSeconds = 0.1f;
-			// 視点の寄せる側は、Fキーの切り替えなら着いている時刻でも、まだこれより手前（移っている途中）。
-			// 一番速い時でも、Fキーの切り替えの速さ（右から左までを寄せる側を替える秒数で移る）のこの割合より遅い。
+			constexpr float CoverTurnMoveSeconds = 0.3f;		//!< 向きを変える滑らかさ：壁に沿って動かす秒数
+			constexpr float CoverTurnSettleSeconds = 1.5f;		//!< 向きを変える滑らかさ：止まってから視点・姿勢が落ち着くまで待つ秒数
+			constexpr float CoverTurnCameraWaitSeconds = 1.5f;	//!< 向きを変える滑らかさ：向きを変えてから視点が寄り切るまで待つ秒数
+			constexpr float CoverTurnBodyWaitSeconds = 1.2f;	//!< 向きを変える滑らかさ：向きを変えてから体が落ち着くまで待つ秒数
+			constexpr float CoverTurnTapSeconds = 0.1f;			//!< 向きを変える滑らかさ：反対へ短く入力する秒数
+			//! 視点の寄せる側が、Fキーの切り替えなら着いている時刻でも、まだ届いていないはずの割合。
+			//! @detail 視点の寄せる側は、Fキーの切り替えなら着いている時刻でも、まだこれより手前（移っている途中）。
 			constexpr float CoverTurnEarlySideLimit = 0.9f;
+			//! 視点の寄せる側が移る速さの上限（Fキーの切り替えの速さに対する割合）。
+			//! @detail 一番速い時でも、Fキーの切り替えの速さ（右から左までを寄せる側を替える秒数で移る）のこの割合より遅い。
 			constexpr float CoverTurnCameraSpeedRatio = 0.6f;
 			// 見た目の体の向きが、壁の外向きからずれてよい上限（向きを変えている間と、落ち着いた後）。
 			// 向きを変えている間は、短く歩くぶんだけ進む向きへ体が振れる（実測で約25°）。真横（90°）の半分までを上限にする。
-			constexpr float CoverTurnMaxBodyDeviation = DirectX::XMConvertToRadians(45.0f);
-			constexpr float CoverTurnSettledBodyDeviation = DirectX::XMConvertToRadians(5.0f);
-			// モーションの進む向きと、実際に動いた向きのずれの上限（構えて歩く・カバーで横歩きする）。
-			// 構えて歩く向きは入力の向きへ約0.1秒で寄せるので、測り始め（動き出して0.3秒）にはほぼ合っている。
+			constexpr float CoverTurnMaxBodyDeviation = DirectX::XMConvertToRadians(45.0f);		//!< 向きを変えている間のずれの上限
+			constexpr float CoverTurnSettledBodyDeviation = DirectX::XMConvertToRadians(5.0f);	//!< 落ち着いた後のずれの上限
+			//! モーションの進む向きと、実際に動いた向きのずれの上限（構えて歩く・カバーで横歩きする）。
+			//! @detail 構えて歩く向きは入力の向きへ約0.1秒で寄せるので、測り始め（動き出して0.3秒）にはほぼ合っている。
 			constexpr float MotionDirectionTolerance = DirectX::XMConvertToRadians(15.0f);
 			// カバーで横歩きする項目。入ってから止まって背中を付け切るまで待つ秒数と、西へ動く秒数。
-			constexpr float CoverSneakSettleSeconds = 1.0f;
-			constexpr float CoverSneakMoveSeconds = 0.9f;
-			// 壁の向こう（北東）から主人公の止まる所を向いて立つ鬼。端で止まった主人公への視線は壁の端に掛かる。
+			constexpr float CoverSneakSettleSeconds = 1.0f;	//!< カバーで横歩きする項目：入ってから背中を付け切るまで待つ秒数
+			constexpr float CoverSneakMoveSeconds = 0.9f;	//!< カバーで横歩きする項目：西へ動く秒数
+			//! 壁の向こう（北東）からPlayerの止まる所を向いて立つEnemyの位置。
+			//! @detail 端で止まったPlayerへの視線は壁の端に掛かる。
 			const Engine::Vector3 CoverWatcherPosition(250.0f, 0.0f, 330.0f);
-			constexpr float CoverHiddenWatchSeconds = 1.0f;
-			constexpr float CoverSpottedTimeout = 1.5f;
-			// 低い物陰は主人公の30先（北）に置く。
-			constexpr float ChaseStartTimeout = 3.0f;
-			constexpr float EscapeRunSeconds = 2.0f;
-			constexpr float EscapeMinimumGain = 60.0f;
-			// 鬼が「体が触れる手前まで近づいた」とみなす距離（戦闘態勢で止まる距離に、この余裕を足す）。
+			constexpr float CoverHiddenWatchSeconds = 1.0f;	//!< 壁の端で止まってから、見つからないことを見続ける秒数
+			constexpr float CoverSpottedTimeout = 1.5f;		//!< 体を出してから見つかるまでの上限（秒）
+			constexpr float ChaseStartTimeout = 3.0f;	//!< 逃走の項目：戦闘態勢になるまで待つ上限（秒）
+			constexpr float EscapeRunSeconds = 2.0f;	//!< 逃走の項目：走る秒数
+			constexpr float EscapeMinimumGain = 60.0f;	//!< 逃走の項目：Enemyとの距離が開くべき量の下限
+			//! Enemyが「体が触れる手前まで近づいた」とみなす距離の余裕。
+			//! @detail 戦闘態勢で止まる距離に、この余裕を足す。
 			constexpr float CloseApproachMargin = 5.0f;
-			// 物音の半径は、内側・外側へこの距離だけずらした点で確かめる。
-			constexpr float NoiseRangeMargin = 5.0f;
-			constexpr float NoiseCheckDelay = 0.2f;
-			constexpr float StepMeasureSeconds = 1.6f;
-			// 警備兵の足音の項目。歩かせる秒数と、鳴らした左右と、カメラの実際の位置から求めた左右とのずれの許し
-			// （カメラと警備兵のLateUpdateの順で、1フレームぶん向きがずれる分）。
-			constexpr float EnemyStepMeasureSeconds = 4.0f;
-			constexpr float EnemyStepPanTolerance = 0.15f;
-			// 倒れる音を鳴らした時刻の、許す誤差（秒。3フレームぶん）。
-			constexpr float CollapseSoundTolerance = 0.05f;
-			constexpr float InvestigateTimeout = 30.0f;
-			constexpr float InvestigateArriveTolerance = 25.0f;
+			constexpr float NoiseRangeMargin = 5.0f;	//!< 物音の半径は、内側・外側へこの距離だけずらした点で確かめる。
+			constexpr float NoiseCheckDelay = 0.2f;		//!< 物音の項目：結果を見るまで待つ秒数
+			constexpr float StepMeasureSeconds = 1.6f;	//!< 足音の項目：足音を数える秒数
+			// Enemyの足音の項目。歩かせる秒数と、鳴らした左右と、カメラの実際の位置から求めた左右とのずれの許し
+			// （カメラとEnemyのLateUpdateの順で、1フレームぶん向きがずれる分）。
+			constexpr float EnemyStepMeasureSeconds = 4.0f;	//!< Enemyの足音の項目：歩かせる秒数
+			constexpr float EnemyStepPanTolerance = 0.15f;	//!< Enemyの足音の項目：鳴らした左右の許すずれ
+			constexpr float CollapseSoundTolerance = 0.05f;	//!< 倒れる音を鳴らした時刻の、許す誤差（秒。3フレームぶん）。
+			constexpr float InvestigateTimeout = 30.0f;			//!< 捜索の項目の打ち切りの秒数
+			constexpr float InvestigateArriveTolerance = 25.0f;	//!< 音の地点へ着いたとみなす距離
 			// 隠れ場所の検証は、西の外壁の前で東を向く隠れ場所（中心(-45,300)）を使う。正面の立ち位置は(-5,300)。
-			const Engine::Vector3 LockerFront(-5.0f, 0.0f, 300.0f);
-			// 鬼Bは正面から東へ150離れた所で、西（隠れ場所の方）を向いて立つ。
+			const Engine::Vector3 LockerFront(-5.0f, 0.0f, 300.0f);	//!< 隠れ場所の正面の立ち位置
+			//! 隠れ場所の項目で、EnemyBを置く位置。
+			//! @detail EnemyBは正面から東へ150離れた所で、西（隠れ場所の方）を向いて立つ。
 			const Engine::Vector3 LockerWatcherPosition(145.0f, 0.0f, 300.0f);
-			constexpr float SpecUseDistance = 60.0f;
-			constexpr float HideCheckDelay = 0.05f;
-			// 隠れる瞬間の項目で、背を向けた鬼の視界が更新されるのを待つ秒数。
-			constexpr float MomentWaitSeconds = 0.05f;
-			constexpr float HideWaitBeforeExit = 0.5f;
-			constexpr float SeenEnteringTimeout = 0.3f;
-			constexpr float NotCaughtWatchSeconds = 6.0f;
-			// 目標地点は中心(600,600)・一辺60。主人公（半径15）を南から北へ歩かせ、Z=555で体が触れるはず。
-			const Engine::Vector3 ClearStartPosition(600.0f, 0.0f, 500.0f);
-			constexpr float SpecGoalTouchZ = 600.0f - 30.0f - 15.0f;
-			constexpr float GoalTouchTolerance = 2.5f;
-			constexpr float ClearTimeout = 3.0f;
+			constexpr float SpecUseDistance = 60.0f;	//!< 企画書の初版値：隠れ場所を使える距離
+			constexpr float HideCheckDelay = 0.05f;		//!< 隠れる操作をしてから、結果を見るまで待つ秒数
+			constexpr float MomentWaitSeconds = 0.05f;	//!< 隠れる瞬間の項目で、背を向けたEnemyの視界が更新されるのを待つ秒数。
+			constexpr float HideWaitBeforeExit = 0.5f;	//!< 隠れてから出るまで待つ秒数
+			constexpr float SeenEnteringTimeout = 0.3f;	//!< 隠れる瞬間の項目などで、見つかるのを待つ上限（秒）
+			constexpr float NotCaughtWatchSeconds = 6.0f;	//!< 見られずに隠れた後、見つからないことを見続ける秒数
+			// 目標地点は中心(600,600)・一辺60。Player（半径15）を南から北へ歩かせ、Z=555で体が触れるはず。
+			const Engine::Vector3 ClearStartPosition(600.0f, 0.0f, 500.0f);	//!< クリアの項目：Playerを置く位置
+			constexpr float SpecGoalTouchZ = 600.0f - 30.0f - 15.0f;		//!< クリアの項目：体が目標地点に触れるはずのZ
+			constexpr float GoalTouchTolerance = 2.5f;						//!< クリアの項目：触れたZの許す誤差
+			constexpr float ClearTimeout = 3.0f;							//!< クリアの項目の打ち切りの秒数
 			// 目標地点（中心 (600,600)、半幅30）の南東の角の斜め外側。体（半径15）は (44,-44) では触れず（角まで 19.8）、
 			// (40,-40) では触れる（角まで 14.1）。
-			const Engine::Vector3 GoalCornerApartPosition(644.0f, 0.0f, 556.0f);
-			const Engine::Vector3 GoalCornerTouchPosition(640.0f, 0.0f, 560.0f);
-			constexpr float GoalCornerWaitSeconds = 0.3f;
-			// カメラの注視点と主人公の位置の、水平なずれの許容。
-			constexpr float CameraFollowTolerance = 0.01f;
-			constexpr float ResultFadeWait = 0.6f;
-			// クリアしてからクリア画面へ切り替え始めるまでの秒数を、前後どれだけ離して確かめるか。
+			const Engine::Vector3 GoalCornerApartPosition(644.0f, 0.0f, 556.0f);	//!< 目標地点の角の項目：触れない位置
+			const Engine::Vector3 GoalCornerTouchPosition(640.0f, 0.0f, 560.0f);	//!< 目標地点の角の項目：触れる位置
+			constexpr float GoalCornerWaitSeconds = 0.3f;	//!< 目標地点の角の項目：クリアになるかを見る秒数
+			constexpr float CameraFollowTolerance = 0.01f;	//!< カメラの注視点とPlayerの位置の、水平なずれの許容。
+			constexpr float ResultFadeWait = 0.6f;			//!< 倒れる項目：結果を出し始めてから、暗転し終わったかを見るまでに足す秒数
+			//! クリアしてからクリア画面へ切り替え始めるまでの秒数を、前後どれだけ離して確かめるか。
 			constexpr float ClearSceneCheckMargin = 0.1f;
 			// 企画書「麻酔銃（初版の値）」。
-			constexpr int SpecTranquilizerAmmo = 3;
-			constexpr float SpecSleepSeconds = 30.0f;
-			constexpr float SpecShotNoiseRadius = 150.0f;
-			constexpr float SpecImpactNoiseRadius = 300.0f;
-			constexpr float SpecFireInterval = 1.0f;
-			constexpr float SpecWakeVisibility = 20.0f;
-			// 構えの肩越し視点は注視点を右へ19ずらすので、まっすぐ北を向いて撃つと弾は主人公のX+19を通る。
+			constexpr int SpecTranquilizerAmmo = 3;				//!< 企画書「麻酔銃（初版の値）」：弾の数
+			constexpr float SpecSleepSeconds = 30.0f;			//!< 企画書「麻酔銃（初版の値）」：眠る秒数
+			constexpr float SpecShotNoiseRadius = 150.0f;		//!< 企画書「麻酔銃（初版の値）」：発射音の物音の半径
+			constexpr float SpecImpactNoiseRadius = 300.0f;		//!< 企画書「麻酔銃（初版の値）」：着弾音の物音の半径
+			constexpr float SpecFireInterval = 1.0f;			//!< 企画書「麻酔銃（初版の値）」：発射の間隔（秒）
+			constexpr float SpecWakeVisibility = 20.0f;			//!< 企画書「麻酔銃（初版の値）」：起きた時の視認係数
+			//! 構えの肩越し視点で、注視点を右へずらす量。
+			//! @detail 構えの肩越し視点は注視点を右へ19ずらすので、まっすぐ北を向いて撃つと弾はPlayerのX+19を通る。
 			constexpr float AimShoulderOffset = 19.0f;
-			// 構えの切り替え（0.25秒）が終わるまで待ってから撃つ。
+			//! 構え始めてから撃つまで待つ秒数。
+			//! @detail 構えの切り替え（0.25秒）が終わるまで待ってから撃つ。
 			constexpr float AimSettleSeconds = 0.4f;
-			constexpr float ShotTimeout = 0.3f;
-			constexpr float SleepWatchSeconds = 2.0f;
-			constexpr float SleepTolerance = 0.1f;
-			// 起きてから、撃たれた方を向いたかを見る秒数。向きを変える時は加速・減速するので、180°の振り向きに約0.9秒かかる。
+			constexpr float ShotTimeout = 0.3f;			//!< 撃つ要求を出してから、撃てるまで待つ上限（秒）
+			constexpr float SleepWatchSeconds = 2.0f;	//!< 眠ったEnemyが見ないことを見続ける秒数
+			constexpr float SleepTolerance = 0.1f;		//!< 眠る秒数の許す誤差
+			//! 起きてから、撃たれた方を向いたかを見る秒数。
+			//! @detail 向きを変える時は加速・減速するので、180°の振り向きに約0.9秒かかる。
 			constexpr float WakeTurnCheckSeconds = 1.2f;
-			constexpr float WakeFacingTolerance = 0.18f;	// 約10度
-			constexpr float FireBlockedCheckSeconds = 0.5f;
-			constexpr float SecondFireDelay = 1.05f;
-			// 発射の間隔（1秒）の、この秒数だけ手前では撃てないことを確かめる（直後の SecondFireDelay では撃てる）。
-			// 要求は次のフレームに処理されるので、余裕は、1フレームで進める時間の上限（0.05秒）より大きくする。同じにしていた頃は、
-			// 要求を出すフレームが1回引っ掛かっただけで、処理される時にちょうど間隔が明けて「撃ててしまった」になった（銃の間隔は合っている）。
+			constexpr float WakeFacingTolerance = 0.18f;	//!< 撃たれた方を向いたとみなす向きのずれ（約10度）
+			constexpr float FireBlockedCheckSeconds = 0.5f;	//!< 撃てないことを見る秒数
+			constexpr float SecondFireDelay = 1.05f;		//!< 1発目から2発目の要求を出すまでの秒数
+			//! 発射の間隔（1秒）の、この秒数だけ手前では撃てないことを確かめる（直後の SecondFireDelay では撃てる）。
+			//! @detail 要求は次のフレームに処理されるので、余裕は、1フレームで進める時間の上限（0.05秒）より大きくする。
+			//! 同じにしていた頃は、要求を出すフレームが1回引っ掛かっただけで、処理される時にちょうど間隔が明けて
+			//! 「撃ててしまった」になった（銃の間隔は合っている）。
 			constexpr float CooldownMargin = 0.15f;
-			// 隠れ場所の使える距離（60）の、この距離だけ内側では入れ、外側では入れないことを確かめる。
+			//! 隠れ場所の使える距離（60）の、この距離だけ内側では入れ、外側では入れないことを確かめる。
 			constexpr float HideDistanceMargin = 5.0f;
-			constexpr float EmptyFireDelay = 2.3f;
-			constexpr float AllyNoticeTimeout = 0.5f;
-			constexpr float AllyInvestigateTimeout = 15.0f;
-			constexpr float AllyArriveTolerance = 65.0f;
-			constexpr float AllyRepeatWatchSeconds = 3.0f;
-			// 麻酔銃の検証の立ち位置。主人公(300,150)から北を向き、北へ150の所（X+30）に鬼を置く。
-			const Engine::Vector3 ShooterPosition(300.0f, 0.0f, 150.0f);
-			const Engine::Vector3 TargetEnemyPosition(300.0f + AimShoulderOffset, 0.0f, 300.0f);
-			// 床を撃つときの見下ろす角度。主人公の100ほど前の床に当たる。
+			constexpr float EmptyFireDelay = 2.3f;			//!< 1発目から、弾が0の時の要求を出すまでの秒数
+			constexpr float AllyNoticeTimeout = 0.5f;		//!< 眠っている仲間に気づくまで待つ上限（秒）
+			constexpr float AllyInvestigateTimeout = 15.0f;	//!< 眠っている仲間のそばへ着くまで待つ上限（秒）
+			constexpr float AllyArriveTolerance = 65.0f;	//!< 眠っている仲間のそばへ着いたとみなす距離
+			constexpr float AllyRepeatWatchSeconds = 3.0f;	//!< 着いた後、向かい直さないことを見る秒数
+			// 麻酔銃の検証の立ち位置。Player(300,150)から北を向き、北へ150の所（X+30）にEnemyを置く。
+			const Engine::Vector3 ShooterPosition(300.0f, 0.0f, 150.0f);	//!< 麻酔銃の検証：Playerの位置
+			const Engine::Vector3 TargetEnemyPosition(300.0f + AimShoulderOffset, 0.0f, 300.0f);	//!< 麻酔銃の検証：撃たれるEnemyの位置
+			//! 床を撃つときの見下ろす角度（約34度）。
+			//! @detail Playerの100ほど前の床に当たる。
 			constexpr float FloorShotPitch = 0.6f;	// 約34度
 
 			// 企画書「警備兵の状態と視認係数」「視認係数の上がり方と下がり方（初版の値）」「警備兵の連携」。
-			constexpr float SpecSearchThreshold = 25.0f;
-			constexpr float SpecSearchVisibility = 40.0f;
-			constexpr float SpecPursuitThreshold = 80.0f;
-			constexpr float SpecCombatEndThreshold = 50.0f;
-			constexpr float SpecDiscoverReactSeconds = 0.7f;
-			constexpr float SpecCombatHoldSeconds = 3.0f;
-			constexpr float SpecCautionDecay = 12.5f;
-			constexpr float SpecSearchDecay = 3.0f;
-			constexpr float SpecCombatDecay = 5.0f;
-			constexpr float SpecPursuitDecay = 3.0f;
-			constexpr float SpecAfterCombatDecay = 2.5f;
-			// 鬼の状態の項目の立ち位置。鬼Bは(300,150)で北を向き、主人公は北へ150の(300,300)。壁のない列で、約1.2秒で戦闘態勢になる。
-			const Engine::Vector3 AlertWatcherPosition(300.0f, 0.0f, 150.0f);
-			const Engine::Vector3 AlertPlayerPosition(300.0f, 0.0f, 300.0f);
-			// 見失わせる時に主人公を退かす所（鬼Bの行き先・見て回る地点から離れていて、捕まらない）。
+			// 戦闘態勢の後は、100で3秒 + 80まで毎秒5、50まで毎秒3、25まで毎秒2.5、0まで毎秒12.5で下がる。
+			constexpr float SpecSearchThreshold = 25.0f;		//!< 捜索になる視認係数（これより下は警戒）
+			constexpr float SpecSearchVisibility = 40.0f;		//!< 捜索になった時に引き上げる視認係数
+			constexpr float SpecPursuitThreshold = 80.0f;		//!< 戦闘態勢から追跡へ移る視認係数
+			constexpr float SpecCombatEndThreshold = 50.0f;		//!< 追跡から捜索へ移る視認係数
+			constexpr float SpecDiscoverReactSeconds = 0.7f;	//!< 発見してから戦闘態勢になるまでの秒数
+			constexpr float SpecCombatHoldSeconds = 3.0f;		//!< 見失ってから、100のまま下がり始めるまでの秒数
+			constexpr float SpecCautionDecay = 12.5f;			//!< 警戒の間に、見えていないと1秒で下がる視認係数
+			constexpr float SpecSearchDecay = 3.0f;				//!< 捜索の間に、見えていないと1秒で下がる視認係数
+			constexpr float SpecCombatDecay = 5.0f;				//!< 戦闘態勢の間に、見えていないと1秒で下がる視認係数
+			constexpr float SpecPursuitDecay = 3.0f;			//!< 追跡の間に、見えていないと1秒で下がる視認係数
+			constexpr float SpecAfterCombatDecay = 2.5f;		//!< 戦闘態勢の後の捜索の間に、見えていないと1秒で下がる視認係数
+			// Enemyの状態の項目の立ち位置。EnemyBは(300,150)で北を向き、Playerは北へ150の(300,300)。壁のない列で、約1.2秒で戦闘態勢になる。
+			const Engine::Vector3 AlertWatcherPosition(300.0f, 0.0f, 150.0f);	//!< Enemyの状態の項目：EnemyBの位置
+			const Engine::Vector3 AlertPlayerPosition(300.0f, 0.0f, 300.0f);	//!< Enemyの状態の項目：Playerの位置
+			//! 見失わせる時にPlayerを退かす所（EnemyBの行き先・見て回る地点から離れていて、捕まらない）。
 			const Engine::Vector3 AlertPlayerAwayPosition(100.0f, 0.0f, 100.0f);
-			// 仲間（鬼A）を置く所。伝える半径を200に縮めて、鬼Bから150（内側）と250（外側）で確かめる。
-			constexpr float AlertTestRadius = 200.0f;
-			const Engine::Vector3 AlertAllyInsidePosition(450.0f, 0.0f, 150.0f);
-			const Engine::Vector3 AlertAllyOutsidePosition(550.0f, 0.0f, 150.0f);
-			constexpr float EnemyStateTimeout = 4.0f;
-			// 警戒で、視認係数がここまで上がってから見失わせる。
-			constexpr float CautionCutVisibility = 10.0f;
+			// 仲間（EnemyA）を置く所。伝える半径を200に縮めて、EnemyBから150（内側）と250（外側）で確かめる。
+			constexpr float AlertTestRadius = 200.0f;	//!< 発見の叫びが届く半径（検証用に縮めた値）
+			const Engine::Vector3 AlertAllyInsidePosition(450.0f, 0.0f, 150.0f);	//!< 叫びが届く半径の内側の仲間の位置
+			const Engine::Vector3 AlertAllyOutsidePosition(550.0f, 0.0f, 150.0f);	//!< 叫びが届く半径の外側の仲間の位置
+			constexpr float EnemyStateTimeout = 4.0f;	//!< Enemyの状態の項目で、状態が移るのを待つ上限（秒）
+			constexpr float CautionCutVisibility = 10.0f;	//!< 警戒で、視認係数がここまで上がってから見失わせる。
 			// 状態が移るまでの秒数の許容（実時間のフレームで測るので、長い区間ほど広めに取る）。
-			constexpr float StateShortTolerance = 0.15f;
-			constexpr float StateLongTolerance = 0.4f;
-			constexpr float DiscoverReactTolerance = 0.06f;
-			// 位置の共有の項目。主人公を歩かせて見ている秒数、見えなくしてから下がり始めを見るまでの秒数、知っている位置のずれの許容。
-			constexpr float SharedWatchSeconds = 4.0f;
-			constexpr float SharedLostExtraSeconds = 1.5f;
-			constexpr float SharedPositionTolerance = 10.0f;
-			// 見回し・向き替えの項目で鬼Bを置く所（北・東・西の壁から離れ、斜め前の点への視線を遮る物が無い）と、主人公を退かす所。
-			const Engine::Vector3 LookWatcherPosition(200.0f, 0.0f, 350.0f);
-			const Engine::Vector3 LookPlayerAwayPosition(550.0f, 0.0f, 100.0f);
+			constexpr float StateShortTolerance = 0.15f;	//!< 短い区間の、状態が移るまでの秒数の許容
+			constexpr float StateLongTolerance = 0.4f;		//!< 長い区間の、状態が移るまでの秒数の許容
+			constexpr float DiscoverReactTolerance = 0.06f;	//!< 発見の反応の秒数の許容
+			// 位置の共有の項目。Playerを歩かせて見ている秒数、見えなくしてから下がり始めを見るまでの秒数、知っている位置のずれの許容。
+			constexpr float SharedWatchSeconds = 4.0f;			//!< 位置の共有の項目：Playerを歩かせて見ている秒数
+			constexpr float SharedLostExtraSeconds = 1.5f;		//!< 位置の共有の項目：見えなくしてから下がり始めを見るまでの秒数（足す分）
+			constexpr float SharedPositionTolerance = 10.0f;	//!< 位置の共有の項目：知っている位置のずれの許容
+			// 見回し・向き替えの項目でEnemyBを置く所（北・東・西の壁から離れ、斜め前の点への視線を遮る物が無い）と、Playerを退かす所。
+			const Engine::Vector3 LookWatcherPosition(200.0f, 0.0f, 350.0f);	//!< 見回し・向き替えの項目：EnemyBを置く所
+			const Engine::Vector3 LookPlayerAwayPosition(550.0f, 0.0f, 100.0f);	//!< 見回し・向き替えの項目：Playerを退かす所
 			// 見回しの項目。物音を出す所（正面のすぐ前。着いたとみなす距離20の内側なので、歩かずに見回し始める）。
-			constexpr float LookNoiseAhead = 10.0f;
-			constexpr float LookNoiseRadius = 400.0f;
+			constexpr float LookNoiseAhead = 10.0f;		//!< 見回しの項目：物音を出す所の、正面からの距離
+			constexpr float LookNoiseRadius = 400.0f;	//!< 見回しの項目：出す物音の半径
 			// 頭をこの角度以上向けた時に、体の正面から同じ側へLookPointAngle・距離LookPointDistance・胴の高さの点が見えるかを見る。
 			// その点は、体の正面の扇形（左右45°）の外にあり、頭の向きの扇形の中にある。
-			constexpr float LookCheckAngle = Engine::PI * 30.0f / 180.0f;
-			constexpr float LookPointAngle = Engine::PI * 55.0f / 180.0f;
-			constexpr float LookPointDistance = 100.0f;
-			constexpr float LookPointHeight = 45.0f;
+			constexpr float LookCheckAngle = Engine::PI * 30.0f / 180.0f;	//!< 見えるかを見始める、頭を向けた角度
+			constexpr float LookPointAngle = Engine::PI * 55.0f / 180.0f;	//!< 見えるかを見る点の、体の正面からの角度
+			constexpr float LookPointDistance = 100.0f;						//!< 見えるかを見る点までの距離
+			constexpr float LookPointHeight = 45.0f;						//!< 見えるかを見る点の高さ（胴）
 			// 見回しの間に体の向きがずれてよい上限と、銃（上半身）が頭と同じ側へ回る割合の下限（背骨で4割を回すので、0.4前後になる）。
-			constexpr float LookBodyDriftTolerance = Engine::PI * 0.5f / 180.0f;
-			constexpr float LookWeaponFollowRatio = 0.25f;
+			constexpr float LookBodyDriftTolerance = Engine::PI * 0.5f / 180.0f;	//!< 見回しの間に体の向きがずれてよい上限
+			constexpr float LookWeaponFollowRatio = 0.25f;	//!< 銃（上半身）が頭と同じ側へ回る割合の下限
 			// 見回しが始まるまでと、始まってから終わるまでに待つ上限（見回し1回は約2.6秒）。
-			constexpr float LookStartTimeout = 3.0f;
-			constexpr float LookWatchLimitSeconds = 4.0f;
+			constexpr float LookStartTimeout = 3.0f;		//!< 見回しが始まるまで待つ上限（秒）
+			constexpr float LookWatchLimitSeconds = 4.0f;	//!< 見回しが始まってから終わるまで待つ上限（秒）
 			// 向き替えの項目。起きた時に向く点（体の正面から+Xの側へ135°・距離200）。
-			constexpr float TurnTargetAngle = Engine::PI * 135.0f / 180.0f;
-			constexpr float TurnTargetDistance = 200.0f;
-			constexpr float TurnWakeSleepSeconds = 0.05f;
+			constexpr float TurnTargetAngle = Engine::PI * 135.0f / 180.0f;	//!< 向き替えの項目：起きた時に向く点の、体の正面からの角度
+			constexpr float TurnTargetDistance = 200.0f;	//!< 向き替えの項目：起きた時に向く点までの距離
+			constexpr float TurnWakeSleepSeconds = 0.05f;	//!< 向き替えの項目：すぐ起こすために眠らせる秒数
 			// 行き先を反対へ越えてよい上限、速さの上限の許容、回り始め（この秒数まで）の速さの上限の割合、
 			// 頭が先に向く角度の下限とそれを見る秒数、向き終えたかを見る秒数とずれの上限、頭が戻ったかを見る秒数とずれの上限。
-			constexpr float TurnOvershootTolerance = Engine::PI * 0.5f / 180.0f;
-			constexpr float TurnSpeedTolerance = 1.05f;
-			constexpr float TurnEarlySeconds = 0.05f;
-			constexpr float TurnEarlySpeedRatio = 0.6f;
-			constexpr float TurnHeadLeadAngle = Engine::PI * 15.0f / 180.0f;
-			constexpr float TurnHeadLeadSeconds = 0.3f;
-			constexpr float TurnSettleCheckSeconds = 1.2f;
-			constexpr float TurnSettleTolerance = Engine::PI * 1.0f / 180.0f;
-			constexpr float TurnHeadReturnSeconds = 1.4f;
-			constexpr float TurnHeadReturnTolerance = Engine::PI * 3.0f / 180.0f;
+			constexpr float TurnOvershootTolerance = Engine::PI * 0.5f / 180.0f;	//!< 行き先を反対へ越えてよい上限
+			constexpr float TurnSpeedTolerance = 1.05f;		//!< 回る速さの上限の許容（倍率）
+			constexpr float TurnEarlySeconds = 0.05f;		//!< 回り始めとみなす秒数
+			constexpr float TurnEarlySpeedRatio = 0.6f;		//!< 回り始めの速さの上限（速さの上限に対する割合）
+			constexpr float TurnHeadLeadAngle = Engine::PI * 15.0f / 180.0f;	//!< 頭が先に向く角度の下限
+			constexpr float TurnHeadLeadSeconds = 0.3f;		//!< 頭が先に向いたかを見る秒数
+			constexpr float TurnSettleCheckSeconds = 1.2f;	//!< 向き終えたかを見る秒数
+			constexpr float TurnSettleTolerance = Engine::PI * 1.0f / 180.0f;	//!< 向き終えた時のずれの上限
+			constexpr float TurnHeadReturnSeconds = 1.4f;	//!< 頭が戻ったかを見る秒数
+			constexpr float TurnHeadReturnTolerance = Engine::PI * 3.0f / 180.0f;	//!< 頭が戻った時のずれの上限
 			// 足を踏み替えて回る項目。起きた時に向く点（体の正面から+Xの側へ90°）。回り始めてからこの秒数（旋回のモーションへ混ぜる約0.1秒）の後から測る。
-			constexpr float TurnFeetTargetAngle = Engine::PI * 0.5f;
-			constexpr float TurnFeetBlendSkipSeconds = 0.15f;
+			constexpr float TurnFeetTargetAngle = Engine::PI * 0.5f;	//!< 足を踏み替えて回る項目：起きた時に向く点の角度
+			constexpr float TurnFeetBlendSkipSeconds = 0.15f;	//!< 足を踏み替えて回る項目：回り始めてから測り始めるまでの秒数
 			// 足が床に着いているとみなす、その足の一番低い高さからの差（ワールド単位。踏み出す足は約1上がる）と、
 			// 着いてから測り始めるまでの秒数（モーションの足は、床の高さまで下りた後も、平らに着くまで少しひねる。その間は数えない）。
-			constexpr float TurnFeetGroundTolerance = 0.05f;
-			constexpr float TurnFeetSettleSeconds = 0.05f;
+			constexpr float TurnFeetGroundTolerance = 0.05f;	//!< 足が床に着いているとみなす、その足の一番低い高さからの差
+			constexpr float TurnFeetSettleSeconds = 0.05f;		//!< 足が着いてから測り始めるまでの秒数
 			// 床に着いている間に、足の向き・位置が変わってよい上限（待機のまま体を回すと、向きは体と一緒に約90°変わる）。
-			constexpr float TurnFeetYawTolerance = Engine::PI * 3.0f / 180.0f;
-			constexpr float TurnFeetSlideTolerance = 0.5f;
+			constexpr float TurnFeetYawTolerance = Engine::PI * 3.0f / 180.0f;	//!< 床に着いている間に、足の向きが変わってよい上限
+			constexpr float TurnFeetSlideTolerance = 0.5f;	//!< 床に着いている間に、足の位置が変わってよい上限
 			// 回り終えたとみなす、行き先までの角度の下限（90°から少し手前まで）と、回り終えるまで待つ上限。
-			constexpr float TurnFeetMinTurned = Engine::PI * 85.0f / 180.0f;
-			constexpr float TurnFeetTimeout = 3.0f;
-			// 床に着いている足を数えるのに要る、1つの足あたりのフレーム数の下限。
-			constexpr int TurnFeetMinGroundFrames = 3;
-			constexpr const char* FootBoneNames[2] = { "mixamorig:LeftFoot", "mixamorig:RightFoot" };
-			constexpr const char* ToeBoneNames[2] = { "mixamorig:LeftToeBase", "mixamorig:RightToeBase" };
+			constexpr float TurnFeetMinTurned = Engine::PI * 85.0f / 180.0f;	//!< 回り終えたとみなす、回った角度の下限
+			constexpr float TurnFeetTimeout = 3.0f;	//!< 回り終えるまで待つ上限（秒）
+			constexpr int TurnFeetMinGroundFrames = 3;	//!< 床に着いている足を数えるのに要る、1つの足あたりのフレーム数の下限。
+			constexpr const char* FootBoneNames[2] = { "mixamorig:LeftFoot", "mixamorig:RightFoot" };	//!< 足首の骨の名前（[0]左・[1]右）
+			constexpr const char* ToeBoneNames[2] = { "mixamorig:LeftToeBase", "mixamorig:RightToeBase" };	//!< つま先の骨の名前（[0]左・[1]右）
 
 			// 経路探索の項目。検証用の部屋の区画の間の壁（Z=225、X=75〜225）の南と北の点、壁の上の点。南北の点をまっすぐ結ぶと壁を通る。
-			const Engine::Vector3 NavWallSouthPoint(150.0f, 0.0f, 150.0f);
-			const Engine::Vector3 NavWallNorthPoint(150.0f, 0.0f, 300.0f);
-			const Engine::Vector3 NavWallPoint(150.0f, 0.0f, 225.0f);
-			// 経路が壁を回り込んだとみなす、直線の長さに対する割合の下限。
-			constexpr float NavDetourMinRatio = 1.1f;
-			// 鬼が壁を回り込んだとみなす、壁の真ん中の線（X=150）から横へ離れた距離の下限（壁の端は真ん中から75）。
+			const Engine::Vector3 NavWallSouthPoint(150.0f, 0.0f, 150.0f);	//!< 経路探索の項目：壁の南の点
+			const Engine::Vector3 NavWallNorthPoint(150.0f, 0.0f, 300.0f);	//!< 経路探索の項目：壁の北の点
+			const Engine::Vector3 NavWallPoint(150.0f, 0.0f, 225.0f);		//!< 経路探索の項目：壁の上の点
+			constexpr float NavDetourMinRatio = 1.1f;	//!< 経路が壁を回り込んだとみなす、直線の長さに対する割合の下限。
+			//! Enemyが壁を回り込んだとみなす、壁の真ん中の線（X=150）から横へ離れた距離の下限（壁の端は真ん中から75）。
 			constexpr float NavDetourMinOffset = 75.0f;
-			// 床の無い所（部屋の東の外壁のさらに外。通れる所へ寄せてよい距離75より遠い）と、そこの物音を聞く鬼の位置。
-			const Engine::Vector3 NavOffFloorPoint(900.0f, 0.0f, 300.0f);
-			// 回り込みの項目。壁（x 375〜525、z 375）の南の、西寄りに2体を置き、北の西寄りの主人公を知らせる。
+			// 床の無い所（部屋の東の外壁のさらに外。通れる所へ寄せてよい距離75より遠い）と、そこの物音を聞くEnemyの位置。
+			const Engine::Vector3 NavOffFloorPoint(900.0f, 0.0f, 300.0f);	//!< 床の無い所
+			// 回り込みの項目。壁（x 375〜525、z 375）の南の、西寄りに2体を置き、北の西寄りのPlayerを知らせる。
 			// 何もしなければ2体とも近い西の端から回る。連携していれば、1体は東の端から回る。
-			const Engine::Vector3 FlankEnemyAPosition(400.0f, 0.0f, 250.0f);
-			const Engine::Vector3 FlankEnemyBPosition(420.0f, 0.0f, 290.0f);
-			const Engine::Vector3 FlankPlayerPosition(430.0f, 0.0f, 480.0f);
-			constexpr float FlankWallZ = 375.0f;
-			constexpr float FlankWallWest = 375.0f;
-			constexpr float FlankWallEast = 525.0f;
-			constexpr float FlankTimeout = 10.0f;
-			constexpr float FlankRepeatTolerance = 5.0f;
-			// 役を行き来しない項目で見る秒数（回り込みを選ぶのは、推定が6秒より新しい間。戦闘態勢は7秒で追跡へ移る）。
+			const Engine::Vector3 FlankEnemyAPosition(400.0f, 0.0f, 250.0f);	//!< 回り込みの項目：EnemyAの位置
+			const Engine::Vector3 FlankEnemyBPosition(420.0f, 0.0f, 290.0f);	//!< 回り込みの項目：EnemyBの位置
+			const Engine::Vector3 FlankPlayerPosition(430.0f, 0.0f, 480.0f);	//!< 回り込みの項目：Playerの位置
+			constexpr float FlankWallZ = 375.0f;		//!< 回り込みの項目：壁の線のZ
+			constexpr float FlankWallWest = 375.0f;		//!< 回り込みの項目：壁の西の端のX
+			constexpr float FlankWallEast = 525.0f;		//!< 回り込みの項目：壁の東の端のX
+			constexpr float FlankTimeout = 10.0f;		//!< 回り込みの項目：2体が壁の線を越えるまで待つ上限（秒）
+			constexpr float FlankRepeatTolerance = 5.0f;	//!< 回り込みの項目：同じ置き方で2回回った時の、越えたXの許すずれ
+			//! 役を行き来しない項目で見る秒数。
+			//! @detail 回り込みを選ぶのは、推定が6秒より新しい間。戦闘態勢は7秒で追跡へ移る。
 			constexpr float FlankSteadySeconds = 6.5f;
 			// 手分けして探す項目。2体を並べ、北の同じ所を知らせて見失わせる。探す地点が重なったとみなす距離と、見る時間。
-			const Engine::Vector3 SplitEnemyAPosition(250.0f, 0.0f, 150.0f);
-			const Engine::Vector3 SplitEnemyBPosition(350.0f, 0.0f, 150.0f);
-			const Engine::Vector3 SplitKnownPosition(300.0f, 0.0f, 300.0f);
-			constexpr float SplitOverlapDistance = 80.0f;
-			// 同じ地点を宣言していてよい秒数。2体が同じフレームに選ぶと、相手の宣言はまだ聞こえていない（声の遅れ0.4秒）ので、
-			// 同じ地点を選ぶ事がある。声が届いたら、後の方が譲って選び直す。それより長く重なっていれば、譲れていない。
+			const Engine::Vector3 SplitEnemyAPosition(250.0f, 0.0f, 150.0f);	//!< 手分けして探す項目：EnemyAの位置
+			const Engine::Vector3 SplitEnemyBPosition(350.0f, 0.0f, 150.0f);	//!< 手分けして探す項目：EnemyBの位置
+			const Engine::Vector3 SplitKnownPosition(300.0f, 0.0f, 300.0f);	//!< 手分けして探す項目：知らせる所
+			constexpr float SplitOverlapDistance = 80.0f;	//!< 手分けして探す項目：探す地点が重なったとみなす距離
+			//! 同じ地点を宣言していてよい秒数。
+			//! @detail 2体が同じフレームに選ぶと、相手の宣言はまだ聞こえていない（声の遅れ0.4秒）ので、同じ地点を選ぶ事がある。
+			//! 声が届いたら、後の方が譲って選び直す。それより長く重なっていれば、譲れていない。
 			constexpr float SplitYieldSeconds = 1.0f;
-			constexpr float SplitTimeout = 26.0f;
-			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西に警備兵、部屋の中に主人公。
-			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);
-			const Engine::Vector3 ExitPlayerPosition(560.0f, 0.0f, 520.0f);
-			constexpr float ExitDoorX = 440.0f;
-			constexpr float ExitDoorZ = 530.0f;
-			constexpr float ExitHoldWatchSeconds = 2.0f;
-			constexpr float ExitTimeout = 5.0f;
-			// 物陰の項目。鬼Bを南に置き、北の主人公との間に低い箱を置く。主人公を回り込ませる所。
-			const Engine::Vector3 CoverGuardPosition(300.0f, 0.0f, 120.0f);
-			const Engine::Vector3 CoverCratePosition(300.0f, 0.0f, 250.0f);
-			const Engine::Vector3 CoverPlayerPosition(300.0f, 0.0f, 450.0f);
-			// 回り込ませる所は、鬼Bの物陰（箱の南）との間に、箱も TestRoom の壁も入らない西。鬼Bは物陰で前を向いているので
-			// 自分では気づかない。西の鬼Aが見つけて居場所を叫び、その声で鬼Bが知る。
+			constexpr float SplitTimeout = 26.0f;	//!< 手分けして探す項目：見る時間の上限（秒）
+			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西にEnemy、部屋の中にPlayer。
+			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);	//!< 出口を押さえる項目：Enemyの位置
+			const Engine::Vector3 ExitPlayerPosition(560.0f, 0.0f, 520.0f);	//!< 出口を押さえる項目：Playerの位置
+			constexpr float ExitDoorX = 440.0f;	//!< 小部屋の扉のX
+			constexpr float ExitDoorZ = 530.0f;	//!< 小部屋の扉のZ
+			constexpr float ExitHoldWatchSeconds = 2.0f;	//!< 押さえ始めてから、構えて待ち続けるかを見る秒数
+			constexpr float ExitTimeout = 5.0f;		//!< 押さえ始めるまで待つ上限（秒）
+			// 物陰の項目。EnemyBを南に置き、北のPlayerとの間に低い箱を置く。Playerを回り込ませる所。
+			const Engine::Vector3 CoverGuardPosition(300.0f, 0.0f, 120.0f);	//!< 物陰の項目：EnemyBの位置
+			const Engine::Vector3 CoverCratePosition(300.0f, 0.0f, 250.0f);	//!< 物陰の項目：低い箱の位置
+			const Engine::Vector3 CoverPlayerPosition(300.0f, 0.0f, 450.0f);	//!< 物陰の項目：Playerの位置
+			//! 物陰の項目で、Playerを回り込ませる所。
+			//! @detail EnemyBの物陰（箱の南）との間に、箱も TestRoom の壁も入らない西。EnemyBは物陰で前を向いているので
+			//! 自分では気づかない。西のEnemyAが見つけて居場所を叫び、その声でEnemyBが知る。
 			const Engine::Vector3 CoverFlankPosition(150.0f, 0.0f, 200.0f);
-			const Engine::Vector3 CoverSpotterPosition(100.0f, 0.0f, 120.0f);
-			constexpr float CoverTimeout = 30.0f;
-			constexpr float CoverFlankWatchSeconds = 6.0f;
+			const Engine::Vector3 CoverSpotterPosition(100.0f, 0.0f, 120.0f);	//!< 物陰の項目：回り込んだPlayerを見つけるEnemyAの位置
+			constexpr float CoverTimeout = 30.0f;	//!< 物陰の項目の打ち切りの秒数
+			constexpr float CoverFlankWatchSeconds = 6.0f;	//!< 回り込んでから、隠れ続けないかを見る秒数
 			// 1点からの長さの項目。経路より長く出てよい割合と、壁の北へ届かない打ち切りの長さ（直線150より短い）。
-			constexpr float NavFieldMaxRatio = 1.15f;
-			constexpr float NavFieldCutoff = 120.0f;
-			const Engine::Vector3 NavOffFloorListener(550.0f, 0.0f, 300.0f);
-			constexpr float NavNoiseRadius = 400.0f;
+			constexpr float NavFieldMaxRatio = 1.15f;	//!< 1点からの長さの項目：経路より長く出てよい割合
+			constexpr float NavFieldCutoff = 120.0f;	//!< 1点からの長さの項目：打ち切りの長さ
+			const Engine::Vector3 NavOffFloorListener(550.0f, 0.0f, 300.0f);	//!< 床の無い所の物音を聞くEnemyの位置
+			constexpr float NavNoiseRadius = 400.0f;	//!< 経路探索の項目で出す物音の半径
 			// 物音へ着くまで・行けない所を諦めるまで・箱を回り込むまでに待つ上限。諦める時に動いてよい距離の上限。
-			constexpr float NavPathTimeout = 15.0f;
-			constexpr float NavUnreachableTimeout = 2.0f;
-			constexpr float NavUnreachableMaxMove = 5.0f;
-			constexpr float NavBoxTimeout = 8.0f;
-			// 箱を回り込む項目。低い物陰（幅80・高さ60・奥行き10）を置く所と、その南の鬼・北に立つ主人公。
-			// 箱をまっすぐ押し続けると、主人公まで 15＋10＋35 = 60 より近づけない。
-			const Engine::Vector3 NavBoxCoverPosition(300.0f, 0.0f, 300.0f);
-			const Engine::Vector3 NavBoxEnemyPosition(300.0f, 0.0f, 240.0f);
-			const Engine::Vector3 NavBoxPlayerPosition(300.0f, 0.0f, 340.0f);
+			constexpr float NavPathTimeout = 15.0f;			//!< 物音へ着くまで待つ上限（秒）
+			constexpr float NavUnreachableTimeout = 2.0f;	//!< 行けない所を諦めるまで待つ上限（秒）
+			constexpr float NavUnreachableMaxMove = 5.0f;	//!< 諦める時に動いてよい距離の上限
+			constexpr float NavBoxTimeout = 8.0f;			//!< 箱を回り込むまで待つ上限（秒）
+			// 箱を回り込む項目。低い物陰（幅80・高さ60・奥行き10）を置く所と、その南のEnemy・北に立つPlayer。
+			// 箱をまっすぐ押し続けると、Playerまで 15＋10＋35 = 60 より近づけない。
+			const Engine::Vector3 NavBoxCoverPosition(300.0f, 0.0f, 300.0f);	//!< 箱を回り込む項目：低い物陰の位置
+			const Engine::Vector3 NavBoxEnemyPosition(300.0f, 0.0f, 240.0f);	//!< 箱を回り込む項目：Enemyの位置
+			const Engine::Vector3 NavBoxPlayerPosition(300.0f, 0.0f, 340.0f);	//!< 箱を回り込む項目：Playerの位置
 			// 歩き方（ステアリング）の項目。2体の間隔の項目で並べて置く所と、2体が向かう物音、合格とする間の下限、2体とも向かい終えてから見続ける秒数。
-			// 鬼は体が触れる距離（半径15の2倍＝30）より近づく一歩を止めるが、2体が同じフレームに動くので、1だけ見込む（これより近いと体が重なる）。
-			const Engine::Vector3 SeparationEnemyAPosition(470.0f, 0.0f, 100.0f);
-			const Engine::Vector3 SeparationEnemyBPosition(530.0f, 0.0f, 100.0f);
-			const Engine::Vector3 SeparationNoisePosition(500.0f, 0.0f, 300.0f);
-			constexpr float SeparationMinGap = 29.0f;
-			constexpr float SeparationWatchSeconds = 1.0f;
-			// 加減速の項目。鬼を置く所と物音（まっすぐ北へ260）、物音の手前で着いたとみなす距離（EnemyControllerと同じ20）。
+			// Enemyは体が触れる距離（半径15の2倍＝30）より近づく一歩を止めるが、2体が同じフレームに動くので、1だけ見込む（これより近いと体が重なる）。
+			const Engine::Vector3 SeparationEnemyAPosition(470.0f, 0.0f, 100.0f);	//!< 2体の間隔の項目：EnemyAの位置
+			const Engine::Vector3 SeparationEnemyBPosition(530.0f, 0.0f, 100.0f);	//!< 2体の間隔の項目：EnemyBの位置
+			const Engine::Vector3 SeparationNoisePosition(500.0f, 0.0f, 300.0f);	//!< 2体の間隔の項目：2体が向かう物音
+			constexpr float SeparationMinGap = 29.0f;		//!< 2体の間隔の項目：合格とする間の下限
+			constexpr float SeparationWatchSeconds = 1.0f;	//!< 2体の間隔の項目：2体とも向かい終えてから見続ける秒数
+			// 加減速の項目。Enemyを置く所と物音（まっすぐ北へ260）、物音の手前で着いたとみなす距離（EnemyControllerと同じ20）。
 			// 歩き出してからこの秒数の速さは、歩く速さのこの割合より遅い（いきなり最高の速さにならない）、最高は歩く速さのこの割合以上、
 			// 着く直前はこの割合以下、行き先を越えてよい量、速さの変わり方が加速度の上限を超えてよい割合。
-			const Engine::Vector3 EaseEnemyPosition(450.0f, 0.0f, 40.0f);
-			const Engine::Vector3 EaseNoisePosition(450.0f, 0.0f, 300.0f);
-			constexpr float EaseArriveDistance = 20.0f;
-			constexpr float EaseEarlySeconds = 0.1f;
-			constexpr float EaseEarlyRatio = 0.6f;
-			constexpr float EasePeakRatio = 0.95f;
-			constexpr float EaseLastRatio = 0.5f;
-			constexpr float EaseOvershootTolerance = 0.05f;
-			constexpr float EaseAccelerationTolerance = 1.05f;
+			const Engine::Vector3 EaseEnemyPosition(450.0f, 0.0f, 40.0f);	//!< 加減速の項目：Enemyの位置
+			const Engine::Vector3 EaseNoisePosition(450.0f, 0.0f, 300.0f);	//!< 加減速の項目：物音の位置
+			constexpr float EaseArriveDistance = 20.0f;		//!< 物音の手前で着いたとみなす距離
+			constexpr float EaseEarlySeconds = 0.1f;		//!< 歩き出しとみなす秒数
+			constexpr float EaseEarlyRatio = 0.6f;			//!< 歩き出しの速さの上限（歩く速さに対する割合）
+			constexpr float EasePeakRatio = 0.95f;			//!< 速さの最高の下限（歩く速さに対する割合）
+			constexpr float EaseLastRatio = 0.5f;			//!< 着く直前の速さの上限（歩く速さに対する割合）
+			constexpr float EaseOvershootTolerance = 0.05f;	//!< 行き先を越えてよい量
+			constexpr float EaseAccelerationTolerance = 1.05f;	//!< 速さの変わり方が加速度の上限を超えてよい割合
 			// 角を丸く回る項目。進む向きが変わる速さの上限（度/秒。角でいきなり曲がると、1フレームで約90°変わり、毎秒数千度になる）と、
 			// 進む向きを測る、1フレームに動いた距離の下限。
-			constexpr float CornerMaxTurnRate = 400.0f;
-			constexpr float CornerMinMove = 0.05f;
-			// 主人公の退かし先（経路探索の項目で、鬼の行き先や視界に入らない所）。
+			constexpr float CornerMaxTurnRate = 400.0f;	//!< 進む向きが変わる速さの上限（度/秒）
+			constexpr float CornerMinMove = 0.05f;		//!< 進む向きを測る、1フレームに動いた距離の下限
+			//! Playerの退かし先（経路探索の項目で、Enemyの行き先や視界に入らない所）。
 			const Engine::Vector3 NavPlayerAwayPosition(550.0f, 0.0f, 550.0f);
 
-			constexpr float FaceForward = 0.0f;					// +Z
-			constexpr float FaceBackward = Engine::PI;			// -Z
-			constexpr float FaceRight = Engine::PI * 0.5f;		// +X
-			constexpr float FaceLeft = -Engine::PI * 0.5f;		// -X
+			constexpr float FaceForward = 0.0f;					//!< +Zを向くヨー
+			constexpr float FaceBackward = Engine::PI;			//!< -Zを向くヨー
+			constexpr float FaceRight = Engine::PI * 0.5f;		//!< +Xを向くヨー
+			constexpr float FaceLeft = -Engine::PI * 0.5f;		//!< -Xを向くヨー
 
-			// 低い物陰を使わない間に退かしておく位置。
+			//! 低い物陰を使わない間に退かしておく位置。
 			const Engine::Vector3 HiddenCoverPosition(0.0f, -1000.0f, 0.0f);
 
+			//----------------------------------------------------------------------------
+			//! printfと同じ書式で、数を最大3つ埋めた文字列を作る。
+			//! @param [in] format printfの書式
+			//! @param [in] a      1つ目の数
+			//! @param [in] b      2つ目の数
+			//! @param [in] c      3つ目の数
+			//! @return 埋めた文字列（255バイトまで）
+			//----------------------------------------------------------------------------
 			std::string Format(const char* format, double a, double b = 0.0, double c = 0.0)
 			{
 				char buffer[256];
@@ -523,9 +539,18 @@ namespace Game {
 				return buffer;
 			}
 
-			// 計算だけの項目で使う、決まった形の床。300×200（マス5）で外周は通れない。x 150〜170に南北の壁があり、
-			// z 80〜120だけ扉が開いている（左右の部屋）。左の部屋の中には柱（20四方）が1本ある。
+			//! 計算だけの項目で使う、決まった形の床のマスの大きさ。
 			constexpr float TwoRoomCell = 5.0f;
+
+			//----------------------------------------------------------------------------
+			//! 計算だけの項目で使う、決まった形の床を作る。
+			//! @detail 300×200（マス5）で外周は通れない。x 150〜170に南北の壁があり、
+			//! z 80〜120だけ扉が開いている（左右の部屋）。左の部屋の中には柱（20四方）が1本ある。
+			//! @param [out] mesh    作った経路探索のメッシュ
+			//! @param [out] regions 作った部屋と出入口の見分け
+			//! @retval true  メッシュを作れた
+			//! @retval false メッシュを作れなかった
+			//----------------------------------------------------------------------------
 			bool BuildTwoRoomGrid(Engine::Navigation::NavMesh& mesh, Engine::Navigation::NavMeshRegions& regions)
 			{
 				constexpr int Width = 60;
@@ -551,7 +576,10 @@ namespace Game {
 				return built;
 			}
 
-			// 起動引数の --selftest-only= に続く文字列（空白まで。UTF-8）。無ければ空。
+			//----------------------------------------------------------------------------
+			//! 起動引数の `--selftest-only=` に続く文字列を読む。
+			//! @return `--selftest-only=` に続く文字列（空白まで。UTF-8）。無ければ空
+			//----------------------------------------------------------------------------
 			std::string ReadOnlyFilter()
 			{
 				const std::optional<std::wstring> filter = Engine::LaunchOptions::GetValue(L"--selftest-only=");
@@ -565,46 +593,81 @@ namespace Game {
 				return text;
 			}
 
-			// ビヘイビアツリーの項目で動かす、小さな持ち主。優先の高い行動（条件付き）と、低い行動（中断の片付け付き）を数える。
+			//! ビヘイビアツリーの項目で動かす、小さな持ち主。
+			//! @detail 優先の高い行動（条件付き）と、低い行動（中断の片付け付き）を数える。
 			struct TreeProbe {
-				bool IsHighWanted = false;
-				int HighTicks = 0;
-				int LowTicks = 0;
-				int LowAborts = 0;
+				bool IsHighWanted = false;	//!< trueの間、優先の高い枝の条件が成り立つ
+				int HighTicks = 0;			//!< 優先の高い行動を動かした回数
+				int LowTicks = 0;			//!< 優先の低い行動を動かした回数
+				int LowAborts = 0;			//!< 優先の低い行動を中断して片付けた回数
+				//! 優先の高い枝の条件。
+				//! @retval true  IsHighWantedがtrue
+				//! @retval false IsHighWantedがfalse
 				bool IsHigh() const { return IsHighWanted; }
+				//! 優先の高い行動。動かした回数を数える。
+				//! @return いつもRunning
 				Engine::AI::NodeStatus ActHigh(float) { ++HighTicks; return Engine::AI::NodeStatus::Running; }
+				//! 優先の低い行動。動かした回数を数える。
+				//! @return いつもRunning
 				Engine::AI::NodeStatus ActLow(float) { ++LowTicks; return Engine::AI::NodeStatus::Running; }
+				//! 優先の低い行動の、中断の片付け。片付けた回数を数える。
 				void AbortLow() { ++LowAborts; }
 			};
 
+			//----------------------------------------------------------------------------
+			//! 2点の水平な距離（Yを無視した距離）を返す。
+			//! @param [in] a 1つ目の点
+			//! @param [in] b 2つ目の点
+			//! @return 水平な距離
+			//----------------------------------------------------------------------------
 			float HorizontalDistance(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 			{
 				return Engine::Vector3(a.x - b.x, 0.0f, a.z - b.z).Length();
 			}
 
-			// 水平の向き（+Zを0、+Xの側へ正）。Transformの回転から求める。
+			//----------------------------------------------------------------------------
+			//! Transformの回転から、水平の向きを求める。
+			//! @param [in] body 向きを求めるTransform
+			//! @return 水平の向き（ラジアン。+Zを0、+Xの側へ正）
+			//----------------------------------------------------------------------------
 			float BodyYaw(const Engine::Component::Transform& body) noexcept
 			{
 				const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, body.GetRotation());
 				return std::atan2(forward.x, forward.z);
 			}
 
+			//----------------------------------------------------------------------------
+			//! 水平の向きから、長さ1の水平な向きのベクトルを求める。
+			//! @param [in] yaw 水平の向き（ラジアン。+Zを0、+Xの側へ正）
+			//! @return 長さ1の水平な向き（Yは0）
+			//----------------------------------------------------------------------------
 			Engine::Vector3 DirectionOfYaw(float yaw) noexcept
 			{
 				return Engine::Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動引数に `--selftest` が付いているかを返す。
+		//----------------------------------------------------------------------------
 		bool SelfTest::IsRequested() noexcept
 		{
 			return Engine::LaunchOptions::Has(SelfTestArgument);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 検証に使うPlayer・Enemy・ステージ進行・物陰への参照を受け取って作る。
+		//----------------------------------------------------------------------------
 		SelfTest::SelfTest(Targets targets) noexcept
 			: m_targets(std::move(targets))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目を作り、検証の間だけの設定（Sceneを切り替えない・手の入力を読まない）をして、Enemyを止める。
+		//! @detail 必要な参照が欠けていれば、自己検証を中止してこのコンポーネントを止める。
+		//! 起動引数 `--selftest-only=` があれば、名前にその文字列を含む項目だけを残す。
+		//----------------------------------------------------------------------------
 		void SelfTest::Init()
 		{
 			if (!m_targets.Player || !m_targets.PlayerControl || !m_targets.Footsteps || !m_targets.Hiding || !m_targets.Health ||
@@ -636,13 +699,17 @@ namespace Game {
 					overlay->SetSceneChangeSuppressed(true);
 				}
 			}
-			// 検証の間は、手で触ったキーボード・マウスの入力を読まない（主人公の操作は検証側の差し替え入力だけで決める）。
+			// 検証の間は、手で触ったキーボード・マウスの入力を読まない（Playerの操作は検証側の差し替え入力だけで決める）。
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
-			// 開始直後から鬼を止め、検証の配置を始めるまで勝手に動かないようにする。
+			// 開始直後からEnemyを止め、検証の配置を始めるまで勝手に動かないようにする。
 			ParkEnemies();
 			Engine::LogInfo("自己検証を開始します。");
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頼まれていれば、隠れ場所に出入りする。
+		//! @detail Eキーで隠れるのと同じ時（Updateの中、PlayerのLateUpdateより前）に行う。
+		//----------------------------------------------------------------------------
 		void SelfTest::Update(float deltaTime)
 		{
 			(void)deltaTime;
@@ -652,6 +719,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の項目を始める・進める。全項目が終わっていれば、結果を書き出して閉じる。
+		//! @detail 起動直後は、フレームの長さが落ち着くまで待ってから始める。
+		//! 項目を配置したフレームは測らず、次のフレームから経過時間を数える。
+		//----------------------------------------------------------------------------
 		void SelfTest::LateUpdate(float deltaTime)
 		{
 			if (m_isFinished || !IsActive() || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -668,7 +740,7 @@ namespace Game {
 				m_warmupTime += deltaTime;
 				return;
 			}
-			// 配置したフレームは測らず、次のフレームから鬼の視界と同じ経過時間を数える。
+			// 配置したフレームは測らず、次のフレームからEnemyの視界と同じ経過時間を数える。
 			if (!m_isCaseStarted) {
 				StartCase();
 				return;
@@ -679,6 +751,9 @@ namespace Game {
 			UpdateCase(deltaTime);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerへの決まった入力と、手の入力を読まない設定を解き、参照と項目を手放す。
+		//----------------------------------------------------------------------------
 		void SelfTest::Uninit()
 		{
 			if (m_targets.PlayerControl) {
@@ -689,20 +764,24 @@ namespace Game {
 			m_cases.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 自己検証の項目を、走らせる順に全部作る。
+		//! @detail 項目ごとに、名前・種類・配置（Setup）・期待する値・許す誤差を決める。
+		//----------------------------------------------------------------------------
 		void SelfTest::BuildCases()
 		{
 			// 音は鳴らさず、読み込みと出力先の準備だけを確かめる。
 			m_cases.push_back({ "足音のWAVを読み込め、音声の出力先がある。足音は何本かあり、続けて同じ音を選ばない。麻酔銃の発射音も読めている（鳴らさない）", CaseKind::SoundAsset, nullptr });
-			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "ツリー：優先の高い枝へ移ると、走っていた行動を中断して片付け、条件が崩れると戻る", CaseKind::BehaviorTreeSwitch, nullptr });
 			m_cases.push_back({ "連携：声は決めた遅れの後に、半径の内側にだけ届き、届いたフレームの間だけ読める", CaseKind::CalloutDelivery, nullptr });
 			m_cases.push_back({ "連携：知ってからの時間で推定の半径が広がり、上限で止まる", CaseKind::MemoryUncertainty, nullptr });
+			// 描画を軽くするための計算（明かりを省く判定）を、いろいろな角度の明かりで確かめる。配置は使わない。
 			m_cases.push_back({ "描画：明かりを省く計算が、光の届く所を落とさない", CaseKind::LightCulling, nullptr });
 			// 倒れた時の見出しとメニューは画像で描く。読めないと黙って描かれないので確かめる。
 			m_cases.push_back({ "表示：倒れた時の見出しとメニューの画像を、全部読めている", CaseKind::OverlayImages, nullptr });
 			// 法線・ORM・発光の画像は、色の画像の名前から探して読む。素材の名前や置き場所が変わると、黙って使われなくなるので確かめる。
 			m_cases.push_back({ "描画：材質の法線・ORM・発光の画像と、金属・粗さを読めている", CaseKind::MaterialTextures, nullptr });
-			// 鬼Bを南、主人公を北に置き、間に壁のない列（X=300）で測る。
+			// EnemyBを南、Playerを北に置き、間に壁のない列（X=300）で測る。
 			m_cases.push_back({ "視認係数・立ち・距離150で0から100まで0.9秒", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
@@ -726,12 +805,12 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 650.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
-			// 鬼(150,300)と主人公(150,150)の間に、Z=225の壁（X=75～225）がある。
+			// Enemy(150,300)とPlayer(150,150)の間に、Z=225の壁（X=75～225）がある。
 			m_cases.push_back({ "壁の陰では見つからない", CaseKind::NoFill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(150.0f, 0.0f, 300.0f), FaceBackward, true);
 				PlacePlayer(Engine::Vector3(150.0f, 0.0f, 150.0f), false);
 			} });
-			// 高さ60の物陰を主人公の30手前に置く。立った頭(80)へは視線が通り、しゃがんだ頭(50)・胴へは通らない。
+			// 高さ60の物陰をPlayerの30手前に置く。立った頭(80)へは視線が通り、しゃがんだ頭(50)・胴へは通らない。
 			m_cases.push_back({ "低い物陰・立っていると見つかる", CaseKind::Fill, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
@@ -746,7 +825,7 @@ namespace Game {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 300.0f), FaceForward, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 150.0f), false);
 			} });
-			// 速さは、鬼を部屋の隅で壁へ向けて止め、主人公をX=300の列で北へ1秒動かして測る。
+			// 速さは、Enemyを部屋の隅で壁へ向けて止め、PlayerをX=300の列で北へ1秒動かして測る。
 			m_cases.push_back({ "歩く速さ90", CaseKind::Speed, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
@@ -782,8 +861,8 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.Health->SetInvulnerable(false);
 			} });
-			// 警備兵の銃。鬼Bを南、主人公を北に置き、主人公の位置を伝えて戦闘態勢にする（射程は、配置の中で戻す）。
-			// 主人公は無敵のまま（当たった数は銃が数える。体力は減らないので、倒れて決着しない）。
+			// Enemyの銃。EnemyBを南、Playerを北に置き、Playerの位置を伝えて戦闘態勢にする（射程は、配置の中で戻す）。
+			// Playerは無敵のまま（当たった数は銃が数える。体力は減らないので、倒れて決着しない）。
 			m_cases.push_back({ "銃：止まって構え、4発の連射と小休止を繰り返し、弾倉を撃ち切ると替える。当たる数は狙いの良さどおりで、ダメージは毎回違う", CaseKind::GunBurst, [this]() {
 				PlacePlayer(GunTargetNear, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
@@ -798,13 +877,13 @@ namespace Game {
 				UseGun(EnemyB);
 				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetFar);
 			} });
-			// 視認係数の「低い物陰」の項目と同じ配置（高さ60の物陰を、主人公の30手前に置く）。鬼は止めたまま、狙える点だけを調べる。
+			// 視認係数の「低い物陰」の項目と同じ配置（高さ60の物陰を、Playerの30手前に置く）。Enemyは止めたまま、狙える点だけを調べる。
 			m_cases.push_back({ "銃：低い物陰でしゃがむと狙えず、立つと頭だけ狙え、物陰が無ければ胴を狙える", CaseKind::GunCoverAim, [this]() {
 				PlaceEnemy(EnemyB, GunShooterPosition, FaceForward, true);
 				PlacePlayer(GunTargetNear, true);
 				PlaceLowCover(GunTargetNear - Engine::Vector3(0.0f, 0.0f, 30.0f));
 			} });
-			// 鬼Aを、鬼Bと主人公の間に立たせる（止めたまま。体の当たり判定だけがある）。
+			// EnemyAを、EnemyBとPlayerの間に立たせる（止めたまま。体の当たり判定だけがある）。
 			m_cases.push_back({ "銃：仲間が射線にいる間は撃たず、どくと撃つ", CaseKind::GunAllyInLine, [this]() {
 				PlacePlayer(GunTargetNear, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
@@ -813,7 +892,7 @@ namespace Game {
 				UseGun(EnemyB);
 				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
 			} });
-			// 鬼Aを、主人公の向こうに立たせる（止めたまま。挟み撃ちで、外れた弾が仲間へ飛ぶ形）。
+			// EnemyAを、Playerの向こうに立たせる（止めたまま。挟み撃ちで、外れた弾が仲間へ飛ぶ形）。
 			m_cases.push_back({ "銃：主人公の向こうに仲間がいる間は撃たず、どくと撃つ", CaseKind::GunAllyBeyond, [this]() {
 				PlacePlayer(GunTargetNear, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
@@ -822,7 +901,7 @@ namespace Game {
 				UseGun(EnemyB);
 				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(GunTargetNear);
 			} });
-			// 鬼Aは、離れた所で巡回の状態のまま動かす（主人公は見えない扱い）。鬼Bの銃声を聞くかを見る。
+			// EnemyAは、離れた所で巡回の状態のまま動かす（Playerは見えない扱い）。EnemyBの銃声を聞くかを見る。
 			m_cases.push_back({ "銃：銃声を聞いた巡回中の仲間が、調べに来る", CaseKind::GunNoise, [this]() {
 				PlacePlayer(GunTargetNear, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
@@ -922,7 +1001,7 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecCoverLeanDistance });
 			m_cases.push_back({ "壁の端でカバーしている間は壁の向こうの鬼に見つからず、体を出すと見つかる", CaseKind::CoverEdgeHidden, [this]() {
-				// 鬼は止めたまま、壁の端で止まる主人公（およそ(215,202)）の方を向かせる。
+				// Enemyは止めたまま、壁の端で止まるPlayer（およそ(215,202)）の方を向かせる。
 				const Engine::Vector3 toPlayer = Engine::Vector3(215.0f, 0.0f, 202.0f) - CoverWatcherPosition;
 				PlaceEnemy(EnemyB, CoverWatcherPosition, std::atan2(toPlayer.x, toPlayer.z), true);
 				PlacePlayer(CoverStartPosition, false);
@@ -952,6 +1031,7 @@ namespace Game {
 				PlacePlayer(CoverStartPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
+			// 低い物陰はPlayerの30先（北）に置く。
 			m_cases.push_back({ "低い物陰ではしゃがんでカバーし、構えると立ち上がり、離すとしゃがみに戻り、離れる方へ入力すると抜ける", CaseKind::CoverLowExit, [this]() {
 				PlaceLowCover(Engine::Vector3(300.0f, 0.0f, 330.0f));
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
@@ -1015,7 +1095,7 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			}, SpecCrouchSpeed, SpecCrouchSpeed * 0.05f });
-			// 足音の物音。主人公をX=300の列で北へ動かし、真横（X方向）へずらした点で届くかを見る。
+			// 足音の物音。PlayerをX=300の列で北へ動かし、真横（X方向）へずらした点で届くかを見る。
 			m_cases.push_back({ "足音・歩きは半径100に届く", CaseKind::NoiseRange, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
@@ -1040,8 +1120,8 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
-			// 鬼Bの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
-			// 鬼は北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（主人公の後ろから北向き）に頭上の「？」が映る。
+			// EnemyBの視界を一時的に切り、物音への反応だけを見る。物音は(300,300)で一度だけ出す。
+			// Enemyは北の端で外壁を向いて立ち、振り返って南の物音へ歩く。カメラ（Playerの後ろから北向き）に頭上の「？」が映る。
 			m_cases.push_back({ "物音を聞いた鬼は音の地点へ捜索しに行き、見回して巡回へ戻る", CaseKind::Investigate, [this]() {
 				m_investigateStartState = static_cast<int>(m_targets.Enemies[EnemyB].Controller->GetState());
 				m_investigateMinimum = 1.0e9f;
@@ -1050,14 +1130,14 @@ namespace Game {
 				m_investigateArrived = false;
 				m_investigateRetargets = 0;
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 600.0f), FaceForward, false);
-				// 停止の入力をはっきり与える（足音を出さず、鬼の行き先を変えない）。
+				// 停止の入力をはっきり与える（足音を出さず、Enemyの行き先を変えない）。
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), false);
 				m_noisePosition = Engine::Vector3(300.0f, 0.0f, 300.0f);
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, 400.0f);
 			} });
-			// 警備兵の足音。鬼Bの視界を切り、主人公の東の物音へ歩かせる。主人公は止まったまま、鬼Bは主人公の東（右前）を通る。
+			// Enemyの足音。EnemyBの視界を切り、Playerの東の物音へ歩かせる。Playerは止まったまま、EnemyBはPlayerの東（右前）を通る。
 			// 足が床に着くたびに、聞こえる距離の内なら鳴らし（消音中なので数えるだけ）、左右をカメラの実際の位置から求めた向きと比べる。
 			m_cases.push_back({ "警備兵の足音は、足が床に着くたびに、遠いほど小さく、カメラから見た左右へ振り分けて鳴る（消音のまま）",
 				CaseKind::EnemyStepSound, [this]() {
@@ -1091,7 +1171,7 @@ namespace Game {
 				m_toggleResult = m_targets.Hiding->RequestToggle();
 			}, SpecUseDistance });
 			m_cases.push_back({ "隠れている間は、正面の鬼にも見つからない", CaseKind::NoFill, [this]() {
-				// 見られずに隠れてから、鬼を正面に置く（隠れる瞬間の視線で見られたかが決まるので、置く順が逆だと見られた扱いになる）。
+				// 見られずに隠れてから、Enemyを正面に置く（隠れる瞬間の視線で見られたかが決まるので、置く順が逆だと見られた扱いになる）。
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
@@ -1102,7 +1182,7 @@ namespace Game {
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			} });
 			m_cases.push_back({ "隠れ場所から出ると正面に戻り、また見つかる", CaseKind::HideExitSeen, [this]() {
-				// 見られずに隠れてから、鬼を正面に置く（隠れる瞬間の視線で見られたかが決まるので、置く順が逆だと見られた扱いになる）。
+				// 見られずに隠れてから、Enemyを正面に置く（隠れる瞬間の視線で見られたかが決まるので、置く順が逆だと見られた扱いになる）。
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
@@ -1111,33 +1191,33 @@ namespace Game {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 				PlacePlayer(LockerFront, false);
 			} });
-			// 隠れるその瞬間の視線で決まるか。鬼Bが主人公を見ていた（前のフレームは見えていた）直後に背を向けさせて隠れる、
+			// 隠れるその瞬間の視線で決まるか。EnemyBがPlayerを見ていた（前のフレームは見えていた）直後に背を向けさせて隠れる、
 			// 背を向けていた（前のフレームは見えていなかった）直後に振り向かせて隠れる、の2通り。
 			m_cases.push_back({ "見られたかは隠れるその瞬間の視線で決まる（前のフレームの結果を使わない）", CaseKind::HideEnterMoment, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 				PlacePlayer(LockerFront, false);
 			} });
-			// 鬼Bに見られている状態で隠れる。鬼Bは動かして、発見 → 戦闘態勢 → 隠れ場所へ向けて撃つ、までを見る（主人公の無敵は解く）。
+			// EnemyBに見られている状態で隠れる。EnemyBは動かして、発見 → 戦闘態勢 → 隠れ場所へ向けて撃つ、までを見る（Playerの無敵は解く）。
 			m_cases.push_back({ "隠れる瞬間を見られると、隠れ場所の中でも撃たれる", CaseKind::HideSeenShot, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, false);
 				PlacePlayer(LockerFront, false);
 				UseGun(EnemyB);
 				m_targets.Health->SetInvulnerable(false);
 			} });
-			// 鬼Bは背を向けて立たせ、見られずに隠れた後で、隠れた位置を最後に見たとして追わせる。
+			// EnemyBは背を向けて立たせ、見られずに隠れた後で、隠れた位置を最後に見たとして追わせる。
 			m_cases.push_back({ "見られずに隠れれば、鬼がそばまで来ても見つからない", CaseKind::HideNotCaught, [this]() {
 				PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, false);
 				PlacePlayer(LockerFront, false);
 				m_targets.Hiding->RequestToggle();
 				m_targets.Enemies[EnemyB].Vision->ForceFullVisibility(LockerFront);
 			} });
-			// 麻酔銃。主人公は(300,150)で北を向いて構える。鬼Bは北へ150（X+30）に置き、背を向けさせる。
+			// 麻酔銃。Playerは(300,150)で北を向いて構える。EnemyBは北へ150（X+30）に置き、背を向けさせる。
 			m_cases.push_back({ "構えていないと麻酔銃は撃てない", CaseKind::TranqNoAim, [this]() {
 				PlacePlayer(ShooterPosition, false);
 				m_targets.Tranquilizer->SetScriptedAim(false);
 				m_targets.Tranquilizer->RequestFire();
 			} });
-			// 手に持つ銃の見た目。主人公は北を向いて構える（撃たない）。鬼Bは起きたまま、離れた所に立たせる。
+			// 手に持つ銃の見た目。Playerは北を向いて構える（撃たない）。EnemyBは起きたまま、離れた所に立たせる。
 			m_cases.push_back({ "構えると麻酔銃が手に出て前を向き、左手が添えられ、離すと消える。警備兵はライフルを両手で持つ", CaseKind::WeaponModel, [this]() {
 				PlaceEnemy(EnemyB, TargetEnemyPosition, FaceForward, true);
 				PlacePlayer(ShooterPosition, false);
@@ -1223,7 +1303,7 @@ namespace Game {
 				m_targets.Tranquilizer->SetScriptedAim(true);
 				m_targets.Tranquilizer->RequestFire();
 			} });
-			// 鬼Aを(300,450)で眠らせ、鬼Bを(300,150)から北へ向けて動かす。鬼Bの視界の相手は外し、仲間だけを見させる。
+			// EnemyAを(300,450)で眠らせ、EnemyBを(300,150)から北へ向けて動かす。EnemyBの視界の相手は外し、仲間だけを見させる。
 			m_cases.push_back({ "眠った鬼を見た鬼は、そばまで捜索しに行く（1回だけ）", CaseKind::TranqAllyNotice, [this]() {
 				const Engine::Vector3 sleeperPosition(300.0f, 0.0f, 450.0f);
 				PlaceEnemy(EnemyA, sleeperPosition, FaceForward, true);
@@ -1248,7 +1328,7 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
 				m_targets.Health->SetInvulnerable(false);
 			} });
-			// 鬼の状態（企画書「警備兵の状態と視認係数」）。鬼Bを動かし、主人公は止めたまま見つけさせる。
+			// Enemyの状態（企画書「警備兵の状態と視認係数」）。EnemyBを動かし、Playerは止めたまま見つけさせる。
 			// 遠く（距離590）でゆっくり上がる所で警戒にし、視認係数が10になったら見えなくする。
 			m_cases.push_back({ "警戒の間に見失うと、捜索にならずに巡回へ戻る（毎秒12.5下がる）", CaseKind::EnemyCautionReturn, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 0.0f), FaceForward, false);
@@ -1266,7 +1346,7 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			// 仲間（鬼A）は半径の内側に置き、動かず・主人公を見ないようにする。
+			// 仲間（EnemyA）は半径の内側に置き、動かず・Playerを見ないようにする。
 			m_cases.push_back({ "発見の反応中に眠らせると、戦闘態勢にならず、仲間へも伝わらない", CaseKind::EnemyDiscoverSleep, [this]() {
 				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
 				PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, false);
@@ -1284,7 +1364,7 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			// 鬼Aは半径の内側で眠らせておく（後で、止めた鬼Aでも確かめる）。
+			// EnemyAは半径の内側で眠らせておく（後で、止めたEnemyAでも確かめる）。
 			m_cases.push_back({ "連携：眠っている仲間・止めた仲間は、叫びが届く所にいても戦闘態勢にならない", CaseKind::EnemyAlertDeaf, [this]() {
 				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
 				PlaceEnemy(EnemyA, AlertAllyInsidePosition, FaceRight, false);
@@ -1293,8 +1373,8 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			// 鬼Bは南の端から見つけさせ、その場で向きだけ変えて見続ける（追う速さ0。止めると叫ばない）。主人公を北へ歩かせる。
-			// 鬼Aは声の届く所で動かず、主人公を見ない。
+			// EnemyBは南の端から見つけさせ、その場で向きだけ変えて見続ける（追う速さ0。止めると叫ばない）。Playerを北へ歩かせる。
+			// EnemyAは声の届く所で動かず、Playerを見ない。
 			m_cases.push_back({ "連携：見ている仲間の居場所の叫びで、見えていない仲間も少し遅れて位置を知り、100のまま", CaseKind::EnemySharedSight, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 50.0f), FaceForward, false);
 				m_targets.Enemies[EnemyB].Controller->SetChaseSpeed(0.0f);
@@ -1344,7 +1424,7 @@ namespace Game {
 			m_cases.push_back({ "連携：見えないままの主人公を囲む2体は、追うと回り込むを行き来しない", CaseKind::TacticsFlankSteady, [this]() {
 				PlaceFlankers(true);
 				for (std::size_t index = 0; index < 2; ++index) {
-					// 壁を回った後も主人公が見えないままにして、立ち位置の決め直しだけを見る。
+					// 壁を回った後もPlayerが見えないままにして、立ち位置の決め直しだけを見る。
 					m_targets.Enemies[index].Vision->SetTarget(nullptr);
 					m_steadyRoleChanges[index] = 0;
 					m_steadyLastRole[index] = -1;
@@ -1360,7 +1440,7 @@ namespace Game {
 				PlacePlayer(AlertPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			} });
-			// 見回し（企画書「見た目（初版の値）」）。鬼Bの正面のすぐ前で物音を出し、捜索で着いたとみなして、その場で見回させる。
+			// 見回し（企画書「見た目（初版の値）」）。EnemyBの正面のすぐ前で物音を出し、捜索で着いたとみなして、その場で見回させる。
 			m_cases.push_back({ "見回しの間は体の向きが変わらず、頭を向けた側の物が見え、銃も同じ側へ回る", CaseKind::EnemyLookAround, [this]() {
 				PlaceEnemy(EnemyB, LookWatcherPosition, FaceForward, false);
 				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
@@ -1369,7 +1449,7 @@ namespace Game {
 				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward) * LookNoiseAhead;
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, LookNoiseRadius);
 			} });
-			// 向き替え。鬼Bを北向きに置いてすぐ起こし、斜め後ろ（135°）の撃たれた位置の方を向かせる。
+			// 向き替え。EnemyBを北向きに置いてすぐ起こし、斜め後ろ（135°）の撃たれた位置の方を向かせる。
 			m_cases.push_back({ "向きを変える時は緩やかに回り始め、頭が先に向き、行き過ぎずに行き先で止まる", CaseKind::EnemyTurnSettle, [this]() {
 				PlaceEnemy(EnemyB, LookWatcherPosition, FaceForward, false);
 				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
@@ -1378,7 +1458,7 @@ namespace Game {
 				m_noisePosition = LookWatcherPosition + DirectionOfYaw(FaceForward + TurnTargetAngle) * TurnTargetDistance;
 				m_targets.Enemies[EnemyB].Controller->Sleep(TurnWakeSleepSeconds, m_noisePosition);
 			} });
-			// その場の向き替え（企画書「見た目（初版の値）」）。鬼Bを北向きに置いてすぐ起こし、真横（右へ90°）の撃たれた位置の方を向かせる。
+			// その場の向き替え（企画書「見た目（初版の値）」）。EnemyBを北向きに置いてすぐ起こし、真横（右へ90°）の撃たれた位置の方を向かせる。
 			m_cases.push_back({ "その場で90°向きを変える間は足を踏み替えて回り、床に着いた足が滑らない", CaseKind::EnemyTurnFeet, [this]() {
 				PlaceEnemy(EnemyB, LookWatcherPosition, FaceForward, false);
 				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
@@ -1395,7 +1475,7 @@ namespace Game {
 			m_cases.push_back({ "物陰：主人公との間に箱を挟む面を選び、先に決めた仲間の物陰と仲間の射線は避け、宣言の順に左右されない", CaseKind::CoverChoice, nullptr });
 			m_cases.push_back({ "連携：先に着ける出口を押さえ、先に決めた仲間には譲り、違う向きから回り込み、宣言の順に左右されない", CaseKind::TacticsChoice, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
-			// 鬼Bを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
+			// EnemyBを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
 			m_cases.push_back({ "壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着く", CaseKind::EnemyPathNoise, [this]() {
 				m_navMaxDetour = 0.0f;
 				m_navStartPlanCount = m_targets.Enemies[EnemyB].Controller->GetPathPlanCount();
@@ -1406,7 +1486,7 @@ namespace Game {
 				m_noisePosition = NavWallNorthPoint;
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
 			} });
-			// 鬼Bを東の外壁の手前に東向きで置き、視界を切って、外壁の外（床の無い所）で物音を出す。
+			// EnemyBを東の外壁の手前に東向きで置き、視界を切って、外壁の外（床の無い所）で物音を出す。
 			m_cases.push_back({ "床の無い所への経路は失敗し、そこの物音を聞いた鬼は歩き出さずにその場で見回しへ移る", CaseKind::EnemyPathUnreachable, [this]() {
 				std::vector<Engine::Vector3> points;
 				m_navStaticOk = !Game::Manager::NavigationManager::Instance().FindPath(NavOffFloorListener, NavOffFloorPoint, points) &&
@@ -1418,7 +1498,7 @@ namespace Game {
 				m_noisePosition = NavOffFloorPoint;
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
 			} });
-			// 低い箱の南に鬼B、北に立った主人公を置き、主人公の位置を伝えて戦闘態勢にする（箱越しに見えている）。
+			// 低い箱の南にEnemyB、北に立ったPlayerを置き、Playerの位置を伝えて戦闘態勢にする（箱越しに見えている）。
 			// 体が触れる手前（戦闘態勢で止まる距離の近く）まで近づけたかを測る。
 			m_cases.push_back({ "低い箱越しに主人公が見える戦闘態勢で、箱を回り込んで体が触れる手前まで近づく", CaseKind::EnemyPathAroundBox, [this]() {
 				m_navSawTarget = false;
@@ -1431,7 +1511,7 @@ namespace Game {
 				m_targets.Enemies[EnemyB].Controller->ReceiveAlert(NavBoxPlayerPosition);
 			} });
 			// 歩き方（企画書「警備兵の連携」の間隔、「見た目（初版の値）」の歩き方）。
-			// 鬼Aと鬼Bを60離して並べ、視界を切って、同じ物音（北へ200）へ捜索しに行かせる。
+			// EnemyAとEnemyBを60離して並べ、視界を切って、同じ物音（北へ200）へ捜索しに行かせる。
 			m_cases.push_back({ "2体を同じ地点へ向かわせても、体が重ならない（間が29以上あく）", CaseKind::EnemySeparation, [this]() {
 				PlaceEnemy(EnemyA, SeparationEnemyAPosition, FaceForward, false);
 				PlaceEnemy(EnemyB, SeparationEnemyBPosition, FaceForward, false);
@@ -1442,7 +1522,7 @@ namespace Game {
 				m_noisePosition = SeparationNoisePosition;
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
 			} });
-			// 鬼Bを北向きに置き、視界を切って、まっすぐ北の物音へ歩かせる。
+			// EnemyBを北向きに置き、視界を切って、まっすぐ北の物音へ歩かせる。
 			m_cases.push_back({ "歩き出しは加速し、行き先の手前で減速して、行き先を行き過ぎずに止まる", CaseKind::EnemyArriveEase, [this]() {
 				PlaceEnemy(EnemyB, EaseEnemyPosition, FaceForward, false);
 				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
@@ -1461,7 +1541,7 @@ namespace Game {
 				m_noisePosition = NavWallNorthPoint;
 				Game::Manager::NoiseManager::Instance().Emit(m_noisePosition, NavNoiseRadius);
 			} });
-			// 鬼Bを動かして主人公を見つけさせ、戦闘態勢になったら北へ2秒走る。
+			// EnemyBを動かしてPlayerを見つけさせ、戦闘態勢になったら北へ2秒走る。
 			m_cases.push_back({ "戦闘態勢の鬼に追われても走れば引き離せる", CaseKind::ChaseEscape, [this]() {
 				PlaceEnemy(EnemyB, Engine::Vector3(300.0f, 0.0f, 150.0f), FaceForward, false);
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 300.0f), false);
@@ -1469,6 +1549,11 @@ namespace Game {
 			m_cases.push_back({ "自己検証の間、音を一度も鳴らしていない", CaseKind::MuteCheck, nullptr });
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の項目を始める。前の項目の後始末をしてから配置し、記録を初めに戻す。
+		//! @detail Playerは体力を最大に戻して無敵から始める。計算だけの項目などを除き、Enemyの調整値・状態・視界も初めに戻す。
+		//! 配置の後で、経路のメッシュを置き方に合わせる。
+		//----------------------------------------------------------------------------
 		void SelfTest::StartCase()
 		{
 			Case& current = m_cases[m_caseIndex];
@@ -1488,7 +1573,7 @@ namespace Game {
 			m_targets.Tranquilizer->ClearScriptedAim();
 			m_targets.Tranquilizer->SetAmmo(m_targets.Tranquilizer->GetMaxAmmo());
 			m_targets.Tranquilizer->ResetCooldown();
-			// 体力は最大へ戻し、ダメージを受けない状態から始める（警備兵の動きを見る項目で、主人公が倒れて決着しないように。
+			// 体力は最大へ戻し、ダメージを受けない状態から始める（Enemyの動きを見る項目で、Playerが倒れて決着しないように。
 			// 体力・銃の項目は、配置の中で無敵を解く）。
 			m_targets.Health->ResetHealth();
 			m_targets.Health->SetInvulnerable(true);
@@ -1500,7 +1585,7 @@ namespace Game {
 				current.Kind != CaseKind::CalloutDelivery && current.Kind != CaseKind::MemoryUncertainty &&
 				current.Kind != CaseKind::SoundAsset && current.Kind != CaseKind::LightCulling &&
 				current.Kind != CaseKind::OverlayImages) {
-				// 項目が変えた鬼の調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
+				// 項目が変えたEnemyの調整値（速さ・伝える半径）を、最初に読んだ値へ戻す。
 				if (m_enemyDefaults.empty()) {
 					for (const EnemyRefs& enemy : m_targets.Enemies) {
 						m_enemyDefaults.push_back({ enemy.Controller->GetPatrolSpeed(), enemy.Controller->GetChaseSpeed(),
@@ -1515,25 +1600,25 @@ namespace Game {
 					controller->SetTacticsEnabled(true, true);
 					// 物陰で撃ち合うのは、物陰の項目だけ（ほかの項目は、止まって撃つ前提で作ってある）。
 					controller->SetCoverEnabled(false);
-					// 射程は0にして、撃たずに体が触れる手前まで詰める警備兵にする（状態の移り変わり・追い方・経路を見る項目が、
+					// 射程は0にして、撃たずに体が触れる手前まで詰めるEnemyにする（状態の移り変わり・追い方・経路を見る項目が、
 					// 射撃の距離や狙いに左右されないように）。銃の項目は、配置の中で射程を戻す（UseGun）。
 					controller->SetHoldDistance(0.0f);
 					m_targets.Enemies[i].Gun->ResetState();
 				}
 				m_gun = GunRecord{};
-				// 眠っている鬼は起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
+				// 眠っているEnemyは起こし、状態も巡回へ戻してから配置する（前の項目の捜索・戦闘態勢を持ち越さない）。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Controller->ResetState();
 				}
 				ParkEnemies();
 				HideLowCover();
 				ResetAllVisibility();
-				// 視界を切った項目の後でも、鬼は主人公を見る状態へ戻す。
+				// 視界を切った項目の後でも、EnemyはPlayerを見る状態へ戻す。
 				for (const EnemyRefs& enemy : m_targets.Enemies) {
 					enemy.Vision->SetTarget(m_targets.Player);
 				}
 			}
-			// 前の項目で出た物音（足音など）と警備兵の声を、次の項目へ持ち越さない。
+			// 前の項目で出た物音（足音など）とEnemyの声を、次の項目へ持ち越さない。
 			Game::Manager::NoiseManager::Instance().Clear();
 			Game::Manager::CalloutManager::Instance().Clear();
 			// 配置の中で出入りの結果を記録する項目があるので、配置より前に消しておく。
@@ -1590,6 +1675,10 @@ namespace Game {
 			m_isCaseStarted = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の項目を1フレーム進め、合否が決まれば項目を終える。
+		//! @detail 項目の種類（CaseKind）ごとに、段階（m_phase）を進めながら測り、結果をFinishCaseへ渡す。
+		//----------------------------------------------------------------------------
 		void SelfTest::UpdateCase(float deltaTime)
 		{
 			const Case& current = m_cases[m_caseIndex];
@@ -1627,7 +1716,7 @@ namespace Game {
 			case CaseKind::HealthRegenStill: {
 				PlayerHealth* health = m_targets.Health;
 				if (m_phase == 0) {
-					// 配置の次のフレームから測る（配置で主人公を置き直したフレームは、動いた速さを0として扱う）。
+					// 配置の次のフレームから測る（配置でPlayerを置き直したフレームは、動いた速さを0として扱う）。
 					m_healthMark = health->GetHealth();
 					m_phase = 1;
 					m_phaseTime = 0.0f;
@@ -2050,7 +2139,7 @@ namespace Game {
 			case CaseKind::StepCount:
 				if (m_caseTime >= StepMeasureSeconds) {
 					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
-					// 警備兵の足音も同じAudioManagerへ要求するので、その分を差し引く。
+					// Enemyの足音も同じAudioManagerへ要求するので、その分を差し引く。
 					const std::uint64_t requests =
 						Engine::Manager::AudioManager::Instance().GetPlayRequestCount() - m_startPlayRequests -
 						(CountEnemySteps() - m_startEnemySteps);
@@ -2087,7 +2176,7 @@ namespace Game {
 					FinishCase(false, "警備兵の足音かカメラが無い");
 					break;
 				}
-				// このフレームに鳴らしていれば、その左右を、カメラの実際の位置（主人公の後ろ）から求めた右向きと比べる。
+				// このフレームに鳴らしていれば、その左右を、カメラの実際の位置（Playerの後ろ）から求めた右向きと比べる。
 				const std::uint64_t steps = footsteps->GetStepCount();
 				if (steps != m_enemyStepsSeen) {
 					m_enemyStepsSeen = steps;
@@ -2110,7 +2199,7 @@ namespace Game {
 					const std::uint64_t enemySteps = CountEnemySteps() - m_startEnemySteps;
 					const std::uint64_t played =
 						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
-					// 聞こえる距離の内か外かは、鬼の今の位置で確かめる（内）と、聞こえる距離の少し先（外）で確かめる。
+					// 聞こえる距離の内か外かは、Enemyの今の位置で確かめる（内）と、聞こえる距離の少し先（外）で確かめる。
 					const Engine::Vector3 enemyPosition = m_targets.Enemies[EnemyB].Body->GetPosition();
 					const bool audibleNear = footsteps->IsAudibleFrom(m_targets.Player->GetPosition());
 					const bool audibleFar = footsteps->IsAudibleFrom(
@@ -2137,7 +2226,7 @@ namespace Game {
 				if (state == EnemyController::State::Search && !report.HasValue) {
 					m_investigateMinimum = (std::min)(m_investigateMinimum, distance);
 				}
-				// 失敗した時に原因を追えるよう、調べ終えた理由と、項目を始めた時の鬼の状態・遅いフレームを結果に残す。
+				// 失敗した時に原因を追えるよう、調べ終えた理由と、項目を始めた時のEnemyの状態・遅いフレームを結果に残す。
 				const auto details = [this]() {
 					return Format("（調べている間に最も近づいた距離 %.1f", m_investigateMinimum) +
 						Format("、調べ終えた時の距離 %.1f", m_investigateEndDistance) +
@@ -2195,7 +2284,7 @@ namespace Game {
 				if (m_phase == 0) {
 					if (m_targets.PlayerControl->IsInCover()) {
 						// 次のフレームのUpdateで隠れる（PlayerHidingがEキーで隠れるのと同じ時）。
-						// そのフレームの主人公のLateUpdate（カバー）が、隠れ場所の正面へ置いた位置を戻さないことを見る。
+						// そのフレームのPlayerのLateUpdate（カバー）が、隠れ場所の正面へ置いた位置を戻さないことを見る。
 						m_isToggleInUpdateRequested = true;
 						m_phase = 1;
 					}
@@ -2270,7 +2359,7 @@ namespace Game {
 			case CaseKind::HideEnterMoment: {
 				EnemyVision* watcher = m_targets.Enemies[EnemyB].Vision;
 				if (m_phase == 0) {
-					// 鬼が主人公を見ている（直前のLateUpdateで見えた）フレームに、背を向けさせてすぐ隠れる。
+					// EnemyがPlayerを見ている（直前のLateUpdateで見えた）フレームに、背を向けさせてすぐ隠れる。
 					if (watcher->CanSeeTarget()) {
 						PlaceEnemy(EnemyB, LockerWatcherPosition, FaceRight, true);
 						m_targets.Hiding->RequestToggle();
@@ -2288,7 +2377,7 @@ namespace Game {
 					break;
 				}
 				m_phaseTime += deltaTime;
-				// 背を向けた鬼に見えていない（直前のLateUpdateで見えていない）ことを確かめてから、振り向かせてすぐ隠れる。
+				// 背を向けたEnemyに見えていない（直前のLateUpdateで見えていない）ことを確かめてから、振り向かせてすぐ隠れる。
 				if (m_phaseTime >= MomentWaitSeconds && !watcher->CanSeeTarget()) {
 					PlaceEnemy(EnemyB, LockerWatcherPosition, FaceLeft, true);
 					m_targets.Hiding->RequestToggle();
@@ -2812,7 +2901,7 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
-					// 壁に沿って端まで動き、端で止まっている間ずっと、鬼の視認係数が0のままか見る。
+					// 壁に沿って端まで動き、端で止まっている間ずっと、Enemyの視認係数が0のままか見る。
 					m_maximumAwareness = (std::max)(m_maximumAwareness, watcher.Vision->GetVisibility());
 					if (m_phaseTime >= CoverSlideTotalSeconds + CoverHiddenWatchSeconds) {
 						m_recordedDistance = m_maximumAwareness;
@@ -2824,7 +2913,7 @@ namespace Game {
 					}
 				}
 				else if (m_phase == 2) {
-					// 体を端の外へ出すと、鬼の視線が通って視認係数が上がり始める。
+					// 体を端の外へ出すと、Enemyの視線が通って視認係数が上がり始める。
 					if (watcher.Vision->CanSeeTarget()) {
 						FinishCase(m_recordedDistance <= 0.0f,
 							Format("端 X=%.1f で止まっている間、視認係数の最大 %.1f", m_startPosition.x, m_recordedDistance) +
@@ -3156,7 +3245,7 @@ namespace Game {
 				break;
 			}
 			case CaseKind::ShoulderSwitch: {
-				// カメラは北を向いているので、カメラの位置のX（主人公から見た横のずれ）が正なら右、負なら左へ寄っている。
+				// カメラは北を向いているので、カメラの位置のX（Playerから見た横のずれ）が正なら右、負なら左へ寄っている。
 				const float lateral = m_targets.Camera->GetViewPosition().x - m_targets.Player->GetPosition().x;
 				if (m_phase == 0 && m_caseTime >= ShoulderSettleSeconds) {
 					m_recordedSide = m_targets.Camera->GetShoulderSide();
@@ -3326,7 +3415,7 @@ namespace Game {
 							FinishCase(false, m_note);
 							break;
 						}
-						// 眠っている鬼を主人公の方へ向け、見えるはずの距離でも視認係数が上がらないことを見る。
+						// 眠っているEnemyをPlayerの方へ向け、見えるはずの距離でも視認係数が上がらないことを見る。
 						enemy.Body->SetRotation(Engine::Quaternion::CreateFromYawPitchRoll(FaceBackward, 0.0f, 0.0f));
 						m_phase = 1;
 						m_phaseTime = 0.0f;
@@ -3351,7 +3440,7 @@ namespace Game {
 							FinishCase(false, "鬼に当たらない");
 							break;
 						}
-						// 眠りの時間を数えさせるため止めるのをやめる。起きた後に主人公を見ないよう、視界の相手は外す。
+						// 眠りの時間を数えさせるため止めるのをやめる。起きた後にPlayerを見ないよう、視界の相手は外す。
 						enemy.Controller->SetHalted(false);
 						enemy.Vision->SetTarget(nullptr);
 						// 倒れる音（膝・体）を鳴らした時刻を、ここから測る。
@@ -3388,7 +3477,7 @@ namespace Game {
 				}
 				// 起きた後は、起き上がる間（動かない）を置いてから向きを変える。その分も待ってから見る。
 				if (m_phaseTime >= WakeTurnCheckSeconds + m_targets.Enemies[EnemyB].Controller->GetWakeUpSeconds()) {
-					// 撃たれた位置（主人公）の方を向いているか。
+					// 撃たれた位置（Player）の方を向いているか。
 					const Engine::Vector3 toShooter = ShooterPosition - enemy.Body->GetPosition();
 					const Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, enemy.Body->GetRotation());
 					const float yawError = std::abs(DirectX::XMScalarModAngle(
@@ -3502,13 +3591,13 @@ namespace Game {
 					m_phase = 1;
 				}
 				else if (m_phase == 1 && m_caseTime >= SettleSeconds * 2.0f) {
-					// 段階1: 離すと消えるか。警備兵は起きている間、ライフルを持っているか。
+					// 段階1: 離すと消えるか。Enemyは起きている間、ライフルを持っているか。
 					const bool shownWhileAiming = m_startShotCount == 1u;
 					const bool hiddenAfter = !figure->IsWeaponShown();
 					Engine::GameObject* guardObject = m_targets.Enemies[EnemyB].Body ? m_targets.Enemies[EnemyB].Body->GetOwner() : nullptr;
 					const CharacterFigure* guardFigure = guardObject ? guardObject->GetComponent<CharacterFigure>() : nullptr;
 					const bool guardHolds = guardFigure && guardFigure->IsWeaponShown();
-					// 左手が銃に届いているか（プレイヤーは構えていた間、警備兵は今）。離した後のプレイヤーは、添えていない（負）こと。
+					// 左手が銃に届いているか（Playerは構えていた間、Enemyは今）。離した後のPlayerは、添えていない（負）こと。
 					const float guardGap = guardFigure ? guardFigure->GetWeaponSupportGap() : -1.0f;
 					const bool playerSupports = m_recordedSide >= 0.0f && m_recordedSide <= MaximumSupportGap;
 					const bool guardSupports = guardGap >= 0.0f && guardGap <= MaximumSupportGap;
@@ -3764,7 +3853,7 @@ namespace Game {
 				break;
 			}
 			case CaseKind::CameraSmoothing: {
-				// 落ち着くのを待つ秒数、視点を一度に回す量、プレイヤーを一度に動かす量（小さく動かす・置き直す）。
+				// 落ち着くのを待つ秒数、視点を一度に回す量、Playerを一度に動かす量（小さく動かす・置き直す）。
 				constexpr float SettleSeconds = 0.5f;
 				constexpr float LookStep = 0.5f;
 				const Engine::Vector3 SmallMove(0.0f, 0.0f, -30.0f);
@@ -3795,7 +3884,7 @@ namespace Game {
 					m_phaseTime = 0.0f;
 				}
 				else if (m_phase == 2 && m_phaseTime >= SettleSeconds) {
-					// 段階2: 目標の向き（回す前 ＋ 回した量）へ追い付いたか。次に、プレイヤーを少しだけ動かす。
+					// 段階2: 目標の向き（回す前 ＋ 回した量）へ追い付いたか。次に、Playerを少しだけ動かす。
 					const float error = std::abs(DirectX::XMScalarModAngle(camera->GetViewYaw() - m_cameraStartYaw - LookStep));
 					m_isCameraSmoothOk = m_isCameraSmoothOk && error <= ConvergedAngle;
 					m_note += Format("、%.1f 秒後の向きのずれ %.4f", SettleSeconds, error);
@@ -4079,7 +4168,7 @@ namespace Game {
 					}
 					m_note += std::string(m_note.empty() ? "" : "、") + what + (ok ? "" : "（外れ）");
 				};
-				// 主人公の足元から北の壁までの距離（伏せた体と同じ高さのレイ）。
+				// Playerの足元から北の壁までの距離（伏せた体と同じ高さのレイ）。
 				const auto wallDistance = [this]() {
 					Engine::Collision::RaycastHit hit;
 					return Engine::Manager::ColliderManager::Instance().Raycast(
@@ -4273,7 +4362,7 @@ namespace Game {
 			case CaseKind::TranqAllyNotice: {
 				EnemyController* watcher = m_targets.Enemies[EnemyB].Controller;
 				const EnemyController::State state = watcher->GetState();
-				// 着くまでの距離だけを測る（鬼どうしは押し合わないので、捜索中に眠った鬼の体を通り抜けることがある）。
+				// 着くまでの距離だけを測る（Enemyどうしは押し合わないので、捜索中に眠ったEnemyの体を通り抜けることがある）。
 				if (m_phase <= 1) {
 					m_minimumDistance = (std::min)(m_minimumDistance,
 						HorizontalDistance(m_targets.Enemies[EnemyB].Body->GetPosition(), m_noisePosition));
@@ -4503,7 +4592,7 @@ namespace Game {
 							m_phaseTime = 0.0f;
 						}
 						else {
-							// 発見した鬼を止めて（捕まえに来ない）、仲間がしばらく戦闘扱いにならないことを見る。
+							// 発見したEnemyを止めて（捕まえに来ない）、仲間がしばらく戦闘扱いにならないことを見る。
 							enemy.Controller->SetHalted(true);
 							m_recordedDistance = allyDistance;
 							m_phase = 2;
@@ -4593,7 +4682,7 @@ namespace Game {
 					m_enemyMarkTime = m_caseTime;
 				}
 				else if (m_phase == 3 && m_phaseTime >= delay + 0.5f) {
-					// 止めを解く。見つけた鬼は見続けて居場所を叫ぶが、まだ戦っていない仲間はそれでは戦闘態勢にならない。
+					// 止めを解く。見つけたEnemyは見続けて居場所を叫ぶが、まだ戦っていない仲間はそれでは戦闘態勢にならない。
 					ally.Controller->SetHalted(false);
 					m_phase = 4;
 					m_phaseTime = 0.0f;
@@ -4610,9 +4699,9 @@ namespace Game {
 				if (m_phase == 0) {
 					const bool enemyCombat = enemy.Controller->GetState() == EnemyController::State::Combat;
 					if (enemyCombat && ally.Controller->GetState() == EnemyController::State::Combat) {
-						// 発見の叫びが仲間に届いた。主人公を北へ歩かせる（見つけた鬼は、その場で向きを変えて見続ける）。
+						// 発見の叫びが仲間に届いた。Playerを北へ歩かせる（見つけたEnemyは、その場で向きを変えて見続ける）。
 						m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
-						m_maximumAwareness = 0.0f;	// 仲間の知っている位置と、主人公の位置のずれの最大
+						m_maximumAwareness = 0.0f;	// 仲間の知っている位置と、Playerの位置のずれの最大
 						m_phase = 1;
 						m_phaseTime = 0.0f;
 					}
@@ -4625,7 +4714,7 @@ namespace Game {
 				}
 				m_phaseTime += deltaTime;
 				if (m_phase == 1) {
-					// 見えている間：見えていない仲間も、歩いている主人公の今の位置を知り、100のまま（見失った扱いにならない）。
+					// 見えている間：見えていない仲間も、歩いているPlayerの今の位置を知り、100のまま（見失った扱いにならない）。
 					m_maximumAwareness = (std::max)(m_maximumAwareness,
 						HorizontalDistance(ally.Controller->GetKnownPosition(), m_targets.Player->GetPosition()));
 					m_enemyMinimumVisibility = (std::min)(m_enemyMinimumVisibility, allyVisibility);
@@ -4634,7 +4723,7 @@ namespace Game {
 					}
 					else if (m_phaseTime >= SharedWatchSeconds) {
 						m_recordedDistance = HorizontalDistance(m_targets.Player->GetPosition(), m_startPosition);
-						// 見つけた鬼にも見えなくする。届く途中の声が届き終えた後、仲間も見失った扱いになり、最後に聞いてから3秒の後に下がり始める。
+						// 見つけたEnemyにも見えなくする。届く途中の声が届き終えた後、仲間も見失った扱いになり、最後に聞いてから3秒の後に下がり始める。
 						m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 						enemy.Vision->SetTarget(nullptr);
 						m_sharedLastObserved = ally.Controller->GetMemory().ObservedTime;
@@ -4653,7 +4742,7 @@ namespace Game {
 				if (m_phaseTime >= delay + SpecCombatHoldSeconds + SharedLostExtraSeconds) {
 					const float decaySeconds = m_phaseTime - m_sharedLastHeard - SpecCombatHoldSeconds;
 					const float expected = Game::Component::EnemyVision::MaxVisibility - SpecCombatDecay * decaySeconds;
-					// 主人公は歩いているので、聞いた位置は「遅れ＋叫ぶ間隔」の間に歩いた分だけ古くなってよい。
+					// Playerは歩いているので、聞いた位置は「遅れ＋叫ぶ間隔」の間に歩いた分だけ古くなってよい。
 					const float walkSpeed = m_recordedDistance / SharedWatchSeconds;
 					const float allowedGap = walkSpeed * (delay + enemy.Controller->GetSpottedCalloutInterval()) + SharedPositionTolerance;
 					const bool sharedOk = m_maximumAwareness <= allowedGap &&
@@ -4672,7 +4761,7 @@ namespace Game {
 				const EnemyController::AlertLevel level = enemy.Controller->GetAlertLevel();
 				if (m_phase == 0) {
 					if (state == EnemyController::State::Combat) {
-						// 見えなくして、主人公を離れた所へ退かす（最後に知った位置へ走って来ても捕まらない）。
+						// 見えなくして、Playerを離れた所へ退かす（最後に知った位置へ走って来ても捕まらない）。
 						enemy.Vision->SetTarget(nullptr);
 						PlacePlayer(AlertPlayerAwayPosition, false);
 						m_enemyMarkTime = m_caseTime;
@@ -4744,7 +4833,7 @@ namespace Game {
 				}
 				if (m_phase == 1) {
 					if (state == EnemyController::State::Pursuit) {
-						// 追跡になった。鬼と主人公を最初の位置へ置き直し、また見えるようにする。
+						// 追跡になった。EnemyとPlayerを最初の位置へ置き直し、また見えるようにする。
 						m_recordedDistance = m_caseTime - m_enemyMarkTime;
 						PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
 						PlacePlayer(AlertPlayerPosition, false);
@@ -5028,7 +5117,7 @@ namespace Game {
 			case CaseKind::CoverFight:
 			case CaseKind::CoverFlanked: {
 				const EnemyRefs& guard = m_targets.Enemies[EnemyB];
-				// 物陰の使い方を見る項目なので、見つけるまでの時間は待たず、最初のフレームで戦闘態勢にする（主人公は見えている）。
+				// 物陰の使い方を見る項目なので、見つけるまでの時間は待たず、最初のフレームで戦闘態勢にする（Playerは見えている）。
 				if (m_caseFrames == 1) {
 					guard.Controller->ReceiveAlert(CoverPlayerPosition);
 				}
@@ -5042,7 +5131,7 @@ namespace Game {
 					m_coverExposes += exposing ? 1 : 0;
 				}
 				if (hiding && m_coverLastPhase == phase) {
-					// 隠れている間：撃たない、主人公の目から頭（しゃがんだ目の高さ）が見えない。
+					// 隠れている間：撃たない、Playerの目から頭（しゃがんだ目の高さ）が見えない。
 					m_coverHiddenShots += shots - m_coverLastShots;
 					++m_coverHiddenFrames;
 					const Engine::Vector3 eye = m_targets.Player->GetPosition() + Engine::Vector3(0.0f, 80.0f, 0.0f);
@@ -5083,7 +5172,7 @@ namespace Game {
 					}
 					break;
 				}
-				// 回り込まれる項目：2回目に隠れたら、主人公を箱の東へ動かす。
+				// 回り込まれる項目：2回目に隠れたら、Playerを箱の東へ動かす。
 				if (m_coverFlankTime < 0.0f) {
 					if (m_coverHides >= 2 && hiding) {
 						m_coverOldPosition = controller.GetCoverPosition();
@@ -5269,7 +5358,7 @@ namespace Game {
 				// この床は狭いので、開けた所で回り込む点は推定の中心から60にする。
 				Settings settings;
 				settings.FlankRadius = 60.0f;
-				// 1. 主人公は左の部屋の奥、自分は扉のすぐ右：扉を押さえる（部屋の外＝右側で、左の部屋の奥を向く）。
+				// 1. Playerは左の部屋の奥、自分は扉のすぐ右：扉を押さえる（部屋の外＝右側で、左の部屋の奥を向く）。
 				Input exitInput;
 				exitInput.SelfId = 3;
 				exitInput.SelfPosition = Engine::Vector3(200.0f, 0.0f, 100.0f);
@@ -5288,7 +5377,7 @@ namespace Game {
 				keepInput.Current = { true, Role::HoldExit, holds.Destination, 2.0f };
 				keepInput.Allies.push_back({ 4, Role::HoldExit, holds.Destination, Engine::Vector3::Zero, 5.0f });
 				const bool keepOk = Decide(keepInput, settings, &mesh, &regions).DecidedRole == Role::HoldExit;
-				// 4. 主人公は右の部屋（開けた所）。先に決めた仲間が西から（+Xへ進んで）入るなら、違う向きから回り込む。
+				// 4. Playerは右の部屋（開けた所）。先に決めた仲間が西から（+Xへ進んで）入るなら、違う向きから回り込む。
 				Input flankInput;
 				flankInput.SelfId = 3;
 				flankInput.SelfPosition = Engine::Vector3(280.0f, 0.0f, 30.0f);
@@ -5318,7 +5407,7 @@ namespace Game {
 			}
 			case CaseKind::CoverChoice: {
 				// 300×200の床（マス5）。外周は高い壁。真ん中に横長の低い箱（x 90〜170・z 60〜80・高さ60）。
-				// 主人公は北 (130, 185)、自分は南東 (200, 20)。光線は、この箱だけを遮る物として計算で確かめる。
+				// Playerは北 (130, 185)、自分は南東 (200, 20)。光線は、この箱だけを遮る物として計算で確かめる。
 				constexpr int Width = 60;
 				constexpr int Depth = 40;
 				std::vector<unsigned char> walkable(static_cast<std::size_t>(Width * Depth), 1);
@@ -5375,7 +5464,7 @@ namespace Game {
 				input.SelfPosition = Engine::Vector3(200.0f, 0.0f, 20.0f);
 				input.TargetPosition = Engine::Vector3(130.0f, 0.0f, 185.0f);
 				input.Now = 5.0f;
-				// 主人公から見て別の向きにいる仲間の宣言（2つ。順を入れ替えても同じ答えか見る）。
+				// Playerから見て別の向きにいる仲間の宣言（2つ。順を入れ替えても同じ答えか見る）。
 				input.Allies.push_back({ 1, EnemyTactics::Role::Cover, Engine::Vector3(30.0f, 0.0f, 120.0f), Engine::Vector3::Zero, 1.0f });
 				input.Allies.push_back({ 2, EnemyTactics::Role::Chase, Engine::Vector3(260.0f, 0.0f, 150.0f), Engine::Vector3::Zero, 2.0f });
 				const EnemyCover::Choice first = EnemyCover::Choose(input, settings, &mesh, &cover, isLineClear);
@@ -5392,12 +5481,12 @@ namespace Game {
 				const EnemyCover::Choice yielded = EnemyCover::Choose(claimed, settings, &mesh, &cover, isLineClear);
 				const bool yieldOk = !yielded.Found ||
 					std::sqrt(Engine::Vector3::DistanceSquared(yielded.Position, first.Position)) > settings.ClaimRadius;
-				// 自分の射線（物陰→主人公）の上に仲間が立っていれば、その物陰は選ばない。
+				// 自分の射線（物陰→Player）の上に仲間が立っていれば、その物陰は選ばない。
 				EnemyCover::Input lined = input;
 				lined.AllyPositions.push_back((first.Position + input.TargetPosition) * 0.5f);
 				const EnemyCover::Choice avoided = EnemyCover::Choose(lined, settings, &mesh, &cover, isLineClear);
 				const bool lineOk = !avoided.Found || avoided.Point != first.Point;
-				// 今の物陰は、主人公が東へ回り込むと役に立たなくなる。
+				// 今の物陰は、Playerが東へ回り込むと役に立たなくなる。
 				const bool goodNow = EnemyCover::IsStillGood(first, input.TargetPosition, settings, &cover, isLineClear);
 				const bool flankedOut = !EnemyCover::IsStillGood(first, Engine::Vector3(260.0f, 0.0f, 40.0f), settings, &cover, isLineClear);
 				FinishCase(southFace && sameOk && yieldOk && lineOk && goodNow && flankedOut,
@@ -5803,7 +5892,7 @@ namespace Game {
 				break;
 			}
 			case CaseKind::MemoryUncertainty: {
-				// 記憶だけを、時刻を決めて計算する（警備兵は使わない）。最初の半径40・想定の速さ90・上限300。
+				// 記憶だけを、時刻を決めて計算する（Enemyは使わない）。最初の半径40・想定の速さ90・上限300。
 				using Game::Component::EnemyMemory;
 				constexpr float Initial = 40.0f;
 				constexpr float Speed = 90.0f;
@@ -5826,7 +5915,7 @@ namespace Game {
 				break;
 			}
 			case CaseKind::CalloutDelivery: {
-				// 声を運ぶ役だけを、時刻を手で進めて確かめる（警備兵は使わない）。最後に片付けて、ゲームの声を残さない。
+				// 声を運ぶ役だけを、時刻を手で進めて確かめる（Enemyは使わない）。最後に片付けて、ゲームの声を残さない。
 				using Callout = Game::Manager::CalloutManager::Callout;
 				auto& callouts = Game::Manager::CalloutManager::Instance();
 				callouts.Clear();
@@ -5966,7 +6055,7 @@ namespace Game {
 						}
 					}
 				}
-				// 主人公：法線・ORM・発光の画像を全部持つ材質の数（Mixamoの2つの材質とも持つ）。
+				// Player：法線・ORM・発光の画像を全部持つ材質の数（Mixamoの2つの材質とも持つ）。
 				int heroMaterials = 0;
 				int heroWithMaps = 0;
 				if (auto hero = Engine::Manager::AnimationManager::Instance().LoadModel("Assets/Characters/AlienSoldier/AlienSoldier.fbx")) {
@@ -6003,6 +6092,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の項目の結果を記録して、次の項目へ進める。
+		//! @detail 結果の行はログにも出す（不合格はエラー）。Playerへの決まった入力も解く。
+		//----------------------------------------------------------------------------
 		void SelfTest::FinishCase(bool passed, const std::string& detail)
 		{
 			const std::string line = std::string(passed ? "[合格] " : "[不合格] ") +
@@ -6020,6 +6113,9 @@ namespace Game {
 			m_isCaseStarted = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 全項目の結果と合否のまとめを selftest_result.txt とログへ出し、ゲームを閉じる。
+		//----------------------------------------------------------------------------
 		void SelfTest::FinishAll()
 		{
 			m_isFinished = true;
@@ -6041,6 +6137,11 @@ namespace Game {
 			PostMessage(Engine::Application::GetWindowHandle(), WM_CLOSE, 0, 0);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 麻酔銃の項目で、構えてから撃とうとする。
+		//! @detail 構えの切り替えが終わるまで待ってから撃つ要求を出し、次のフレームで撃てたかを見る。
+		//! 決めた秒数を過ぎても撃てなければ、項目を不合格で終える。
+		//----------------------------------------------------------------------------
 		bool SelfTest::AimAndFire(float deltaTime)
 		{
 			(void)deltaTime;
@@ -6066,15 +6167,19 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物陰の項目の置き方（EnemyBとPlayerの間に低い箱。EnemyBは物陰を使い、撃つ）。
+		//! @detail 物陰の項目の記録も、ここで初めに戻す。
+		//----------------------------------------------------------------------------
 		void SelfTest::PlaceCoverFight()
 		{
 			m_targets.CoverCrate->SetPosition(CoverCratePosition);
-			// 鬼Bは見つけるまで巡回路を歩かない（歩くと TestRoom の壁の向こうへ出て、箱の南が遠くなる）。
+			// EnemyBは見つけるまで巡回路を歩かない（歩くと TestRoom の壁の向こうへ出て、箱の南が遠くなる）。
 			PlaceEnemy(EnemyB, CoverGuardPosition, FaceForward, false);
 			m_targets.Enemies[EnemyB].Controller->SetPatrolSpeed(0.0f);
 			UseGun(EnemyB);
 			m_targets.Enemies[EnemyB].Controller->SetCoverEnabled(true);
-			// 鬼Aは西で動かず、初めは南を向いて主人公を見ない（回り込んだ時に北を向かせる）。
+			// EnemyAは西で動かず、初めは南を向いてPlayerを見ない（回り込んだ時に北を向かせる）。
 			PlaceEnemy(EnemyA, CoverSpotterPosition, FaceBackward, false);
 			m_targets.Enemies[EnemyA].Controller->SetPatrolSpeed(0.0f);
 			m_targets.Enemies[EnemyA].Controller->SetChaseSpeed(0.0f);
@@ -6094,6 +6199,10 @@ namespace Game {
 			m_coverChoices = 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出口が1つの小部屋を、仮の壁で組む。
+		//! @detail 片付けはHideLowCoverで行う。
+		//----------------------------------------------------------------------------
 		void SelfTest::PlaceExitRoom()
 		{
 			// 部屋の中は x 450〜665（東は部屋の外周の壁）・z 450〜610。西の壁の z 495〜565 が扉。
@@ -6105,9 +6214,13 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回り込みの項目の置き方（2体を壁の南に置き、北のPlayerをすぐ知らせる）。
+		//! @detail 2体の状態・視認係数・声を消してから置き、記録（壁の線を越えたか）も初めに戻す。
+		//----------------------------------------------------------------------------
 		void SelfTest::PlaceFlankers(bool useTactics)
 		{
-			// 2体を壁の南に置き、主人公は北で動かず、2体からは見えない所から始める（声を経ずにすぐ知らせる）。
+			// 2体を壁の南に置き、Playerは北で動かず、2体からは見えない所から始める（声を経ずにすぐ知らせる）。
 			for (const EnemyRefs& each : m_targets.Enemies) {
 				each.Controller->ResetState();
 				each.Vision->ResetVisibility();
@@ -6127,6 +6240,9 @@ namespace Game {
 			m_phaseTime = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! index番目のEnemyを置き直し、向きと、止めるかを決める。
+		//----------------------------------------------------------------------------
 		void SelfTest::PlaceEnemy(std::size_t index, const Engine::Vector3& position, float yaw, bool halted)
 		{
 			const EnemyRefs& enemy = m_targets.Enemies[index];
@@ -6135,14 +6251,22 @@ namespace Game {
 			enemy.Controller->SetHalted(halted);
 		}
 
+		//----------------------------------------------------------------------------
+		//! index番目のEnemyの射程を、最初に読んだ値へ戻す。
+		//! @detail 項目の始めは射程が0（撃たない）。銃の項目が配置の中で呼ぶ。
+		//----------------------------------------------------------------------------
 		void SelfTest::UseGun(std::size_t index)
 		{
-			// 項目の始めに0にした射程を、最初に読んだ値へ戻す（射程の内側で止まって構え、撃つ警備兵にする）。
+			// 項目の始めに0にした射程を、最初に読んだ値へ戻す（射程の内側で止まって構え、撃つEnemyにする）。
 			if (index < m_enemyDefaults.size()) {
 				m_targets.Enemies[index].Controller->SetHoldDistance(m_enemyDefaults[index].HoldDistance);
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 銃の項目で、今の発数までの記録（狙いの良さの合計・時刻・ダメージ・当たった面の向き）を進める。
+		//! @detail 前に見た発数から増えていなければ何もしない。
+		//----------------------------------------------------------------------------
 		void SelfTest::TrackGunShots(const EnemyGun& gun)
 		{
 			const std::uint32_t shots = gun.GetShotCount();
@@ -6171,6 +6295,10 @@ namespace Game {
 			m_gun.SeenShots = shots;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 全員のEnemyの足音を鳴らそうとした回数の合計を返す。
+		//! @detail 足音のComponentが無いEnemyは0として数える。
+		//----------------------------------------------------------------------------
 		std::uint64_t SelfTest::CountEnemySteps() const noexcept
 		{
 			std::uint64_t total = 0;
@@ -6180,6 +6308,9 @@ namespace Game {
 			return total;
 		}
 
+		//----------------------------------------------------------------------------
+		//! EnemyAとEnemyBを部屋の隅で外壁へ向けて止め、検証の邪魔をさせない。
+		//----------------------------------------------------------------------------
 		void SelfTest::ParkEnemies()
 		{
 			// 部屋の隅で外壁を向かせて止め、検証の邪魔をさせない。
@@ -6187,17 +6318,27 @@ namespace Game {
 			PlaceEnemy(EnemyB, Engine::Vector3(0.0f, 0.0f, 600.0f), FaceLeft, true);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerを置き直し、しゃがむかを決める。
+		//----------------------------------------------------------------------------
 		void SelfTest::PlacePlayer(const Engine::Vector3& position, bool crouching)
 		{
 			m_targets.Player->SetPosition(position);
 			m_targets.PlayerControl->SetCrouching(crouching);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 低い物陰を置く。
+		//----------------------------------------------------------------------------
 		void SelfTest::PlaceLowCover(const Engine::Vector3& position)
 		{
 			m_targets.LowCover->SetPosition(position);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 検証用の物陰・箱・樽・小部屋の仮の壁を、全部床の下へ退かす。
+		//! @detail 細い物の項目が縮めた角の箱の大きさも、ここで元へ戻す。
+		//----------------------------------------------------------------------------
 		void SelfTest::HideLowCover()
 		{
 			m_targets.LowCover->SetPosition(HiddenCoverPosition);
@@ -6212,6 +6353,9 @@ namespace Game {
 			m_targets.CornerBox->SetScale(Engine::Vector3::One);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 全員のEnemyの視認係数を0へ戻す。
+		//----------------------------------------------------------------------------
 		void SelfTest::ResetAllVisibility()
 		{
 			for (const EnemyRefs& enemy : m_targets.Enemies) {
@@ -6219,11 +6363,19 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! index番目のEnemyとPlayerの水平な距離を返す。
+		//----------------------------------------------------------------------------
 		float SelfTest::GetEnemyDistance(std::size_t index) const noexcept
 		{
 			return HorizontalDistance(m_targets.Enemies[index].Body->GetPosition(), m_targets.Player->GetPosition());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 企画書「警備兵の視界（初版の値）」「走る・しゃがむ（初版の値）」から、視認係数が0から100になるまでの秒数を求める。
+		//! @detail 近い距離と遠い距離の秒数を距離で直線に補間し、Playerが走っている・匍匐している・しゃがんでいる時は、
+		//! それぞれの倍率で割る。
+		//----------------------------------------------------------------------------
 		float SelfTest::ExpectedFillSeconds(float distance) const noexcept
 		{
 			const float ratio = std::clamp(
