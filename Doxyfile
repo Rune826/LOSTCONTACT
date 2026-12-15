@@ -1,0 +1,65 @@
+# LOST CONTACT のソースから説明書（HTML）を作る Doxygen の設定。
+# リポジトリ直下で `doxygen Doxyfile` を実行すると、docs/doxygen/html/index.html ができる。
+# 書いていない項目は Doxygen の既定値のまま。コメントの書き方は docs/参考資料/はじめてのDoxygen.md を参照。
+
+#---------------------------------------------------------------------------
+# プロジェクト
+#---------------------------------------------------------------------------
+PROJECT_NAME           = "LOST CONTACT"
+PROJECT_BRIEF          = "DirectX 11 の自作エンジンで作った 3D ステルスアクション (C++20)"
+OUTPUT_LANGUAGE        = Japanese
+OUTPUT_DIRECTORY       = docs/doxygen
+
+#---------------------------------------------------------------------------
+# 読み込むファイル（外部の物を置く Source/Library とシェーダーは読まない）
+#---------------------------------------------------------------------------
+INPUT                  = docs/doxygen_mainpage.md \
+                         PortfolioGame/Source/Engine \
+                         PortfolioGame/Source/Game
+FILE_PATTERNS          = *.h *.cpp *.md
+RECURSIVE              = YES
+INPUT_ENCODING         = UTF-8
+USE_MDFILE_AS_MAINPAGE = docs/doxygen_mainpage.md
+STRIP_FROM_PATH        = PortfolioGame/Source
+TAB_SIZE               = 4
+
+#---------------------------------------------------------------------------
+# コメントの読み方
+#---------------------------------------------------------------------------
+# `//!` の 1 行目を概要として扱う。
+QT_AUTOBRIEF           = YES
+# 授業のルールの `@detail` を、Doxygen の正式なコマンド `@details` と同じ意味にする。
+ALIASES                = "detail=@details"
+
+#---------------------------------------------------------------------------
+# 載せる範囲（中の仕組みも読みたいので、private や .cpp の中だけの物も載せる）
+#---------------------------------------------------------------------------
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_ANON_NSPACES   = YES
+# メンバーをアルファベット順ではなく、宣言の順に並べる。
+SORT_MEMBER_DOCS       = NO
+SORT_BRIEF_DOCS        = NO
+
+#---------------------------------------------------------------------------
+# 出力
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_TREEVIEW      = YES
+# ソースコードのページを作り、説明から定義の行へ移動できるようにする。
+SOURCE_BROWSER         = YES
+NUM_PROC_THREADS       = 0
+
+#---------------------------------------------------------------------------
+# 図（Graphviz が無い場合は HAVE_DOT を NO にする）
+#---------------------------------------------------------------------------
+HAVE_DOT               = YES
+DOT_IMAGE_FORMAT       = svg
+DOT_NUM_THREADS        = 0
+
+#---------------------------------------------------------------------------
+# 警告
+#---------------------------------------------------------------------------
+WARN_LOGFILE           = doxygen_warnings.txt

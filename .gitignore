@@ -430,3 +430,7 @@ PortfolioGame/Assets/**/*.png.dds
 PortfolioGame/Assets/**/*.jpg.dds
 PortfolioGame/Assets/**/*.jpeg.dds
 PortfolioGame/Assets/**/*.dds.tmp
+
+# Doxygenが作る説明書（HTML）と警告の一覧。Doxyfileから作り直せるので入れない
+docs/doxygen/
+doxygen_warnings.txt
