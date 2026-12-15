@@ -1,4 +1,7 @@
-﻿#include "PlayerController.h"
+﻿//! @file PlayerController.cpp
+//! @brief PlayerControllerコンポーネントの実装
+
+#include "PlayerController.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,28 +21,33 @@
 namespace Game {
 		namespace Component {
 			namespace {
-				// 方向ベクトルを安全に正規化できるか判断するためのしきい値。
+				//! 方向ベクトルを安全に正規化できるか判断するためのしきい値。
 				constexpr float MovementEpsilon = 1.0e-8f;
-				// カバー中、移動入力のうち壁に沿った成分がこれ以上あれば横へ動く（壁へ押すだけの入力では動かない）。
+				//! カバー中、移動入力のうち壁に沿った成分がこれ以上あれば横へ動く（壁へ押すだけの入力では動かない）。
 				constexpr float CoverSideInputThreshold = 0.3f;
-				// カバー中に、これより大きく向きを変える時は、壁の側ではなく壁の外向きを通って回る（ほぼ反対を向く時）。
-				// 構えを離して進む向きへ戻る時（90°前後）は、近い方へ回る。
+				//! カバー中に、これより大きく向きを変える時は、壁の側ではなく壁の外向きを通って回る（ほぼ反対を向く時）。
+				//! @detail 構えを離して進む向きへ戻る時（90°前後）は、近い方へ回る。
 				constexpr float CoverOutsideTurnAngle = Engine::PI * 2.0f / 3.0f;
-				// 伏せた体の前後の壁を探すレイ。壁・柱・箱・ロッカー（Wallレイヤー）を、床すれすれ（伏せた体の胴の高さ）で探す。
+				//! 伏せた体の前後の壁を探すレイの対象。壁・柱・箱・ロッカー（Wallレイヤー）を探す。
 				constexpr Engine::LayerMask ProneBodyMask = Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
+				//! 伏せた体の前後の壁を探すレイの、足元からの高さ（床すれすれ。伏せた体の胴の高さ）。
 				constexpr float ProneRayHeight = 12.0f;
-				// 見た目の体と壁の間に残す隙間と、見た目の体を前後へずらせる量の上限（大きくずらすと、体が当たり判定から離れて見える）。
+				//! 見た目の体と壁の間に残す隙間。
 				constexpr float ProneClearance = 3.0f;
+				//! 見た目の体を前後へずらせる量の上限（大きくずらすと、体が当たり判定から離れて見える）。
 				constexpr float ProneMaxBodyShift = 30.0f;
-				// レイの長さの余裕（体の長さ＋ずらせる量より先の壁は、見なくてよい）。
+				//! レイの長さの余裕（体の長さ＋ずらせる量より先の壁は、見なくてよい）。
 				constexpr float ProneRayMargin = 10.0f;
-				// 回った後の向きで、見た目の体のはみ出しが今より増えるかを比べる時の誤差。
+				//! 回った後の向きで、見た目の体のはみ出しが今より増えるかを比べる時の誤差。
 				constexpr float ProneOverlapEpsilon = 0.01f;
-				// 見た目の体をずらしても壁に収まらない時に、当たり判定ごと体の向きに沿って動かす速さ（units/s）。
-				// 壁際で向きを変える時、頭や足の先が壁をなぞる速さ（体の長さ約63 × 毎秒180°＝約200）に追いつける値。
+				//! 見た目の体をずらしても壁に収まらない時に、当たり判定ごと体の向きに沿って動かす速さ（units/s）。
+				//! @detail 壁際で向きを変える時、頭や足の先が壁をなぞる速さ（体の長さ約63 × 毎秒180°＝約200）に追いつける値。
 				constexpr float ProneSettleSpeed = 240.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カメラとPlayerのColliderを受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerController::PlayerController(
 			Engine::Component::CameraController* camera,
 			Engine::Component::Collider* playerCollider) noexcept
@@ -48,6 +56,10 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探す。
+		//! @detail Transformが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void PlayerController::Init()
 		{
 			ResolveTransform();
@@ -57,6 +69,13 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 入力から姿勢・走り・移動・向きを1フレームぶん進め、落下を足して、位置をTransformへ書き込む。
+		//! @detail 操作を止めている間は、上下速度を捨てるだけでTransformを動かさない。
+		//! 構え中はカメラの向き、カバー中（構えていない時）は壁に沿った向き、それ以外は移動する向きへ向き直る。
+		//! 伏せている間は、体の向きへだけ這い進み、前後の空きに見た目の体が収まるように、ずらし量と当たり判定の位置を決める。
+		//! 接地・天井の状態は、直前のLateUpdateで確定した物を使う。
+		//----------------------------------------------------------------------------
 		void PlayerController::Update(float deltaTime)
 		{
 			// 走り・移動は毎フレームの入力から作り直し、早期リターン時に前フレームの値を残さない。
@@ -365,6 +384,9 @@ namespace Game {
 			m_transform->SetPosition(nextPosition);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 立ちからしゃがむ・しゃがみから立つのにかける秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetCrouchChangeSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -372,6 +394,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 参照を手放し、姿勢・カバー・入力の状態を初めの状態へ戻す。
+		//! @detail 操作を受け付ける状態へ戻し、キーボードの代わりの入力もやめる。
+		//----------------------------------------------------------------------------
 		void PlayerController::Uninit()
 		{
 
@@ -405,6 +431,12 @@ namespace Game {
 			m_hasScriptedInput = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Ctrlの押し方（短押し・長押し）と、伏せる・起きる途中の時間から、姿勢を1フレームぶん進める。
+		//! @detail 立っている時は押した瞬間にしゃがみ始め、長押しならそのまま伏せる。しゃがんでいる時は離すまで待ち、短押しなら立ち、長押しなら伏せる。
+		//! 伏せた所では、押した瞬間にしゃがみへ起きる。構え中・カバー中は伏せられず、押した瞬間にしゃがみを切り替える。
+		//! 伏せる・起きる途中は、Ctrlを読まない（企画書「匍匐（初版の値）」）。
+		//----------------------------------------------------------------------------
 		void PlayerController::UpdatePosture(bool isCrouchButtonHeld, float deltaTime) noexcept
 		{
 			const bool isPressed = isCrouchButtonHeld && !m_wasCrouchButtonHeld;
@@ -463,6 +495,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 姿勢の移り変わりを始める。
+		//! @detail 経過秒数を0から数え直す。
+		//----------------------------------------------------------------------------
 		void PlayerController::BeginPostureTransition(PostureTransition transition) noexcept
 		{
 			m_postureTransition = transition;
@@ -473,6 +509,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 姿勢の移り変わりにかける秒数を返す。
+		//! @detail 伏せる・しゃがみへ起きる・立ち上がるの、それぞれの調整値を返す。
+		//----------------------------------------------------------------------------
 		float PlayerController::GetPostureTransitionSeconds(PostureTransition transition) const noexcept
 		{
 			switch (transition) {
@@ -487,12 +527,21 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の姿勢の移り変わりの進み具合を返す。
+		//! @detail 始めてからの秒数を、かける秒数で割って0〜1に収める。
+		//----------------------------------------------------------------------------
 		float PlayerController::GetPostureTransitionProgress() const noexcept
 		{
 			const float seconds = GetPostureTransitionSeconds(m_postureTransition);
 			return seconds > 0.0f ? std::clamp(m_postureTransitionElapsed / seconds, 0.0f, 1.0f) : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! しゃがみを直接切り替える。しゃがむと伏せた状態は解く。
+		//! @detail 隠れ場所など、操作以外から姿勢を決める時や自己検証に使う。
+		//! 伏せる・起きる途中と、Ctrlの短押し・長押しの判定の途中も解く。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetCrouching(bool crouching) noexcept
 		{
 			m_isCrouching = crouching;
@@ -502,6 +551,10 @@ namespace Game {
 			m_isCrouchHoldPending = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 伏せた状態を、移り変わりなしで直接決める。伏せるとしゃがみは解く。
+		//! @detail 隠れ場所に入る時や自己検証に使う。伏せる・起きる途中と、Ctrlの短押し・長押しの判定の途中も解く。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetProne(bool prone) noexcept
 		{
 			m_isProne = prone;
@@ -513,6 +566,12 @@ namespace Game {
 			m_isCrouchHoldPending = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 伏せた体の、腰から前（手・頭）と後ろ（つま先）までの長さを設定する。
+		//! @detail 見た目の体から測って、組み立てる時に渡す。負か有限でない値は受け付けない。
+		//! 当たり判定は縦のカプセルのままなので、伏せている間は、体の前後へ床すれすれのレイを飛ばして壁までの空きを測り、
+		//! 頭が壁の手前で止まるよう這う距離を抑え、回った後の向きで体が収まらないなら回らない（見た目を壁へめり込ませない）。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetProneBodyExtents(float front, float back) noexcept
 		{
 			if (std::isfinite(front) && front >= 0.0f && std::isfinite(back) && back >= 0.0f) {
@@ -521,6 +580,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 伏せた体の前後の、壁までの空きを測る。
+		//! @detail 壁が見つからない向きは、レイの長さを空きとする。
+		//----------------------------------------------------------------------------
 		PlayerController::ProneSpace PlayerController::MeasureProneSpace(const Engine::Vector3& position, float yaw) const
 		{
 			// 体の向きの前と後ろへ、床すれすれのレイを1本ずつ飛ばす。体の長さとずらせる量より先の壁は見なくてよい。
@@ -536,10 +599,15 @@ namespace Game {
 			return { measure(forward), measure(-forward) };
 		}
 
+		//----------------------------------------------------------------------------
+		//! 前後の空きに、見た目の体が収まるずらし量を求める。
+		//! @detail ずらす量は、0に一番近い収まる量を選び、上限（ProneMaxBodyShift）で抑える。
+		//----------------------------------------------------------------------------
 		float PlayerController::FitProneBody(const ProneSpace& space, float& outOverlap, float* outPush) const noexcept
 		{
 			// 体を前へshiftだけずらすと、体は「shift − 後ろの長さ」から「shift ＋ 前の長さ」まで（体の向きの軸の上で）を占める。
-			// 前後とも隙間を残して収まるshiftの範囲を求め、0に一番近い所を選ぶ。範囲が無い（空きが体より短い）なら、真ん中にしてはみ出しを前後で分ける。
+			// 前後とも隙間を残して収まるshiftの範囲を求め、0に一番近い所を選ぶ。
+			// 範囲が無い（空きが体より短い）なら、真ん中にしてはみ出しを前後で分ける。
 			const float lowest = m_proneBodyBack + ProneClearance - space.Back;
 			const float highest = space.Front - ProneClearance - m_proneBodyFront;
 			const bool fits = lowest <= highest;
@@ -558,6 +626,11 @@ namespace Game {
 			return shift;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 伏せた体をcurrentYawからnewYawへ回してよいかを調べる。
+		//! @detail 回った後の向きは、当たり判定を前後へ動かせば収まる時のはみ出しを0として比べる（今の向きは、見た目のずらしだけで比べる）。
+		//! 前後どちらかへ動かせば収まる向きへは回れる。
+		//----------------------------------------------------------------------------
 		bool PlayerController::CanTurnProne(const Engine::Vector3& position, float currentYaw, float newYaw) const
 		{
 			float currentOverlap = 0.0f;
@@ -568,6 +641,9 @@ namespace Game {
 			return newOverlap <= currentOverlap + ProneOverlapEpsilon;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 匍匐で這い進む速さを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetProneSpeed(float proneSpeed) noexcept
 		{
 			if (std::isfinite(proneSpeed) && proneSpeed >= 0.0f) {
@@ -575,6 +651,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 伏せたまま、Sで足から下がる速さを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetProneBackSpeed(float speed) noexcept
 		{
 			if (std::isfinite(speed) && speed >= 0.0f) {
@@ -582,6 +661,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー中に向く側を、壁に沿った2方向のうちhintに近い方へ変える。
+		//! @detail 構えを離した時に、銃を向けていた側を向く時に使う。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetCoverFacing(const Engine::Vector3& hint) noexcept
 		{
 			if (!m_isInCover) {
@@ -594,6 +677,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー（壁に肩を付けている状態）に入る。
+		//! @detail カバー中は走れず、移動入力のうち壁に沿った成分だけでsideSpeedの速さで動き、動いた向きを向く（構え中はカメラの向き）。
+		//! 入る・出るの判定、壁の端で止める処理、端や低い物陰からの構えはPlayerCoverが行う。
+		//! 壁の向きが水平の成分を持たない時・sideSpeedが負か有限でない時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerController::EnterCover(
 			const Engine::Vector3& wallNormal, const Engine::Vector3& facing, float sideSpeed) noexcept
 		{
@@ -611,6 +700,10 @@ namespace Game {
 			m_isInCover = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 操作を受け付けるかを設定する。
+		//! @detail 止める時は、上下速度と走り・移動中の扱いを解く。しゃがみはそのまま残す。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetControlEnabled(bool enabled) noexcept
 		{
 			m_isControlEnabled = enabled;
@@ -624,6 +717,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 衝突解決後のColliderの接触から、接地・天井の状態を確定し、面へ押し込み続ける上下速度を止める。
+		//! @detail Colliderが無い・Triggerの時は、接地も天井も無い扱いにする。
+		//----------------------------------------------------------------------------
 		void PlayerController::LateUpdate(float /*deltaTime*/)
 		{
 			// 接触が消えたフレームに古い状態を残さないよう、毎回作り直す。
@@ -634,7 +731,7 @@ namespace Game {
 				return;
 			}
 
-			// 法線はプレイヤーから相手へ向くため、床は下向き、天井は上向きになる。
+			// 法線はPlayerから相手へ向くため、床は下向き、天井は上向きになる。
 			for (const Engine::Component::ContactManifold& contact :
 				m_playerCollider->GetContacts()) {
 				if (!contact.Other || contact.Other->IsTrigger() ||
@@ -659,6 +756,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 接触情報を読むPlayerのColliderを差し替える。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetPlayerCollider(
 			Engine::Component::Collider* collider) noexcept
 		{
@@ -669,6 +769,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 床または天井として扱う、接触法線のY成分のしきい値を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetSurfaceNormalThreshold(
 			float value) noexcept
 		{
@@ -677,6 +780,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 落下の加速度を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetGravityAcceleration(float value) noexcept
 		{
 			if (std::isfinite(value) && value >= 0.0f) {
@@ -684,6 +790,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 落ちる速さの上限を設定する。
+		//! @detail 今の上下速度も、新しい上限へ収める。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetMaxFallSpeed(float value) noexcept
 		{
 			if (std::isfinite(value) && value >= 0.0f) {
@@ -694,6 +804,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 上下運動だけに適用する、1フレームの最大経過秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetMaxVerticalDeltaTime(float value) noexcept
 		{
 			if (std::isfinite(value) && value > 0.0f) {
@@ -701,6 +814,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 立って歩く速さを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetMoveSpeed(float moveSpeed) noexcept
 		{
 			if (std::isfinite(moveSpeed) && moveSpeed >= 0.0f) {
@@ -708,6 +824,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! キーボードの代わりに使う移動入力を設定する。
+		//! @detail 自己検証や演出から動かす時に使う。設定中はWASDとShiftを読まない。Ctrlのしゃがみ切り替えは読む。
+		//! 前後・左右は-1～1へ収める。どちらかが有限でなければ何もしない。ClearScriptedInputでやめる。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetScriptedInput(float forward, float right, bool run, bool worldSpace) noexcept
 		{
 			if (!std::isfinite(forward) || !std::isfinite(right)) {
@@ -720,6 +841,9 @@ namespace Game {
 			m_hasScriptedInput = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 走る速さを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetRunSpeed(float runSpeed) noexcept
 		{
 			if (std::isfinite(runSpeed) && runSpeed >= 0.0f) {
@@ -727,6 +851,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! しゃがみ歩きの速さを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetCrouchSpeed(float crouchSpeed) noexcept
 		{
 			if (std::isfinite(crouchSpeed) && crouchSpeed >= 0.0f) {
@@ -734,6 +861,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カメラが見ている向きの上下の角度を返す。
+		//! @detail 構えた上半身を、狙う上下に合わせて曲げるのに使う（CharacterFigure）。
+		//----------------------------------------------------------------------------
 		float PlayerController::GetViewPitch() const noexcept
 		{
 			if (!m_camera) {
@@ -747,6 +878,9 @@ namespace Game {
 			return std::asin(std::clamp(forward.y, -1.0f, 1.0f));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1秒あたりの最大旋回角をラジアンで設定する。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetTurnSpeed(
 			float radiansPerSecond) noexcept
 		{
@@ -756,6 +890,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー中（構えていない時）に向きを変える時の滑らかさを設定する。
+		//! @detail 回り始めと回り終わりを緩やかにする（速さの上限はSetTurnSpeedのまま）。
+		//! 変えるのは体の向きだけで、壁に沿って動く速さ・動き出す時は変えない。
+		//----------------------------------------------------------------------------
 		void PlayerController::SetCoverTurnSmoothSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -763,6 +902,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探して覚える。
+		//----------------------------------------------------------------------------
 		void PlayerController::ResolveTransform() noexcept
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -771,6 +913,10 @@ namespace Game {
 				: nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 速さ・旋回・落下の値を、Playerの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。Setterがある値は、Setterを通して正しくない値をはじく。
+		//----------------------------------------------------------------------------
 		void PlayerController::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);

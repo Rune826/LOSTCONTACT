@@ -1,4 +1,7 @@
-﻿#include "PlayerCamera.h"
+﻿//! @file PlayerCamera.cpp
+//! @brief PlayerCameraコンポーネントの実装
+
+#include "PlayerCamera.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,40 +28,51 @@ namespace Game {
 		bool PlayerCamera::s_shouldRelockMouse = false;
 
 		namespace {
+			//! 長さ・距離を0とみなす値（2乗の比較にも使う）。
 			constexpr float OrbitDistanceEpsilon = 1.0e-6f;
+			//! 上下角の可動範囲を、真上・真下（±90度）から離しておく量（ラジアン）。
 			constexpr float PitchLimitMargin = 1.0e-4f;
 
-			// 壁面から残す余白。壁パネルの厚み（FBX20×KitScale0.75＝15）と同じ値にし、
-			// 角をかすめる場合でも板1枚ぶんの猶予を確保する。
+			//! 壁面から残す余白。
+			//! @detail 壁パネルの厚み（FBX20×KitScale0.75＝15）と同じ値にし、角をかすめる場合でも板1枚ぶんの猶予を確保する。
 			constexpr float OcclusionMargin = 15.0f;
-			// 通常はこれより寄らない。通路幅150の中で主人公モデル全体が映る距離。
+			//! 通常はこれより寄らない。通路幅150の中でPlayerモデル全体が映る距離。
 			constexpr float PreferredMinDistance = 20.0f;
-			// 余白を取れないほど壁が近いとき、ヒット距離のうちカメラを置ける割合。
+			//! 余白を取れないほど壁が近いとき、ヒット距離のうちカメラを置ける割合。
 			constexpr float OccludedDistanceRatio = 0.8f;
-			// 距離0ではGetForwardが既定方向へ退避して視線が壊れるため、その下限。
+			//! 追従距離の下限。
+			//! @detail 距離0ではGetForwardが既定方向へ退避して視線が壊れるため。
 			constexpr float MinFollowDistance = 2.0f;
-			// 壁を避けて寄る時・壁から離れる時に、距離や横のずれを滑らかに移す秒数（だいたい追いつくまで）。
-			// 寄る方は素早く（壁の手前の余白の中で収まるように）、離れる方はゆっくり（急に引いて酔わないように）。
+			//! 壁を避けて寄る時に、距離や横のずれを滑らかに移す秒数（だいたい追いつくまで）。
+			//! @detail 寄る方は素早く（壁の手前の余白の中で収まるように）。
 			constexpr float WallCloseSmoothSeconds = 0.06f;
+			//! 壁から離れる時に、距離や横のずれを滑らかに移す秒数（だいたい追いつくまで）。
+			//! @detail 離れる方はゆっくり（急に引いて酔わないように）。
 			constexpr float WallExtendSmoothSeconds = 0.22f;
-			// 滑らかに寄っている途中でも、壁の手前に必ず残す余白（これより壁へ近づけない＝壁の向こうは映さない）。
+			//! 滑らかに寄っている途中でも、壁の手前に必ず残す余白（これより壁へ近づけない＝壁の向こうは映さない）。
 			constexpr float WallHardMargin = 4.0f;
-			// 追う位置が、プレイヤーからこれより離れたら（置き直し・隠れ場所の出入り）、滑らかに追わずに一瞬で合わせる。
-			// 走り（毎秒240）で追従が遅れる量（240 × 均す秒数）より、十分に大きい値。
+			//! 追う位置が、Playerからこれより離れたら（置き直し・隠れ場所の出入り）、滑らかに追わずに一瞬で合わせる。
+			//! @detail 走り（毎秒240）で追従が遅れる量（240 × 均す秒数）より、十分に大きい値。
 			constexpr float FollowSnapDistance = 120.0f;
-			// 実際の値が希望の値に「着いている」とみなす差。
+			//! 実際の値が希望の値に「着いている」とみなす差。
 			constexpr float AtDesiredEpsilon = 0.01f;
-			// 実際の角度が目標の角度に着いたとみなす差（ラジアン）。これより近ければ、ぴったり合わせる。
+			//! 実際の角度が目標の角度に着いたとみなす差（ラジアン）。これより近ければ、ぴったり合わせる。
 			constexpr float ViewAngleEpsilon = 1.0e-5f;
-			// ゆっくり移している寄せる側（-1〜+1）が、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
+			//! ゆっくり移している寄せる側（-1〜+1）が、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
 			constexpr float ShoulderSideEpsilon = 0.005f;
 
-			// 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
+			//! 遮蔽として扱うレイヤー。壁・柱・門に加え、床と天井も対象にする。
 			constexpr Engine::LayerMask OcclusionQueryMask =
 				Engine::LayerMask::FromLayers({
 					Engine::CollisionLayer::Wall,
 					Engine::CollisionLayer::Ground });
 
+			//----------------------------------------------------------------------------
+			//! ベクトルの成分が全部有限かを調べる。
+			//! @param [in] value 調べるベクトル
+			//! @retval true  x・y・zが全部有限
+			//! @retval false どれかが無限大かNaN
+			//----------------------------------------------------------------------------
 			bool IsFiniteVector(const Engine::Vector3& value) noexcept
 			{
 				return std::isfinite(value.x) &&
@@ -66,7 +80,11 @@ namespace Game {
 					std::isfinite(value.z);
 			}
 
-			// Transformの論理的な正面（+Z）から、水平面上のYawを求める。
+			//----------------------------------------------------------------------------
+			//! Transformの論理的な正面（+Z）から、水平面上のYawを求める。
+			//! @param [in] target 向きを読むTransform
+			//! @return 水平面上のYaw（ラジアン。+Zを0、+Xへ回すと正）。targetが無い・正面が真上か真下の時は0
+			//----------------------------------------------------------------------------
 			float GetTargetYaw(
 				const Engine::Component::Transform* target) noexcept
 			{
@@ -87,6 +105,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 追従先のTransformを受け取って作る。
+		//! @detail 初期のオフセットから、軌道角と希望距離をすぐに求めておく。
+		//----------------------------------------------------------------------------
 		PlayerCamera::PlayerCamera(
 			Engine::Component::Transform* target) noexcept
 			: m_target(target)
@@ -94,6 +116,11 @@ namespace Game {
 			RecalculateOrbitFromOffsets();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 有効なPlayerCameraとして登録し、Playerの位置へ追従した状態から始める。
+		//! @detail PlayerCameraは同時に1つだけ有効にできる。2つ目はエラーを出して止める（GameObjectには残る）。
+		//! 前のカメラがマウスを捕まえていた時・RequestMouseLockOnNextInitを呼ばれた時は、マウスを捕まえ直す。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::Init()
 		{
 			// グローバルな入力・描画先が競合しないよう、同時有効化を拒否する。
@@ -133,6 +160,11 @@ namespace Game {
 			Engine::Component::CameraController::Update(0.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えの寄り・寄せる側を進め、マウスの入力で目標の角度を動かし、Playerの更新より先に新しい角度で追従する。
+		//! @detail 壁の判定はここでは行わず、押し戻し後のLateUpdateで1度だけ行う。
+		//! 有効なPlayerCameraでなければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::Update(float deltaTime)
 		{
 			// 現在のシーンで有効なPlayerCameraでなければ、マウス入力を受け付けない。
@@ -213,7 +245,7 @@ namespace Game {
 				ResolveCameraTransform();
 			}
 
-			// プレイヤー更新より先に最新の旋回角を反映し、移動方向の1フレーム遅れを防ぐ。
+			// Player更新より先に最新の旋回角を反映し、移動方向の1フレーム遅れを防ぐ。
 			// 壁の判定は押し戻し後のLateUpdateで一度だけ行い、同じフレームで二重に詰めない。
 			if (!ApplyFollowTransform(deltaTime, false)) {
 				ReportMissingTarget();
@@ -222,6 +254,10 @@ namespace Game {
 			Engine::Component::CameraController::Update(deltaTime);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 押し戻し後のPlayerの位置へ追従し直し、壁の遮蔽を解いて、同じフレームのカメラ行列を作り直す。
+		//! @detail 有効なPlayerCameraでなければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::LateUpdate(float deltaTime)
 		{
 			// 現在のシーンで有効なPlayerCameraでなければ、追従処理を行わない。
@@ -242,6 +278,11 @@ namespace Game {
 			Engine::Component::CameraController::Update(deltaTime);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じフレームで追従対象を動かした後の位置へ追従し直し、壁の遮蔽も解き直す。
+		//! @detail このカメラのLateUpdateより後に、同じフレームで追従対象を動かした時（カバーで位置を直した時など）に呼ぶ。
+		//! 壁から離れる向きへは、このフレームでは進めない。有効なPlayerCameraでなければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::RefollowTarget()
 		{
 			if (s_activeCamera != this) {
@@ -258,6 +299,9 @@ namespace Game {
 			Engine::Component::CameraController::Update(0.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 有効なPlayerCameraの時だけ、基底のDrawでカメラを描画先へ渡す。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::Draw()
 		{
 			// 現在のシーンで有効なPlayerCameraでなければ、描画処理を行わない。
@@ -267,6 +311,11 @@ namespace Game {
 			Engine::Component::CameraController::Draw();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 有効なPlayerCameraの登録を外し、マウスの捕まえを解いて、参照と途中の状態を捨てる。
+		//! @detail マウスを捕まえていたかは覚えておき、次に作られたカメラが捕まえ直す。
+		//! 重複して止めたカメラ（登録していない物）は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::Uninit()
 		{
 			// 重複して無効化されたカメラは、
@@ -301,6 +350,10 @@ namespace Game {
 			Engine::Component::CameraController::Uninit();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 追従するターゲットを設定する。
+		//! @detail 新しいターゲットの向きから軌道角を求め直し、追従先が無いエラーを出し直せるようにする。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetTarget(
 			Engine::Component::Transform* target) noexcept
 		{
@@ -309,6 +362,10 @@ namespace Game {
 			m_hasReportedMissingTarget = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerのローカル座標で、初期のカメラ位置を設定する。
+		//! @detail 軌道角と希望距離を、今のPlayerの向きから求め直す。設定後の水平旋回角は世界空間で維持する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetFollowOffset(
 			const Engine::Vector3& offset) noexcept
 		{
@@ -316,6 +373,10 @@ namespace Game {
 			RecalculateOrbitFromOffsets();
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerのローカル座標で、カメラが見る位置のずれを設定する。
+		//! @detail 軌道角と希望距離を、今のPlayerの向きから求め直す。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetLookAtOffset(
 			const Engine::Vector3& offset) noexcept
 		{
@@ -323,6 +384,9 @@ namespace Game {
 			RecalculateOrbitFromOffsets();
 		}
 
+		//----------------------------------------------------------------------------
+		//! マウス移動量1カウントあたりの回転量をラジアンで設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetMouseSensitivity(float radiansPerCount) noexcept
 		{
 			if (std::isfinite(radiansPerCount) && radiansPerCount >= 0.0f) {
@@ -330,6 +394,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 上下角の可動範囲をラジアンで設定する。
+		//! @detail 範囲は真上・真下から少し離す（PitchLimitMargin）。設定したら、今の角度と目標の角度も範囲へ収める。
+		//----------------------------------------------------------------------------
 		bool PlayerCamera::SetPitchLimits(
 			float minPitchRadians,
 			float maxPitchRadians) noexcept
@@ -353,6 +421,9 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 壁の遮蔽を避けるかを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetOcclusionAvoidanceEnabled(bool enabled) noexcept
 		{
 			m_isOcclusionAvoidanceEnabled = enabled;
@@ -362,6 +433,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カメラの距離を決め直す（滑らかに移している途中の状態も捨てる）。
+		//! @detail 実際の距離・壁を避けて置ける距離・直前の希望距離を、どれもdistanceにそろえる。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::ResetDistance(float distance) noexcept
 		{
 			m_currentDistance = distance;
@@ -370,6 +445,9 @@ namespace Game {
 			m_previousDesiredDistance = distance;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 視点の回転を均す秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetLookSmoothSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -377,6 +455,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの位置を追うのを均す秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetFollowSmoothSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -384,6 +465,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! マウスの代わりに、視点を回す量を目標の角度へ足す。実際の角度は滑らかに追う。
+		//! @detail 上下は、今の上下角の範囲（構え中は構えた上半身が曲がる範囲との重なり）へ収める。有限でない量は無視する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::AddLookInput(float yaw, float pitch) noexcept
 		{
 			if (!std::isfinite(yaw) || !std::isfinite(pitch)) {
@@ -397,6 +482,11 @@ namespace Game {
 			m_targetPitch = std::clamp(m_targetPitch + pitch, minPitch, maxPitch);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の上下角の範囲（軌道の角度）を求める。
+		//! @detail ふだんはm_minPitch〜m_maxPitch。構え中は、構えた上半身が曲がる範囲との重なり。
+		//! 構えた上半身の見た目が無い・範囲が正しくない時は、ふだんの範囲のまま。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::GetPitchRange(float& outMin, float& outMax) const noexcept
 		{
 			outMin = m_minPitch;
@@ -413,6 +503,10 @@ namespace Game {
 			outMax = std::clamp(limit, m_minPitch, m_maxPitch);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 実際の角度を、目標の角度へ滑らかに近づける。
+		//! @detail 均す秒数が0の時・差が十分に小さい時は、目標の角度へぴったり合わせる。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::AdvanceViewAngles(float deltaTime) noexcept
 		{
 			// 残りの差の、一定の割合ずつ近づける（動かし始めは緩やかに速くなり、止めると緩やかに止まる）。
@@ -429,6 +523,10 @@ namespace Game {
 			m_orbitPitch = std::clamp(m_orbitPitch + pitchDifference * ratio, m_minPitch, m_maxPitch);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えの時の、見る高さと画角を設定する。
+		//! @detail 有限でない値と、画角が0以下か180度以上の時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetAimFraming(float lookAtHeight, float fieldOfView) noexcept
 		{
 			if (std::isfinite(lookAtHeight) && std::isfinite(fieldOfView) &&
@@ -438,6 +536,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 姿勢ごとの見る高さ（Playerの足元から）を設定する。
+		//! @detail どれかが有限でなければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetPostureLookAtHeights(float crouch, float prone, float crouchAim) noexcept
 		{
 			if (std::isfinite(crouch) && std::isfinite(prone) && std::isfinite(crouchAim)) {
@@ -447,6 +549,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 立ちからしゃがむ・しゃがみから立つ時に、見る高さを移す秒数を設定する。
+		//! @detail 負か有限でなければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetCrouchHeightSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -454,6 +560,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! しゃがんで構えたまま歩く間の見る高さと、その上げ下げの秒数を設定する。
+		//! @detail 構えていない時のしゃがみ歩きの高さは変えない（しゃがみの高さのまま）。照準は画面の真ん中のまま。
+		//! どれかが有限でない・秒数が負の時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetCrouchAimMoveLookAt(float height, float seconds, float lowerDelaySeconds) noexcept
 		{
 			if (std::isfinite(height) && std::isfinite(seconds) && seconds >= 0.0f &&
@@ -464,6 +575,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 姿勢の段階（立ち0・しゃがみ1・匍匐2）を、今の姿勢から1フレームぶん進める。
+		//! @detail 立ち⇔しゃがみは、しゃがむ・立つ時に視点が上下する秒数で、始めと終わりを緩やかに移す（見た目のモーションと同じ曲線）。
+		//! 伏せる・起きる途中は、移り始めた時の段階から行き先の段階へ、その進み具合で移す（体の動きに合わせる）。
+		//! 姿勢を読むPlayerControllerが無ければ、立ちのままにする。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::AdvancePostureLevel(float deltaTime) noexcept
 		{
 			if (!m_posture) {
@@ -523,6 +640,11 @@ namespace Game {
 			m_hasPostureLevel = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! しゃがんで歩く間に、構えの視点を上げる具合を、1フレームぶん進める。
+		//! @detail AdvancePostureLevelから、姿勢を読むPlayerControllerがある時だけ呼ぶ。
+		//! 作った直後（段階がまだ無い時）は、向かう先へすぐ合わせる。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::AdvanceCrouchMoveLevel(float deltaTime) noexcept
 		{
 			// しゃがんで歩いている間（伏せる・起きる途中を除く）は上げる。止まっても、少し待ってから下げ始める。
@@ -552,6 +674,10 @@ namespace Game {
 				m_crouchMoveLevel, target, m_crouchMoveVelocity, m_crouchMoveHeightSeconds * 0.5f, deltaTime), 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の姿勢の段階と構えの寄り具合から、見る高さ（足元から）を求める。
+		//! @detail 姿勢で決まるふだんの高さと、構えの高さを、aimEaseで混ぜる。
+		//----------------------------------------------------------------------------
 		float PlayerCamera::CalculateLookAtHeight(float aimEase) const noexcept
 		{
 			// 段階の間は、隣り合う姿勢の高さを直線でつなぐ（立ち0〜しゃがみ1〜匍匐2）。
@@ -567,6 +693,10 @@ namespace Game {
 			return normal + (aim - normal) * aimEase;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えの時の、注視点からの距離・注視点を横へずらす量・切り替えの秒数を設定する。
+		//! @detail 距離が追従距離の下限（MinFollowDistance）以下・ずらす量か秒数が負・どれかが有限でない時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetAimView(float distance, float shoulderOffset, float blendSeconds) noexcept
 		{
 			if (std::isfinite(distance) && distance > MinFollowDistance &&
@@ -578,6 +708,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 世界空間の軌道角を直接決める。
+		//! @detail 自己検証で向きをそろえる時に使う。目標の角度も同じにするので、滑らかに追う途中を挟まない。
+		//! 有限でない角度は無視する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetViewAngles(float yaw, float pitch) noexcept
 		{
 			if (!std::isfinite(yaw) || !std::isfinite(pitch)) {
@@ -590,11 +725,17 @@ namespace Game {
 			m_targetPitch = m_orbitPitch;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カメラの位置（直前の追従後）を返す。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 PlayerCamera::GetViewPosition() const noexcept
 		{
 			return m_cameraTransform ? m_cameraTransform->GetPosition() : Engine::Vector3::Zero;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 肩越しに寄せる側の、向かう先を変える。今の側からは、ゆっくり滑らかに移る。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetShoulderSide(float side) noexcept
 		{
 			const float target = side < 0.0f ? -1.0f : 1.0f;
@@ -605,6 +746,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 寄せる側を反対へ替え、それをPlayerが選んだ側として覚える（Fキー）。
+		//! @detail こちらは自分で押した切り替えなので、きびきび移る（秒数はSetShoulderSwitchSeconds）。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::ToggleShoulderSide() noexcept
 		{
 			m_shoulderSideTarget = -m_shoulderSideTarget;
@@ -613,6 +758,9 @@ namespace Game {
 			m_shoulderSideVelocity = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーが寄せる側を替えた時（SetShoulderSide）に、だいたい移り終えるまでの秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetAutoShoulderSwitchSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -620,6 +768,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 寄せる側を替えた時（Fキー）に、右から左までを移る秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetShoulderSwitchSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -627,6 +778,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えていない時に、注視点を横へずらす量を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::SetShoulderOffset(float offset) noexcept
 		{
 			if (std::isfinite(offset) && offset >= 0.0f) {
@@ -634,16 +788,28 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えの寄り具合（0〜1）に、イーズイン・アウトを掛けた値を返す。
+		//----------------------------------------------------------------------------
 		float PlayerCamera::GetAimEase() const noexcept
 		{
 			return Engine::Easing::SmoothStep(m_aimBlend);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えの寄り具合を反映した希望距離を返す。
+		//! @detail ふだんの希望距離から構えの距離へ、GetAimEaseの値で混ぜる。
+		//----------------------------------------------------------------------------
 		float PlayerCamera::GetDesiredDistance() const noexcept
 		{
 			return m_orbitDistance + (m_aimDistance - m_orbitDistance) * GetAimEase();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 壁に制限される値（カメラの距離・横へずらす量）を1フレームぶん進める。
+		//! @detail 希望の値そのものの変化はそのまま写し、壁を避けた値へは、寄る向きは素早く、離れる向きはゆっくり、滑らかに移す。
+		//! desiredかallowedが有限でなければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::AdvanceWallLimited(
 			float& current, float& velocity, float& previousDesired,
 			float desired, float allowed, float hardLimit,
@@ -683,6 +849,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 肩越しに注視点を横へずらす量を求める。
+		//! @detail 構えの寄り具合で、ふだんの量から構えの量へ増やす。
+		//! ずらす側に壁が近ければ壁の手前までにする（壁の判定と、滑らかに移すのは、1フレームに1回＝advanceがtrueの時だけ）。
+		//! 注視点が有限でなければ0を返す。
+		//----------------------------------------------------------------------------
 		float PlayerCamera::CalculateShoulderOffset(
 			const Engine::Vector3& baseLookAt,
 			const Engine::Vector3& right,
@@ -715,6 +887,9 @@ namespace Game {
 			return sign * std::clamp(m_lateralOffset, 0.0f, desired);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 自身のGameObjectのTransform（カメラの位置）を探して覚える。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::ResolveCameraTransform()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -723,6 +898,11 @@ namespace Game {
 				: nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerローカルの初期オフセットから、世界空間の軌道角と希望距離を求め直す。
+		//! @detail 目標の角度も同じにし、カメラの距離は希望距離から始め直す。
+		//! カメラ位置と見る位置が重なっている時は、角度も距離も0にする。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::RecalculateOrbitFromOffsets() noexcept
 		{
 			// Playerローカルの初期オフセットを、世界空間の球面座標へ変換する。
@@ -760,6 +940,11 @@ namespace Game {
 			m_targetPitch = m_orbitPitch;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの位置へカメラを追従させ、カメラの位置と注視点を決める。
+		//! @detail 追う位置・姿勢の段階を進め、見る高さ・肩越しのずれ・壁を避けた距離・構えの画角を反映する。
+		//! 追う位置と姿勢の段階を進めるのは、1フレームに1回（押し戻しの後のLateUpdate）。
+		//----------------------------------------------------------------------------
 		bool PlayerCamera::ApplyFollowTransform(
 			float deltaTime,
 			bool resolveOcclusion,
@@ -776,7 +961,7 @@ namespace Game {
 				cosPitch * std::sin(m_orbitYaw),
 				std::sin(m_orbitPitch),
 				-cosPitch * std::cos(m_orbitYaw));
-			// 追う位置：プレイヤーの位置を滑らかに追う。進めるのは1フレームに1回（押し戻しの後のLateUpdate）。
+			// 追う位置：Playerの位置を滑らかに追う。進めるのは1フレームに1回（押し戻しの後のLateUpdate）。
 			// 作った直後と、大きく離れた時（置き直し）は、一瞬で合わせる。
 			{
 				const Engine::Vector3 targetPosition = m_target->GetPosition();
@@ -793,7 +978,8 @@ namespace Game {
 						m_followPositionBefore = m_followPosition;
 						m_followDeltaTime = hasTime ? deltaTime : 0.0f;
 					}
-					// 同じフレームの2回目（allowExtendがfalse。カバーがプレイヤーの位置を直した後）は、進める前の位置から、直した後の位置へ向けて進め直す。
+					// 同じフレームの2回目（allowExtendがfalse。カバーがPlayerの位置を直した後）は、
+					// 進める前の位置から、直した後の位置へ向けて進め直す。
 					// 進め直さないと、直す前の位置へ寄ったままになり、押し続けている間ずっと、直した分だけずれて映る。
 					if (!(m_followDeltaTime > 0.0f) ||
 						Engine::Vector3::DistanceSquared(m_followPositionBefore, targetPosition) > FollowSnapDistance * FollowSnapDistance) {
@@ -818,7 +1004,7 @@ namespace Game {
 				Engine::Vector3::Transform(lookAtOffset, targetRotation);
 			Engine::Vector3 worldLookAt =
 				m_followPosition + rotatedLookAtOffset;
-			// 注視点を画面の横（カメラの右方向。左の時は逆）へずらし、主人公を画面の反対の側へ寄せる。構え中は、ずらす量が増える。
+			// 注視点を画面の横（カメラの右方向。左の時は逆）へずらし、Playerを画面の反対の側へ寄せる。構え中は、ずらす量が増える。
 			{
 				const Engine::Vector3 right(std::cos(m_orbitYaw), 0.0f, std::sin(m_orbitYaw));
 				worldLookAt += right * CalculateShoulderOffset(worldLookAt, right, deltaTime, resolveOcclusion, allowExtend);
@@ -853,6 +1039,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 壁の手前へ収めた追従距離を求める。
+		//! @detail 遮蔽を避けない設定・希望距離が下限以下・方向や注視点が有限でない時は、希望距離をそのまま返す。
+		//----------------------------------------------------------------------------
 		float PlayerCamera::CalculateUnoccludedDistance(
 			const Engine::Vector3& worldLookAt,
 			const Engine::Vector3& orbitDirection,
@@ -894,6 +1084,10 @@ namespace Game {
 				desiredDistance);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 追従先が無い事を、1度だけエラーとして出す。
+		//! @detail 追従できた時・SetTargetで設定し直した時に、もう1度出せるように戻す。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::ReportMissingTarget()
 		{
 			if (m_hasReportedMissingTarget) {
@@ -904,6 +1098,11 @@ namespace Game {
 			m_hasReportedMissingTarget = true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 追従の位置・マウス感度・上下角・構えの視点を、カメラの調整値としてvisitorへ渡す。
+		//! @detail 画角と描画距離は基底が出す。ここの値はPropertyScope::Kind（種類ごとの値）で渡し、
+		//! 変わった値は各Setterを通して、正しくない値をはじく。
+		//----------------------------------------------------------------------------
 		void PlayerCamera::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			Engine::Component::CameraController::Reflect(visitor);
@@ -928,12 +1127,12 @@ namespace Game {
 			if (visitor.Bool("occlusionAvoidance", "壁回避を有効", isAvoidanceEnabled)) {
 				SetOcclusionAvoidanceEnabled(isAvoidanceEnabled);
 			}
-			// 構えていない時の、肩越しの寄せ方。0で主人公が画面の中央に来る。
+			// 構えていない時の、肩越しの寄せ方。0でPlayerが画面の中央に来る。
 			Engine::Reflection::ReflectFloat(visitor, "shoulderOffset", "ふだん横へずらす量", m_shoulderOffset, { 0.0f, 60.0f, "%.1f" }, [this](float value) { SetShoulderOffset(value); });
 			Engine::Reflection::ReflectFloat(visitor, "shoulderSwitchSeconds", "寄せる側を替える秒数", m_shoulderSwitchSeconds, { 0.0f, 1.0f, "%.2f" }, [this](float value) { SetShoulderSwitchSeconds(value); });
 			// カバー中に向きを変えて、寄せる側が自動で替わる時の秒数（だいたい移り終えるまで）。Fキーの切り替えより、ゆっくりにしてある。
 			Engine::Reflection::ReflectFloat(visitor, "autoShoulderSwitchSeconds", "カバーで寄せる側が替わる秒数", m_autoShoulderSwitchSeconds, { 0.0f, 1.5f, "%.2f" }, [this](float value) { SetAutoShoulderSwitchSeconds(value); });
-			// 動きを均す秒数。0で、均さない（マウスやプレイヤーの動きが、そのまま出る）。大きくするほど滑らかだが、遅れて付いて来る。
+			// 動きを均す秒数。0で、均さない（マウスやPlayerの動きが、そのまま出る）。大きくするほど滑らかだが、遅れて付いて来る。
 			Engine::Reflection::ReflectFloat(visitor, "lookSmoothSeconds", "視点の回転を均す秒数", m_lookSmoothSeconds, { 0.0f, 0.3f, "%.3f" }, [this](float value) { SetLookSmoothSeconds(value); });
 			Engine::Reflection::ReflectFloat(visitor, "followSmoothSeconds", "追従を均す秒数", m_followSmoothSeconds, { 0.0f, 0.5f, "%.3f" }, [this](float value) { SetFollowSmoothSeconds(value); });
 			float aimDistance = m_aimDistance;

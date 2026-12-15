@@ -1,3 +1,6 @@
+//! @file PlayerCover.cpp
+//! @brief PlayerCoverコンポーネントの実装
+
 #include "PlayerCover.h"
 
 #include <algorithm>
@@ -18,62 +21,82 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			// 肩を付けられる相手。壁・柱・箱・ロッカー（すべてWallレイヤー）。
+			//! 肩を付けられる相手。壁・柱・箱・ロッカー（すべてWallレイヤー）。
 			constexpr Engine::LayerMask CoverMask =
 				Engine::LayerMask::FromLayer(Engine::CollisionLayer::Wall);
-			// 壁を探すレイの高さ（足元から）。胴の高さで探し、低い物陰は腰の高さで追い、目の少し下で低いかを確かめる。
+			//! 壁を探すレイの高さ（足元から）。胴の高さで探す。
+			//! @detail 低い物陰は腰の高さ（LowRayHeight）で追い、目の少し下（LowCoverCheckHeight）で低いかを確かめる。
 			constexpr float ChestRayHeight = Prefab::PlayerChestHeight;
+			//! 低い物陰の壁を追うレイの高さ（足元から。腰の高さ）。
 			constexpr float LowRayHeight = 30.0f;
+			//! 低い物陰かを確かめるレイの高さ（足元から。目の少し下）。ここに壁が無ければ低い物陰。
 			constexpr float LowCoverCheckHeight = 75.0f;
-			// 壁の面とみなす法線の傾き（上下成分の大きさ）の上限。
+			//! 壁の面とみなす法線の傾き（上下成分の大きさ）の上限。
 			constexpr float WallNormalMaxY = 0.3f;
-			// カバー中に体と壁の間に残す隙間と、壁を追うレイの余裕。
+			//! カバー中に体と壁の間に残す隙間。
 			constexpr float CoverGap = 0.5f;
+			//! 壁を追うレイの余裕。
 			constexpr float FollowRayMargin = 20.0f;
-			// 体の両端のレイは、体の端から少し内側で飛ばす（壁の端ちょうどで当たり外れが揺れないように）。
+			//! 体の両端のレイは、体の端から少し内側で飛ばす（壁の端ちょうどで当たり外れが揺れないように）。
 			constexpr float SideRayInset = 1.0f;
-			// 端の余裕を足した後の、体の前後の広がりの下限。端のレイ（体の端からSideRayInsetだけ内側）が、中心より外にあるようにする。
+			//! 端の余裕を足した後の、体の前後の広がりの下限。
+			//! @detail 端のレイ（体の端からSideRayInsetだけ内側）が、中心より外にあるようにする。
 			constexpr float MinBodyExtent = 2.0f;
-			// 進む向きの、体の先からこの距離の所に壁が無ければ「壁の端」とみなす。
+			//! 進む向きの、体の先からこの距離の所に壁が無ければ「壁の端」とみなす。
 			constexpr float EdgeProbeDistance = 6.0f;
-			// 背中側の壁がこれより大きく向きを変えたら、別の面（角の向こう）とみなす。
+			//! 背中側の壁がこれより大きく向きを変えたら、別の面（角の向こう）とみなす。
 			constexpr float SameWallCosine = 0.8f;
-			// 壁から離れる方への入力がこれ以上なら抜ける。
+			//! 壁から離れる方への入力がこれ以上なら抜ける。
 			constexpr float ExitInputCosine = 0.5f;
-			// 向きを変えた・姿勢の値を変えたなどで体の広がりが増えた時に、陰に入る位置を探す範囲（体の半径の倍）と、
-			// そこへ戻す速さ（units/s。一瞬で飛ばないように）。
+			//! 体の広がりが増えた時に、陰に入る位置を探す範囲（体の半径の倍）。
+			//! @detail 向きを変えた・姿勢の値を変えたなどで体の広がりが増えた時に使う。
 			constexpr float CoverSearchRadiusScale = 2.0f;
+			//! 体の広がりが増えた時に、陰に入る位置へ戻す速さ（units/s。一瞬で飛ばないように）。
 			constexpr float CoverRecoverSpeed = 80.0f;
-			// 角の回り込み。進む向きへの入力（向きとの内積）がこれ以上で押し続けたら回り込む。
+			//! 角の回り込み。進む向きへの入力（向きとの内積）がこれ以上で押し続けたら回り込む。
 			constexpr float CornerInputCosine = 0.5f;
-			// 外側の角の側面を探すレイは、もとの面からこの距離だけ奥（壁の中）の高さを、端の向こうから戻る向きへ飛ばす。
+			//! 外側の角の側面を探すレイは、もとの面からこの距離だけ奥（壁の中）の高さを、端の向こうから戻る向きへ飛ばす。
 			constexpr float CornerProbeDepth = 3.0f;
-			// 回り込んだ時の入力とこれ以上近い向きの入力が続く間は、離れる方への入力として抜けない（約25度）。
+			//! 回り込んだ時の入力とこれ以上近い向きの入力が続く間は、離れる方への入力として抜けない（約25度）。
 			constexpr float CornerHeldInputCosine = 0.9f;
-			// 入る前の向きの横成分がこれより小さければ、入る前の体の向きで向く側を決める。
+			//! 入る前の向きの横成分がこれより小さければ、入る前の体の向きで向く側を決める。
 			constexpr float FacingInputThreshold = 0.05f;
-			// 壁の途中で構えて抜けた所から、水平にこの距離までで同じ壁へ入り直したら、構えていた向きから向く側を決める。
+			//! 壁の途中で構えて抜けた所から、水平にこの距離までで同じ壁へ入り直したら、構えていた向きから向く側を決める。
 			constexpr float AimExitReenterDistance = 40.0f;
-			// 銃を向けていた向きの、壁に沿った成分がこれ以上なら、その側を向く（約15度）。それより壁の方を向いていたら、構える前の側のまま。
+			//! 銃を向けていた向きの、壁に沿った成分がこれ以上なら、その側を向く（約15度）。
+			//! @detail それより壁の方を向いていたら、構える前の側のまま。
 			constexpr float AimFacingMinLateral = 0.26f;
-			// カバー中の、肩越しに寄せる側の決め方。向いている側（体を出した向き）と壁の外向きを足した向きが、画面の右・左のどちらへ
-			// これ以上寄っていれば、その側にする（どちらとも言えない向きでは、今の側のまま。境目で行き来しないように）。
+			//! カバー中の、肩越しに寄せる側の決め方のしきい値。
+			//! @detail 向いている側（体を出した向き）と壁の外向きを足した向きが、画面の右・左のどちらへ
+			//! これ以上寄っていれば、その側にする（どちらとも言えない向きでは、今の側のまま。境目で行き来しないように）。
 			constexpr float ShoulderSideMinLateral = 0.2f;
-			// 面の幅を測る時に、壁に沿ってレイを飛ばす間隔。測った幅は、本当の幅よりこの2倍まで短くなる。
+			//! 面の幅を測る時に、壁に沿ってレイを飛ばす間隔。測った幅は、本当の幅よりこの2倍まで短くなる。
 			constexpr float CoverWidthStep = 1.0f;
 
+			//----------------------------------------------------------------------------
+			//! 壁の外向きの向きから、壁に沿った向きを求める。
+			//! @param [in] normal 壁の外向きの水平な向き
+			//! @return 壁に沿った水平な向き（normalをY軸で90度回した向き）
+			//----------------------------------------------------------------------------
 			Engine::Vector3 TangentOf(const Engine::Vector3& normal) noexcept
 			{
 				return Engine::Vector3(normal.z, 0.0f, -normal.x);
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのPlayerControllerと体の半径を受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerCover::PlayerCover(PlayerController* controller, float playerRadius) noexcept
 			: m_controller(controller),
 			m_playerRadius(playerRadius)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探す。
+		//! @detail PlayerControllerかTransformが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void PlayerCover::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -85,6 +108,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーに入る判定と、カバー中の構え・抜ける・角の回り込みの判定を1フレームぶん進める。
+		//! @detail 操作が止まっている（隠れた・決着した）時は、カバーに入らず、入っていれば抜ける。
+		//! 構えている間は、銃を向けている向きを覚える。カメラが肩越しに寄せる側も、ここで決める。
+		//----------------------------------------------------------------------------
 		void PlayerCover::Update(float deltaTime)
 		{
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -188,6 +216,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 押し戻し後の位置で体が全部壁の陰かを確かめ、端を越えていれば陰に入っていた最後の位置へ戻して止める。
+		//! @detail 陰に入っている間は、壁から少し離れてしまった体を壁へ戻す。戻した先の背中側に壁が無ければ抜ける。
+		//! 位置を直した時は、カメラを同じフレームのうちに追従し直させる。
+		//----------------------------------------------------------------------------
 		void PlayerCover::LateUpdate(float deltaTime)
 		{
 			// 操作が止まった（隠れた・決着した）フレームは、そのままカバーを解く。
@@ -239,6 +272,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 角の回り込みをやめ、参照を手放して、構えとカバーの途中の状態を捨てる。
+		//----------------------------------------------------------------------------
 		void PlayerCover::Uninit()
 		{
 			CancelCornerTurn();
@@ -254,6 +290,10 @@ namespace Game {
 			m_hasAimForward = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーに入る条件を設定する。
+		//! @detail 届く距離か秒数が負・ずれの許容が0以下か90度以上・どれかが有限でない時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetEnterParameters(float reach, float pushSeconds, float maxAngle) noexcept
 		{
 			if (std::isfinite(reach) && reach >= 0.0f && std::isfinite(pushSeconds) && pushSeconds >= 0.0f &&
@@ -264,6 +304,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 壁に沿って動く速さを設定する。
+		//! @detail カバー中なら、PlayerControllerへ写した速さも変える。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetSideSpeed(float speed) noexcept
 		{
 			if (std::isfinite(speed) && speed >= 0.0f) {
@@ -275,6 +319,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 角を回り込む時に動く速さを設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetCornerSpeed(float speed) noexcept
 		{
 			if (std::isfinite(speed) && speed > 0.0f) {
@@ -282,6 +329,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 壁の端で止まる位置の余裕を設定する。
+		//! @detail 広がりを使う全ての判定（陰に入っているか・端か・端から出す距離・角の探し方）に同じ値が効く（GetBodyExtents）。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetEdgeMargin(float margin) noexcept
 		{
 			if (std::isfinite(margin)) {
@@ -289,6 +340,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーできる面の最小の幅を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetMinCoverWidth(float width) noexcept
 		{
 			if (std::isfinite(width)) {
@@ -296,6 +350,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 端から体を出す距離と、出す・戻すのにかける秒数を設定する。
+		//! @detail 距離が負・秒数が0以下・どちらかが有限でない時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetLeanParameters(float distance, float seconds) noexcept
 		{
 			if (std::isfinite(distance) && distance >= 0.0f && std::isfinite(seconds) && seconds > 0.0f) {
@@ -304,11 +362,19 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー中かを返す。
+		//! @detail カバー中という状態は、PlayerControllerが持つ。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::IsInCover() const noexcept
 		{
 			return m_controller && m_controller->IsInCover();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の位置で、進む向きの先に壁が無い（壁の端にいる）かを調べる。
+		//! @detail 背中側の壁が大きく向きを変えている（角の向こうの別の面）時も、端とみなす。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::IsAtEdge() const
 		{
 			if (!IsInCover() || !m_transform) {
@@ -327,6 +393,10 @@ namespace Game {
 				normal.Dot(coverNormal) < SameWallCosine;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 位置positionから向きdirectionへ、高さheightで壁を探す。
+		//! @detail 見つかれば壁の外向きの水平な法線と距離を返す。床や箱の上面のような水平な面には肩を付けない。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::FindWall(
 			const Engine::Vector3& position, const Engine::Vector3& direction, float height, float length,
 			Engine::Vector3& outNormal, float& outDistance) const
@@ -351,10 +421,14 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体が全部壁の陰に入っているかを調べる。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::IsBodyCovered(
 			const Engine::Vector3& position, const Engine::Vector3& coverNormal, const Engine::Vector3& facing) const
 		{
-			// 体の中心と、壁に沿った前後の端（見た目の広がりを含む体の端の少し内側）の3か所で、背中側に同じ向きの壁があれば、体は全部壁の陰。
+			// 体の中心と、壁に沿った前後の端（見た目の広がりを含む体の端の少し内側）の3か所で、
+			// 背中側に同じ向きの壁があれば、体は全部壁の陰。
 			float front = 0.0f;
 			float back = 0.0f;
 			GetBodyExtents(coverNormal, facing, front, back);
@@ -370,6 +444,11 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! positionの背中側（-coverNormal）にある面が、壁に沿ってどれだけ続いているかを測る。
+		//! @detail 別々の物でも、同じ向きの面が隙間なく並んでいれば続きとして数える。
+		//! 左右の両側へ測り、合わせてlimitまで測ったら打ち切る。
+		//----------------------------------------------------------------------------
 		float PlayerCover::MeasureCoverWidth(
 			const Engine::Vector3& position, const Engine::Vector3& coverNormal, float limit) const
 		{
@@ -394,6 +473,9 @@ namespace Game {
 			return width;
 		}
 
+		//----------------------------------------------------------------------------
+		//! positionの背中側の面が、カバーできる幅（m_minCoverWidth以上）を持つかを調べる。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::IsCoverWideEnough(const Engine::Vector3& position, const Engine::Vector3& coverNormal) const
 		{
 			// 測った幅は本当の幅より少し短い（両端でレイの間隔の分）ので、その分を見込んで比べる。
@@ -401,6 +483,10 @@ namespace Game {
 				MeasureCoverWidth(position, coverNormal, m_minCoverWidth) >= m_minCoverWidth - CoverWidthStep * 2.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! positionから壁に沿ってずらして、体が全部壁の陰に入る一番近い位置を探す。
+		//! @detail ずらしていない所から始め、1ずつ左右交互に（同じ距離では、facingと逆の向きを先に）、maxOffsetまでずらして確かめる。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::FindCoveredPosition(
 			Engine::Vector3& position, const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float maxOffset) const
 		{
@@ -415,6 +501,10 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えを離した後に向く側を求める。
+		//! @detail まだ構えていない（銃を向けていた向きを覚えていない）時は、previousFacingを返す。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 PlayerCover::GetFacingAfterAim(
 			const Engine::Vector3& coverNormal, const Engine::Vector3& previousFacing) const noexcept
 		{
@@ -429,6 +519,11 @@ namespace Game {
 			return lateral > 0.0f ? tangent : -tangent;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーして向いた時に、体が位置から前・後ろへどこまで出ているかを求める。
+		//! @detail 見た目の人型が無ければ、当たり判定の半径だけで決める。
+		//! 端で止まる位置の余裕を足し、下限（MinBodyExtent）より小さくはしない。
+		//----------------------------------------------------------------------------
 		void PlayerCover::GetBodyExtents(
 			const Engine::Vector3& coverNormal, const Engine::Vector3& facing, float& outFront, float& outBack) const noexcept
 		{
@@ -447,21 +542,33 @@ namespace Game {
 			outBack = (std::max)(outBack + m_edgeMargin, MinBodyExtent);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの位置を変え、カメラを同じフレームのうちに追従し直させる。
+		//! @detail LateUpdateでPlayerの位置を変えた時に使う。
+		//----------------------------------------------------------------------------
 		void PlayerCover::SetPositionAndRefollow(const Engine::Vector3& position)
 		{
 			m_transform->SetPosition(position);
-			// カメラは主人公より先にLateUpdateで追従を済ませているので、直した位置へ同じフレームのうちに追従し直させる。
+			// カメラはPlayerより先にLateUpdateで追従を済ませているので、直した位置へ同じフレームのうちに追従し直させる。
 			// そうしないと、カメラが直す前の位置を見たまま描かれ、壁の端で押し続けると画面が揺れる。
 			if (m_camera) {
 				m_camera->RefollowTarget();
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー中に壁を追うレイの高さを返す。
+		//----------------------------------------------------------------------------
 		float PlayerCover::GetFollowHeight() const noexcept
 		{
 			return m_isLowCover ? LowRayHeight : ChestRayHeight;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーに入る。
+		//! @detail 低い物陰かを確かめ、体を壁へ付け、向く側を決めて、体が全部壁の陰に入る位置を探す。
+		//! 見つからない（体より細い柱など）・面の幅が足りない（樽1本など）なら入らず、姿勢を戻す。
+		//----------------------------------------------------------------------------
 		void PlayerCover::Enter(const Engine::Vector3& wallNormal, const Engine::Vector3& input)
 		{
 			Engine::Vector3 position = m_transform->GetPosition();
@@ -474,7 +581,8 @@ namespace Game {
 			if (FindWall(position, -wallNormal, GetFollowHeight(), m_playerRadius + m_reach + FollowRayMargin, normal, distance)) {
 				position -= wallNormal * (distance - m_playerRadius - CoverGap);
 			}
-			// 入る前の入力に横の成分があればその向き、無ければ入る前の体の向きに近い側を向く（PlayerController::EnterCoverと同じ決め方）。
+			// 入る前の入力に横の成分があればその向き、無ければ入る前の体の向きに近い側を向く
+			// （PlayerController::EnterCoverと同じ決め方）。
 			const Engine::Vector3 tangent = TangentOf(wallNormal);
 			const float lateral = input.Dot(tangent);
 			Engine::Vector3 facingHint = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
@@ -497,7 +605,8 @@ namespace Game {
 			if (m_isLowCover) {
 				m_controller->SetCrouching(true);
 			}
-			// 体が全部壁の陰に入る位置を、壁に沿って体の広がり（前後の大きい方）の範囲で探す。見つからない（体より細い柱など）なら入らない。
+			// 体が全部壁の陰に入る位置を、壁に沿って体の広がり（前後の大きい方）の範囲で探す。
+			// 見つからない（体より細い柱など）なら入らない。
 			// 見つかっても、面の幅が足りない（樽1本など、体の幅と変わらない物）なら入らない。
 			float front = 0.0f;
 			float back = 0.0f;
@@ -522,6 +631,10 @@ namespace Game {
 			m_pushTimer = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーを抜ける。
+		//! @detail 構えの様子・押し続けた時間・角の回り込みも捨てる。
+		//----------------------------------------------------------------------------
 		void PlayerCover::Exit()
 		{
 			m_controller->ExitCover();
@@ -536,6 +649,11 @@ namespace Game {
 			CancelCornerTurn();
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー中の構え（端から体を出す・低い物陰で立ち上がる・壁の途中で抜ける）を1フレームぶん進める。
+		//! @detail 構え始めた時、低い物陰なら立ち上がり、壁の端なら体を外へ出し、壁の途中ならカバーを抜ける。
+		//! 構えを離したら、銃を向けていた側を向いて元のカバーへ戻る。
+		//----------------------------------------------------------------------------
 		void PlayerCover::UpdateAim(float deltaTime)
 		{
 			const bool aiming = m_controller->IsAiming();
@@ -585,7 +703,8 @@ namespace Game {
 				const float step = deltaTime / m_leanSeconds;
 				m_leanBlend = std::clamp(m_leanBlend + (aiming ? step : -step), 0.0f, 1.0f);
 				if (!aiming) {
-					// 構えを離したら、戻りながら、銃を向けていた側を向く（向けていた向きは離した後は変わらないので、毎フレーム同じ結果になる）。
+					// 構えを離したら、戻りながら、銃を向けていた側を向く
+					// （向けていた向きは離した後は変わらないので、毎フレーム同じ結果になる）。
 					m_controller->SetCoverFacing(GetFacingAfterAim(m_controller->GetCoverNormal(), m_controller->GetCoverFacing()));
 				}
 				// 出した向きのまま戻る（戻る途中でカバーの向きが変わっても、元の位置へ戻る）。
@@ -602,13 +721,19 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバー中に、カメラが肩越しに寄せる側を決める。
+		//! @detail 向いている側（端から体を出している間は、出した側）と、壁から離れる側が画面の左なら左、右なら右。
+		//! 決めた側が変わった時だけカメラへ渡す（その後にPlayerがFで替えた側は、次に変わるまで残る）。
+		//! カバーを出たら、Playerが選んでいる側へ戻す。カメラが無ければ何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerCover::UpdateShoulderSide()
 		{
 			if (!m_camera) {
 				return;
 			}
 			if (!IsInCover()) {
-				// カバーを出たら、プレイヤーが選んでいる側へ戻す（カバー中にFで替えていれば、その側）。
+				// カバーを出たら、Playerが選んでいる側へ戻す（カバー中にFで替えていれば、その側）。
 				if (m_autoShoulderSide != 0.0f) {
 					m_camera->SetShoulderSide(m_camera->GetPreferredShoulderSide());
 					m_autoShoulderSide = 0.0f;
@@ -623,18 +748,24 @@ namespace Game {
 			forward.Normalize();
 			// 画面の右（カメラの右方向）。体の右と同じ求め方。
 			const Engine::Vector3 right(forward.z, 0.0f, -forward.x);
-			// 壁へ向かって見ている時は向いている側（体を出した側）、壁に沿って見ている時は壁から離れる側が、開けている側。両方を足して決める。
+			// 壁へ向かって見ている時は向いている側（体を出した側）、壁に沿って見ている時は壁から離れる側が、開けている側。
+			// 両方を足して決める。
 			// 端から体を出している間は、出した向きを使う（戻る途中でカバーの向きが変わっても、戻り切るまで同じ側）。
 			const Engine::Vector3 along = m_aimState == AimState::LeanOut ? m_leanDirection : m_controller->GetCoverFacing();
 			const float lateral = (along + m_controller->GetCoverNormal()).Dot(right);
 			const float side = lateral >= ShoulderSideMinLateral ? 1.0f : (lateral <= -ShoulderSideMinLateral ? -1.0f : 0.0f);
-			// 決めた側が変わった時だけ渡す。毎フレーム渡すと、プレイヤーがFで替えた側をすぐ上書きしてしまう。
+			// 決めた側が変わった時だけ渡す。毎フレーム渡すと、PlayerがFで替えた側をすぐ上書きしてしまう。
 			if (side != 0.0f && side != m_autoShoulderSide) {
 				m_camera->SetShoulderSide(side);
 				m_autoShoulderSide = side;
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 角を回り込めるなら、回り込みを始める。
+		//! @detail 今の位置で、内側の角（前に壁）か外側の角（壁の端の向こうに側面）があり、回り込んだ先で体が全部隠れるなら始める。
+		//! 始めたら、新しい面でカバーに入り直し、回り終えるまで壁に沿った動きを止める。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::TryTurnCorner(const Engine::Vector3& input)
 		{
 			// 前に壁があれば内側の角、なければ壁の端の向こうの側面（外側の角）を探す。
@@ -673,6 +804,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 内側の角（前に壁がある所）を探す。
+		//! @detail 進む向きの、体の前の少し先までに、こちらを向いた壁があり、その壁に体を付けた所で体が全部隠れるなら見つかった事にする。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::FindInnerCorner(Engine::Vector3& outNormal, Engine::Vector3& outEnd)
 		{
 			const Engine::Vector3 position = m_transform->GetPosition();
@@ -698,6 +833,11 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 外側の角（壁の端の向こうに側面がある所）を探す。
+		//! @detail 端の向こうの、もとの面より少し奥から戻る向きへレイを飛ばして側面を探し、
+		//! 側面に沿って体が全部隠れる位置があれば見つかった事にする。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::FindOuterCorner(Engine::Vector3& outNormal, Engine::Vector3& outEnd)
 		{
 			const Engine::Vector3 position = m_transform->GetPosition();
@@ -727,6 +867,11 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 新しい面で、positionの近くに体が全部隠れる位置を探す。新しい面が低いかどうかで姿勢も合わせる。
+		//! @detail 回り込んだ先も、カバーできる幅のある面だけを受け付ける。
+		//! 見つからなければ、低い物陰かどうかと姿勢を元へ戻す。
+		//----------------------------------------------------------------------------
 		bool PlayerCover::FindCoveredOnNewFace(
 			Engine::Vector3& position, const Engine::Vector3& normal, const Engine::Vector3& facing)
 		{
@@ -752,6 +897,10 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 角の回り込みの道に沿って、1フレームぶん進める。
+		//! @detail 道の終わりに着いたら、回り込みを終え、壁に沿った動きを戻す。
+		//----------------------------------------------------------------------------
 		void PlayerCover::UpdateCornerTurn(float deltaTime)
 		{
 			// 今の位置→角の外→回った先の道を、一定の速さで進む。
@@ -778,6 +927,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 角の回り込みをやめ、押し続けた時間と覚えた入力を捨てる。
+		//! @detail 回り込みの途中だった時は、止めていた壁に沿った動きを戻す。
+		//----------------------------------------------------------------------------
 		void PlayerCover::CancelCornerTurn() noexcept
 		{
 			if (m_isTurningCorner && m_controller) {
@@ -789,6 +942,10 @@ namespace Game {
 			m_hasCornerHeldInput = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーに入る条件・動く速さ・体を出す距離を、Playerの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡し、変わった値は各Setterを通して、正しくない値をはじく。
+		//----------------------------------------------------------------------------
 		void PlayerCover::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
