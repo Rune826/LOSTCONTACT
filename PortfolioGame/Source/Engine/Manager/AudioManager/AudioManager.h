@@ -52,6 +52,11 @@ namespace Engine {
 			// 消音中・初期化失敗・未読み込みの時はfalseを返すが、要求の回数は数える。
 			bool Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume = 1.0f,
 				SoundCategory category = SoundCategory::Effects);
+			// Playと同じく1回鳴らし、左右のスピーカーへ振り分ける。panは-1（左だけ）～0（真ん中）～1（右だけ）。
+			// 左右の大きさの2乗の和が一定になるよう振り分ける（真ん中は左右とも約0.71倍）。
+			// モノラルの音を、2チャンネル以上の出力へ鳴らす時だけ振り分ける（ステレオの音・モノラルの出力は、Playと同じに鳴る）。
+			bool PlayPanned(const std::shared_ptr<Resource::SoundResource>& sound, float volume, float pan,
+				SoundCategory category = SoundCategory::Effects);
 			// 音を止めるまで繰り返し鳴らす。止めるための番号（1以上）を返す。鳴らせなかったら0（Playと同じく要求の回数は数える）。
 			std::uint64_t PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume = 1.0f,
 				SoundCategory category = SoundCategory::Effects);
@@ -88,8 +93,11 @@ namespace Engine {
 			};
 
 			// ボイスを作って鳴らし始め、番号を返す。loopなら止めるまで繰り返す。鳴らせなかったら0。
+			// panが有限の値なら、左右へ振り分ける（PlayPanned）。NaNなら振り分けない。
 			std::uint64_t StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop,
-				SoundCategory category);
+				SoundCategory category, float pan);
+			// モノラルの音のボイスを、出力の左（0番）と右（1番）へ振り分ける。
+			void ApplyPan(IXAudio2SourceVoice* voice, const Resource::SoundResource& sound, float pan) noexcept;
 			void StopAllVoices() noexcept;
 			// 鳴っているボイスの大きさを、指定された大きさと種類の音量から決め直す。
 			void ApplyCategoryVolumes() noexcept;
@@ -101,6 +109,7 @@ namespace Engine {
 
 			IXAudio2* m_xaudio = nullptr;
 			IXAudio2MasteringVoice* m_masteringVoice = nullptr;
+			std::uint32_t m_outputChannels = 0;	// 出力（マスター）のチャンネル数。左右へ振り分ける時に使う。
 			std::vector<ActiveVoice> m_activeVoices;
 			std::unordered_map<std::wstring, std::shared_ptr<Resource::SoundResource>> m_sounds;
 			bool m_isMuted = false;

@@ -398,7 +398,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 ---
 
-## AudioManager（`Source/Engine/Manager/AudioManager/` — 116 / 219 行）
+## AudioManager（`Source/Engine/Manager/AudioManager/` — 125 / 252 行）
 
 - **役割**: XAudio2 で効果音を鳴らす。鳴らしたら放っておけばよく、鳴り終わったボイスは `Update` で破棄する。
   環境音のように繰り返す音は `PlayLoop` で鳴らし、返った番号を `Stop` へ渡して止める（止めるまで鳴り続ける）。
@@ -406,6 +406,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `bool Init()` / `void Uninit() noexcept` / `void Update()` /
   `shared_ptr<SoundResource> Load(path)`（同じファイルは一度だけ読む）/
   `bool Play(sound, volume = 1, category = Effects)`（0〜1 にクランプ。実際に鳴らし始めたら true）/
+  `bool PlayPanned(sound, volume, pan, category = Effects)`（Play と同じく 1 回鳴らし、左右へ振り分ける。pan は −1 左〜0 真ん中〜1 右。範囲の外は端へ、数でない値は 0）/
   `uint64_t PlayLoop(sound, volume = 1, category = Effects)`（止めるまで繰り返す。止めるための番号（1 以上）を返し、鳴らせなければ 0）/
   `void Stop(id) noexcept`（その番号のボイスを止めて破棄。鳴り終わった・知らない・0 の番号なら何もしない）/
   `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` / `SetVolumes(全体, 効果音, 環境音)` / `GetMasterVolume()` / `GetEffectsVolume()` / `GetAmbienceVolume()` /
@@ -415,6 +416,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM。繰り返す音は LoopCount = XAUDIO2_LOOP_INFINITE)` → `SetVolume(volume × 種類の音量)` → `Start`。
   ボイスには 1 から順に番号を振り、鳴らす時の大きさ（種類の音量を掛ける前）と種類と一緒に覚える。形式はボイスごとなので、サンプリングレートやチャンネル数の違う音が混ざってもよい。
   **再生中は `SoundResource` の `shared_ptr` をボイスと一緒に保持**し、波形が先に解放されないようにする。
+- **左右の振り分け**（`PlayPanned` → `ApplyPan`）: `Start` の前に `SetOutputMatrix` で、元の 1 チャンネルを出力の 0 番（左）と 1 番（右）へ
+  `cos(θ)`・`sin(θ)`（θ = (pan + 1) × π / 4）の大きさで送る。左右の大きさの 2 乗の和が 1 なので、どの向きでも聞こえる大きさがそろう（真ん中は左右とも約 0.71）。
+  3 番目より先の出力（5.1 の中央・後ろなど）へは送らない。出力のチャンネル数は `Init` で `GetVoiceDetails` から覚える。
+  元の音がステレオの時・出力がモノラルの時は振り分けず、`Play` と同じに鳴る。`Play` と `PlayLoop` は振り分けない（XAudio2 の既定の行列のまま）。
 - **片付け**（`Update`）: `GetState` で `BuffersQueued == 0`（鳴り終わった）のボイスだけを `DestroyVoice` する。繰り返す音は鳴り終わらないので、`Stop` されるか `Uninit`・消音まで残る。
 - **消音**（`SetMuted`）: true にすると鳴っているボイスを全て止めて破棄し、マスターボイスの音量も 0 にする。
   **`Init` より前に呼んでもよく**、`Game::Init` は `--mute`・`--selftest`・`--stagecheck` のどれかが起動引数にあれば `Init` の前に消音する

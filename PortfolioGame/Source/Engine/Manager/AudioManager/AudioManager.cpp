@@ -4,11 +4,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cwctype>
+#include <limits>
 #include <system_error>
+#include <vector>
 
 #include <xaudio2.h>
 
 #include "../../Resource/Sound/SoundResource.h"
+#include "../../Utility/CommonTypes.h"
 #include "../../Utility/Debug/Debug.h"
 
 #pragma comment(lib, "xaudio2.lib")
@@ -35,6 +38,9 @@ namespace Engine {
 				m_xaudio = nullptr;
 				return false;
 			}
+			XAUDIO2_VOICE_DETAILS details{};
+			m_masteringVoice->GetVoiceDetails(&details);
+			m_outputChannels = details.InputChannels;
 			// 消音中に初期化した場合も、出力の音量を0にして二重に守る。
 			ApplyMasterVolume();
 			return true;
@@ -47,6 +53,7 @@ namespace Engine {
 				m_masteringVoice->DestroyVoice();
 				m_masteringVoice = nullptr;
 			}
+			m_outputChannels = 0;
 			if (m_xaudio) {
 				m_xaudio->Release();
 				m_xaudio = nullptr;
@@ -90,13 +97,21 @@ namespace Engine {
 
 		bool AudioManager::Play(const std::shared_ptr<Resource::SoundResource>& sound, float volume, SoundCategory category)
 		{
-			return StartVoice(sound, volume, false, category) != 0;
+			return StartVoice(sound, volume, false, category, std::numeric_limits<float>::quiet_NaN()) != 0;
+		}
+
+		bool AudioManager::PlayPanned(const std::shared_ptr<Resource::SoundResource>& sound, float volume, float pan,
+			SoundCategory category)
+		{
+			// 壊れた値は真ん中として扱う（NaNのままだと、振り分けずに鳴ってしまい、大きさが変わる）。
+			const float clampedPan = std::isfinite(pan) ? std::clamp(pan, -1.0f, 1.0f) : 0.0f;
+			return StartVoice(sound, volume, false, category, clampedPan) != 0;
 		}
 
 		std::uint64_t AudioManager::PlayLoop(const std::shared_ptr<Resource::SoundResource>& sound, float volume,
 			SoundCategory category)
 		{
-			return StartVoice(sound, volume, true, category);
+			return StartVoice(sound, volume, true, category, std::numeric_limits<float>::quiet_NaN());
 		}
 
 		void AudioManager::Stop(std::uint64_t id) noexcept
@@ -116,7 +131,7 @@ namespace Engine {
 		}
 
 		std::uint64_t AudioManager::StartVoice(const std::shared_ptr<Resource::SoundResource>& sound, float volume, bool loop,
-			SoundCategory category)
+			SoundCategory category, float pan)
 		{
 			++m_playRequestCount;
 			if (m_isMuted || !m_xaudio || !m_masteringVoice || !sound || !sound->IsLoaded()) {
@@ -143,11 +158,29 @@ namespace Engine {
 			}
 			const float clampedVolume = std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
 			voice->SetVolume(clampedVolume * CategoryVolume(category));
+			if (std::isfinite(pan)) {
+				ApplyPan(voice, *sound, pan);
+			}
 			voice->Start(0);
 			const std::uint64_t id = m_nextVoiceId++;
 			m_activeVoices.push_back({ voice, id, clampedVolume, category, sound });
 			++m_playedCount;
 			return id;
+		}
+
+		void AudioManager::ApplyPan(IXAudio2SourceVoice* voice, const Resource::SoundResource& sound, float pan) noexcept
+		{
+			const WAVEFORMATEX* format = sound.GetFormat();
+			if (!voice || !format || format->nChannels != 1 || m_outputChannels < 2) {
+				return;
+			}
+			// 左右の大きさの2乗の和を1に保つ（cos・sin）。pan=-1で左だけ、0で左右とも約0.71、1で右だけ。
+			// 3チャンネル目から先（中央・後ろなど）へは送らない。行列は「出力のチャンネル × 元のチャンネル（1）」。
+			const float angle = (pan + 1.0f) * 0.25f * PI;
+			std::vector<float> matrix(m_outputChannels, 0.0f);
+			matrix[0] = std::cos(angle);
+			matrix[1] = std::sin(angle);
+			voice->SetOutputMatrix(nullptr, 1, m_outputChannels, matrix.data());
 		}
 
 		void AudioManager::SetMuted(bool muted)
