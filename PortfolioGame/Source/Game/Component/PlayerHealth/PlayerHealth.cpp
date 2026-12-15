@@ -1,4 +1,7 @@
-﻿#include "PlayerHealth.h"
+﻿//! @file PlayerHealth.cpp
+//! @brief PlayerHealthコンポーネントの実装
+
+#include "PlayerHealth.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,12 +20,18 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			// 1フレームでこれより速く動いたら、置き直し（リトライ・隠れ場所の出入り・自己検証）とみなして速さを0として扱う（CharacterFigureと同じ）。
+			//! 1フレームでこれより速く動いたら、置き直しとみなして速さを0として扱う（ワールド単位/秒）。
+			//! @detail 置き直しは、リトライ・隠れ場所の出入り・自己検証。CharacterFigureと同じ値。
 			constexpr float TeleportSpeed = 400.0f;
-			// 実際に動いた速さを均す秒数。押し合いなどで1フレームだけ出る速さで、警備兵の狙いが揺れないようにする。
+			//! 実際に動いた速さを均す秒数。
+			//! @detail 押し合いなどで1フレームだけ出る速さで、Enemyの狙いが揺れないようにする。
 			constexpr float VelocitySmoothingSeconds = 0.1f;
 
-			// 起動引数の --health=数値（確認用）。体力をその値に固定して、画面の血と赤みの出方を見る。無ければ負。
+			//----------------------------------------------------------------------------
+			//! 起動引数の `--health=数値` を読む（確認用）。
+			//! @detail 体力をその値に固定して、画面の血と赤みの出方を見るのに使う。
+			//! @return 固定する体力。指定が無い・正しくない時は負
+			//----------------------------------------------------------------------------
 			float ReadFixedHealth() noexcept
 			{
 				const std::optional<std::wstring> text = Engine::LaunchOptions::GetValue(L"--health=");
@@ -33,18 +42,32 @@ namespace Game {
 				return std::isfinite(value) && value >= 0.0f ? value : -1.0f;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 値が有限で、0以上かを調べる。
+			//! @param [in] value 調べる値
+			//! @retval true  有限で0以上
+			//! @retval false 負か、有限でない
+			//----------------------------------------------------------------------------
 			bool IsFiniteNonNegative(float value) noexcept
 			{
 				return std::isfinite(value) && value >= 0.0f;
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのPlayerControllerとPlayerHidingを受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerHealth::PlayerHealth(const PlayerController* controller, const PlayerHiding* hiding) noexcept
 			: m_controller(controller),
 			m_hiding(hiding)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、体力を最大から始める。
+		//! @detail PlayerControllerかTransformが無ければ、エラーを出してこのコンポーネントを止める。
+		//! 起動引数 `--health=` で固定する体力もここで読む。
+		//----------------------------------------------------------------------------
 		void PlayerHealth::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -62,6 +85,12 @@ namespace Game {
 			m_lastDamage = Damage{};
 		}
 
+		//----------------------------------------------------------------------------
+		//! 実際に動いた速さを測り、動いている速さに応じて体力を戻す。
+		//! @detail 押し戻し後の位置で速さを測るため、LateUpdateで行う。
+		//! 倒れた後と、撃たれてから戻り始めるまでの待ちの間は戻さない。
+		//! 起動引数 `--health=` で体力を固定している間は、その値へ合わせ続ける。
+		//----------------------------------------------------------------------------
 		void PlayerHealth::LateUpdate(float deltaTime)
 		{
 			if (!m_transform || !m_controller || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -103,6 +132,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのComponentへの参照を手放し、倒れた状態と無敵を解く。
+		//----------------------------------------------------------------------------
 		void PlayerHealth::Uninit()
 		{
 			m_controller = nullptr;
@@ -113,6 +145,11 @@ namespace Game {
 			m_isInvulnerable = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! amountだけ体力を減らす。
+		//! @detail 倒れた後・無敵の間・体力が尽きている時・0以下か有限でない量は、何もしない。
+		//! 減らしたら、戻り始めるまでの待ちを掛け直し、直前のダメージとして記録する。
+		//----------------------------------------------------------------------------
 		bool PlayerHealth::ApplyDamage(float amount, const Engine::Vector3& sourcePosition) noexcept
 		{
 			if (m_isDown || m_isInvulnerable || !std::isfinite(amount) || amount <= 0.0f || m_health <= 0.0f) {
@@ -127,6 +164,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体力を直接決め、倒れた状態と、戻り始めるまでの待ちを解く。
+		//! @detail リトライ・自己検証・確認用のキーで使う。0〜最大に収め、有限でない値は無視する。
+		//----------------------------------------------------------------------------
 		void PlayerHealth::SetHealth(float health) noexcept
 		{
 			if (!std::isfinite(health)) {
@@ -137,17 +178,27 @@ namespace Game {
 			m_isDown = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体力を最大まで戻し、倒れた状態と、戻り始めるまでの待ちを解く。
+		//! @detail Sceneを作り直す時（Init）と、リトライ・自己検証・確認用のキーで使う。
+		//----------------------------------------------------------------------------
 		void PlayerHealth::ResetHealth() noexcept
 		{
 			SetHealth(m_maxHealth);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 動いている速さspeedの時に、1秒で戻る体力を返す。
+		//! @detail 止まる・歩き・走りの3点を、速さで直線に補間する。
+		//! PlayerControllerが無い時と、speedが0以下か有限でない時は、止まっている時の値を返す。
+		//----------------------------------------------------------------------------
 		float PlayerHealth::ComputeRegenRate(float speed) const noexcept
 		{
 			if (!std::isfinite(speed) || speed <= 0.0f || !m_controller) {
 				return m_regenStill;
 			}
-			// 止まる（0）→ 歩きの速さ → 走りの速さ、の3点を直線で結ぶ。しゃがみ歩き・匍匐は歩きより遅いので、止まると歩きの間になる。
+			// 止まる（0）→ 歩きの速さ → 走りの速さ、の3点を直線で結ぶ。
+			// しゃがみ歩き・匍匐は歩きより遅いので、止まると歩きの間になる。
 			const float walkSpeed = m_controller->GetMoveSpeed();
 			const float runSpeed = (std::max)(m_controller->GetRunSpeed(), walkSpeed);
 			if (walkSpeed > 0.0f && speed <= walkSpeed) {
@@ -159,6 +210,11 @@ namespace Game {
 			return m_regenRun;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体力の最大・戻り始めるまでの秒数・戻る速さを、Playerの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。負や有限でない値は受け付けず、体力の最大は0より大きい値だけを受け付ける。
+		//! 最大を変えたら、今の体力も同じ割合で付いて行かせる。
+		//----------------------------------------------------------------------------
 		void PlayerHealth::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
