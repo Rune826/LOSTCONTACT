@@ -1,4 +1,7 @@
-﻿#include "MenuList.h"
+﻿//! @file MenuList.cpp
+//! @brief MenuListの実装
+
+#include "MenuList.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,27 +15,42 @@
 namespace Game {
 	namespace UI {
 		namespace {
-			// 字の画像は3倍の大きさで作ってあり、左に2の余白がある。
+			//! 字の画像の大きさの倍率。
+			//! @detail 字の画像は3倍の大きさで作ってあり、左に2の余白がある。
 			constexpr float ImageScale = 3.0f;
+			//! 字の画像の左の余白（絵の座標）。
 			constexpr float ImagePadding = 2.0f;
-			// 指している範囲（項目の中心からの上下と、字の左右の外へはみ出させる量）。
+			//! 指している範囲の、項目の中心からの上下の量。
 			constexpr float HitHalfHeight = 20.0f;
+			//! 指している範囲を、字の左の外へはみ出させる量。
 			constexpr float HitMarginLeft = 40.0f;
+			//! 指している範囲を、字の右の外へはみ出させる量。
 			constexpr float HitMarginRight = 120.0f;
-			// 選んでいる項目の後ろの、吹き付けの帯（字の左右へはみ出させる量と、上下の半分の高さ）。
+			//! 選んでいる項目の後ろの、吹き付けの帯を字の左右へはみ出させる量。
 			constexpr float BandPaddingX = 24.0f;
-			constexpr float BandHalfHeight = 33.0f;			// 画像の上下には飛沫のための余白があるので、帯そのものは約6割の高さ
-			constexpr float HighlightSpeed = 22.0f;			// 選んだ見た目へ近づく速さ（1秒にe^-22倍まで近づく。約0.1秒で吹き付け終わる）
-			constexpr float PulseHertz = 1.2f;				// 帯のかすかな明滅の速さ（1秒の回数）
-			constexpr float PulseDepth = 0.12f;				// 帯の明滅で、一番暗い時に下げる不透明度
+			//! 吹き付けの帯の、上下の半分の高さ。
+			//! @detail 画像の上下には飛沫のための余白があるので、帯そのものは約6割の高さ。
+			constexpr float BandHalfHeight = 33.0f;
+			//! 選んだ見た目へ近づく速さ。
+			//! @detail 1秒にe^-22倍まで近づく。約0.1秒で吹き付け終わる。
+			constexpr float HighlightSpeed = 22.0f;
+			constexpr float PulseHertz = 1.2f;				//!< 帯のかすかな明滅の速さ（1秒の回数）
+			constexpr float PulseDepth = 0.12f;				//!< 帯の明滅で、一番暗い時に下げる不透明度
+			//! 吹き付けの帯の色（琥珀色）。
 			const ImVec4 BandColor(240.0f / 255.0f, 190.0f / 255.0f, 95.0f / 255.0f, 0.95f);
-			// 字の色：帯の無い時は灰色、帯の上では黒っぽいインクの色。
+			//! 帯の無い時の字の色（灰色）。
 			const ImVec4 UnselectedColor(170.0f / 255.0f, 178.0f / 255.0f, 184.0f / 255.0f, 0.78f);
+			//! 帯の上の字の色（黒っぽいインクの色）。
 			const ImVec4 SelectedColor(22.0f / 255.0f, 19.0f / 255.0f, 12.0f / 255.0f, 1.0f);
-			// 明滅の秒数を、長く出したままでも細かさが落ちないよう巻き戻す間隔（明滅の周期の倍数）。
+			//! 明滅の秒数を巻き戻す間隔（明滅の周期の倍数）。
+			//! @detail 長く出したままでも、秒数の細かさが落ちないようにする。
 			constexpr float PulseWrapSeconds = 3600.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目の画像と並べ方を受け取り、1つ目の項目を選んだ状態にする。
+		//! @detail 選び直しの動きは飛ばし、明滅の秒数も0から始める。
+		//----------------------------------------------------------------------------
 		void MenuList::Setup(std::vector<std::shared_ptr<Engine::Resource::TextureResource>> items,
 			std::shared_ptr<Engine::Resource::TextureResource> band, const Layout& layout)
 		{
@@ -44,6 +62,9 @@ namespace Game {
 			Select(0, true);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目と帯の画像を手放す。
+		//----------------------------------------------------------------------------
 		void MenuList::Clear() noexcept
 		{
 			m_items.clear();
@@ -51,6 +72,11 @@ namespace Game {
 			m_highlight.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目を選ぶ。
+		//! @detail 項目が無い時は0にする。instantなら、選び直しの動きを飛ばして、すぐその見た目にする。
+		//! 選びが変わっても音は鳴らさない（音はHandleInputで鳴らす）。
+		//----------------------------------------------------------------------------
 		void MenuList::Select(int index, bool instant)
 		{
 			if (m_items.empty()) {
@@ -65,6 +91,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選び直しの動きと明滅を進める（入力を受け付けない間も呼ぶ）。
+		//! @detail 項目ごとに、選んでいれば1・選んでいなければ0へ、なめらかに近づける。
+		//! deltaTimeが0以下か有限でなければ何もしない。
+		//----------------------------------------------------------------------------
 		void MenuList::Update(float deltaTime)
 		{
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -81,6 +112,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 入力を読んで選び直す。
+		//! @detail 上下キー（W・Sも）は端から反対の端へ回る。Enter・テンキーのEnter・Space・クリックで決める。
+		//! 選びが変わった時と決めた時に、メニューの音を鳴らす。
+		//----------------------------------------------------------------------------
 		int MenuList::HandleInput()
 		{
 			const int count = GetCount();
@@ -122,6 +158,10 @@ namespace Game {
 			return decided;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目の字の幅（絵の座標）を返す。
+		//! @detail 画像の幅を、字の画像の倍率で割った値。
+		//----------------------------------------------------------------------------
 		float MenuList::GetItemWidth(int index) const
 		{
 			if (index < 0 || index >= GetCount() || !m_items[static_cast<std::size_t>(index)]) {
@@ -130,11 +170,19 @@ namespace Game {
 			return static_cast<float>(m_items[static_cast<std::size_t>(index)]->GetWidth()) / ImageScale;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目の中心の高さ（絵の座標）を返す。
+		//! @detail 番号が範囲の外でも、並べ方のとおりに求める。
+		//----------------------------------------------------------------------------
 		float MenuList::GetItemCenterY(int index) const
 		{
 			return m_layout.FirstY + m_layout.Spacing * static_cast<float>(index);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 項目の字の左端（絵の座標）を返す。
+		//! @detail 中央寄せなら、字の幅の半分だけ左へずらす。
+		//----------------------------------------------------------------------------
 		float MenuList::GetItemLeft(int index) const
 		{
 			if (m_layout.Alignment == Align::Center) {
@@ -143,6 +191,10 @@ namespace Game {
 			return m_layout.AnchorX;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 窓の中の画素の位置にある項目を探す。
+		//! @detail 字の範囲より左右に広く、項目の中心から上下へ決まった量の範囲で見る。窓の大きさが0の時は-1を返す。
+		//----------------------------------------------------------------------------
 		int MenuList::HitTest(float windowX, float windowY) const
 		{
 			const float width = static_cast<float>(Engine::Application::GetScreenWidth());
@@ -162,6 +214,10 @@ namespace Game {
 			return -1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! メニューを描く。
+		//! @detail 項目ごとに、吹き付けの帯（選んでいる項目は明滅させる）と字を描く。画像の無い項目は飛ばす。
+		//----------------------------------------------------------------------------
 		void MenuList::Draw(ImDrawList& drawList, const CanvasLayout& layout, float opacity, float rise) const
 		{
 			const float pulse = 1.0f - PulseDepth * (0.5f - 0.5f * std::cos(m_seconds * PulseHertz * 6.2831853f));

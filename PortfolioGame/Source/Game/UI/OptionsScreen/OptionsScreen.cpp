@@ -1,4 +1,7 @@
-﻿#include "OptionsScreen.h"
+﻿//! @file OptionsScreen.cpp
+//! @brief 設定画面OptionsScreenの実装
+
+#include "OptionsScreen.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -22,125 +25,188 @@ namespace Game {
 			using Engine::GraphicsSettings;
 			using Engine::GraphicsSettingsData;
 
-			constexpr const char* ImageFolder = "Assets/Texture/Title/";
+			constexpr const char* ImageFolder = "Assets/Texture/Title/";	//!< 画像を置いたフォルダー
+			//! 画像の名前（拡張子なし。Imageの順）。
 			constexpr const char* ImageFiles[] = { "options_heading", "tab_graphics", "tab_display", "tab_controls", "tab_audio", "spray_band" };
 			static_assert(std::size(ImageFiles) == 6, "Imageと画像の名前の数を合わせる");
 
-			// --- 置き方（1280x720の絵の座標） ---
-			// 見出し「OPTIONS」（画像は2倍の大きさで、字の周りに24の余白がある）。一時停止の「PAUSED」より小さく、左上に置く。
-			constexpr float HeadingLeft = 70.0f;
-			constexpr float HeadingCenterY = 70.0f;
-			constexpr float HeadingDrawScale = 0.21f;		// 画像の1画素を、絵の何画素にするか
-			// タブ（字の画像は3倍の大きさで、左に2の余白がある）。
-			constexpr float TabImageScale = 3.0f;
-			constexpr float TabDrawScale = 0.62f;			// 字の画像を、メニューの字の何倍で描くか
-			constexpr float TabY = 160.0f;
-			constexpr float TabFirstLeft = 132.0f;
-			constexpr float TabGap = 60.0f;
-			constexpr float TabBandPaddingX = 18.0f;
-			constexpr float TabBandHalfHeight = 26.0f;
-			constexpr float TabHitHalfHeight = 22.0f;
-			constexpr float TabKeyFontSize = 18.0f;
-			constexpr float TabKeyGap = 34.0f;				// タブの端から、Q・E の字までの間
-			constexpr float TabLineY = 194.0f;
-			// 行。
-			constexpr float RowFirstY = 240.0f;
-			constexpr float RowSpacing = 50.0f;
-			constexpr float RowHitHalfHeight = 23.0f;
-			constexpr float RowLeft = 104.0f;
-			constexpr float RowRight = 1176.0f;
-			constexpr float RowBandHalfHeight = 30.0f;		// 画像の上下には飛沫のための余白があるので、帯そのものは約6割の高さ
-			constexpr float LabelX = 136.0f;
-			constexpr float LabelFontSize = 24.0f;
-			constexpr float ValueFontSize = 23.0f;
-			constexpr float ValueCenterX = 940.0f;
-			constexpr float ValueAreaLeft = 780.0f;			// ここより右のクリックで値を変える
-			constexpr float ArrowOffset = 126.0f;			// 値の中心から、左右の矢印までの間
-			constexpr float ArrowHalfSize = 7.0f;
-			constexpr float SliderLeft = 820.0f;
-			constexpr float SliderRight = 1040.0f;
-			constexpr float SliderValueX = 1098.0f;
-			constexpr float SliderTrackHeight = 4.0f;
-			constexpr float SliderKnobRadius = 8.0f;
-			constexpr float SliderHitMargin = 14.0f;
-			// 下の説明と、キーの案内。
-			constexpr float FooterLineY = 600.0f;
-			constexpr float DescriptionTop = 618.0f;
-			constexpr float DescriptionFontSize = 21.0f;
-			constexpr float HintY = 684.0f;
-			constexpr float HintFontSize = 18.0f;
-			constexpr float HintCenterX = 640.0f;
+			//--------------------------------------------------------------
+			//! @name 置き方：見出しとタブ
+			//! @detail 1280x720の絵の座標。
+			//! 見出し「OPTIONS」（画像は2倍の大きさで、字の周りに24の余白がある）は、一時停止の「PAUSED」より小さく、左上に置く。
+			//! タブの字の画像は3倍の大きさで、左に2の余白がある。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr float HeadingLeft = 70.0f;			//!< 見出しの左端
+			constexpr float HeadingCenterY = 70.0f;			//!< 見出しの中心の高さ
+			constexpr float HeadingDrawScale = 0.21f;		//!< 画像の1画素を、絵の何画素にするか
+			constexpr float TabImageScale = 3.0f;			//!< タブの字の画像の大きさの倍率
+			constexpr float TabDrawScale = 0.62f;			//!< 字の画像を、メニューの字の何倍で描くか
+			constexpr float TabY = 160.0f;					//!< タブの中心の高さ
+			constexpr float TabFirstLeft = 132.0f;			//!< 1つ目のタブの字の左端
+			constexpr float TabGap = 60.0f;					//!< タブの字の間
+			constexpr float TabBandPaddingX = 18.0f;		//!< タブの帯と当たり判定を、字の左右へはみ出させる量
+			constexpr float TabBandHalfHeight = 26.0f;		//!< タブの帯の高さの半分
+			constexpr float TabHitHalfHeight = 22.0f;		//!< タブの当たり判定の、中心からの上下の量
+			constexpr float TabKeyFontSize = 18.0f;			//!< Q・E の字の大きさ
+			constexpr float TabKeyGap = 34.0f;				//!< タブの端から、Q・E の字までの間
+			constexpr float TabLineY = 194.0f;				//!< タブの下の線の高さ
+
+			//!@}
+
+			//--------------------------------------------------------------
+			//! @name 置き方：行
+			//! @detail 1280x720の絵の座標。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr float RowFirstY = 240.0f;				//!< 1行目の中心の高さ
+			constexpr float RowSpacing = 50.0f;				//!< 行の中心の間
+			constexpr float RowHitHalfHeight = 23.0f;		//!< 行の当たり判定の、中心からの上下の量
+			constexpr float RowLeft = 104.0f;				//!< 行の帯・当たり判定・線の左端
+			constexpr float RowRight = 1176.0f;				//!< 行の帯・当たり判定・線の右端
+			//! 行の帯の高さの半分。
+			//! @detail 画像の上下には飛沫のための余白があるので、帯そのものは約6割の高さ。
+			constexpr float RowBandHalfHeight = 30.0f;
+			constexpr float LabelX = 136.0f;				//!< 項目名と説明の左端
+			constexpr float LabelFontSize = 24.0f;			//!< 項目名（と確認の小窓の見出し）の字の大きさ
+			constexpr float ValueFontSize = 23.0f;			//!< 値（と「適用」・ボタン）の字の大きさ
+			constexpr float ValueCenterX = 940.0f;			//!< 値の中心の横
+			constexpr float ValueAreaLeft = 780.0f;			//!< ここより右のクリックで値を変える
+			constexpr float ArrowOffset = 126.0f;			//!< 値の中心から、左右の矢印までの間
+			constexpr float ArrowHalfSize = 7.0f;			//!< 矢印の大きさの半分
+			constexpr float SliderLeft = 820.0f;			//!< スライダーの左端
+			constexpr float SliderRight = 1040.0f;			//!< スライダーの右端
+			constexpr float SliderValueX = 1098.0f;			//!< スライダーの値の字の中心の横
+			constexpr float SliderTrackHeight = 4.0f;		//!< スライダーの線の太さ
+			constexpr float SliderKnobRadius = 8.0f;		//!< スライダーのつまみの半径
+			constexpr float SliderHitMargin = 14.0f;		//!< スライダーを掴める、左右の端からはみ出させる量
+
+			//!@}
+
+			//--------------------------------------------------------------
+			//! @name 置き方：下の説明・キーの案内・「適用」
+			//! @detail 1280x720の絵の座標。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr float FooterLineY = 600.0f;			//!< 下の線の高さ
+			constexpr float DescriptionTop = 618.0f;		//!< 説明の上端
+			constexpr float DescriptionFontSize = 21.0f;	//!< 説明（と確認の小窓の見出しの下の字）の字の大きさ
+			constexpr float HintY = 684.0f;					//!< キーの案内の中心の高さ
+			constexpr float HintFontSize = 18.0f;			//!< キーの案内の字の大きさ
+			constexpr float HintCenterX = 640.0f;			//!< キーの案内の中心の横
+			//! キーの案内。
 			constexpr const char* HintText = "↑↓ 項目　　←→ 変更　　Q・E タブ　　F 適用　　R 既定に戻す　　Esc 戻る";
-			// 「適用」のボタン（説明の右。右端を行の帯の右端にそろえる。変えた値がある時だけ帯を敷いて押せるように見せる）。
-			// キーの案内の行に置くと、案内の一部に見えて気づきにくかったので、下の線のすぐ下へ上げた。
+			//! 「適用」のボタンの幅の半分。
+			//! @detail ボタンは説明の右に置き、右端を行の帯の右端にそろえる。変えた値がある時だけ帯を敷いて押せるように見せる。
+			//! キーの案内の行に置くと、案内の一部に見えて気づきにくかったので、下の線のすぐ下へ上げた。
 			constexpr float ApplyHalfWidth = 78.0f;
-			constexpr float ApplyHalfHeight = 24.0f;
-			constexpr float ApplyCenterX = RowRight - ApplyHalfWidth;
-			constexpr float ApplyCenterY = DescriptionTop + DescriptionFontSize * 0.5f; // 説明の 1 行目と高さをそろえる。
-			// 変えた値が無い時の「適用」の濃さ（押せない事は分かり、在る事にも気づける）。
+			constexpr float ApplyHalfHeight = 24.0f;					//!< 「適用」の当たり判定の高さの半分（帯の高さもこれを元にする）
+			constexpr float ApplyCenterX = RowRight - ApplyHalfWidth;	//!< 「適用」の中心の横
+			constexpr float ApplyCenterY = DescriptionTop + DescriptionFontSize * 0.5f; //!< 「適用」の中心の高さ。説明の 1 行目と高さをそろえる。
+			//! 変えた値が無い時の「適用」の濃さ（押せない事は分かり、在る事にも気づける）。
 			constexpr float ApplyIdleOpacity = 0.5f;
-			constexpr const char* ApplyText = "適用";
-			// 説明を折り返す右端（「適用」に掛からない所）。
+			constexpr const char* ApplyText = "適用";	//!< 「適用」の字
+			//! 説明を折り返す右端（「適用」に掛からない所）。
 			constexpr float DescriptionRight = ApplyCenterX - ApplyHalfWidth - 32.0f;
-			// 適用していない行の印（項目名の左、帯の外の小さな丸）。
-			constexpr float ChangedMarkX = 88.0f;
-			constexpr float ChangedMarkRadius = 4.5f;
-			// 確認の小窓（「このままにしますか」「変更を適用しますか」）。
-			constexpr float ConfirmSeconds = 15.0f;
-			constexpr const char* DisplayConfirmTitle = "この表示のままにしますか？";
-			constexpr const char* DisplayConfirmKeep = "このままにする";
-			constexpr const char* DisplayConfirmRevert = "元に戻す";
-			constexpr const char* LeaveConfirmTitle = "変更を適用しますか？";
-			constexpr const char* LeaveConfirmDetail = "Esc で設定へ戻る";
-			constexpr const char* LeaveConfirmApply = "適用する";
-			constexpr const char* LeaveConfirmDiscard = "捨てる";
-			constexpr float ConfirmHalfWidth = 280.0f;
-			constexpr float ConfirmTop = 270.0f;
-			constexpr float ConfirmBottom = 460.0f;
-			constexpr float ConfirmTitleY = 318.0f;
-			constexpr float ConfirmCountY = 356.0f;
-			constexpr float ConfirmButtonY = 412.0f;
-			constexpr float ConfirmButtonOffset = 130.0f;	// 中央から、ボタンの中心までの左右の間
-			constexpr float ConfirmButtonHalfWidth = 100.0f;
-			constexpr float ConfirmButtonHalfHeight = 24.0f;
-			// 動き。
-			// 開く・閉じる・小窓・タブの入れ替わりで薄れる秒数（企画書「画面の切り替わり」）。
-			constexpr float OpenSeconds = 0.2f;
-			constexpr float CloseSeconds = 0.22f;
-			constexpr float DialogFadeSeconds = 0.15f;
-			constexpr float TabFadeSeconds = 0.15f;
-			constexpr float VeilOpacity = 0.82f;
-			constexpr float HighlightSpeed = 22.0f;
-			constexpr float PulseHertz = 1.2f;
-			constexpr float PulseDepth = 0.12f;
-			// 吹き付けの帯の画像の、左右の端のかすれの幅（画像の幅に対する割合。spray_band.png は 640x128 で、かすれは端から約 30 画素）。
+			constexpr float ChangedMarkX = 88.0f;			//!< 適用していない行の印（項目名の左、帯の外の小さな丸）の中心の横
+			constexpr float ChangedMarkRadius = 4.5f;		//!< 適用していない行の印の半径
+
+			//!@}
+
+			//--------------------------------------------------------------
+			//! @name 確認の小窓
+			//! @detail 「このままにしますか」「変更を適用しますか」。置き方は1280x720の絵の座標。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr float ConfirmSeconds = 15.0f;		//!< 「このままにしますか」に答えないと元へ戻すまでの秒数
+			constexpr const char* DisplayConfirmTitle = "この表示のままにしますか？";	//!< 表示の確認の見出し
+			constexpr const char* DisplayConfirmKeep = "このままにする";		//!< 表示の確認の左のボタン
+			constexpr const char* DisplayConfirmRevert = "元に戻す";			//!< 表示の確認の右のボタン
+			constexpr const char* LeaveConfirmTitle = "変更を適用しますか？";	//!< 戻る時の確認の見出し
+			constexpr const char* LeaveConfirmDetail = "Esc で設定へ戻る";		//!< 戻る時の確認の、見出しの下の字
+			constexpr const char* LeaveConfirmApply = "適用する";			//!< 戻る時の確認の左のボタン
+			constexpr const char* LeaveConfirmDiscard = "捨てる";			//!< 戻る時の確認の右のボタン
+			constexpr float ConfirmHalfWidth = 280.0f;		//!< 小窓の幅の半分
+			constexpr float ConfirmTop = 270.0f;			//!< 小窓の上端
+			constexpr float ConfirmBottom = 460.0f;			//!< 小窓の下端
+			constexpr float ConfirmTitleY = 318.0f;			//!< 見出しの中心の高さ
+			constexpr float ConfirmCountY = 356.0f;			//!< 見出しの下の字の中心の高さ
+			constexpr float ConfirmButtonY = 412.0f;		//!< ボタンの中心の高さ
+			constexpr float ConfirmButtonOffset = 130.0f;	//!< 中央から、ボタンの中心までの左右の間
+			constexpr float ConfirmButtonHalfWidth = 100.0f;	//!< ボタンの帯と当たり判定の幅の半分
+			constexpr float ConfirmButtonHalfHeight = 24.0f;	//!< ボタンの当たり判定の高さの半分
+
+			//!@}
+
+			//--------------------------------------------------------------
+			//! @name 動き
+			//! @detail 開く・閉じる・小窓・タブの入れ替わりで薄れる秒数は、企画書「画面の切り替わり」。
+			//--------------------------------------------------------------
+			//!@{
+
+			constexpr float OpenSeconds = 0.2f;			//!< 開く時に出きるまでの秒数
+			constexpr float CloseSeconds = 0.22f;		//!< 閉じる時に薄れきるまでの秒数
+			constexpr float DialogFadeSeconds = 0.15f;	//!< 確認の小窓が出る・薄れる秒数
+			constexpr float TabFadeSeconds = 0.15f;		//!< タブを替えた時に、行と説明が入れ替わる秒数
+			constexpr float VeilOpacity = 0.82f;		//!< 後ろの絵を暗くする黒の不透明度
+			constexpr float HighlightSpeed = 22.0f;		//!< 選んだ見た目へ近づく速さ（MenuListと同じ決め方）
+			constexpr float PulseHertz = 1.2f;			//!< 帯のかすかな明滅の速さ（1秒の回数）
+			constexpr float PulseDepth = 0.12f;			//!< 帯の明滅で、一番暗い時に下げる不透明度
+			//! 吹き付けの帯の画像の、左右の端のかすれの幅（画像の幅に対する割合）。
+			//! @detail spray_band.png は 640x128 で、かすれは端から約 30 画素。
 			constexpr float BandCapU = 0.075f;
 
+			//!@}
+
+			//! 吹き付けの帯・矢印・スライダー・印の色（琥珀色）。
 			const ImVec4 BandColor(240.0f / 255.0f, 190.0f / 255.0f, 95.0f / 255.0f, 0.95f);
+			//! 帯の無い時のタブ・項目名・ボタンの字の色。
 			const ImVec4 UnselectedColor(186.0f / 255.0f, 193.0f / 255.0f, 198.0f / 255.0f, 0.92f);
+			//! 帯の上の字の色（黒っぽいインクの色）。
 			const ImVec4 SelectedColor(22.0f / 255.0f, 19.0f / 255.0f, 12.0f / 255.0f, 1.0f);
+			//! 値・説明・小窓の見出しの字の色。
 			const ImVec4 ValueColor(214.0f / 255.0f, 218.0f / 255.0f, 214.0f / 255.0f, 1.0f);
+			//! スライダーの線の色。
 			const ImVec4 TrackColor(90.0f / 255.0f, 96.0f / 255.0f, 100.0f / 255.0f, 1.0f);
+			//! キーの案内・Q・E・押せない「適用」・小窓の見出しの下の字の色。
 			const ImVec4 SubTextColor(150.0f / 255.0f, 158.0f / 255.0f, 164.0f / 255.0f, 1.0f);
+			//! 区切りの線と小窓の枠の色。
 			const ImVec4 LineColor(120.0f / 255.0f, 126.0f / 255.0f, 130.0f / 255.0f, 0.5f);
+			//! 確認の小窓の地の色。
 			const ImVec4 PanelColor(10.0f / 255.0f, 12.0f / 255.0f, 14.0f / 255.0f, 0.92f);
+			//! 変えられない行と、端の選択肢の先の矢印に掛ける不透明度。
 			constexpr float DisabledOpacity = 0.35f;
 
-			// 設定の初めの値（R で戻す値）。
+			//! 視野角の初めの値（R で戻す値）。
 			constexpr float DefaultFieldOfView = 60.0f;
 
-			// マウス感度は、倍率をそのまま見せず、1〜10 の段で見せる（真ん中の 5 が倍率 1）。
-			// 1 段ごとに同じ割合で変わるよう、倍率は段の指数で決める（10 で感度の上限の倍率、1 で約 0.4 倍）。
+			//! マウス感度の段の最小。
+			//! @detail マウス感度は、倍率をそのまま見せず、1〜10 の段で見せる（真ん中の 5 が倍率 1）。
+			//! 1 段ごとに同じ割合で変わるよう、倍率は段の指数で決める（10 で感度の上限の倍率、1 で約 0.4 倍）。
 			constexpr float SensitivityLevelMinimum = 1.0f;
-			constexpr float SensitivityLevelMaximum = 10.0f;
-			constexpr float SensitivityLevelMiddle = 5.0f;
+			constexpr float SensitivityLevelMaximum = 10.0f;	//!< マウス感度の段の最大
+			constexpr float SensitivityLevelMiddle = 5.0f;		//!< マウス感度の段の真ん中（倍率 1）
 
+			//----------------------------------------------------------------------------
+			//! マウス感度の段から、倍率を決める。
+			//! @param [in] level マウス感度の段
+			//! @return マウス感度の倍率
+			//----------------------------------------------------------------------------
 			float SensitivityFromLevel(float level) noexcept
 			{
 				const float exponent = (level - SensitivityLevelMiddle) / (SensitivityLevelMaximum - SensitivityLevelMiddle);
 				return std::pow(UserSettings::MaximumMouseSensitivity, exponent);
 			}
 
+			//----------------------------------------------------------------------------
+			//! マウス感度の倍率を、段にする（整数に丸める）。
+			//! @param [in] sensitivity マウス感度の倍率
+			//! @return マウス感度の段（1〜10）。倍率が0以下か数でなければ真ん中の段
+			//----------------------------------------------------------------------------
 			float SensitivityLevelOf(float sensitivity) noexcept
 			{
 				if (!(sensitivity > 0.0f)) {
@@ -151,12 +217,18 @@ namespace Game {
 				return std::clamp(std::round(level), SensitivityLevelMinimum, SensitivityLevelMaximum);
 			}
 
+			//! ウィンドウの大きさ（0×0で自動）。
 			struct WindowSize {
-				std::uint32_t Width = 0;
-				std::uint32_t Height = 0;
+				std::uint32_t Width = 0;	//!< 幅
+				std::uint32_t Height = 0;	//!< 高さ
 			};
-			// 解像度（ウィンドウの大きさ）の選択肢。エディタの描画設定と同じ候補から、窓が乗っている画面に入る物だけ。
-			// current（設定画面の中の値）が候補に無ければ、後ろへ足す。
+			//----------------------------------------------------------------------------
+			//! 解像度（ウィンドウの大きさ）の選択肢を並べる。
+			//! @detail エディタの描画設定と同じ候補から、窓が乗っている画面に入る物だけ。先頭は「自動」（0×0）。
+			//! current（設定画面の中の値）が候補に無ければ、後ろへ足す。
+			//! @param [in] current 設定画面の中の大きさ
+			//! @return 選択肢の大きさ
+			//----------------------------------------------------------------------------
 			std::vector<WindowSize> GetWindowSizes(WindowSize current)
 			{
 				static constexpr WindowSize Candidates[] = {
@@ -179,12 +251,21 @@ namespace Game {
 				return sizes;
 			}
 
+			//! フレームレートの上限の選択肢（0で無制限）。
 			constexpr int FrameRateCaps[] = { 30, 60, 120, 144, 0 };
+			//! 異方性フィルタリングの選択肢（1でオフ）。
 			constexpr std::uint32_t AnisotropyLevels[] = { 1, 2, 4, 8, 16 };
+			//! 画面モードの選択肢。
 			constexpr Engine::DisplayMode DisplayModes[] = { Engine::DisplayMode::Windowed, Engine::DisplayMode::Borderless, Engine::DisplayMode::Fullscreen };
+			//! 全体の品質・影の品質の選択肢（低・標準・高）。
 			constexpr GraphicsQuality Qualities[] = { GraphicsQuality::Low, GraphicsQuality::Standard, GraphicsQuality::High };
 
-			// 描画の値が、どの段階（Qualities の何番目）と同じか。どれとも違えば -1（カスタム）。GraphicsSettings::Set と同じ決め方。
+			//----------------------------------------------------------------------------
+			//! 描画の値が、どの段階（Qualities の何番目）と同じかを探す。
+			//! @detail GraphicsSettings::Set と同じ決め方。
+			//! @param [in] data 描画の値
+			//! @return 段階の番号。どれとも違えば -1（カスタム）
+			//----------------------------------------------------------------------------
 			int FindQuality(const GraphicsSettingsData& data) noexcept
 			{
 				for (int i = 0; i < static_cast<int>(std::size(Qualities)); ++i) {
@@ -195,7 +276,12 @@ namespace Game {
 				return -1;
 			}
 
-			// 影の品質は、影の値を段階（低・標準・高）の値からまとめて入れる。
+			//----------------------------------------------------------------------------
+			//! 影の値だけを写す。
+			//! @detail 影の品質は、影の値を段階（低・標準・高）の値からまとめて入れる。
+			//! @param [in,out] target 写す先
+			//! @param [in]     source 写す元（段階の値）
+			//----------------------------------------------------------------------------
 			void CopyShadowValues(GraphicsSettingsData& target, const GraphicsSettingsData& source) noexcept
 			{
 				target.ShadowMapSize = source.ShadowMapSize;
@@ -206,6 +292,13 @@ namespace Game {
 				target.MovingShadowDistance = source.MovingShadowDistance;
 				target.MovingShadowOnlyOnScreen = source.MovingShadowOnlyOnScreen;
 			}
+			//----------------------------------------------------------------------------
+			//! 影の値（CopyShadowValuesで写す物）が全部同じかを比べる。
+			//! @param [in] a 比べる値
+			//! @param [in] b 比べる値
+			//! @retval true  影の値が全部同じ
+			//! @retval false どれかが違う
+			//----------------------------------------------------------------------------
 			bool HasSameShadowValues(const GraphicsSettingsData& a, const GraphicsSettingsData& b) noexcept
 			{
 				return a.ShadowMapSize == b.ShadowMapSize && a.ShadowFilterTaps == b.ShadowFilterTaps &&
@@ -214,26 +307,57 @@ namespace Game {
 					a.MovingShadowOnlyOnScreen == b.MovingShadowOnlyOnScreen;
 			}
 
+			//----------------------------------------------------------------------------
+			//! 2つの色の間を直線で補間する。
+			//! @param [in] a 色（t が 0 の時）
+			//! @param [in] b 色（t が 1 の時）
+			//! @param [in] t 割合
+			//! @return 補間した色
+			//----------------------------------------------------------------------------
 			ImVec4 Lerp(const ImVec4& a, const ImVec4& b, float t) noexcept
 			{
 				return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
 			}
 
+			//----------------------------------------------------------------------------
+			//! メニューの太字で描いた時の字の大きさを測る。
+			//! @param [in] size 字の大きさ（画面の画素）
+			//! @param [in] text 字（UTF-8）
+			//! @return 字の幅と高さ（画面の画素）。字体が無ければ0
+			//----------------------------------------------------------------------------
 			ImVec2 TextSize(float size, const char* text)
 			{
 				ImFont* font = Engine::GameUI::GetMenuFont();
 				return font ? font->CalcTextSizeA(size, FLT_MAX, 0.0f, text) : ImVec2(0.0f, 0.0f);
 			}
 
-			// メニューの太字で描く。左上を画面の画素にそろえる（半端な位置に置くと、字の画像が隣の画素へにじんで、ぼやけて見える）。
-			// wrapWidth は折り返す幅（0 で折り返さない）。
+			//----------------------------------------------------------------------------
+			//! メニューの太字で描く。
+			//! @detail 左上を画面の画素にそろえる（半端な位置に置くと、字の画像が隣の画素へにじんで、ぼやけて見える）。
+			//! @param [in,out] drawList  絵を足す描画の一覧
+			//! @param [in]     fontSize  字の大きさ（画面の画素）
+			//! @param [in]     position  字の左上（画面の画素）
+			//! @param [in]     color     字の色
+			//! @param [in]     text      字（UTF-8）
+			//! @param [in]     wrapWidth 折り返す幅（0 で折り返さない）
+			//----------------------------------------------------------------------------
 			void AddMenuText(ImDrawList& drawList, float fontSize, ImVec2 position, ImU32 color, const char* text, float wrapWidth = 0.0f)
 			{
 				drawList.AddText(Engine::GameUI::GetMenuFont(), fontSize, ImVec2(std::round(position.x), std::round(position.y)), color, text,
 					nullptr, wrapWidth);
 			}
 
-			// 文字を置く。align は 0 で左端、0.5 で中央を x に合わせる。y は字の中心。
+			//----------------------------------------------------------------------------
+			//! 文字を置く。
+			//! @param [in,out] drawList 絵を足す描画の一覧
+			//! @param [in]     layout   絵の座標を画面へ移す置き方
+			//! @param [in]     x        横の位置（絵の座標）
+			//! @param [in]     y        字の中心の高さ（絵の座標）
+			//! @param [in]     size     字の大きさ（絵の座標）
+			//! @param [in]     color    字の色
+			//! @param [in]     text     字（UTF-8）
+			//! @param [in]     align    0 で左端、0.5 で中央を x に合わせる
+			//----------------------------------------------------------------------------
 			void PutText(ImDrawList& drawList, const CanvasLayout& layout, float x, float y, float size, ImU32 color, const char* text, float align)
 			{
 				const float fontSize = size * layout.Scale;
@@ -242,7 +366,15 @@ namespace Game {
 				AddMenuText(drawList, fontSize, ImVec2(position.x - textSize.x * align, position.y - textSize.y * 0.5f), color, text);
 			}
 
-			// 左右の矢印（右向きなら direction = 1）。
+			//----------------------------------------------------------------------------
+			//! 左右の矢印を描く。
+			//! @param [in,out] drawList  絵を足す描画の一覧
+			//! @param [in]     layout    絵の座標を画面へ移す置き方
+			//! @param [in]     x         矢印の中心の横（絵の座標）
+			//! @param [in]     y         矢印の中心の高さ（絵の座標）
+			//! @param [in]     direction 向き（右向きなら 1、左向きなら -1）
+			//! @param [in]     color     色
+			//----------------------------------------------------------------------------
 			void DrawArrow(ImDrawList& drawList, const CanvasLayout& layout, float x, float y, int direction, ImU32 color)
 			{
 				const float tip = static_cast<float>(direction) * ArrowHalfSize;
@@ -251,9 +383,20 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 閉じた状態で作る。
+		//----------------------------------------------------------------------------
 		OptionsScreen::OptionsScreen() noexcept = default;
+		//----------------------------------------------------------------------------
+		//! 画像を手放す。
+		//----------------------------------------------------------------------------
 		OptionsScreen::~OptionsScreen() = default;
 
+		//----------------------------------------------------------------------------
+		//! 画像を読む（タブの名前・見出し・吹き付けの帯）。
+		//! @detail 読めなかった画像は描かない。吹き付けの帯は、明るさの調整画面にも渡す。
+		//! 画面に出す字が字体に入っているかも調べ、無い字があれば警告を出す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Load()
 		{
 			for (std::size_t i = 0; i < m_images.size(); ++i) {
@@ -275,6 +418,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 設定画面と明るさの調整画面に出す字を、全部つなげた物を返す。
+		//! @detail Game が ImGuiSystem::Init へ渡し、メニューの太字はこの字だけを作る。初めて呼んだ時に一度だけつなげる。
+		//----------------------------------------------------------------------------
 		const char* OptionsScreen::GetAllText()
 		{
 			static const std::string text = [] {
@@ -301,6 +448,10 @@ namespace Game {
 			return text.c_str();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画像を手放し、閉じた状態にする。
+		//! @detail 薄れている途中でも、出ている度合いを0にして、すぐ消す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Unload() noexcept
 		{
 			for (auto& image : m_images) {
@@ -312,6 +463,10 @@ namespace Game {
 			m_dialogVisibility = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 設定画面を開く（GRAPHICS の 1 行目を選ぶ）。
+		//! @detail 今ゲームに反映している値を、設定画面の中の値へ写す。確認の小窓は閉じた状態から始める。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Open()
 		{
 			// 閉じて薄れている途中で開き直した時は、今の濃さから戻す。
@@ -331,6 +486,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 初めての起動の、明るさの調整画面だけを開く。
+		//! @detail 決めるか ESC で、設定画面を通らずに閉じる。設定画面の中身は描かない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::OpenFirstRunBrightness()
 		{
 			Open();
@@ -340,6 +499,10 @@ namespace Game {
 			m_brightness.Open(BrightnessCalibration::Mode::FirstRun);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 設定（Settings/Game.json と Settings/Graphics.json）を保存する。
+		//! @detail 自己検証・計測の時は保存しない（→ UserSettings::IsPersistent）。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::SaveSettings()
 		{
 			if (!UserSettings::Instance().IsPersistent()) {
@@ -349,6 +512,10 @@ namespace Game {
 			GraphicsSettings::Instance().Save();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ESC で戻る。適用していない変更があれば、先に聞く。
+		//! @detail 聞く時は、スライダーのドラッグと押し続けを止める。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::RequestClose()
 		{
 			if (!HasChanges()) {
@@ -361,6 +528,10 @@ namespace Game {
 			m_repeat.Reset();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 設定画面を閉じる。
+		//! @detail 閉じた後は、薄れきるまで描く。設定画面の中の値は、そのまま残す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Close()
 		{
 			m_isOpen = false;
@@ -370,6 +541,10 @@ namespace Game {
 			m_repeat.Reset();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 「変更を適用しますか？」の答えで、適用するか捨てるかして閉じる。
+		//! @detail 捨てる時は、設定画面の中の値を今ゲームに反映している値へ戻す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::FinishLeaveConfirm(bool apply)
 		{
 			m_leave = LeaveConfirm{};
@@ -390,6 +565,10 @@ namespace Game {
 		// 行の中身
 		// ---------------------------------------------------------------------------------------------
 
+		//----------------------------------------------------------------------------
+		//! 今のタブの行の並びを返す。
+		//! @detail 行の並べ方は、ここのRowsで決める（タブの順）。
+		//----------------------------------------------------------------------------
 		const std::vector<OptionsScreen::Setting>& OptionsScreen::GetRows() const
 		{
 			static const std::vector<Setting> Rows[] = {
@@ -402,12 +581,19 @@ namespace Game {
 			return Rows[std::clamp(m_tab, 0, static_cast<int>(Tab::Count) - 1)];
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んでいる行の項目を返す。
+		//----------------------------------------------------------------------------
 		OptionsScreen::Setting OptionsScreen::GetSelectedSetting() const
 		{
 			const std::vector<Setting>& rows = GetRows();
 			return rows[static_cast<std::size_t>(std::clamp(m_row, 0, static_cast<int>(rows.size()) - 1))];
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行の種類を返す。
+		//! @detail 書いていない項目は、左右で選ぶ行。
+		//----------------------------------------------------------------------------
 		OptionsScreen::RowKind OptionsScreen::KindOf(Setting setting) noexcept
 		{
 			switch (setting) {
@@ -429,6 +615,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行の項目名を返す。
+		//! @detail ここの字は、GetAllText がメニューの太字に作る字へ集める。
+		//----------------------------------------------------------------------------
 		const char* OptionsScreen::LabelOf(Setting setting) noexcept
 		{
 			switch (setting) {
@@ -454,6 +644,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行の項目の説明を返す（画面の下に出す）。
+		//----------------------------------------------------------------------------
 		const char* OptionsScreen::DescriptionOf(Setting setting) noexcept
 		{
 			switch (setting) {
@@ -479,6 +672,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! スライダーの範囲と刻みを返す。
+		//! @detail 視野角はUserSettingsの範囲、マウス感度は倍率ではなく段の範囲。書いていない項目（音量）は0〜1。
+		//----------------------------------------------------------------------------
 		OptionsScreen::SliderRange OptionsScreen::RangeOf(Setting setting) noexcept
 		{
 			switch (setting) {
@@ -488,6 +685,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選択肢の字を並べて返す。
+		//! @detail 入り切りの行は「オフ」「オン」。解像度は、窓が乗っている画面に入る大きさから作る。
+		//----------------------------------------------------------------------------
 		std::vector<std::string> OptionsScreen::ChoicesOf(Setting setting, const PendingValues& values)
 		{
 			switch (KindOf(setting)) {
@@ -524,6 +725,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! values の値が、選択肢の何番目かを返す。
+		//! @detail 全体の品質・影の品質は、段階の値と全部同じ時だけ、その段階の番号になる。
+		//----------------------------------------------------------------------------
 		int OptionsScreen::ChoiceOf(Setting setting, const PendingValues& values)
 		{
 			const GraphicsSettingsData& data = values.Graphics;
@@ -591,6 +796,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行の右に出す値の字を返す。
+		//! @detail どの選択肢とも違う値は「カスタム」（フレームレートの上限だけは数字）。別の画面を開く行は「調整する」。
+		//----------------------------------------------------------------------------
 		std::string OptionsScreen::TextOf(Setting setting, const PendingValues& values)
 		{
 			switch (KindOf(setting)) {
@@ -613,6 +822,9 @@ namespace Game {
 			return "カスタム";
 		}
 
+		//----------------------------------------------------------------------------
+		//! スライダーで見せる値を返す。
+		//----------------------------------------------------------------------------
 		float OptionsScreen::SliderValueOf(Setting setting, const PendingValues& values)
 		{
 			switch (setting) {
@@ -625,6 +837,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! スライダーの値を、右に出す字にする。
+		//! @detail 視野角は「度」を付け、マウス感度は段のまま、音量は百分率の整数にする。
+		//----------------------------------------------------------------------------
 		std::string OptionsScreen::FormatSliderValue(Setting setting, float value)
 		{
 			char text[16];
@@ -642,6 +858,10 @@ namespace Game {
 			return text;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行を変えられるかを返す。
+		//! @detail 解像度はウィンドウの時だけ、フレームレートの上限は垂直同期がオフの時だけ変えられる。
+		//----------------------------------------------------------------------------
 		bool OptionsScreen::IsEnabledFor(Setting setting, const PendingValues& values)
 		{
 			switch (setting) {
@@ -651,6 +871,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今ゲームに反映している値を読む。
+		//! @detail GraphicsSettingsとUserSettingsから集める。
+		//----------------------------------------------------------------------------
 		OptionsScreen::PendingValues OptionsScreen::ReadApplied()
 		{
 			const GraphicsSettings& graphics = GraphicsSettings::Instance();
@@ -665,11 +889,19 @@ namespace Game {
 			return values;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 適用していない変更があるかを返す。
+		//! @detail 設定画面の中の値と、今ゲームに反映している値を、全部比べる。
+		//----------------------------------------------------------------------------
 		bool OptionsScreen::HasChanges() const
 		{
 			return !(m_pending == ReadApplied());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行の値を変えて、まだ適用していないかを返す。
+		//! @detail 明るさは値、スライダーは見せる値、ほかは出す字で比べる。
+		//----------------------------------------------------------------------------
 		bool OptionsScreen::IsChanged(Setting setting) const
 		{
 			const PendingValues applied = ReadApplied();
@@ -688,6 +920,10 @@ namespace Game {
 		// 値を変える
 		// ---------------------------------------------------------------------------------------------
 
+		//----------------------------------------------------------------------------
+		//! 選択肢の番号で、設定画面の中の値を変える。
+		//! @detail 全体の品質は段階の値をまとめて入れ、影の品質は影の値だけを入れる。範囲の外の番号は、何もしないか端へ収める。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::SetChoice(Setting setting, int index)
 		{
 			GraphicsSettingsData& data = m_pending.Graphics;
@@ -758,6 +994,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! スライダーの値で、設定画面の中の値を変える。
+		//! @detail マウス感度は、段から倍率へ直して入れる。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::SetSliderValue(Setting setting, float value)
 		{
 			const SliderRange range = RangeOf(setting);
@@ -775,6 +1015,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 左右の操作で値を変える。
+		//! @detail 変えられない行と、向きが0の時は何もしない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Step(Setting setting, int direction)
 		{
 			if (direction == 0 || !IsEnabled(setting)) {
@@ -817,6 +1061,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enter・クリックで決めた時の動きをする（入り切りは切り替え、別の画面を開く行は開く）。
+		//! @detail 変えられない行とスライダーの行では何もしない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Activate(Setting setting)
 		{
 			if (!IsEnabled(setting)) {
@@ -850,6 +1098,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今のタブの値を、初めの値へ戻す（反映は適用の時）。
+		//! @detail GRAPHICS は標準の段階へ戻す。画面モード・解像度・垂直同期・フレームレートの上限はここに書いた値、
+		//! 視野角は DefaultFieldOfView、明るさ・マウス・音量は UserSettingsData の初めの値へ戻す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::ResetTab()
 		{
 			// 設定画面の中の値だけを戻す（反映は適用の時）。
@@ -882,6 +1135,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 変えた値をまとめて反映し、保存する。
+		//! @detail 描画設定は GraphicsSettings、それ以外は UserSettings へ反映する。変えた値が無ければ何もしない。
+		//! 画面モード・解像度が変わった時は、確認を出し、答えてから保存する。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Apply()
 		{
 			if (!HasChanges()) {
@@ -913,6 +1171,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面モード・解像度を変える前の値を覚えて、確認を出す。
+		//! @detail 既に確認を出している時は、初めに覚えた値のままにする。初めは「元に戻す」を選んでおく。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::BeginDisplayChange()
 		{
 			if (m_confirm.IsActive) {
@@ -929,6 +1191,10 @@ namespace Game {
 			m_repeat.Reset();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 「このままにしますか」の答えで、そのままにするか元へ戻し、保存する。
+		//! @detail 「変更を適用しますか？」から適用していた時は、答えた後に閉じる。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::FinishDisplayConfirm(bool keep)
 		{
 			if (!keep) {
@@ -951,6 +1217,10 @@ namespace Game {
 		// 入力と動き
 		// ---------------------------------------------------------------------------------------------
 
+		//----------------------------------------------------------------------------
+		//! タブを選び、1行目を選び直す。
+		//! @detail スライダーのドラッグと押し続けを止め、行と説明をふわっと入れ替える。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::SelectTab(int tab)
 		{
 			const int count = static_cast<int>(Tab::Count);
@@ -963,6 +1233,10 @@ namespace Game {
 			m_tabFade = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行を選ぶ。
+		//! @detail 選びが変わっても音は鳴らさない（音はUpdateで、入力の前と比べて鳴らす）。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::SelectRow(int row, bool instant)
 		{
 			const int count = static_cast<int>(GetRows().size());
@@ -974,23 +1248,37 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! マウスの位置（窓の中の画素）を、絵の座標へ移す。
+		//----------------------------------------------------------------------------
 		ImVec2 OptionsScreen::MouseCanvasPosition()
 		{
 			const Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
 			return ComputeWindowLayout().ToCanvas(static_cast<float>(input.GetMouseX()), static_cast<float>(input.GetMouseY()));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行の中心の高さ（絵の座標）を返す。
+		//----------------------------------------------------------------------------
 		float OptionsScreen::GetRowCenterY(int row) const noexcept
 		{
 			return RowFirstY + RowSpacing * static_cast<float>(row);
 		}
 
+		//----------------------------------------------------------------------------
+		//! タブの字の幅（絵の座標）を返す。
+		//! @detail 字の画像が無い時は、決まった幅にする。
+		//----------------------------------------------------------------------------
 		float OptionsScreen::GetTabWidth(int tab) const
 		{
 			const auto& image = m_images[static_cast<std::size_t>(Image::TabGraphics) + static_cast<std::size_t>(tab)];
 			return image ? static_cast<float>(image->GetWidth()) / TabImageScale * TabDrawScale : 100.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! タブの字の左端（絵の座標）を返す。
+		//! @detail 前のタブの幅と間を、1つ目のタブの左端から足していく。
+		//----------------------------------------------------------------------------
 		float OptionsScreen::GetTabLeft(int tab) const
 		{
 			float left = TabFirstLeft;
@@ -1000,6 +1288,10 @@ namespace Game {
 			return left;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 位置にあるタブを探す。
+		//! @detail 帯と同じだけ、字の左右へ広く見る。
+		//----------------------------------------------------------------------------
 		int OptionsScreen::HitTestTab(ImVec2 point) const
 		{
 			if (std::abs(point.y - TabY) > TabHitHalfHeight) {
@@ -1014,6 +1306,10 @@ namespace Game {
 			return -1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 位置にある行を探す。
+		//! @detail 横は行の帯の左端から右端まで。
+		//----------------------------------------------------------------------------
 		int OptionsScreen::HitTestRow(ImVec2 point) const
 		{
 			if (point.x < RowLeft || point.x > RowRight) {
@@ -1027,11 +1323,20 @@ namespace Game {
 			return -1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 設定画面が出ている度合いを返す。
+		//! @detail 出ている度合いを、終わりほどゆっくりになるよう曲げる（1 - (1 - v)^2）。
+		//----------------------------------------------------------------------------
 		float OptionsScreen::GetVisibility() const noexcept
 		{
 			return 1.0f - (1.0f - m_visibility) * (1.0f - m_visibility);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 入力を読み、選び直しの動きを進める（出ている間、毎フレーム呼ぶ）。
+		//! @detail ESC で閉じる（適用していない変更があれば、先に聞く）。閉じた後は、薄れていくだけ（入力は読まない）。
+		//! 「このままにしますか」の残り秒数が尽きたら、元へ戻す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Update(float deltaTime)
 		{
 			if (!IsVisible()) {
@@ -1127,6 +1432,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 決定の音を鳴らす（同じフレームには1回だけ）。
+		//! @detail 適用から閉じる時などに重ねない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::PlayConfirmSound()
 		{
 			if (!m_menuSoundPlayed) {
@@ -1135,6 +1444,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! ESCで戻る時に、選択の音を鳴らす。
+		//! @detail 同じフレームに選び直しの音を重ねない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::PlayBackSound()
 		{
 			if (!m_menuSoundPlayed) {
@@ -1143,6 +1456,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 値を切り替えた時の音を鳴らす。
+		//! @detail 同じフレームに選び直しの音を重ねない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::PlayChangeSound()
 		{
 			if (!m_menuSoundPlayed) {
@@ -1151,6 +1468,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確認の小窓の 2 つのボタンのうち、指している方を探す。
+		//----------------------------------------------------------------------------
 		int OptionsScreen::HitTestConfirmButton(ImVec2 point)
 		{
 			if (std::abs(point.y - ConfirmButtonY) > ConfirmButtonHalfHeight) {
@@ -1165,11 +1485,18 @@ namespace Game {
 			return -1;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 位置が「適用」の上かを調べる。
+		//----------------------------------------------------------------------------
 		bool OptionsScreen::HitTestApply(ImVec2 point)
 		{
 			return std::abs(point.y - ApplyCenterY) <= ApplyHalfHeight && std::abs(point.x - ApplyCenterX) <= ApplyHalfWidth;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 「このままにしますか」の入力を読む。
+		//! @detail 左右キー（A・Dも）とマウスで選び、Enter・Space・クリックで答える。ESC は「元に戻す」と同じ。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::HandleConfirmInput()
 		{
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
@@ -1202,6 +1529,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 「変更を適用しますか？」の入力を読む。
+		//! @detail 左右キー（A・Dも）とマウスで選び、Enter・Space・クリックで答える。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::HandleLeaveInput()
 		{
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
@@ -1235,6 +1566,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 設定画面の入力を読む（確認の小窓を出していない時）。
+		//! @detail ESC で戻る・F か「適用」で適用・Q・E とタブのクリックでタブ・R で既定に戻す・上下キー（W・Sも）とマウスで行を選ぶ。
+		//! 選んだ行は、Enter・Space で決め、左右キー（A・Dも）で変える。指しているスライダーはホイールでも動かす。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::HandleInput(float deltaTime)
 		{
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
@@ -1352,6 +1688,11 @@ namespace Game {
 		// 描く
 		// ---------------------------------------------------------------------------------------------
 
+		//----------------------------------------------------------------------------
+		//! 吹き付けの帯を描く。
+		//! @detail 帯の画像が無い・伸び具合がほぼ0・幅が無い時は何もしない。
+		//! 画像を左の端・真ん中・右の端の3つに切り、真ん中だけを伸ばして描く。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::DrawBand(ImDrawList& drawList, const CanvasLayout& layout, float left, float right, float centerY, float halfHeight,
 			float amount, float opacity, bool pulse) const
 		{
@@ -1391,6 +1732,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! タブと、タブを替えるキーと、その下の線を描く。
+		//! @detail タブごとに、選んだ見た目への近さに合わせて帯を伸ばし、字の色を灰色から黒っぽいインクの色へ移す。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::DrawTabs(ImDrawList& drawList, const CanvasLayout& layout, float opacity) const
 		{
 			for (int i = 0; i < static_cast<int>(Tab::Count); ++i) {
@@ -1415,6 +1760,11 @@ namespace Game {
 			drawList.AddRectFilled(layout.ToScreen(RowLeft, TabLineY), layout.ToScreen(RowRight, TabLineY + 1.0f), ToColor(LineColor, opacity));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 行を1つ描く。
+		//! @detail 帯・適用していない印・項目名と、行の種類に合わせた値（左右の矢印・スライダー・開く矢印）を描く。
+		//! 変えられない行は薄くする。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::DrawRow(ImDrawList& drawList, const CanvasLayout& layout, int row, float opacity) const
 		{
 			const Setting setting = GetRows()[static_cast<std::size_t>(row)];
@@ -1469,6 +1819,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 下の線・選んだ項目の説明・キーの案内・「適用」を描く。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::DrawFooter(ImDrawList& drawList, const CanvasLayout& layout, float opacity, float descriptionOpacity) const
 		{
 			drawList.AddRectFilled(layout.ToScreen(RowLeft, FooterLineY), layout.ToScreen(RowRight, FooterLineY + 1.0f), ToColor(LineColor, opacity));
@@ -1487,6 +1840,10 @@ namespace Game {
 				ToColor(hasChanges ? SelectedColor : SubTextColor, opacity * (hasChanges ? 1.0f : ApplyIdleOpacity)), ApplyText, 0.5f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 確認の小窓（見出し・その下の字・左右のボタン）を描く。
+		//! @detail 後ろを半分暗くしてから、枠のある小窓を真ん中に描く。選んでいるボタンには帯を敷く。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::DrawConfirm(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity,
 			const char* title, const char* detail, const char* leftText, const char* rightText, bool leftSelected) const
 		{
@@ -1515,6 +1872,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 持ち主の絵の上に重ねて描く（出ている間）。
+		//! @detail 後ろを暗くし、見出し・タブ・行・下の説明・確認の小窓・明るさの調整画面の順に描く。見えていない時は何もしない。
+		//----------------------------------------------------------------------------
 		void OptionsScreen::Draw(ImDrawList& drawList, const CanvasLayout& layout, ImVec2 viewportMin, ImVec2 viewportMax, float opacity) const
 		{
 			if (!IsVisible()) {
