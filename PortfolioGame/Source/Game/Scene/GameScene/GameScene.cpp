@@ -345,13 +345,14 @@ namespace Game {
 		}
 
 		//----------------------------------------------------------------------------
-		//! カメラ・Player・確認への参照を手放し、物音・Enemyの声・経路探索のメッシュ・持ち主の居ない粒子・一瞬の明かりを片付ける。
+		//! カメラ・Player・確認・設定画面への参照を手放し、物音・Enemyの声・経路探索のメッシュ・持ち主の居ない粒子・一瞬の明かりを片付ける。
 		//----------------------------------------------------------------------------
 		void GameScene::OnDestroyed()
 		{
 			m_camera = nullptr;
 			m_player = nullptr;
 			m_diagnostics = nullptr;
+			m_pauseMenu = nullptr;
 			Game::Manager::NoiseManager::Instance().Clear();
 			Game::Manager::CalloutManager::Instance().Clear();
 			Game::Manager::NavigationManager::Instance().Clear();
