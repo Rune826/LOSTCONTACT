@@ -1,4 +1,7 @@
-﻿#include "Minimap.h"
+﻿//! @file Minimap.cpp
+//! @brief Minimapコンポーネントの実装
+
+#include "Minimap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,63 +24,85 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			// 大きさと位置（画面高720pxでの値）。
-			constexpr float MapMargin = 22.0f;			// 画面の左上の角から円の縁まで
-			constexpr float MapRadius = 72.0f;			// 円の半径
-			constexpr float MapWorldRadius = 700.0f;	// 円の縁に当たる、主人公からの世界の距離（警備兵の足音が届く距離より少し広く）
-			constexpr float ClipInset = 2.0f;			// 壁を切る円を、外枠の線にかからないよう内側へ寄せる量
-			constexpr int ClipSegments = 48;			// 壁を切る円の角の数
-			constexpr int CircleSegments = 72;			// 下地・輪の角の数
-			constexpr float GridSpacing = 200.0f;		// 方眼の間隔（世界の距離）
-			constexpr float EdgeFadeStart = 0.68f;		// 縁へ向けて地図を薄くし始める、半径に対する割合
-			constexpr float EnemyDotRadius = 3.8f;
-			constexpr float EnemyGlowRadius = 7.0f;
-			constexpr float FadeInSeconds = 0.35f;		// 警備兵の点が現れきるまで
-			constexpr float FadeOutSeconds = 0.8f;		// 警備兵の点が消えきるまで
-			constexpr float HidingSpotHalfSize = 3.5f;
-			constexpr float GoalMarkSize = 4.5f;
-			constexpr float GoalPulseSeconds = 1.6f;
-			constexpr float PlayerArrowLength = 8.0f;	// 三角の先から中心まで
-			constexpr float PlayerArrowWidth = 5.5f;	// 三角の後ろの半分の幅
-			constexpr float ViewConeLength = 0.62f;		// 視界の扇の長さ（半径に対する割合）
-			constexpr float ViewConeHalfAngle = 0.62f;	// 視界の扇の半分の角度（ラジアン）
-			constexpr float NorthFontSize = 11.0f;
+			//! 画面の左上の角から円の縁まで（大きさと位置は、画面高720pxでの値）。
+			constexpr float MapMargin = 22.0f;
+			constexpr float MapRadius = 72.0f;			//!< 円の半径
+			//! 円の縁に当たる、Playerからの世界の距離（Enemyの足音が届く距離より少し広く）。
+			constexpr float MapWorldRadius = 700.0f;
+			constexpr float ClipInset = 2.0f;			//!< 壁を切る円を、外枠の線にかからないよう内側へ寄せる量
+			constexpr int ClipSegments = 48;			//!< 壁を切る円の角の数
+			constexpr int CircleSegments = 72;			//!< 下地・輪の角の数
+			constexpr float GridSpacing = 200.0f;		//!< 方眼の間隔（世界の距離）
+			constexpr float EdgeFadeStart = 0.68f;		//!< 縁へ向けて地図を薄くし始める、半径に対する割合
+			constexpr float EnemyDotRadius = 3.8f;		//!< Enemyの点の半径
+			constexpr float EnemyGlowRadius = 7.0f;		//!< Enemyの点の周りのにじみの半径
+			constexpr float FadeInSeconds = 0.35f;		//!< Enemyの点が現れきるまで
+			constexpr float FadeOutSeconds = 0.8f;		//!< Enemyの点が消えきるまで
+			constexpr float HidingSpotHalfSize = 3.5f;	//!< 隠れ場所の四角の半分の大きさ
+			constexpr float GoalMarkSize = 4.5f;		//!< 目標地点の菱形の、中心から角までの大きさ
+			constexpr float GoalPulseSeconds = 1.6f;	//!< 目標地点の輪が1回脈打つ秒数
+			constexpr float PlayerArrowLength = 8.0f;	//!< 三角の先から中心まで
+			constexpr float PlayerArrowWidth = 5.5f;	//!< 三角の後ろの半分の幅
+			constexpr float ViewConeLength = 0.62f;		//!< 視界の扇の長さ（半径に対する割合）
+			constexpr float ViewConeHalfAngle = 0.62f;	//!< 視界の扇の半分の角度（ラジアン）
+			constexpr float NorthFontSize = 11.0f;		//!< 北の「N」の字の大きさ
 
-			// 色。暗いガラスの円に琥珀色の縁。壁は明るい灰、隠れ場所は青、目標地点は緑、警備兵は赤。
+			//! 円の下の影の色。
+			//! @detail 色は、暗いガラスの円に琥珀色の縁。壁は明るい灰、隠れ場所は青、目標地点は緑、Enemyは赤。
 			constexpr ImU32 ShadowColor = IM_COL32(0, 0, 0, 70);
-			constexpr ImU32 CenterColor = IM_COL32(20, 25, 30, 190);
-			constexpr ImU32 EdgeColor = IM_COL32(6, 8, 10, 228);
-			constexpr ImU32 EdgeFadeClear = IM_COL32(6, 8, 10, 0);
-			constexpr ImU32 GridColor = IM_COL32(150, 190, 210, 16);
-			constexpr ImU32 RangeRingColor = IM_COL32(239, 159, 39, 55);
-			constexpr ImU32 RimDarkColor = IM_COL32(0, 0, 0, 160);
-			constexpr ImU32 RimColor = IM_COL32(239, 159, 39, 190);
-			constexpr ImU32 InnerRimColor = IM_COL32(239, 159, 39, 40);
-			constexpr ImU32 MinorTickColor = IM_COL32(220, 225, 230, 70);
-			constexpr ImU32 MajorTickColor = IM_COL32(239, 159, 39, 200);
-			constexpr ImU32 WallColor = IM_COL32(196, 203, 210, 205);
-			constexpr ImU32 HidingSpotColor = IM_COL32(95, 170, 215, 235);
-			constexpr ImU32 HidingSpotEdgeColor = IM_COL32(190, 230, 255, 200);
-			constexpr ImU32 GoalColor = IM_COL32(110, 225, 150, 245);
-			constexpr ImU32 PlayerColor = IM_COL32(255, 176, 56, 255);
-			constexpr ImU32 ViewConeColor = IM_COL32(255, 176, 56, 72);
-			constexpr ImU32 ViewConeClear = IM_COL32(255, 176, 56, 0);
-			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 210);
-			constexpr ImU32 NorthBadgeColor = IM_COL32(8, 10, 12, 220);
+			constexpr ImU32 CenterColor = IM_COL32(20, 25, 30, 190);		//!< 下地の、中心の色
+			constexpr ImU32 EdgeColor = IM_COL32(6, 8, 10, 228);			//!< 下地の、縁の色
+			constexpr ImU32 EdgeFadeClear = IM_COL32(6, 8, 10, 0);			//!< 縁へ溶かす輪の、内側の色（透明）
+			constexpr ImU32 GridColor = IM_COL32(150, 190, 210, 16);		//!< 方眼の色
+			constexpr ImU32 RangeRingColor = IM_COL32(239, 159, 39, 55);	//!< 足音が届く範囲の輪の色
+			constexpr ImU32 RimDarkColor = IM_COL32(0, 0, 0, 160);			//!< 縁取りの、黒い太線の色
+			constexpr ImU32 RimColor = IM_COL32(239, 159, 39, 190);			//!< 縁取りの、琥珀の線の色（「N」の字も）
+			constexpr ImU32 InnerRimColor = IM_COL32(239, 159, 39, 40);		//!< 縁取りの内側の、薄い輪の色
+			constexpr ImU32 MinorTickColor = IM_COL32(220, 225, 230, 70);	//!< 方位の短い目盛りの色
+			constexpr ImU32 MajorTickColor = IM_COL32(239, 159, 39, 200);	//!< 東西南北の長い目盛りの色
+			constexpr ImU32 WallColor = IM_COL32(196, 203, 210, 205);		//!< 壁の色
+			constexpr ImU32 HidingSpotColor = IM_COL32(95, 170, 215, 235);	//!< 隠れ場所の四角の色
+			constexpr ImU32 HidingSpotEdgeColor = IM_COL32(190, 230, 255, 200);	//!< 隠れ場所の四角の縁の色
+			constexpr ImU32 GoalColor = IM_COL32(110, 225, 150, 245);		//!< 目標地点の色
+			constexpr ImU32 PlayerColor = IM_COL32(255, 176, 56, 255);		//!< Playerの矢印の色
+			constexpr ImU32 ViewConeColor = IM_COL32(255, 176, 56, 72);		//!< 視界の扇の、中心の色
+			constexpr ImU32 ViewConeClear = IM_COL32(255, 176, 56, 0);		//!< 視界の扇の、先の色（透明）
+			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 210);			//!< 矢印・印・点の縁取りの色
+			constexpr ImU32 NorthBadgeColor = IM_COL32(8, 10, 12, 220);		//!< 北の「N」の後ろの丸の色
 
-			// 色の不透明度に factor（0～1）を掛ける。
+			//----------------------------------------------------------------------------
+			//! 色の不透明度にfactorを掛ける。
+			//! @param [in] color  元の色
+			//! @param [in] factor 不透明度に掛ける値（0～1に収める）
+			//! @return 不透明度を変えた色
+			//----------------------------------------------------------------------------
 			ImU32 Fade(ImU32 color, float factor) noexcept
 			{
 				const float alpha = static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(factor, 0.0f, 1.0f);
 				return (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha + 0.5f) << IM_COL32_A_SHIFT);
 			}
 
+			//----------------------------------------------------------------------------
+			//! 円の上の、角度angleの点を返す。
+			//! @param [in] center 円の中心（画面の座標）
+			//! @param [in] radius 円の半径
+			//! @param [in] angle  画面の角度（ラジアン。+Xから、下向きがYの画面で時計回り）
+			//! @return 円の上の点
+			//----------------------------------------------------------------------------
 			ImVec2 OnCircle(const ImVec2& center, float radius, float angle) noexcept
 			{
 				return ImVec2(center.x + std::cos(angle) * radius, center.y + std::sin(angle) * radius);
 			}
 
-			// 中心から縁へ色の変わる円。
+			//----------------------------------------------------------------------------
+			//! 中心から縁へ色の変わる円を描く。
+			//! @param [in,out] drawList   描き込む先
+			//! @param [in]     center     中心
+			//! @param [in]     radius     半径
+			//! @param [in]     innerColor 中心の色
+			//! @param [in]     outerColor 縁の色
+			//! @param [in]     segments   円の角の数
+			//----------------------------------------------------------------------------
 			void AddRadialDisc(ImDrawList& drawList, const ImVec2& center, float radius, ImU32 innerColor, ImU32 outerColor, int segments)
 			{
 				const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
@@ -94,7 +119,16 @@ namespace Game {
 				}
 			}
 
-			// 内側の半径から外側の半径へ色の変わる輪。
+			//----------------------------------------------------------------------------
+			//! 内側の半径から外側の半径へ色の変わる輪を描く。
+			//! @param [in,out] drawList    描き込む先
+			//! @param [in]     center      中心
+			//! @param [in]     innerRadius 内側の半径
+			//! @param [in]     outerRadius 外側の半径
+			//! @param [in]     innerColor  内側の色
+			//! @param [in]     outerColor  外側の色
+			//! @param [in]     segments    輪の角の数
+			//----------------------------------------------------------------------------
 			void AddRadialRing(ImDrawList& drawList, const ImVec2& center, float innerRadius, float outerRadius,
 				ImU32 innerColor, ImU32 outerColor, int segments)
 			{
@@ -118,7 +152,17 @@ namespace Game {
 				}
 			}
 
-			// 中心から扇の先へ薄くなる扇。angle は扇の真ん中の向き（画面の角度）。
+			//----------------------------------------------------------------------------
+			//! 中心から扇の先へ色の変わる扇を描く。
+			//! @param [in,out] drawList  描き込む先
+			//! @param [in]     center    扇の要の位置
+			//! @param [in]     angle     扇の真ん中の向き（画面の角度。ラジアン）
+			//! @param [in]     halfAngle 扇の半分の角度（ラジアン）
+			//! @param [in]     length    扇の長さ
+			//! @param [in]     nearColor 要の色
+			//! @param [in]     farColor  扇の先の色
+			//! @param [in]     segments  扇の弧の分割数
+			//----------------------------------------------------------------------------
 			void AddGradientWedge(ImDrawList& drawList, const ImVec2& center, float angle, float halfAngle, float length,
 				ImU32 nearColor, ImU32 farColor, int segments)
 			{
@@ -137,12 +181,23 @@ namespace Game {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! originからaへの向きと、originからbへの向きの外積（2次元）を返す。
+			//! @param [in] origin 基準の点
+			//! @param [in] a      1つ目の点
+			//! @param [in] b      2つ目の点
+			//! @return 外積。画面の座標（下向きがY）で、aからbが時計回りなら正
+			//----------------------------------------------------------------------------
 			float Cross(const ImVec2& origin, const ImVec2& a, const ImVec2& b) noexcept
 			{
 				return (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
 			}
 
-			// 画面の座標（下向きがY）で時計回りなら正になる、多角形の面積の2倍。
+			//----------------------------------------------------------------------------
+			//! 多角形の、向き付きの面積の2倍を返す。
+			//! @param [in] polygon 多角形の頂点（順に並べた物）
+			//! @return 面積の2倍。画面の座標（下向きがY）で時計回りなら正
+			//----------------------------------------------------------------------------
 			float SignedArea(const std::vector<ImVec2>& polygon) noexcept
 			{
 				float area = 0.0f;
@@ -154,7 +209,12 @@ namespace Game {
 				return area;
 			}
 
-			// 凸多角形 subject を、時計回りの凸多角形 clip の内側だけへ切る（Sutherland–Hodgman）。
+			//----------------------------------------------------------------------------
+			//! 凸多角形subjectを、時計回りの凸多角形clipの内側だけへ切る（Sutherland–Hodgman）。
+			//! @param [in] subject 切る凸多角形
+			//! @param [in] clip    切る形（時計回りの凸多角形）
+			//! @return 切った後の多角形。clipの外にある時は空
+			//----------------------------------------------------------------------------
 			std::vector<ImVec2> ClipConvex(std::vector<ImVec2> subject, const std::vector<ImVec2>& clip)
 			{
 				for (std::size_t edge = 0; edge < clip.size() && !subject.empty(); ++edge) {
@@ -180,7 +240,17 @@ namespace Game {
 				return subject;
 			}
 
-			// 直線（point を通り direction の向き）のうち、円の内側の部分。無ければ false。
+			//----------------------------------------------------------------------------
+			//! 直線（pointを通りdirectionの向き）のうち、円の内側の部分を求める。
+			//! @param [in]  center    円の中心
+			//! @param [in]  radius    円の半径
+			//! @param [in]  point     直線が通る点
+			//! @param [in]  direction 直線の向き（長さは問わない）
+			//! @param [out] outStart  円の内側の部分の始まり
+			//! @param [out] outEnd    円の内側の部分の終わり
+			//! @retval true  円の内側の部分がある
+			//! @retval false 円と交わらない・接するだけ・向きの長さが0
+			//----------------------------------------------------------------------------
 			bool ClipLineToCircle(const ImVec2& center, float radius, const ImVec2& point, const ImVec2& direction,
 				ImVec2& outStart, ImVec2& outEnd) noexcept
 			{
@@ -201,7 +271,13 @@ namespace Game {
 				return true;
 			}
 
-			// 中心から radius より外の点を、縁へ寄せる。
+			//----------------------------------------------------------------------------
+			//! 中心からradiusより外の点を、縁へ寄せる。
+			//! @param [in] center 円の中心
+			//! @param [in] point  寄せる点
+			//! @param [in] radius 円の半径
+			//! @return 寄せた点。円の内の点と中心そのものは、そのまま返す
+			//----------------------------------------------------------------------------
 			ImVec2 ClampToRadius(const ImVec2& center, const ImVec2& point, float radius) noexcept
 			{
 				const float dx = point.x - center.x;
@@ -213,7 +289,16 @@ namespace Game {
 				return ImVec2(center.x + dx * (radius / length), center.y + dy * (radius / length));
 			}
 
-			// 後ろに切れ込みのある矢印（先が direction の向き）を、黒い縁取り付きで描く。
+			//----------------------------------------------------------------------------
+			//! 後ろに切れ込みのある矢印（先がdirectionの向き）を、黒い縁取り付きで描く。
+			//! @param [in,out] drawList         描き込む先
+			//! @param [in]     center           矢印の中心
+			//! @param [in]     direction        矢印の先の向き（長さ1）
+			//! @param [in]     length           中心から先までの長さ
+			//! @param [in]     width            後ろの半分の幅
+			//! @param [in]     color            塗りの色
+			//! @param [in]     outlineThickness 縁取りの太さ
+			//----------------------------------------------------------------------------
 			void AddArrow(ImDrawList& drawList, const ImVec2& center, const Engine::Vector2& direction, float length, float width,
 				ImU32 color, float outlineThickness)
 			{
@@ -230,6 +315,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 地図に出す物を受け取って作る。
+		//! @detail enemiesの中のnullptrは飛ばし、残りの順に点を作る（GetEnemyMarkAlphaの番号はこの順）。
+		//----------------------------------------------------------------------------
 		Minimap::Minimap(const Engine::Component::Transform* player, const PlayerCamera* camera, const StageFlow* flow,
 			const Engine::Vector3& goalCenter, const std::vector<const EnemyFootsteps*>& enemies) noexcept
 			: m_player(player),
@@ -247,6 +336,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 描画の関数をGameUIへ登録する。
+		//! @detail PlayerのTransformかカメラが無ければ、このコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void Minimap::Init()
 		{
 			if (!m_player || !m_camera) {
@@ -260,6 +353,10 @@ namespace Game {
 				});
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyの点のフェードと、目標地点の脈打ちの時間を進める。
+		//! @detail 一時停止の間は呼ばれないので止まる。
+		//----------------------------------------------------------------------------
 		void Minimap::Update(float deltaTime)
 		{
 			if (!m_player || !(deltaTime > 0.0f)) {
@@ -268,7 +365,7 @@ namespace Game {
 			m_time += deltaTime;
 			const Engine::Vector3 playerPosition = m_player->GetPosition();
 			for (EnemyMark& mark : m_enemies) {
-				// 足音が届く距離にいる起きている警備兵へ向けて濃く、外れたら薄くする。
+				// 足音が届く距離にいる起きているEnemyへ向けて濃く、外れたら薄くする。
 				const bool isAudible = mark.Footsteps->IsAudibleFrom(playerPosition);
 				if (isAudible) {
 					mark.Alpha = (std::min)(1.0f, mark.Alpha + deltaTime / FadeInSeconds);
@@ -279,6 +376,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! GameUIへの登録を外し、参照と点を手放す。
+		//----------------------------------------------------------------------------
 		void Minimap::Uninit()
 		{
 			// リトライやScene終了時に古いthisを呼ばないよう、破棄前に登録を解除する。
@@ -290,6 +390,9 @@ namespace Game {
 			m_enemies.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 世界の水平な差（X・Z）を、カメラの左右角viewYawで回し、地図の上の向きへ直す。
+		//----------------------------------------------------------------------------
 		Engine::Vector2 Minimap::ToMapDirection(float deltaX, float deltaZ, float viewYaw) noexcept
 		{
 			// カメラの前（sin v, cos v）を上、右（cos v, -sin v）を右にする。画面は下向きがYなので、前は -Y。
@@ -298,11 +401,20 @@ namespace Game {
 			return Engine::Vector2(deltaX * cosine - deltaZ * sine, -(deltaX * sine + deltaZ * cosine));
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyの点の濃さを返す。自己検証用。
+		//----------------------------------------------------------------------------
 		float Minimap::GetEnemyMarkAlpha(std::size_t index) const noexcept
 		{
 			return index < m_enemies.size() ? m_enemies[index].Alpha : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ミニマップを描く。
+		//! @detail GameUIから呼ばれる。下地 → 方眼 → 壁と隠れ場所 → 足音が届く範囲の輪 → 縁の溶かし → 目標地点 →
+		//! 縁取りと方位 → Enemyの点 → Playerの視界と矢印、の順に重ねる。
+		//! 一時停止の間と、決着した後は描かない。
+		//----------------------------------------------------------------------------
 		void Minimap::DrawOverlay()
 		{
 			if (!m_player || !m_camera || !IsActive() || GamePause::IsPaused() || (m_flow && m_flow->IsFinished())) {
@@ -373,7 +485,7 @@ namespace Game {
 				if (!std::isfinite(bounds.Min.x) || !std::isfinite(bounds.Min.z) || !std::isfinite(bounds.Max.x) || !std::isfinite(bounds.Max.z)) {
 					continue;
 				}
-				// 円に届かない物は飛ばす（主人公から境界までの水平距離で見る）。
+				// 円に届かない物は飛ばす（Playerから境界までの水平距離で見る）。
 				const float gapX = std::clamp(playerPosition.x, bounds.Min.x, bounds.Max.x) - playerPosition.x;
 				const float gapZ = std::clamp(playerPosition.z, bounds.Min.z, bounds.Max.z) - playerPosition.z;
 				if (gapX * gapX + gapZ * gapZ > MapWorldRadius * MapWorldRadius) {
@@ -423,7 +535,7 @@ namespace Game {
 				drawList->AddRect(topLeft, bottomRight, HidingSpotEdgeColor, 1.5f * scale, 0, 1.0f * scale);
 			}
 
-			// 足音が届く範囲の輪（点線）。警備兵ごとに値を持つが、同じ種類の値なので最初の1人の値を使う。
+			// 足音が届く範囲の輪（点線）。Enemyごとに値を持つが、同じ種類の値なので最初の1人の値を使う。
 			if (!m_enemies.empty()) {
 				const float rangeRadius = m_enemies.front().Footsteps->GetAudibleDistance() * pixelsPerUnit;
 				if (rangeRadius > 0.0f && rangeRadius < clipRadius) {
@@ -502,7 +614,7 @@ namespace Game {
 				drawList->AddTriangleFilled(ImVec2(center.x - half, top - half), ImVec2(center.x + half, top - half), ImVec2(center.x, top), RimColor);
 			}
 
-			// 警備兵。足音が届く距離にいる、起きている者だけを、向きのない赤い点で（届く距離が円より広ければ縁へ寄せる）。
+			// Enemy。足音が届く距離にいる、起きている者だけを、向きのない赤い点で（届く距離が円より広ければ縁へ寄せる）。
 			// 点はフェードで出入りする。目立ちすぎないよう、周りのにじみは小さく薄く。
 			const float dotRadius = EnemyDotRadius * scale;
 			for (const EnemyMark& mark : m_enemies) {
@@ -526,7 +638,7 @@ namespace Game {
 					IM_COL32(255, 190, 180, static_cast<int>(200.0f * alpha)), 10);
 			}
 
-			// 主人公。カメラの見ている側へ薄く広がる視界の扇と、体の向きを示す琥珀色の矢印。
+			// Player。カメラの見ている側へ薄く広がる視界の扇と、体の向きを示す琥珀色の矢印。
 			AddGradientWedge(*drawList, center, -DirectX::XM_PIDIV2, ViewConeHalfAngle, radius * ViewConeLength,
 				ViewConeColor, ViewConeClear, 16);
 			{

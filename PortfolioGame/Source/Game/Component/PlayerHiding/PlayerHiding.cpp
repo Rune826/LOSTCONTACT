@@ -1,3 +1,6 @@
+//! @file PlayerHiding.cpp
+//! @brief PlayerHidingコンポーネントの実装
+
 #include "PlayerHiding.h"
 
 #include <algorithm>
@@ -17,18 +20,22 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			constexpr const char* EnterPrompt = "E 隠れる";
-			constexpr const char* ExitPrompt = "E 出る";
-			// 案内は画面下の中央、下端から少し上に出す（画面高720pxでの値）。
+			constexpr const char* EnterPrompt = "E 隠れる";	//!< 隠れ場所の近くで出す案内
+			constexpr const char* ExitPrompt = "E 出る";		//!< 隠れている間に出す案内
+			//! 案内を出す、画面の下端からの距離（画面高720pxでの値）。
+			//! @detail 案内は画面下の中央、下端から少し上に出す。
 			constexpr float PromptBottomMargin = 90.0f;
-			constexpr ImU32 PromptColor = IM_COL32(255, 255, 255, 240);
-			constexpr ImU32 PromptOutlineColor = IM_COL32(0, 0, 0, 220);
-			// 隠れ中に暗くする画面の端の幅（画面の短い辺に対する割合）と、端の暗さ。
+			constexpr ImU32 PromptColor = IM_COL32(255, 255, 255, 240);		//!< 案内の字の色
+			constexpr ImU32 PromptOutlineColor = IM_COL32(0, 0, 0, 220);	//!< 案内の字の縁取りの色
+			//! 隠れ中に暗くする画面の端の幅（画面の短い辺に対する割合）。
 			constexpr float VignetteWidthRatio = 0.22f;
-			constexpr ImU32 VignetteEdgeColor = IM_COL32(0, 0, 0, 200);
-			constexpr ImU32 VignetteInnerColor = IM_COL32(0, 0, 0, 0);
+			constexpr ImU32 VignetteEdgeColor = IM_COL32(0, 0, 0, 200);		//!< 画面の端の暗さ
+			constexpr ImU32 VignetteInnerColor = IM_COL32(0, 0, 0, 0);		//!< 暗くする帯の内側の色（透明）
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectの操作・姿・当たり判定を受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerHiding::PlayerHiding(
 			PlayerController* controller,
 			CharacterFigure* figure,
@@ -39,6 +46,11 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、描画の関数をGameUIへ登録する。
+		//! @detail PlayerController・CharacterFigure・Collider・Transformのどれかが無ければ、
+		//! エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -55,6 +67,9 @@ namespace Game {
 				});
 		}
 
+		//----------------------------------------------------------------------------
+		//! Eを押したフレームに、出入りを頼む。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::Update(float deltaTime)
 		{
 			(void)deltaTime;
@@ -63,6 +78,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! GameUIへの登録を外し、全ての参照を手放して、隠れていない状態へ戻す。
+		//! @detail 隠れ場所・Enemyの視界は、指す先には触らずに一覧を空にするだけ（先に破棄されている事がある）。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::Uninit()
 		{
 			Engine::GameUI::Unregister(m_uiFunctionId);
@@ -78,6 +97,9 @@ namespace Game {
 			m_isLocked = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 使える隠れ場所を登録する。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::AddHidingSpot(HidingSpot* spot)
 		{
 			if (spot) {
@@ -85,6 +107,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 入る瞬間を見ているかを調べる、Enemyの視界を登録する。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::AddWatcher(EnemyVision* watcher)
 		{
 			if (watcher) {
@@ -92,6 +117,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Eを押した時と同じく、隠れていれば出て、近くに隠れ場所があれば入る。
+		//! @detail キーボードの代わりに自己検証から呼ぶこともできる。
+		//! 出る方は、操作を止められている間（決着の後など）でも出られる。SetLockedで止めた間は、出入りとも出来ない。
+		//----------------------------------------------------------------------------
 		bool PlayerHiding::RequestToggle()
 		{
 			if (!IsActive() || m_isLocked || !m_transform) {
@@ -113,6 +143,9 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の位置から使える、いちばん近い隠れ場所を返す。
+		//----------------------------------------------------------------------------
 		HidingSpot* PlayerHiding::FindUsableSpot() const
 		{
 			if (!m_transform) {
@@ -134,11 +167,14 @@ namespace Game {
 			return nearest;
 		}
 
+		//----------------------------------------------------------------------------
+		//! spotへ入る（Enemyに見られていたかを調べ、立ち位置をそろえ、姿と当たり判定を消して操作を止める）。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::Enter(HidingSpot* spot)
 		{
-			// 入る瞬間に主人公が見えていた鬼には見つかる（企画書「隠れる（初版の値）」）。
-			// 直前のLateUpdateの結果ではなく、入るこの瞬間の鬼と主人公の位置・向き・姿勢で視線が通るかを確かめる。
-			// 前のフレームの結果だと、物陰へ入った・鬼が振り向いたのと同じフレームに隠れた時に、見られ方が食い違う。
+			// 入る瞬間にPlayerが見えていたEnemyには見つかる（企画書「隠れる（初版の値）」）。
+			// 直前のLateUpdateの結果ではなく、入るこの瞬間のEnemyとPlayerの位置・向き・姿勢で視線が通るかを確かめる。
+			// 前のフレームの結果だと、物陰へ入った・Enemyが振り向いたのと同じフレームに隠れた時に、見られ方が食い違う。
 			m_isExposed = false;
 			const Engine::Vector3 seenPosition = m_transform->GetPosition();
 			for (EnemyVision* watcher : m_watchers) {
@@ -162,6 +198,10 @@ namespace Game {
 			m_hiddenSpot = spot;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の隠れ場所の正面に出て、姿と当たり判定と操作を戻す。
+		//! @detail 高さは今のまま。見られていた印も下ろす。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::Exit()
 		{
 			const Engine::Vector3 front = m_hiddenSpot->GetFrontPosition();
@@ -173,6 +213,10 @@ namespace Game {
 			m_isExposed = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 隠れ中の画面の端の暗さと、出入りの案内を描く。
+		//! @detail GameUIから呼ばれる。案内は、出入りできる時だけ出す（近くでは「E 隠れる」、中では「E 出る」）。
+		//----------------------------------------------------------------------------
 		void PlayerHiding::DrawOverlay()
 		{
 			if (!IsActive() || !m_transform || !ImGui::GetCurrentContext()) {

@@ -1,4 +1,7 @@
-﻿#include "ClearScreen.h"
+﻿//! @file ClearScreen.cpp
+//! @brief ClearScreenコンポーネントの実装
+
+#include "ClearScreen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,37 +19,47 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! 画像を置いているフォルダー。
 			constexpr const char* ImageFolder = "Assets/Texture/Title/";
+			//! 画像の名前（拡張子なし。ClearScreen::Imageの順）。
 			constexpr const char* ImageFiles[] = {
 				"dark", "lit_exit", "glow_exit", "vignette", "noise", "clear_heading", "menu_retry", "menu_title", "spray_band",
 			};
 			static_assert(std::size(ImageFiles) == 9, "Imageと画像の名前の数を合わせる");
 
-			// 廊下の絵に掛ける暗い幕（壁に描いてあるタイトルの字を、見出しの邪魔にならないよう沈める）。
+			//! 廊下の絵に掛ける暗い幕の不透明度。
+			//! @detail 壁に描いてあるタイトルの字を、見出しの邪魔にならないよう沈める。
 			constexpr float VeilOpacity = 0.55f;
 
-			// 見出し「MISSION COMPLETE」（画像は2倍の大きさで作ってある）。横に長いので、さらに縮めて置く。
+			//! 見出し「MISSION COMPLETE」の画像を作った倍率（画像は2倍の大きさで作ってある）。
 			constexpr float HeadingImageScale = 2.0f;
+			//! 見出しを描く倍率。横に長いので、さらに縮めて置く。
 			constexpr float HeadingDrawScale = 0.75f;
-			constexpr float HeadingCenterX = 640.0f;
-			constexpr float HeadingCenterY = 290.0f;
+			constexpr float HeadingCenterX = 640.0f;	//!< 見出しの中心のX（絵の座標）
+			constexpr float HeadingCenterY = 290.0f;	//!< 見出しの中心のY（絵の座標）
 
-			// メニュー（見出しの下に、中央寄せで縦に並べる。一時停止と同じ間）。
+			//! メニューの中心のX（見出しの下に、中央寄せで縦に並べる。一時停止と同じ間）。
 			constexpr float MenuCenterX = 640.0f;
-			constexpr float MenuFirstY = 432.0f;
-			constexpr float MenuSpacing = 58.0f;
+			constexpr float MenuFirstY = 432.0f;		//!< メニューの最初の項目のY（絵の座標）
+			constexpr float MenuSpacing = 58.0f;		//!< メニューの項目の間隔
 
-			// Sceneの暗転が明け始めてから、見出しとメニューが出始めるまでの秒数と、出し切るまでの秒数・下から上がってくる距離。
+			//! Sceneの暗転が明け始めてから、見出しとメニューが出始めるまでの秒数。
 			constexpr float RevealDelaySeconds = 0.3f;
-			constexpr float RevealSeconds = 0.4f;
-			constexpr float RevealRiseDistance = 8.0f;
+			constexpr float RevealSeconds = 0.4f;		//!< 出始めてから出し切るまでの秒数
+			constexpr float RevealRiseDistance = 8.0f;	//!< 出る時に下から上がってくる距離（絵の座標）
 
-			// 粒状感（タイトル画面と同じ細かさと濃さ）。
+			//! 粒状感の画像の1辺の画素数（粒状感はタイトル画面と同じ細かさと濃さ）。
 			constexpr float GrainTexturePixels = 256.0f;
-			constexpr float GrainPixelScale = 1.5f;
-			constexpr float GrainOpacity = 0.045f;
+			constexpr float GrainPixelScale = 1.5f;		//!< 粒状感の画像を広げる倍率
+			constexpr float GrainOpacity = 0.045f;		//!< 粒状感の不透明度
 
-			// 層の画像を、絵全体（1280x720）へ重ねる。
+			//----------------------------------------------------------------------------
+			//! 層の画像を、絵全体（1280x720）へ重ねる。
+			//! @param [in,out] drawList 描き込む先
+			//! @param [in]     layout   絵の座標を画面の座標へ変える配置
+			//! @param [in]     texture  重ねる画像。無ければ何もしない
+			//! @param [in]     color    画像に掛ける色
+			//----------------------------------------------------------------------------
 			void DrawFullLayer(ImDrawList& drawList, const UI::CanvasLayout& layout,
 				const std::shared_ptr<Engine::Resource::TextureResource>& texture, ImU32 color = IM_COL32_WHITE)
 			{
@@ -57,9 +70,19 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 何も読み込んでいない状態で作る。画像はInitで読む。
+		//----------------------------------------------------------------------------
 		ClearScreen::ClearScreen() noexcept = default;
+		//----------------------------------------------------------------------------
+		//! 破棄する。持っている画像とメニューも一緒に破棄される。
+		//----------------------------------------------------------------------------
 		ClearScreen::~ClearScreen() = default;
 
+		//----------------------------------------------------------------------------
+		//! 画像を読み、メニューを並べ、描画の関数をGameUIへ登録する。
+		//! @detail メニューをマウスでも選べるよう、カーソルを出す。
+		//----------------------------------------------------------------------------
 		void ClearScreen::Init()
 		{
 			for (std::size_t i = 0; i < m_images.size(); ++i) {
@@ -84,6 +107,10 @@ namespace Game {
 			});
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見出しとメニューを出す動きを進め、出し切った後はメニューの入力を受けて項目を決める。
+		//! @detail 粒状感をずらす乱数の種も、毎フレームここで変える。
+		//----------------------------------------------------------------------------
 		void ClearScreen::Update(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
@@ -101,6 +128,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ項目を実行する（RETRYでステージを作り直す・TITLEでタイトル画面へ）。
+		//! @detail どちらもSceneManagerへSceneの切り替えを頼み、それ以降の入力は受け付けない。
+		//----------------------------------------------------------------------------
 		void ClearScreen::Decide(Item item)
 		{
 			switch (item) {
@@ -119,6 +150,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! GameUIへの登録を外し、メニュー・加算の重ね方・画像を手放す。
+		//----------------------------------------------------------------------------
 		void ClearScreen::Uninit()
 		{
 			Engine::GameUI::Unregister(m_uiFunctionId);
@@ -130,11 +164,19 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見出しとメニューの出ている度合いを返す。
+		//! @detail 出始めるまでの秒数が経つまでは0、そこから出し切るまでの秒数で1まで直線に上がる。
+		//----------------------------------------------------------------------------
 		float ClearScreen::GetReveal() const noexcept
 		{
 			return std::clamp((m_seconds - RevealDelaySeconds) / RevealSeconds, 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 廊下の絵・暗い幕・見出し・メニュー・粒状感を、画面いっぱいに描く。
+		//! @detail GameUIから呼ばれる。ImGuiが無い・画面の大きさが0の時は何もしない。
+		//----------------------------------------------------------------------------
 		void ClearScreen::DrawOverlay()
 		{
 			if (!ImGui::GetCurrentContext()) {

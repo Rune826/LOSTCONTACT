@@ -1,3 +1,6 @@
+//! @file PerfProbe.cpp
+//! @brief PerfProbeコンポーネントの実装
+
 #include "PerfProbe.h"
 
 #include "../../../Engine/Renderer/GraphicsSettings/GraphicsSettings.h"
@@ -24,15 +27,27 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! この計測を始める起動引数。
 			constexpr const wchar_t* PerfArgument = L"--perf";
+			//! 結果を書くファイルの名前（実行フォルダ）。
 			constexpr const char* ResultFileName = "perf_result.txt";
-			// 段階の長さ（ゲーム時間の秒）。慣らしは読み込み直後の揺れを集計へ入れないため。
+			//! 慣らしの段階の長さ（ゲーム時間の秒）。
+			//! @detail 慣らしは読み込み直後の揺れを集計へ入れないため。
 			constexpr float WarmupSeconds = 2.0f;
-			constexpr float IdleSeconds = 10.0f;
-			constexpr float WalkSeconds = 10.0f;
-			// 歩く段階で、入力の向きが1周する秒数（歩き90で半径約57の円を描く）。
+			constexpr float IdleSeconds = 10.0f;	//!< 止まって計測する段階の長さ（ゲーム時間の秒）
+			constexpr float WalkSeconds = 10.0f;	//!< 歩いて計測する段階の長さ（ゲーム時間の秒）
+			//! 歩く段階で、入力の向きが1周する秒数（歩き90で半径約57の円を描く）。
 			constexpr float WalkCircleSeconds = 4.0f;
 
+			//----------------------------------------------------------------------------
+			//! printfの書式で、数を3つまで埋めた文字列を作る。
+			//! @detail 結果は256バイトまで。それより長い分は切り捨てる。
+			//! @param [in] format printfの書式。埋める数はdoubleで渡す
+			//! @param [in] a      1つ目の数
+			//! @param [in] b      2つ目の数
+			//! @param [in] c      3つ目の数
+			//! @return 作った文字列
+			//----------------------------------------------------------------------------
 			std::string Format(const char* format, double a, double b = 0.0, double c = 0.0)
 			{
 				char buffer[256];
@@ -41,17 +56,28 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動引数に `--perf` があるかを返す。
+		//----------------------------------------------------------------------------
 		bool PerfProbe::IsRequested() noexcept
 		{
 			return Engine::LaunchOptions::Has(PerfArgument);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの操作と、全てのEnemyの視界を受け取って作る。
+		//----------------------------------------------------------------------------
 		PerfProbe::PerfProbe(PlayerController* playerControl, std::vector<EnemyVision*> enemyVisions) noexcept
 			: m_playerControl(playerControl),
 			m_enemyVisions(std::move(enemyVisions))
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 計測の準備をし、結果の頭に、ビルド・場所・描画設定・GPU・画面の情報を書く。
+		//! @detail Playerの操作が無ければ、診断の実行を止めてこのコンポーネントを止める。
+		//! EnemyからPlayerを見えない扱いにし、手で触った入力を止め、FrameProfilerを有効にする。
+		//----------------------------------------------------------------------------
 		void PerfProbe::Init()
 		{
 			if (!m_playerControl) {
@@ -60,13 +86,13 @@ namespace Game {
 				return;
 			}
 			// 計測の途中で見つかって撃たれ、倒れると、操作が止まって「歩く」段階の負荷が変わってしまう。
-			// 鬼は巡回させたまま（足音を聞けば調べにも来る）、主人公だけを見えない扱いにする。
+			// Enemyは巡回させたまま（足音を聞けば調べにも来る）、Playerだけを見えない扱いにする。
 			for (EnemyVision* vision : m_enemyVisions) {
 				if (vision) {
 					vision->SetTarget(nullptr);
 				}
 			}
-			// 手で触った入力を読まず、主人公は止まった入力から始める。
+			// 手で触った入力を読まず、Playerは止まった入力から始める。
 			Engine::Manager::InputManager::Instance().SetDeviceInputBlocked(true);
 			m_playerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 			Engine::FrameProfiler::Instance().SetEnabled(true);
@@ -78,7 +104,8 @@ namespace Game {
 			m_lines.push_back("場所: 企画書のステージ。鬼3体は巡回（主人公は見えない扱い。足音は聞く）、消音、手で触った入力は読まない");
 			m_lines.push_back(Engine::GraphicsSettings::Instance().Describe());
 			m_lines.push_back("GPU: " + Engine::Renderer::GetAdapterName());
-			// 描く大きさと画面への出し方（既定は 1280×720 の窓。--display= を付けると、その出し方と画面の大きさで測る）。
+			// 描く大きさと画面への出し方。
+			// 既定は 1280×720 の窓。--display= を付けると、その出し方と画面の大きさで測る。
 			m_lines.push_back(Format("描く大きさ: %.0f x %.0f 画素",
 				static_cast<double>(Engine::Application::GetScreenWidth()), static_cast<double>(Engine::Application::GetScreenHeight())) +
 				"（" + Engine::GraphicsSettings::GetDisplayModeLabel(Engine::Application::GetDisplayMode()) + "）");
@@ -97,6 +124,11 @@ namespace Game {
 			Engine::LogInfo("性能の計測を開始します。");
 		}
 
+		//----------------------------------------------------------------------------
+		//! 段階の時間を進め、段階の切れ目で記録を始める・止めて集計する。
+		//! @detail 歩く段階では、入力の向きを回してPlayerを円に歩かせ、カメラの見かけの速さも記録する。
+		//! 歩く段階が終わったら、結果を書いてゲームを閉じる。
+		//----------------------------------------------------------------------------
 		void PerfProbe::LateUpdate(float deltaTime)
 		{
 			if (m_phase == Phase::Done || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -138,6 +170,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの操作と入力を元に戻し、FrameProfilerを止めて、参照を手放す。
+		//----------------------------------------------------------------------------
 		void PerfProbe::Uninit()
 		{
 			if (m_playerControl) {
@@ -150,17 +185,24 @@ namespace Game {
 			m_enemyVisions.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! カメラの「見かけの速さ」（1コマで動いた量 ÷ その絵が画面に出ていた長さ）を1つ記録する。
+		//! @detail 動いているPlayerCameraが無い時は何もしない。カメラの位置を2コマ分覚えるまでは、速さを記録しない。
+		//----------------------------------------------------------------------------
 		void PerfProbe::RecordApparentCameraSpeed()
 		{
-			// このコマで分かるのは、「1つ前のコマの絵」が「2つ前のコマの絵」から替わるまでの長さ（画面へ出し終えた時刻の間隔）。
-			// その間にカメラが動いた量（1つ前の位置 − 2つ前の位置）を、その長さで割る。全部のコマで同じ値なら、動きは滑らかに見える。
+			// このコマで分かるのは、「1つ前のコマの絵」が「2つ前のコマの絵」から替わるまでの長さ
+			// （画面へ出し終えた時刻の間隔）。
+			// その間にカメラが動いた量（1つ前の位置 − 2つ前の位置）を、その長さで割る。
+			// 全部のコマで同じ値なら、動きは滑らかに見える。
 			const PlayerCamera* camera = PlayerCamera::GetActive();
 			if (!camera) {
 				return;
 			}
 			const Engine::Vector3 position = camera->GetViewPosition();
 			double interval = Engine::FrameProfiler::Instance().GetLastPresentInterval();
-			// 垂直同期を待っている時、絵が実際に替わるのは「絵が替わる間隔」の整数倍の時刻だけ。測った間隔（戻って来た時刻の差。少し揺れる）を、その整数倍へ直す。
+			// 垂直同期を待っている時、絵が実際に替わるのは「絵が替わる間隔」の整数倍の時刻だけ。
+			// 測った間隔（戻って来た時刻の差。少し揺れる）を、その整数倍へ直す。
 			if (Engine::Renderer::IsVSyncEnabled() && m_refreshRate > 0.0) {
 				const double period = 1000.0 / m_refreshRate;
 				interval = (std::max)(1.0, std::round(interval / period)) * period;
@@ -174,6 +216,11 @@ namespace Game {
 			++m_viewPositionCount;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 記録した段階の集計を、結果の行へ足す。
+		//! @detail フレームの間隔・画面へ出した間隔・カメラの見かけの速さ（歩く段階だけ）・CPUの時間・処理ごとの時間・
+		//! GPUの時間・1フレームあたりの回数を、この順に足す。カメラの見かけの速さの記録は、足したら空にする。
+		//----------------------------------------------------------------------------
 		void PerfProbe::AppendSummary(const char* title)
 		{
 			const Engine::FrameProfiler& profiler = Engine::FrameProfiler::Instance();
@@ -184,7 +231,8 @@ namespace Game {
 				Format("%.0f フレーム", static_cast<double>(profiler.GetSampleCount())));
 			const auto interval = profiler.GetFrameIntervalSummary();
 			m_lines.push_back(Format("フレームの間隔（ms）: 平均 %.2f / 95%% %.2f / 最大 %.2f", interval.Average, interval.Percentile95, interval.Max));
-			// 画面へ出した間隔。垂直同期を待っている時は、画面の「絵が替わる間隔」の何回ぶんだったかも数える（全部同じ回数なら、そろっている）。
+			// 画面へ出した間隔。
+			// 垂直同期を待っている時は、画面の「絵が替わる間隔」の何回ぶんだったかも数える（全部同じ回数なら、そろっている）。
 			{
 				const std::vector<double>& presents = profiler.GetPresentIntervals();
 				if (!presents.empty()) {
@@ -228,7 +276,8 @@ namespace Game {
 					squared += (value - average) * (value - average);
 				}
 				const double deviation = std::sqrt(squared / static_cast<double>(m_apparentSpeeds.size()));
-				// 隣り合うコマの速さの差（平均）。カメラが実際に速さを変えた分（壁を避けて寄る・離れる）は小さくしか効かず、コマごとの引っ掛かりがよく出る。
+				// 隣り合うコマの速さの差（平均）。
+				// カメラが実際に速さを変えた分（壁を避けて寄る・離れる）は小さくしか効かず、コマごとの引っ掛かりがよく出る。
 				double stepTotal = 0.0;
 				for (std::size_t index = 1; index < m_apparentSpeeds.size(); ++index) {
 					stepTotal += std::abs(m_apparentSpeeds[index] - m_apparentSpeeds[index - 1]);
@@ -249,7 +298,8 @@ namespace Game {
 				m_lines.push_back(std::string("  ") + Engine::FrameProfiler::GetSectionName(section) +
 					Format(": %.3f / %.3f / %.3f", summary.Average, summary.Percentile95, summary.Max));
 			}
-			// GPUが描くのに掛かった時間。測れたフレームだけの集計（結果が数フレーム遅れて出るので、フレーム数は少し少ない）。
+			// GPUが描くのに掛かった時間。測れたフレームだけの集計
+			// （結果が数フレーム遅れて出るので、フレーム数は少し少ない）。
 			using GpuSection = Engine::FrameProfiler::GpuSection;
 			if (profiler.GetGpuSampleCount() > 0) {
 				const auto gpuTotal = profiler.GetGpuTotalSummary();
@@ -280,6 +330,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動の内訳と、最後まで操作できたかを足して `perf_result.txt` へ書き、ゲームを閉じる。
+		//! @detail 書き込めなければエラーを出す。閉じるのは、通常の終了と同じく窓へWM_CLOSEを送って行う。
+		//----------------------------------------------------------------------------
 		void PerfProbe::Finish()
 		{
 			m_phase = Phase::Done;

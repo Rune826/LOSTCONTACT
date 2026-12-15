@@ -1,4 +1,7 @@
-﻿#include "PauseMenu.h"
+﻿//! @file PauseMenu.cpp
+//! @brief PauseMenuコンポーネントの実装
+
+#include "PauseMenu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,33 +20,47 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! 画像を置いているフォルダー。
 			constexpr const char* ImageFolder = "Assets/Texture/Title/";
+			//! 画像の名前（拡張子なし。PauseMenu::Imageの順）。
 			constexpr const char* ImageFiles[] = { "menu_restart", "menu_options", "menu_quit", "spray_band", "pause_heading", "vignette", "noise" };
 			static_assert(std::size(ImageFiles) == 7, "Imageと画像の名前の数を合わせる");
 
-			// 見出し「PAUSED」（画像は2倍の大きさで作ってある）の中心の高さ。
+			//! 見出し「PAUSED」の中心の高さ（絵の座標）。
 			constexpr float HeadingCenterY = 252.0f;
+			//! 見出しの画像を作った倍率（画像は2倍の大きさで作ってある）。
 			constexpr float HeadingImageScale = 2.0f;
-			// 開く時に幕と文字が出切るまでの秒数、閉じる時に薄れきるまでの秒数（企画書「画面の切り替わり」）と、開く時に下から上がってくる距離。
+			//! 開く時に幕と文字が出切るまでの秒数（企画書「画面の切り替わり」）。
 			constexpr float OpenSeconds = 0.2f;
+			//! 閉じる時に薄れきるまでの秒数（企画書「画面の切り替わり」）。
 			constexpr float CloseSeconds = 0.2f;
-			constexpr float OpenRiseDistance = 8.0f;
-			// 粒状感（タイトル画面と同じ細かさと濃さ）。
+			constexpr float OpenRiseDistance = 8.0f;	//!< 開く時に下から上がってくる距離（絵の座標）
+			//! 粒状感の画像の1辺の画素数（粒状感はタイトル画面と同じ細かさと濃さ）。
 			constexpr float GrainTexturePixels = 256.0f;
-			constexpr float GrainPixelScale = 1.5f;
-			constexpr float GrainOpacity = 0.045f;
+			constexpr float GrainPixelScale = 1.5f;		//!< 粒状感の画像を広げる倍率
+			constexpr float GrainOpacity = 0.045f;		//!< 粒状感の不透明度
 
-			// メニュー（画面の中央に、中央寄せで縦に並べる）。
+			//! メニューと見出しの中心のX（画面の中央に、中央寄せで縦に並べる）。
 			constexpr float MenuCenterX = 640.0f;
-			constexpr float MenuFirstY = 410.0f;
-			constexpr float MenuSpacing = 58.0f;
-			// 止めた場面の上に掛ける暗い幕。
+			constexpr float MenuFirstY = 410.0f;		//!< メニューの最初の項目のY（絵の座標）
+			constexpr float MenuSpacing = 58.0f;		//!< メニューの項目の間隔
+			//! 止めた場面の上に掛ける暗い幕の不透明度。
 			constexpr float VeilOpacity = 0.65f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 閉じた状態で作る。画像はInitで読む。
+		//----------------------------------------------------------------------------
 		PauseMenu::PauseMenu() noexcept = default;
+		//----------------------------------------------------------------------------
+		//! 破棄する。持っている画像・メニュー・設定画面も一緒に破棄される。
+		//----------------------------------------------------------------------------
 		PauseMenu::~PauseMenu() = default;
 
+		//----------------------------------------------------------------------------
+		//! 画像と設定画面を読み、メニューを並べ、描画の関数をGameUIへ登録する。
+		//! @detail 閉じた状態から始め、ゲームを止める旗も下ろしておく。
+		//----------------------------------------------------------------------------
 		void PauseMenu::Init()
 		{
 			for (std::size_t i = 0; i < m_images.size(); ++i) {
@@ -65,6 +82,9 @@ namespace Game {
 			});
 		}
 
+		//----------------------------------------------------------------------------
+		//! GameUIへの登録を外し、ゲームを止める旗を下ろして、メニュー・設定画面・画像を手放す。
+		//----------------------------------------------------------------------------
 		void PauseMenu::Uninit()
 		{
 			Engine::GameUI::Unregister(m_uiFunctionId);
@@ -79,6 +99,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! ESCで開閉し、開いている間はメニューを動かす。
+		//! @detail GameSceneが毎フレーム、ほかの物の更新より先に呼ぶ（止めている間も）。
+		//! 出ている度合いと粒状感の乱数の種は、決めた後も進め続ける。
+		//----------------------------------------------------------------------------
 		void PauseMenu::Tick(float deltaTime)
 		{
 			if (std::isfinite(deltaTime) && deltaTime > 0.0f) {
@@ -102,8 +127,8 @@ namespace Game {
 			// エディタを出している間（Debug）は、ESCをエディタの窓に任せる。
 			const bool escPressed = input.IsKeyTriggered(DIK_ESCAPE) && !Engine::DebugUI::IsEditing();
 			if (!m_isOpen) {
-				// 暗転して次のSceneへ向かう途中（R のやり直しなど）は開かない。開くとマウスの取り込みを解いたままSceneが替わり、
-				// 作り直したカメラが取り込み直さない。
+				// 暗転して次のSceneへ向かう途中（R のやり直しなど）は開かない。
+				// 開くとマウスの取り込みを解いたままSceneが替わり、作り直したカメラが取り込み直さない。
 				if (escPressed && !Manager::SceneManager::Instance().IsFadingOut()) {
 					Open();
 				}
@@ -122,6 +147,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 開いてゲームを止め、カーソルを出してOPTIONSを選ぶ。
+		//! @detail 開いた時にマウスを取り込んでいたかを覚えておき、閉じる時・やり直す時に戻す。
+		//----------------------------------------------------------------------------
 		void PauseMenu::Open()
 		{
 			Engine::Manager::InputManager& input = Engine::Manager::InputManager::Instance();
@@ -135,6 +164,10 @@ namespace Game {
 			GamePause::SetPaused(true);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 閉じてゲームを動かし、開く前にマウスを取り込んでいれば取り込み直す。
+		//! @detail 見た目は、この後Tickで薄れて消える。
+		//----------------------------------------------------------------------------
 		void PauseMenu::Close()
 		{
 			m_isOpen = false;
@@ -144,6 +177,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 選んだ項目を実行する。
+		//! @detail RESTARTはステージを作り直し、QUITはタイトル画面へ切り替える（どちらも、それ以降の入力は受け付けない）。
+		//! OPTIONSは設定画面を開く（閉じると一時停止のメニューへ戻る）。
+		//----------------------------------------------------------------------------
 		void PauseMenu::Decide(Item item)
 		{
 			switch (item) {
@@ -168,6 +206,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 止めた場面の上に、暗い幕・周辺減光・見出し・メニュー・設定画面・粒状感を描く。
+		//! @detail GameUIから呼ばれる。閉じて薄れきった後・ImGuiが無い・画面の大きさが0の時は何もしない。
+		//----------------------------------------------------------------------------
 		void PauseMenu::DrawOverlay()
 		{
 			// 閉じた後も、薄れきるまで描く。

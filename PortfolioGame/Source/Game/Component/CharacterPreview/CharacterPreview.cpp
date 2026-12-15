@@ -1,4 +1,7 @@
-﻿#include "CharacterPreview.h"
+﻿//! @file CharacterPreview.cpp
+//! @brief CharacterPreviewコンポーネントの実装
+
+#include "CharacterPreview.h"
 
 #include <cmath>
 #include <cwchar>
@@ -16,20 +19,28 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! この確認を始める起動引数。
 			constexpr const wchar_t* PreviewArgument = L"--charpreview";
-			// クリップを切り替える時に混ぜる秒数。切り替えが見て分かるよう、ゲーム本番（約0.1秒）より長くしてある。
+			//! クリップを切り替える時に混ぜる秒数。
+			//! @detail 切り替えが見て分かるよう、ゲーム本番（約0.1秒）より長くしてある。
 			constexpr float PreviewFadeSeconds = 0.3f;
-			// 上半身のレイヤーの重みが0→1→0と往復する周期（秒）。
+			//! 上半身のレイヤーの重みが0→1→0と往復する周期（秒）。
 			constexpr float UpperWeightCycleSeconds = 4.0f;
-			// その場で回す速さ（1秒あたりのラジアン。1周に約12秒）。
+			//! その場で回す速さ（1秒あたりのラジアン。1周に約12秒）。
 			constexpr float TurnSpeed = Engine::PI / 6.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起動引数に `--charpreview` があるかを返す。
+		//----------------------------------------------------------------------------
 		bool CharacterPreview::IsRequested() noexcept
 		{
 			return Engine::LaunchOptions::Has(PreviewArgument);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 再生するAnimatorとクリップを受け取って作る。
+		//----------------------------------------------------------------------------
 		CharacterPreview::CharacterPreview(
 			Engine::Component::Animator* animator,
 			std::vector<std::shared_ptr<Engine::Resource::AnimationClipResource>> clips,
@@ -44,6 +55,10 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 回し始めの向きを覚え、最初のクリップと上半身のクリップの再生を始める。
+		//! @detail Animatorが無ければ何もしない。
+		//----------------------------------------------------------------------------
 		void CharacterPreview::Init()
 		{
 			if (!m_animator) {
@@ -61,6 +76,10 @@ namespace Game {
 			m_animator->Evaluate();
 		}
 
+		//----------------------------------------------------------------------------
+		//! その場で回し、決めた秒数ごとに次のクリップへ切り替え、上半身のレイヤーの重みを往復させる。
+		//! @detail クリップが1つだけの時は切り替えない。
+		//----------------------------------------------------------------------------
 		void CharacterPreview::Update(float deltaTime)
 		{
 			if (!m_animator || m_clips.empty()) {
@@ -86,6 +105,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今のクリップ（m_index番目）を、切り替えの混ぜ合わせ付きで再生する。
+		//! @detail クリップが無い・今のクリップがnullptrの時は何もしない。
+		//----------------------------------------------------------------------------
 		void CharacterPreview::PlayCurrent()
 		{
 			if (m_clips.empty() || !m_clips[m_index]) {

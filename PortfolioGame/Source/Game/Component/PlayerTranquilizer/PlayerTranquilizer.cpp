@@ -1,3 +1,6 @@
+//! @file PlayerTranquilizer.cpp
+//! @brief PlayerTranquilizerコンポーネントの実装
+
 #include "PlayerTranquilizer.h"
 
 #include <algorithm>
@@ -26,54 +29,63 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! 向きの長さの2乗がこれ以下なら、向きが決まらないとみなす。
 			constexpr float DirectionEpsilon = 1.0e-6f;
-			// 弾が当たる相手。壁・柱・隠れ場所・床と、鬼の体。主人公の体は含めない。
+			//! 弾が当たる相手。壁・柱・隠れ場所・床と、Enemyの体。Playerの体は含めない。
 			constexpr Engine::LayerMask ShotQueryMask =
 				Engine::LayerMask::FromLayers({
 					Engine::CollisionLayer::Wall,
 					Engine::CollisionLayer::Ground,
 					Engine::CollisionLayer::Enemy });
 
-			// 照準と残弾の表示（画面高720pxでの大きさ）。
+			//! 照準の、中央から線の始まりまでの空き（照準と残弾の大きさは、画面高720pxでの値）。
 			constexpr float ReticleGap = 4.0f;
-			constexpr float ReticleLength = 9.0f;
-			constexpr float ReticleThickness = 2.0f;
-			constexpr float ReticleOutlineThickness = 4.0f;
-			constexpr ImU32 ReticleColor = IM_COL32(255, 255, 255, 235);
-			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 200);
-			// 残弾は、右下に大きな数字と、その左に最大弾数ぶんの弾の印を並べる（企画書「画面表示（HUD）」）。
-			// 後ろに右から濃くなる暗い帯と琥珀の細い線を敷き、ミニマップと同じ色味にそろえる。
-			// 残っている弾は塗り（先が丸く、根元が真鍮色）、撃った分は暗い枠だけ。撃った直後は使った弾の印と数字を光らせる。
-			// 残りが少ない時は数字を琥珀、無くなったら赤にする。
+			constexpr float ReticleLength = 9.0f;			//!< 照準の線の長さ
+			constexpr float ReticleThickness = 2.0f;		//!< 照準の線の太さ
+			constexpr float ReticleOutlineThickness = 4.0f;	//!< 照準の縁取りの太さ
+			constexpr ImU32 ReticleColor = IM_COL32(255, 255, 255, 235);	//!< 照準の色
+			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 200);			//!< 照準・数字・弾の印の縁取りの色
+			//! 残弾の表示の、画面の右と下の端からの余白。
+			//! @detail 残弾は、右下に大きな数字と、その左に最大弾数ぶんの弾の印を並べる（企画書「画面表示（HUD）」）。
+			//! 後ろに右から濃くなる暗い帯と琥珀の細い線を敷き、ミニマップと同じ色味にそろえる。
+			//! 残っている弾は塗り（先が丸く、根元が真鍮色）、撃った分は暗い枠だけ。撃った直後は使った弾の印と数字を光らせる。
+			//! 残りが少ない時は数字を琥珀、無くなったら赤にする。
 			constexpr float AmmoMargin = 24.0f;
-			constexpr float AmmoNumberScale = 1.3f;		// メニューの太字（36px）に掛ける大きさ
-			constexpr float AmmoNumberPop = 0.12f;		// 撃った直後に数字を大きくする割合
-			constexpr float AmmoBulletWidth = 6.0f;
-			constexpr float AmmoBulletHeight = 18.0f;
-			constexpr float AmmoBulletGap = 3.0f;
-			constexpr float AmmoBulletCaseRatio = 0.32f;	// 弾の印のうち、根元の真鍮色の割合
-			constexpr float AmmoNumberGap = 10.0f;		// 弾の印と数字の間
-			constexpr float AmmoPanelPadding = 14.0f;	// 帯が文字と印からはみ出す量
-			constexpr float AmmoFlashSeconds = 0.35f;
-			constexpr float AmmoLowRatio = 0.25f;		// 残りがこの割合以下なら数字を琥珀にする
-			constexpr ImU32 AmmoColor = IM_COL32(240, 238, 230, 245);
-			constexpr ImU32 LowAmmoColor = IM_COL32(255, 176, 56, 245);
-			constexpr ImU32 EmptyAmmoColor = IM_COL32(255, 96, 86, 245);
-			constexpr ImU32 BulletTipColor = IM_COL32(236, 234, 226, 245);
-			constexpr ImU32 BulletCaseColor = IM_COL32(206, 160, 84, 245);
-			constexpr ImU32 SpentBulletColor = IM_COL32(240, 238, 230, 70);
-			constexpr ImU32 AmmoPanelColor = IM_COL32(0, 0, 0, 120);
-			constexpr ImU32 AmmoPanelClear = IM_COL32(0, 0, 0, 0);
-			constexpr ImU32 AmmoLineColor = IM_COL32(239, 159, 39, 190);
-			constexpr ImU32 AmmoLineClear = IM_COL32(239, 159, 39, 0);
+			constexpr float AmmoNumberScale = 1.3f;		//!< メニューの太字（36px）に掛ける大きさ
+			constexpr float AmmoNumberPop = 0.12f;		//!< 撃った直後に数字を大きくする割合
+			constexpr float AmmoBulletWidth = 6.0f;		//!< 弾の印の幅
+			constexpr float AmmoBulletHeight = 18.0f;	//!< 弾の印の高さ
+			constexpr float AmmoBulletGap = 3.0f;		//!< 弾の印の間
+			constexpr float AmmoBulletCaseRatio = 0.32f;	//!< 弾の印のうち、根元の真鍮色の割合
+			constexpr float AmmoNumberGap = 10.0f;		//!< 弾の印と数字の間
+			constexpr float AmmoPanelPadding = 14.0f;	//!< 帯が文字と印からはみ出す量
+			constexpr float AmmoFlashSeconds = 0.35f;	//!< 撃った直後に、使った弾の印と数字を光らせる秒数
+			constexpr float AmmoLowRatio = 0.25f;		//!< 残りがこの割合以下なら数字を琥珀にする
+			constexpr ImU32 AmmoColor = IM_COL32(240, 238, 230, 245);		//!< 数字のふだんの色
+			constexpr ImU32 LowAmmoColor = IM_COL32(255, 176, 56, 245);		//!< 残りが少ない時の数字の色（琥珀）
+			constexpr ImU32 EmptyAmmoColor = IM_COL32(255, 96, 86, 245);	//!< 弾が無い時の数字の色（赤）
+			constexpr ImU32 BulletTipColor = IM_COL32(236, 234, 226, 245);	//!< 残っている弾の印の、先の色
+			constexpr ImU32 BulletCaseColor = IM_COL32(206, 160, 84, 245);	//!< 残っている弾の印の、根元の色（真鍮色）
+			constexpr ImU32 SpentBulletColor = IM_COL32(240, 238, 230, 70);	//!< 撃った弾の印の枠の色
+			constexpr ImU32 AmmoPanelColor = IM_COL32(0, 0, 0, 120);		//!< 後ろの帯の、右端の色
+			constexpr ImU32 AmmoPanelClear = IM_COL32(0, 0, 0, 0);			//!< 後ろの帯の、左端の色（透明）
+			constexpr ImU32 AmmoLineColor = IM_COL32(239, 159, 39, 190);	//!< 琥珀の細い線の、右端の色
+			constexpr ImU32 AmmoLineClear = IM_COL32(239, 159, 39, 0);		//!< 琥珀の細い線の、左端の色（透明）
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの操作とカメラを受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerTranquilizer::PlayerTranquilizer(PlayerController* controller, PlayerCamera* camera) noexcept
 			: m_controller(controller),
 			m_camera(camera)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、弾を最大まで込め、発射音を読み、描画の関数をGameUIへ登録する。
+		//! @detail PlayerController・PlayerCamera・Transformのどれかが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -94,6 +106,11 @@ namespace Game {
 				});
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えるかを決めて操作とカメラへ伝え、撃つ入力があり撃てる時は1発撃つ。
+		//! @detail 撃てるのは、構えていて、次に撃てるまでの待ちが終わり、弾が残っている時だけ。
+		//! マウスは、ゲームへ取り込んでいる間だけ読む。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::LateUpdate(float deltaTime)
 		{
 			if (!std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -126,6 +143,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! GameUIへの登録を外し、Playerの構えを解いて、参照と発射音を手放す。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::Uninit()
 		{
 			Engine::GameUI::Unregister(m_uiFunctionId);
@@ -143,12 +163,20 @@ namespace Game {
 			m_shotSound.reset();
 		}
 
+		//----------------------------------------------------------------------------
+		//! スピーカーから鳴らす発射音（消音器を付けたような音）を設定し、すぐ読む。
+		//! @detail 渡した時に読む（AddComponentはInitを先に呼ぶため、Initの時にはまだパスが無い）。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetShotSound(std::filesystem::path path)
 		{
 			m_shotSoundPath = std::move(path);
 			LoadShotSound();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発射音を読み直す。
+		//! @detail ファイルが無ければ、読み込みの失敗を出さずに鳴らさない。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::LoadShotSound()
 		{
 			m_shotSound.reset();
@@ -158,6 +186,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 最大の弾数を設定し、今の弾数も最大にする。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetMaxAmmo(int ammo) noexcept
 		{
 			if (ammo >= 0) {
@@ -166,11 +197,17 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の弾数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetAmmo(int ammo) noexcept
 		{
 			m_ammo = std::clamp(ammo, 0, m_maxAmmo);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 射程を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetRange(float range) noexcept
 		{
 			if (std::isfinite(range) && range > 0.0f) {
@@ -178,6 +215,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 撃ってから次に撃てるまでの秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetCooldownSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds >= 0.0f) {
@@ -185,6 +225,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 当たったEnemyが眠る秒数を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetSleepSeconds(float seconds) noexcept
 		{
 			if (std::isfinite(seconds) && seconds > 0.0f) {
@@ -192,6 +235,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 発射音と着弾音の届く半径を設定する。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetNoiseRadii(float shotRadius, float impactRadius) noexcept
 		{
 			if (std::isfinite(shotRadius) && shotRadius >= 0.0f &&
@@ -201,12 +247,18 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! マウスの代わりに使う構えの入力を設定する（自己検証用）。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::SetScriptedAim(bool aiming) noexcept
 		{
 			m_hasScriptedAim = true;
 			m_scriptedAim = aiming;
 		}
 
+		//----------------------------------------------------------------------------
+		//! マウスの代わりの構えの入力と、撃つ頼みを解き、マウスを読むのに戻す。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::ClearScriptedAim() noexcept
 		{
 			m_hasScriptedAim = false;
@@ -214,6 +266,11 @@ namespace Game {
 			m_isFireRequested = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1発撃つ（弾を減らし、発射音を出し、カメラの視線にレイを飛ばして当たった物で結果を決める）。
+		//! @detail Enemyに当たれば眠らせ、それ以外に当たれば着弾音（物音）を出す。何にも当たらなければ着弾音は出ない。
+		//! 呼ぶ側が、構え・弾数・間隔を確かめてから呼ぶ。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::Fire()
 		{
 			--m_ammo;
@@ -223,7 +280,7 @@ namespace Game {
 			m_lastShot = {};
 			m_lastShot.Shooter = m_transform->GetPosition();
 
-			// 発射音は、撃った主人公の足元から広がる。
+			// 発射音は、撃ったPlayerの足元から広がる。
 			auto& noise = Game::Manager::NoiseManager::Instance();
 			noise.Emit(m_lastShot.Shooter, m_shotNoiseRadius);
 			Engine::Manager::AudioManager::Instance().Play(m_shotSound, m_shotVolume);
@@ -245,7 +302,7 @@ namespace Game {
 			Engine::GameObject* hitOwner = hit.HitCollider ? hit.HitCollider->GetOwner() : nullptr;
 			EnemyController* enemy = hitOwner ? hitOwner->GetComponent<EnemyController>() : nullptr;
 			if (enemy) {
-				// 当たった鬼は眠る。起きると、撃った位置の方を向く。
+				// 当たったEnemyは眠る。起きると、撃った位置の方を向く。
 				enemy->Sleep(m_sleepSeconds, m_lastShot.Shooter);
 				m_lastShot.HitEnemy = true;
 				m_lastShot.Enemy = enemy;
@@ -259,6 +316,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構え中の照準と、残弾を描く。
+		//! @detail GameUIから呼ばれる。止まっている・ImGuiが無い・画面の大きさが0の時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::DrawOverlay()
 		{
 			if (!IsActive() || !ImGui::GetCurrentContext()) {
@@ -294,6 +355,10 @@ namespace Game {
 			DrawAmmo(*drawList, *viewport, scale);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 右下の残弾（大きな数字と、最大弾数ぶんの弾の印）を描く。
+		//! @detail 後ろの帯と琥珀の線 → 数字 → 弾の印の順に描く。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::DrawAmmo(ImDrawList& drawList, const ImGuiViewport& viewport, float scale) const
 		{
 			// 数字はメニューの太字で出す（英数字は必ず持っている）。無ければ操作案内の字体。
@@ -357,7 +422,8 @@ namespace Game {
 				drawList.AddText(font, fontSize, textPosition, IM_COL32(255, 255, 255, static_cast<int>(200.0f * flash)), text.c_str());
 			}
 
-			// 弾の印。数字の左へ、右から順に、残っている弾（塗り）→ 撃った弾（枠だけ）の並びにする（左ほど先に撃った弾）。
+			// 弾の印。数字の左へ、右から順に、残っている弾（塗り）→ 撃った弾（枠だけ）の並びにする
+			// （左ほど先に撃った弾）。
 			// 先を丸くし、根元を真鍮色にして弾に見せる。印の下端は数字の基準線に合わせる。
 			const float rounding = bulletWidth * 0.5f;
 			float bulletRight = bulletsRight;
@@ -388,6 +454,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾数・射程・間隔・眠らせる秒数・物音の半径・発射音の大きさを、Playerの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。変えた値はSetterで確かめてから入れる（発射音の大きさを除く）。
+		//----------------------------------------------------------------------------
 		void PlayerTranquilizer::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);

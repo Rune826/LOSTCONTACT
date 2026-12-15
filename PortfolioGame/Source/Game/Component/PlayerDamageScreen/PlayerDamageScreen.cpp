@@ -1,4 +1,7 @@
-﻿#include "PlayerDamageScreen.h"
+﻿//! @file PlayerDamageScreen.cpp
+//! @brief PlayerDamageScreenコンポーネントの実装
+
+#include "PlayerDamageScreen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,17 +23,27 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			// 撃たれた瞬間の赤い光の強さ。小さなダメージでも見える下限と、体力の最大に対するダメージの割合に掛ける倍率。
+			//! 撃たれた瞬間の赤い光の強さの下限（小さなダメージでも見えるように）。
 			constexpr float FlashBase = 0.35f;
+			//! 体力の最大に対するダメージの割合に掛けて、赤い光の強さへ足す倍率。
 			constexpr float FlashPerDamageRatio = 2.5f;
-			// 鼓動を出し始める、縁の広がり。これより小さい間（少し減っただけ）は脈打たせない。
+			//! 鼓動を出し始める、縁の広がり。これより小さい間（少し減っただけ）は脈打たせない。
 			constexpr float PulseStartDamage = 0.25f;
-			// 撃たれた音の大きさの下限（小さなダメージでも聞こえるように）。体力の最大の3割のダメージで、決めた大きさになる。
+			//! 撃たれた音の大きさの下限（小さなダメージでも聞こえるように）。
 			constexpr float HitVolumeFloor = 0.5f;
+			//! 体力の最大に対するダメージの割合。これ以上（3割）のダメージで、決めた大きさになる。
 			constexpr float HitVolumeFullRatio = 0.3f;
+			//! 向きの長さの2乗がこれ以下なら、向きが決まらないとみなす。
 			constexpr float DirectionEpsilon = 1.0e-6f;
 
-			// 素材がまだ置かれていない時に、読み込みの失敗を騒がないよう、先にファイルがあるかを見る（変換後の .dds だけがある配布版も含む）。
+			//----------------------------------------------------------------------------
+			//! 画像のファイルがあるかを調べる。
+			//! @detail 素材がまだ置かれていない時に、読み込みの失敗を騒がないよう、先にファイルがあるかを見る
+			//! （変換後の `.dds` だけがある配布版も含む）。
+			//! @param [in] path 画像の場所
+			//! @retval true  pathか、pathに `.dds` を付けたファイルがある
+			//! @retval false どちらも無い
+			//----------------------------------------------------------------------------
 			bool HasTextureFile(const std::filesystem::path& path)
 			{
 				std::error_code error;
@@ -43,6 +56,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体力・カメラと、血しぶきの画像・撃たれた時の音の場所を受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerDamageScreen::PlayerDamageScreen(
 			const PlayerHealth* health,
 			const Engine::Component::CameraController* camera,
@@ -55,6 +71,11 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 血しぶきの画像と撃たれた時の音を読み、画面の効果を何も出していない状態から始める。
+		//! @detail PlayerHealthかTransformが無ければ、エラーを出してこのコンポーネントを止める。
+		//! 始める前に受けたダメージは、もう出した扱いにする。
+		//----------------------------------------------------------------------------
 		void PlayerDamageScreen::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -89,6 +110,10 @@ namespace Game {
 			Engine::PostProcessRenderer::ClearScreenEffect();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体力の割合ratioの時に、縁の血と赤みが向かう広がりを返す。
+		//! @detail 出し始める割合で0、体力0で1になるよう直線に補間する。ratioが有限でない時は0。
+		//----------------------------------------------------------------------------
 		float PlayerDamageScreen::ComputeDamageTarget(float ratio) const noexcept
 		{
 			if (!std::isfinite(ratio) || m_startRatio <= 0.0f) {
@@ -97,6 +122,10 @@ namespace Game {
 			return std::clamp((m_startRatio - ratio) / m_startRatio, 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体力と直前のダメージから、縁の広がり・赤い光・撃たれた向き・鼓動・暗い赤への沈みを決め、画面へ渡す。
+		//! @detail 新しく撃たれていれば、撃たれた時の音も鳴らす。
+		//----------------------------------------------------------------------------
 		void PlayerDamageScreen::LateUpdate(float deltaTime)
 		{
 			if (!m_health || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -112,7 +141,8 @@ namespace Game {
 			// 新しく撃たれていれば、赤く光らせて、撃たれた向きを覚える。
 			const PlayerHealth::Damage& damage = m_health->GetLastDamage();
 			// クリアした後（StageFlowが体力を満タン・無敵にする）は、結果の画面に赤い光を残さない。
-			// クリアと同じフレームに届いた弾は、光らせず、音も鳴らさない。残っていた光と向きは、縁の広がりと同じ速さで消す。
+			// クリアと同じフレームに届いた弾は、光らせず、音も鳴らさない。
+			// 残っていた光と向きは、縁の広がりと同じ速さで消す。
 			const bool isCleared = m_health->IsInvulnerable();
 			if (isCleared) {
 				m_seenDamageCount = damage.Count;
@@ -123,7 +153,8 @@ namespace Game {
 				m_seenDamageCount = damage.Count;
 				const float damageRatio = m_health->GetMaxHealth() > 0.0f ? damage.Amount / m_health->GetMaxHealth() : 0.0f;
 				m_flash = (std::max)(m_flash, std::clamp(FlashBase + damageRatio * FlashPerDamageRatio, 0.0f, 1.0f) * m_flashStrength);
-				// 撃った相手の向きを、カメラから見た画面の向きへ直す（右にいれば右の端、前にいれば上の端、後ろなら下の端）。
+				// 撃った相手の向きを、カメラから見た画面の向きへ直す。
+				// 右にいれば右の端、前にいれば上の端、後ろなら下の端。
 				if (m_camera && m_transform) {
 					Engine::Vector3 toSource = damage.Source - m_transform->GetPosition();
 					toSource.y = 0.0f;
@@ -175,12 +206,20 @@ namespace Game {
 			ApplyEffect(pulse);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面に出す元にする体力の割合を返す。
+		//! @detail 実際の体力の割合と確認用の割合の、小さい方を使う。PlayerHealthが無ければ確認用の割合だけを見る。
+		//----------------------------------------------------------------------------
 		float PlayerDamageScreen::GetShownRatio() const noexcept
 		{
 			const float ratio = m_health ? m_health->GetRatio() : 1.0f;
 			return (std::min)(ratio, std::clamp(m_previewRatio, 0.0f, 1.0f));
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタが値を変えた時に、時間を進めずに今の値で画面を作り直す。
+		//! @detail ゲームを止めている間も、変えた結果がすぐ見える。鼓動は0として渡す。
+		//----------------------------------------------------------------------------
 		void PlayerDamageScreen::OnEditorValuesChanged()
 		{
 			if (!m_health) {
@@ -191,6 +230,10 @@ namespace Game {
 			ApplyEffect(0.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の値を、画面の効果としてPostProcessRendererへ渡す。
+		//! @detail 血しぶきの画像が無い時は、画像の濃さを0にして渡す。
+		//----------------------------------------------------------------------------
 		void PlayerDamageScreen::ApplyEffect(float pulse) const noexcept
 		{
 			Engine::ScreenEffect effect;
@@ -211,6 +254,9 @@ namespace Game {
 			Engine::PostProcessRenderer::SetScreenEffect(effect);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画面の効果と血しぶきの画像を外し、画像・音・参照を手放す。
+		//----------------------------------------------------------------------------
 		void PlayerDamageScreen::Uninit()
 		{
 			// リトライやSceneの切り替えの後に、赤い画面を残さない。
@@ -226,6 +272,10 @@ namespace Game {
 			m_fade = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 出し方の値を、Playerの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。確認用の体力の割合も、保存しない値として渡す。
+		//----------------------------------------------------------------------------
 		void PlayerDamageScreen::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
@@ -245,7 +295,8 @@ namespace Game {
 			visitor.Float("overlaySpread", "血しぶきの広がり（体力が尽きた時にどこまで出すか）", m_overlaySpread, { 0.0f, 1.0f, "%.2f" });
 			visitor.Float("deathSeconds", "倒れてから暗い赤へ沈む秒数", m_deathSeconds, { 0.1f, 5.0f, "%.2f" });
 			visitor.Float("hitVolume", "撃たれた音の大きさ", m_hitVolume, { 0.0f, 1.0f, "%.2f" });
-			// 保存しない、確認用の値。下げると、その体力の時の画面になる（調整値を変えながら、出方を見る）。確かめ終えたら1へ戻す。
+			// 保存しない、確認用の値。下げると、その体力の時の画面になる（調整値を変えながら、出方を見る）。
+			// 確かめ終えたら1へ戻す。
 			visitor.PreviewFloat("確認用：体力の割合（保存しない）", m_previewRatio, { 0.0f, 1.0f, "%.2f" });
 		}
 	} // namespace Component

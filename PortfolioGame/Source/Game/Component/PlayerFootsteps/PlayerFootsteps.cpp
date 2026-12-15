@@ -1,3 +1,6 @@
+//! @file PlayerFootsteps.cpp
+//! @brief PlayerFootstepsコンポーネントの実装
+
 #include "PlayerFootsteps.h"
 
 #include <cmath>
@@ -16,17 +19,28 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			// デバッグ表示の、物音が届く範囲の円。
+			//! デバッグ表示の、物音が届く範囲の円の分割数。
 			constexpr int NoiseCircleSegments = 32;
+			//! 物音が届く範囲の円を描く、足元からの高さ。
 			constexpr float NoiseCircleHeight = 2.0f;
+			//! 物音が届く範囲の円の色。
 			constexpr ImU32 NoiseCircleColor = IM_COL32(120, 200, 255, 200);
 
+			//----------------------------------------------------------------------------
+			//! 値が有限で、0より大きいかを調べる。
+			//! @param [in] value 調べる値
+			//! @retval true  有限で0より大きい
+			//! @retval false 0以下か、有限でない
+			//----------------------------------------------------------------------------
 			bool IsFinitePositive(float value) noexcept
 			{
 				return std::isfinite(value) && value > 0.0f;
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのPlayerControllerと、歩きと走りの音を受け取って作る。
+		//----------------------------------------------------------------------------
 		PlayerFootsteps::PlayerFootsteps(PlayerController* controller, std::vector<std::filesystem::path> walkSoundPaths,
 			std::vector<std::filesystem::path> runSoundPaths) noexcept
 			: m_controller(controller),
@@ -35,6 +49,10 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、歩きと走りの音を読む。
+		//! @detail PlayerControllerかTransformが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -44,11 +62,15 @@ namespace Game {
 				SetActive(false);
 				return;
 			}
-			// 音が読めなくても、鬼が聞く物音は出し続ける。
+			// 音が読めなくても、Enemyが聞く物音は出し続ける。
 			m_walkSounds.Load(m_walkSoundPaths);
 			m_runSounds.Load(m_runSoundPaths);
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerの動き方から歩き方を決め、Enemyが聞く物音を出す。
+		//! @detail 見た目が無い時は、ここで一定の間隔ごとに足音も鳴らす（見た目がある時はLateUpdateで鳴らす）。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::Update(float deltaTime)
 		{
 			m_currentNoiseRadius = 0.0f;
@@ -67,7 +89,7 @@ namespace Game {
 			const Gait gait = m_controller->IsCrouching() ? Gait::Crouch : (m_controller->IsRunning() ? Gait::Run : Gait::Walk);
 			m_isStepping = true;
 			m_gait = gait;
-			// しゃがみ歩きは、鬼が聞く物音を出さない（スピーカーの足音だけ小さく鳴らす）。
+			// しゃがみ歩きは、Enemyが聞く物音を出さない（スピーカーの足音だけ小さく鳴らす）。
 			if (gait != Gait::Crouch) {
 				m_currentNoiseRadius = gait == Gait::Run ? m_runNoiseRadius : m_walkNoiseRadius;
 				Game::Manager::NoiseManager::Instance().Emit(m_transform->GetPosition(), m_currentNoiseRadius);
@@ -97,6 +119,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見た目がこのフレームに足が床に着いたと数えていれば、足音を1歩鳴らす。
+		//! @detail 見た目の足の運びに合わせない時は何もしない。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::LateUpdate(float /*deltaTime*/)
 		{
 			if (!FollowsFigure()) {
@@ -112,11 +138,18 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見た目の足の運びに合わせて鳴らすかを返す。
+		//----------------------------------------------------------------------------
 		bool PlayerFootsteps::FollowsFigure() const noexcept
 		{
 			return m_figure && m_figure->IsActive() && m_figure->TracksFootContacts();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1歩ぶんの足音を鳴らす（歩き方で、音と音量が違う）。
+		//! @detail 鳴らそうとした回数と、その音量を記録する（消音中も数える）。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::PlayStep(Gait gait)
 		{
 			++m_stepCount;
@@ -127,6 +160,9 @@ namespace Game {
 			Engine::Manager::AudioManager::Instance().Play(gait == Gait::Run ? m_runSounds.Next() : m_walkSounds.Next(), volume);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのComponentへの参照を手放し、読んだ音を外す。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::Uninit()
 		{
 			m_controller = nullptr;
@@ -136,12 +172,20 @@ namespace Game {
 			m_runSounds.Reset();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足が床に着いた時を教える見た目を設定する。
+		//! @detail 設定するまでに見た目が数えていた回数は、鳴らさずに読み捨てる。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::SetFigure(const CharacterFigure* figure) noexcept
 		{
 			m_figure = figure;
 			m_lastFootContactCount = figure ? figure->GetFootContactCount() : 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物音の届く半径を設定する。
+		//! @detail どちらかが負か有限でなければ、何も変えない。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::SetNoiseRadii(float walking, float running) noexcept
 		{
 			if (std::isfinite(walking) && walking >= 0.0f && std::isfinite(running) && running >= 0.0f) {
@@ -150,6 +194,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見た目が無い時に足音を鳴らす間隔を設定する。
+		//! @detail どちらかが0以下か有限でなければ、何も変えない。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::SetStepIntervals(float walking, float running) noexcept
 		{
 			if (IsFinitePositive(walking) && IsFinitePositive(running)) {
@@ -158,6 +206,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足音の音量を設定する。
+		//! @detail どちらかが負か有限でなければ、何も変えない。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::SetStepVolumes(float walking, float running) noexcept
 		{
 			if (std::isfinite(walking) && walking >= 0.0f && std::isfinite(running) && running >= 0.0f) {
@@ -166,6 +218,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! しゃがみ歩きの足音の音量と、見た目が無い時に鳴らす間隔を設定する。
+		//! @detail 音量が負か有限でない・間隔が0以下か有限でない時は、どちらも変えない。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::SetCrouchStep(float volume, float interval) noexcept
 		{
 			if (std::isfinite(volume) && volume >= 0.0f && IsFinitePositive(interval)) {
@@ -174,6 +230,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 物音の届く範囲を、エディタのギズモとして床の上に描く。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::OnDrawGizmos()
 		{
 			// 物音を出している間だけ、届く範囲を床の上に円で示す。
@@ -185,6 +244,11 @@ namespace Game {
 				m_currentNoiseRadius, NoiseCircleColor, NoiseCircleSegments);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足音の届く半径・間隔・音量を、Playerの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。
+		//! 変えた値は、対になる値と一緒にSetterで確かめてから入れる（正しくない値は受け付けない）。
+		//----------------------------------------------------------------------------
 		void PlayerFootsteps::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
@@ -210,7 +274,7 @@ namespace Game {
 			if (changed) {
 				SetStepVolumes(walking, running);
 			}
-			// しゃがみ歩きの足音（物音は出さないので、鬼には届かない）。
+			// しゃがみ歩きの足音（物音は出さないので、Enemyには届かない）。
 			float crouchVolume = m_crouchStepVolume;
 			float crouchInterval = m_crouchStepInterval;
 			changed = visitor.Float("crouchStepVolume", "しゃがみ歩きの足音の音量（鬼には届かない）", crouchVolume, { 0.0f, 1.0f, "%.2f" });
