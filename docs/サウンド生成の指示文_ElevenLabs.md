@@ -27,7 +27,7 @@ ElevenLabs で SE（Sound Effects）と BGM（Eleven Music）を作る時に、�
 | 主人公の足音・歩き / 走り（裸足・厚い金属の床） | `Footstep_Player_Walk_1.wav` / `Footstep_Player_Run_1.wav` | `Footstep_Player_Walk_1`〜`_5.wav` / `Footstep_Player_Run_1`〜`_4.wav` | 取り込み済み（2026-12-15。10 秒ほど続けて歩いた音から、1 歩ずつ切り出した） |
 | 警備兵の足音・歩き / 走り（革靴・厚い金属の床） | `Footstep_Enemy_Walk_1.wav` / `Footstep_Enemy_Run_1.wav` | `Footstep_Enemy_Walk_1`〜`_5.wav` / `Footstep_Enemy_Run_1`〜`_5.wav` | 取り込み済み（2026-12-15。同じく切り出した） |
 | 警備兵の銃声 | `ShotSubMachineGun.wav` | 同じ | 取り込み済み |
-| 麻酔銃の発射音 | `SleepGun.wav` | 同じ | 取り込み済み |
+| 麻酔銃の発射音 | `SleepGun.wav` | 同じ | 取り込み済み（2026-12-15 に、下の「作り直し」の指示文で作り直した。前の音は `SleepGun_Old.wav` として残してある） |
 | 弾倉を外す音 / 入れる音 | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 同じ | 取り込み済み |
 | 撃たれた音 | `Hit.wav` | 同じ | 取り込み済み |
 | 警備兵が倒れる音 | `EnemyCollapse.wav` | 同じ | 取り込み済み |
@@ -107,6 +107,20 @@ Single gunshot from a 9mm submachine gun in an indoor concrete room, sharp crack
 
 ```
 Quiet tranquilizer dart gun firing, soft pneumatic puff with a small mechanical click, suppressed, no bang, one shot only
+```
+
+この指示文で作った音は、聞こえる所が 0.04 秒ほどの「プッ」だけで、ゲームの中で聞き逃しやすかった。2026-12-15 に、長さを 1 秒にして、下のどちらかで作り直した。
+
+作り直し・案A（空気の「プシュッ」と金属の動き）:
+
+```
+Suppressed tranquilizer dart pistol firing, sharp compressed-air pfft followed by a crisp metallic slide click and short mechanical rattle, close-mic, dry, no reverb, no bang, no explosion, no music, one shot only
+```
+
+作り直し・案B（少し重く、銃らしく）:
+
+```
+Silenced pistol shot with a heavy suppressor, muffled thump and hiss of gas, followed by a quick metallic bolt cycling click, close-mic, dry, no reverb, no loud bang, no music, one shot only
 ```
 
 ### 弾倉を外す音（0.6 秒）— `RemoveSubMachineGun.wav`

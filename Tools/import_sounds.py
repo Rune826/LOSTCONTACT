@@ -198,8 +198,9 @@ RECIPES = [
     ("Footstep_Enemy_Walk_1", "Footstep_Enemy_Walk", footsteps([0.99, 3.97, 6.44, 7.59, 8.76], 0.8)),
     ("Footstep_Enemy_Run_1", "Footstep_Enemy_Run", footsteps([1.45, 3.43, 4.68, 6.67, 7.32], 0.8)),
     ("ShotSubMachineGun", "ShotSubMachineGun", one_shot(0.9, 0.3)),
-    # 麻酔銃は、聞こえる所が 0.04 秒ほどの短い「プッ」なので、最大の大きさを上げて聞き逃さないようにする（0.55 から 0.9 へ）。
-    ("SleepGun", "SleepGun", one_shot(0.9, 0.1)),
+    # 麻酔銃は、空気の「プシュッ」の後に金属の音が続き、0.4 秒ほどかけて消える音（2026-12-15 に作り直した）。
+    # なだらかに消える所を残すため、余韻は 0.25 秒。前の元の音は SleepGun_Old.wav として残してある。
+    ("SleepGun", "SleepGun", one_shot(0.9, 0.25)),
     ("RemoveSubMachineGun", "RemoveSubMachineGun", one_shot(0.7, 0.1)),
     ("SetSubMachineGun", "SetSubMachineGun", one_shot(0.7, 0.1)),
     ("Hit", "Hit", one_shot(0.85, 0.1)),
