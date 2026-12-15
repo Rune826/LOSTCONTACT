@@ -1,3 +1,6 @@
+//! @file EnemyAwarenessHud.cpp
+//! @brief EnemyAwarenessHudコンポーネントの実装
+
 #include "EnemyAwarenessHud.h"
 
 #include "../EnemyController/EnemyController.h"
@@ -11,17 +14,24 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 220);
-			// 捜索している鬼の「？」（黄）と、発見の反応中の「！」（赤）。
-			constexpr const char* SearchMark = "\xEF\xBC\x9F";	// 全角の「？」（UTF-8）
-			constexpr ImU32 SearchMarkColor = IM_COL32(255, 210, 60, 255);
-			constexpr const char* DiscoverMark = "\xEF\xBC\x81";	// 全角の「！」（UTF-8）
-			constexpr ImU32 DiscoverMarkColor = IM_COL32(235, 60, 50, 255);
-			// 眠っている鬼の「Zz」。
-			constexpr const char* SleepMark = "Zz";
-			constexpr ImU32 SleepMarkColor = IM_COL32(170, 210, 255, 255);
+			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 220);	//!< 印の縁取りの色
+			constexpr const char* SearchMark = "\xEF\xBC\x9F";	//!< 捜索しているEnemyの印。全角の「？」（UTF-8）
+			constexpr ImU32 SearchMarkColor = IM_COL32(255, 210, 60, 255);	//!< 捜索の印の色（黄）
+			constexpr const char* DiscoverMark = "\xEF\xBC\x81";	//!< 発見の反応中のEnemyの印。全角の「！」（UTF-8）
+			constexpr ImU32 DiscoverMarkColor = IM_COL32(235, 60, 50, 255);	//!< 発見の印の色（赤）
+			constexpr const char* SleepMark = "Zz";	//!< 眠っているEnemyの印
+			constexpr ImU32 SleepMarkColor = IM_COL32(170, 210, 255, 255);	//!< 眠りの印の色
 
-			// 黒い縁取りを付けた文字を、(centerX, centerY) を中心にして描く。
+			//----------------------------------------------------------------------------
+			//! 黒い縁取りを付けた文字を、(centerX, centerY) を中心にして描く。
+			//! @detail 字の大きさは、ゲームUIの説明の字（無ければImGuiの今の字）にscaleを掛けた物。
+			//! @param [in] drawList 描く先
+			//! @param [in] centerX  中心の画面X
+			//! @param [in] centerY  中心の画面Y
+			//! @param [in] text     描く文字（UTF-8）
+			//! @param [in] color    文字の色
+			//! @param [in] scale    字の大きさと縁取りの太さに掛ける倍率
+			//----------------------------------------------------------------------------
 			void DrawOutlinedMark(ImDrawList* drawList, float centerX, float centerY, const char* text, ImU32 color, float scale)
 			{
 				ImFont* font = Engine::GameUI::GetInstructionFont();
@@ -42,11 +52,18 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 印を出す高さを受け取って作る。
+		//----------------------------------------------------------------------------
 		EnemyAwarenessHud::EnemyAwarenessHud(float gaugeHeight) noexcept
 			: m_gaugeHeight(gaugeHeight)
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformとEnemyControllerを探し、印の描画をゲームUIへ登録する。
+		//! @detail どちらかが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void EnemyAwarenessHud::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -68,6 +85,9 @@ namespace Game {
 				});
 		}
 
+		//----------------------------------------------------------------------------
+		//! ゲームUIへの登録を解除し、同じGameObjectのComponentへの参照を手放す。
+		//----------------------------------------------------------------------------
 		void EnemyAwarenessHud::Uninit()
 		{
 			// リトライやScene終了時に古いthisを呼ばないよう、破棄前に登録を解除する。
@@ -77,6 +97,10 @@ namespace Game {
 			m_controller = nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyの状態に合う印を、頭上の画面の位置へ描く。
+		//! @detail 捜索・発見の反応中・眠り以外の状態と、頭上が画面の外の時は描かない。
+		//----------------------------------------------------------------------------
 		void EnemyAwarenessHud::DrawOverlay()
 		{
 			if (!m_transform || !m_controller || !IsActive()) {
@@ -118,6 +142,10 @@ namespace Game {
 			DrawOutlinedMark(drawList, center.x, center.y, mark, color, Utility::GetUiScale());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 印を出す高さを、Enemyの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。
+		//----------------------------------------------------------------------------
 		void EnemyAwarenessHud::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);

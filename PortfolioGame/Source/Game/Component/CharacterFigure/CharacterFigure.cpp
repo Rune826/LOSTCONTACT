@@ -1,4 +1,7 @@
-﻿#include "CharacterFigure.h"
+﻿//! @file CharacterFigure.cpp
+//! @brief CharacterFigureコンポーネントの実装
+
+#include "CharacterFigure.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,82 +27,98 @@ namespace Game {
 		namespace {
 			using Engine::Component::Animator;
 
-			// Mixamoの骨格の骨の名前。頭の上・右手・上半身の付け根（ここから先が上半身）。
+			//! Mixamoの骨格の骨の名前：頭の上。
 			constexpr const char* HeadTopBone = "mixamorig:HeadTop_End";
-			constexpr const char* HeadBone = "mixamorig:Head";
-			constexpr const char* RightHandBone = "mixamorig:RightHand";
-			constexpr const char* LeftArmBone = "mixamorig:LeftArm";
-			constexpr const char* LeftForeArmBone = "mixamorig:LeftForeArm";
-			constexpr const char* LeftHandBone = "mixamorig:LeftHand";
+			constexpr const char* HeadBone = "mixamorig:Head";					//!< 骨の名前：頭（頭の上の骨が無い時に使う）
+			constexpr const char* RightHandBone = "mixamorig:RightHand";		//!< 骨の名前：右手
+			constexpr const char* LeftArmBone = "mixamorig:LeftArm";			//!< 骨の名前：左の上腕
+			constexpr const char* LeftForeArmBone = "mixamorig:LeftForeArm";	//!< 骨の名前：左の前腕
+			constexpr const char* LeftHandBone = "mixamorig:LeftHand";			//!< 骨の名前：左手
+			//! 骨の名前：上半身の付け根（ここから先が上半身）。
 			constexpr const char* UpperBodyBone = "mixamorig:Spine";
-			// 足の運びを測る足。
-			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";
-			constexpr const char* RightFootBone = "mixamorig:RightFoot";
-			// 足が床に着いた瞬間を見つけるのに、足首と合わせて見るつま先。
+			constexpr const char* LeftFootBone = "mixamorig:LeftFoot";		//!< 足の運びを測る足（左）
+			constexpr const char* RightFootBone = "mixamorig:RightFoot";	//!< 足の運びを測る足（右）
+			//! 足が床に着いた瞬間を見つけるのに、足首と合わせて見るつま先（左）。
 			constexpr const char* LeftToeBone = "mixamorig:LeftToeBase";
-			constexpr const char* RightToeBone = "mixamorig:RightToeBase";
-			// 足が床に着いたとみなす高さと、床から離れたとみなす高さ（立って待機している時の足の高さから。ワールド単位）。
-			// 歩きは足をあまり上げないので、離れたとみなす高さは低くする（歩きで足を振り出す間の一番低い所は、約2）。
+			constexpr const char* RightToeBone = "mixamorig:RightToeBase";	//!< 同じく、つま先（右）
+			//! 足が床に着いたとみなす高さ（立って待機している時の足の高さから。ワールド単位）。
 			constexpr float FootContactHeight = 1.0f;
+			//! 足が床から離れたとみなす高さ（立って待機している時の足の高さから。ワールド単位）。
+			//! @detail 歩きは足をあまり上げないので、離れたとみなす高さは低くする（歩きで足を振り出す間の一番低い所は、約2）。
 			constexpr float FootLiftHeight = 1.5f;
-			// 足を前へ振り出している途中とみなす、体から見た足の速さ（モーションが進む速さに対する割合）。
-			// 床に着いた足は、体から見て後ろへ進む速さで動く。振り出す足は、前へ、進む速さより速く動く。
+			//! 足を前へ振り出している途中とみなす、体から見た足の速さ（モーションが進む速さに対する割合）。
+			//! @detail 床に着いた足は、体から見て後ろへ進む速さで動く。振り出す足は、前へ、進む速さより速く動く。
 			constexpr float FootSwingSpeedRate = 0.5f;
-			// 足の運びを測る時に、1周を何か所で見るか。
+			//! 足の運びを測る時に、1周を何か所で見るか。
 			constexpr int StridePhaseSamples = 64;
-			// 警備兵の頭の向きを回す骨と、それぞれが受け持つ割合（根の側から順。背骨で4割、首と頭で6割。合わせて1）。
+			//! Enemyの頭の向きを回す骨（根の側から順）。
 			constexpr const char* LookBoneNames[] = {
 				"mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2", "mixamorig:Neck", "mixamorig:Head" };
+			//! LookBoneNamesのそれぞれが受け持つ割合（根の側から順。背骨で4割、首と頭で6割。合わせて1）。
 			constexpr float LookBoneShares[] = { 0.10f, 0.15f, 0.15f, 0.25f, 0.35f };
-			// これより小さい頭の向きは回さない（ラジアン）。
+			//! これより小さい頭の向きは回さない（ラジアン）。
 			constexpr float LookYawEpsilon = 1.0e-4f;
-			// プレイヤーの構えの上下で、背骨3本（LookBoneNamesの先頭3本）がそれぞれ受け持つ割合（根の側から順。合わせて1）。
-			// 胸に近いほど多く曲げ、腰の付け根は少しだけにする（腰から折れて見えないように）。
+			//! Playerの構えの上下で曲げる背骨の数（LookBoneNamesの先頭3本）。
 			constexpr int AimPitchBoneCount = 3;
+			//! Playerの構えの上下で、背骨3本がそれぞれ受け持つ割合（根の側から順。合わせて1）。
+			//! @detail 胸に近いほど多く曲げ、腰の付け根は少しだけにする（腰から折れて見えないように）。
 			constexpr float AimPitchBoneShares[AimPitchBoneCount] = { 0.2f, 0.3f, 0.5f };
 
-			// これより速く動いていれば歩いているとみなす（units/s）。押し合いでわずかに動いた時は歩かない。
+			//! これより速く動いていれば歩いているとみなす（units/s）。押し合いでわずかに動いた時は歩かない。
 			constexpr float MovingSpeedThreshold = 8.0f;
-			// 1フレームでこれより速く動いたら、置き直し（リトライや自己検証）とみなして速さを0として扱う。
+			//! 1フレームでこれより速く動いたら、置き直し（リトライや自己検証）とみなして速さを0として扱う。
 			constexpr float TeleportSpeed = 400.0f;
-			// 再生の速さの範囲。実際の速さがモーションの自然な速さと大きく違っても、止まって見えたり早回しになり過ぎたりしないようにする。
+			//! 再生の速さの下限。
+			//! @detail 実際の速さがモーションの自然な速さと大きく違っても、止まって見えたり早回しになり過ぎたりしないようにする。
 			constexpr float MinPlaybackSpeed = 0.25f;
-			constexpr float MaxPlaybackSpeed = 3.0f;
-			// モデルの座標（左手座標系へ直した後）での向き。体の前は-Z、体の右は-X、体の左は+X。
+			constexpr float MaxPlaybackSpeed = 3.0f;	//!< 再生の速さの上限
+			//! モデルの座標（左手座標系へ直した後）での体の前（-Z）。
 			const Engine::Vector3 ModelForward(0.0f, 0.0f, -1.0f);
-			const Engine::Vector3 ModelRight(-1.0f, 0.0f, 0.0f);
-			const Engine::Vector3 ModelLeft(1.0f, 0.0f, 0.0f);
-			// 倒れるモーションへ混ぜる秒数。撃たれた瞬間の姿勢から、少しだけなだらかに倒れ始める。
+			const Engine::Vector3 ModelRight(-1.0f, 0.0f, 0.0f);	//!< モデルの座標での体の右（-X）
+			const Engine::Vector3 ModelLeft(1.0f, 0.0f, 0.0f);		//!< モデルの座標での体の左（+X）
+			//! 倒れるモーションへ混ぜる秒数。撃たれた瞬間の姿勢から、少しだけなだらかに倒れ始める。
 			constexpr float DeathBlendSeconds = 0.15f;
-			// 眠りのモーション（崩れて倒れる）へ混ぜる秒数と、起きた時に、倒れた姿勢から立った姿勢へ混ぜる秒数。
+			//! 眠りのモーション（崩れて倒れる）へ混ぜる秒数。
 			constexpr float SleepBlendSeconds = 0.2f;
+			//! 起きた時に、倒れた姿勢から立った姿勢へ混ぜる秒数。
 			constexpr float WakeBlendSeconds = 0.8f;
-			// 眠っている間の体の暗さ。
+			//! 眠っている間の体の暗さ。
 			constexpr float SleepingColorScale = 0.45f;
-			// カバーの体の広がりを骨の位置から測る時に足す、骨から体の表面までの厚み（ワールド単位）。
-			// 前後に一番出るのは手足の先の骨（つま先・指先）で、そこは表面のすぐ内側にあるので、薄い厚みで足りる。
-			// 胴の厚みは、カバー側が当たり判定の半径を下限にするので、ここでは見なくてよい。
+			//! カバーの体の広がりを骨の位置から測る時に足す、骨から体の表面までの厚み（ワールド単位）。
+			//! @detail 前後に一番出るのは手足の先の骨（つま先・指先）で、そこは表面のすぐ内側にあるので、薄い厚みで足りる。
+			//! 胴の厚みは、カバー側が当たり判定の半径を下限にするので、ここでは見なくてよい。
 			constexpr float BodyThickness = 2.0f;
-			// 背中を壁に付けている度合いを移す、ばねの秒数（体を回す秒数に対する割合）。ばねは秒数の約2倍で9割がた着くので、半分にする。
+			//! 背中を壁に付けている度合いを移す、ばねの秒数（体を回す秒数に対する割合）。
+			//! @detail ばねは秒数の約2倍で9割がた着くので、半分にする。
 			constexpr float CoverPoseSmoothScale = 0.5f;
-			// 背中を付けている度合いが、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
+			//! 背中を付けている度合いが、向かう先に着いたとみなす差。これより近ければ、ぴったり合わせる。
 			constexpr float CoverPoseEpsilon = 0.002f;
-			// 伏せた体を前後へずらす時に、ずらし量を追う速さ（ワールド単位/秒）。上限30を約0.25秒で動く。
+			//! 伏せた体を前後へずらす時に、ずらし量を追う速さ（ワールド単位/秒）。上限30を約0.25秒で動く。
 			constexpr float ProneShiftSpeed = 120.0f;
-			// 伏せた体の前後の長さを、伏せた待機・這う動きの1周の何か所で測るか。
+			//! 伏せた体の前後の長さを、伏せた待機・這う動きの1周の何か所で測るか。
 			constexpr int ProneExtentSamples = 32;
-			// 向きのベクトルを、長さ0とみなす長さの2乗。
+			//! 向きのベクトルを、長さ0とみなす長さの2乗。
 			constexpr float DirectionEpsilon = 1.0e-8f;
-			// 構えたまま歩く時、動く向きの両側にあるモーション2本を混ぜるのは、2本の向きの間がこれ以内の時だけ（ラジアン。前と横の間の90°を少し超える所まで）。
+			//! 構えたまま歩く時、動く向きの両側にあるモーション2本を混ぜるのは、2本の向きの間がこれ以内の時だけ（ラジアン）。
+			//! @detail 前と横の間の90°を少し超える所まで。
 			constexpr float AimWalkPairAngle = Engine::PI * 100.0f / 180.0f;
-			// 片側にしか近いモーションが無い時、そのモーション1本で歩くのは、動く向きとの差がこれ以内の時だけ（ラジアン）。
-			// これより離れていれば、歩きの脚に上半身の構えを重ねる（横へ動くのに前へ歩く脚は、足が滑って見えるが、向きの違う全身の構えよりよい）。
+			//! 片側にしか近いモーションが無い時、そのモーション1本で歩くのは、動く向きとの差がこれ以内の時だけ（ラジアン）。
+			//! @detail これより離れていれば、歩きの脚に上半身の構えを重ねる
+			//! （横へ動くのに前へ歩く脚は、足が滑って見えるが、向きの違う全身の構えよりよい）。
 			constexpr float AimWalkSingleAngle = Engine::PI * 30.0f / 180.0f;
-			// 構えたまま歩く向きを、入力の向きへ寄せずに、すぐ合わせる角度の差（ラジアン）。左⇔右・前⇔後ろのように大きく変えた時。
+			//! 構えたまま歩く向きを、入力の向きへ寄せずに、すぐ合わせる角度の差（ラジアン）。
+			//! @detail 左⇔右・前⇔後ろのように大きく変えた時。
 			constexpr float AimWalkSnapAngle = Engine::PI * 120.0f / 180.0f;
-			// 動く向きと同じとみなす角度の差（ラジアン）。
+			//! 動く向きと同じとみなす角度の差（ラジアン）。
 			constexpr float AimWalkAngleEpsilon = 1.0e-4f;
 
+			//----------------------------------------------------------------------------
+			//! currentを、targetへstepだけ近づける（行き過ぎない）。
+			//! @param [in] current 今の値
+			//! @param [in] target  近づける先
+			//! @param [in] step    1回で近づける量
+			//! @return 近づけた値
+			//----------------------------------------------------------------------------
 			float Approach(float current, float target, float step) noexcept
 			{
 				return current < target
@@ -108,6 +127,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectの描画・Animatorと、手に持つ銃・モーション・背丈を受け取って作る。
+		//----------------------------------------------------------------------------
 		CharacterFigure::CharacterFigure(
 			Engine::Component::SkinnedModelRenderer* model,
 			Engine::Component::Animator* animator,
@@ -122,6 +144,11 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 骨を探し、背丈に合わせて縮尺を決め、重ねるレイヤーを足し、姿勢の広がり・足の運びを測って、立った待機の姿勢で始める。
+		//! @detail Transform・読み込めたスキンモデル・Animator・待機のモーションのどれかが無ければ、
+		//! エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -202,6 +229,9 @@ namespace Game {
 			UpdateAttachments();
 		}
 
+		//----------------------------------------------------------------------------
+		//! ほかのComponentへの参照と、モーションを手放す。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::Uninit()
 		{
 			m_model = nullptr;
@@ -216,6 +246,10 @@ namespace Game {
 			m_postureChangeClip = nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見た目だけに掛ける、モデルの追加行列を作る。
+		//! @detail TransformのScaleや向きは変えず、この行列で縮尺・向き・寄せを合わせる（当たり判定などへ影響させない）。
+		//----------------------------------------------------------------------------
 		Engine::Matrix4x4 CharacterFigure::MakeModelOffset() const noexcept
 		{
 			// Mixamoのモデルは左手座標系へ直すと-Zを向くので、GameObjectの前（+Z）を向くよう半回転させる。
@@ -229,6 +263,11 @@ namespace Game {
 					m_coverWallDirection * (m_coverPose * m_coverWallShift) + Engine::Vector3(0.0f, 0.0f, m_proneShift));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 実際に動いた速さと、Player・Enemyの状態から、再生するモーション・再生の速さ・重ねる度合いを決め、
+		//! 体の向き・手に持つ物・足が床に着いた回数を更新する。
+		//! @detail 押し戻し後の位置で決めるため、LateUpdateで行う。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::LateUpdate(float deltaTime)
 		{
 			if (!m_transform || !m_animator || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -258,12 +297,12 @@ namespace Game {
 			const MotionTargets targets = ReadTargets(speed);
 			const float step = deltaTime / (std::max)(m_tuning.BlendSeconds, 0.001f);
 			m_aim = Approach(m_aim, targets.Aim, step);
-			// 左手を銃へ添える度合い。銃を手に持っている間（プレイヤーは構えている間、警備兵は起きている間）だけ添える。
+			// 左手を銃へ添える度合い。銃を手に持っている間（Playerは構えている間、Enemyは起きている間）だけ添える。
 			const bool holdsWeapon = m_weapon && ((m_isWeaponAlwaysHeld && !targets.IsSleeping) || targets.Aim > 0.5f);
 			// 弾倉を替えている間は、左手を銃へ添えない（左手は、弾倉を替えるモーションのとおりに動かす）。
 			const bool isReloading = m_gun && m_gun->IsReloading() && !targets.IsSleeping;
 			m_support = Approach(m_support, holdsWeapon && !isReloading ? 1.0f : 0.0f, step);
-			// 警備兵の上半身：弾倉を替えている間は替えるモーション（替える秒数に合わせて1回）、撃っている間は撃つモーション、ほかは構え。
+			// Enemyの上半身：弾倉を替えている間は替えるモーション（替える秒数に合わせて1回）、撃っている間は撃つモーション、ほかは構え。
 			if (m_enemy && m_upperLayer >= 0) {
 				Animator::PlayOptions upperOptions;
 				upperOptions.FadeSeconds = m_tuning.BlendSeconds;
@@ -286,12 +325,12 @@ namespace Game {
 			bool isCoverPose = false;
 			// 伏せる・起きる途中は、その移り変わりのモーションを、操作側が決めた秒数で再生し終えるよう、速さを合わせて1回だけ再生する。
 			const bool isTransition = targets.TransitionClip && *targets.TransitionClip && targets.TransitionSeconds > 0.0f;
-			// 警備兵がその場で大きく向きを変えている間は、足を踏み替えて回るモーションを、体が回った角度に合う位置で見せる。
+			// Enemyがその場で大きく向きを変えている間は、足を踏み替えて回るモーションを、体が回った角度に合う位置で見せる。
 			float turnClipTime = 0.0f;
 			const Clip* turnClip = isTransition ? nullptr : SelectTurnClip(targets, turnClipTime);
 			// 立ち⇔しゃがみを切り替えた時は、PlayerControllerのしゃがむ・立つ秒数で移す（カメラの高さは、PlayerCameraが別の秒数で移す）。
 			// 伏せる・起きる移り変わりと、カバー中（腰を落とす・立ち上がるのはカバーの秒数）は除く。
-			// 警備兵（物陰で隠れる・身を出す）は、カバーの切り替えと同じ秒数で混ぜる（しゃがむ・立つのつなぎのモーションは持たない）。
+			// Enemy（物陰で隠れる・身を出す）は、カバーの切り替えと同じ秒数で混ぜる（しゃがむ・立つのつなぎのモーションは持たない）。
 			const float crouchSeconds = m_player ? m_player->GetCrouchChangeSeconds() : m_tuning.CoverBlendSeconds;
 			const bool isStandCrouchChange = targets.IsCrouching != m_wasCrouching && !targets.IsProne && !m_wasProne &&
 				!isTransition && !targets.IsInCover && !m_wasInCover;
@@ -485,7 +524,7 @@ namespace Game {
 			// 全身のモーションは慣性補間で移り、始めのうちは前の姿勢（歩きの、腕を下ろした姿勢）が多く残るので、
 			// その間に上半身の構えを抜くと、銃が一瞬下がって見える（構えて横へ歩く所から止まる・キーを替えると、手が約9下がっていた）。
 			// 別の全身の構えへ移る時も、全身のモーションが移り終わってから抜く。重ねる時は、抜く時の倍の速さで重ねる。
-			// プレイヤーが立って構えている間は、全身の構え（前・後ろへ構えて歩く）でも上半身の構えを重ねたままにし、替わるのは脚だけにする。
+			// Playerが立って構えている間は、全身の構え（前・後ろへ構えて歩く）でも上半身の構えを重ねたままにし、替わるのは脚だけにする。
 			// 構えて歩くモーションは、止まった構えと腕の構え方が少しずつ違うので、歩き出す・止まる・向きを変えるたびに
 			// 腕と銃がかくっとずれて見えた（後ろ歩きから止まると、銃が0.06秒で約10°上下した）。しゃがんだ構えは片膝を突いた別の姿勢なので、今までどおり抜く。
 			const bool keepsUpperForAim = m_player && !targets.IsCrouching;
@@ -543,6 +582,10 @@ namespace Game {
 			UpdateFootContacts(deltaTime);
 		}
 
+		//----------------------------------------------------------------------------
+		//! そのフレームの姿勢の足の高さから、足が床に着いた瞬間を見つけて数える。
+		//! @detail LateUpdateの最後に呼ぶ。足が床から離れたとみなす高さを超えてから、着いたとみなす高さ以下へ下りた時に1回数える。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::UpdateFootContacts(float deltaTime)
 		{
 			// そのフレームに画面へ出す姿勢（モーションを混ぜた後・再生の速さを変えた後）の足の高さで見るので、
@@ -580,6 +623,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! Playerが構えている間、視点の上下に合わせて、背骨3本を体の横の軸まわりに曲げる。
+		//! @detail 視点の上下はPlayerController::GetViewPitchで読む。
+		//! 構えの度合い（m_aim）を掛けるので、構え始め・やめる時はなめらかに戻る。
+		//! ApplyLookYawと同じく、UpdateAttachmentsの前に呼ぶ（銃と左手は上半身ごと付いて来る）。脚・腰は曲げない。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::ApplyAimPitch()
 		{
 			if (!m_player || !m_animator || !(m_aim > 0.0f)) {
@@ -599,6 +648,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 構えた上半身が視点の上下に付いて行ける、視点の上下の角度の上限を返す。
+		//! @detail PlayerCameraが、構え中の視点の上下をここで止める（企画書「麻酔銃（初版の値）」の「上下」）。
+		//----------------------------------------------------------------------------
 		float CharacterFigure::GetAimViewPitchLimit() const noexcept
 		{
 			if (!m_player || !(m_tuning.AimPitchScale > 0.0f) || !std::isfinite(m_tuning.AimPitchScale)) {
@@ -607,6 +660,11 @@ namespace Game {
 			return (std::max)(m_tuning.AimPitchLimit, 0.0f) / m_tuning.AimPitchScale;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyの頭の向きを、上半身・首・頭へ配分して、上向きの軸まわりに回す。
+		//! @detail 頭の向きはEnemyController::GetLookYawで読む。眠っている間は回さない。
+		//! 姿勢を作った後、手に持つ物を付ける前（UpdateAttachments）に呼ぶ。銃と左手は上半身ごと付いて来る。脚・腰は回さない。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::ApplyLookYaw()
 		{
 			if (!m_enemy || !m_animator || m_isSleeping) {
@@ -624,6 +682,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見た目の体をTransformの向きから回す角度（m_coverYaw）と、壁へ寄せる向きを、1フレームぶん進める。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::UpdateCoverYaw(bool isCoverPose, float turnSeconds, float deltaTime)
 		{
 			// 背中を付けている度合い。だいたいturnSecondsで着くよう、ばねの秒数はその半分にする（ばねは、秒数の約2倍で9割がた着く）。
@@ -634,7 +695,7 @@ namespace Game {
 				m_coverPoseVelocity = 0.0f;
 			}
 
-			// 壁の外向きが分からない（プレイヤーでない・まだカバーに入っていない）か、背中を付けていなければ、Transformの向きのまま。
+			// 壁の外向きが分からない（Playerでない・まだカバーに入っていない）か、背中を付けていなければ、Transformの向きのまま。
 			Engine::Vector3 normal = m_player ? m_player->GetCoverNormal() : Engine::Vector3::Zero;
 			normal.y = 0.0f;
 			Engine::Vector3 forward = Engine::Vector3::Transform(Engine::Vector3::UnitZ, m_transform->GetRotation());
@@ -671,6 +732,9 @@ namespace Game {
 			m_coverWallDirection = Engine::Vector3(-std::sin(angle), 0.0f, -std::cos(angle));
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の重ねる度合い・体の向きから、モデルの追加行列とレイヤーの重みを決める。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::ApplyBlendState()
 		{
 			m_model->SetModelOffset(MakeModelOffset());
@@ -685,6 +749,9 @@ namespace Game {
 			m_animator->SetPreviewFadeSeconds(m_tuning.BlendSeconds);
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタが値を変えた・モーションを確かめている時に、時間を進めずに姿勢と手に持つ物を作り直す。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::OnEditorValuesChanged()
 		{
 			if (!m_transform || !m_model || !m_animator) {
@@ -699,11 +766,18 @@ namespace Game {
 			UpdateAttachments();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 手に持つ銃が、今見えているかを返す。
+		//----------------------------------------------------------------------------
 		bool CharacterFigure::IsWeaponShown() const noexcept
 		{
 			return m_weapon && m_weapon->IsActive();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 直前のLateUpdateでの、銃口が向いている向きを返す。
+		//! @detail 自己検証が、構えた銃が前を向いている事を確かめる（モーションや持ち方の値を変えた時に、向きが狂っていないか）。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 CharacterFigure::GetWeaponDirection() const noexcept
 		{
 			if (!m_weapon || !m_transform) {
@@ -712,6 +786,10 @@ namespace Game {
 			return Engine::Vector3::Transform(m_weaponLocalDirection, m_transform->GetRotation());
 		}
 
+		//----------------------------------------------------------------------------
+		//! 直前のLateUpdateでの、銃口の位置を返す。
+		//! @detail Enemyの銃が、弾を撃ち出す所に使う。
+		//----------------------------------------------------------------------------
 		bool CharacterFigure::GetWeaponMuzzlePosition(Engine::Vector3& outPosition) const noexcept
 		{
 			if (!m_hasWeaponMuzzle || !m_transform || !IsWeaponShown()) {
@@ -721,17 +799,27 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! エディタが、構えのモーションを確かめているかを返す。
+		//----------------------------------------------------------------------------
 		bool CharacterFigure::IsPreviewingAim() const noexcept
 		{
 			return m_animator && m_clips.Aim && m_animator->IsPreviewing() && m_animator->GetPreviewClip() == m_clips.Aim;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体（と麻酔銃）を出す・消す（隠れ場所に入った時など）。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::SetVisible(bool visible) noexcept
 		{
 			m_isVisible = visible;
 			ApplyVisibility();
 		}
 
+		//----------------------------------------------------------------------------
+		//! Player・Enemyの状態を読んで、そのフレームのモーションの目標を作る。
+		//! @detail 動きを決める元が無ければ、何もしていない（待機の）目標を返す。
+		//----------------------------------------------------------------------------
 		CharacterFigure::MotionTargets CharacterFigure::ReadTargets(float horizontalSpeed) const noexcept
 		{
 			MotionTargets targets;
@@ -803,6 +891,9 @@ namespace Game {
 			return targets;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーで止まっている時の、背中を壁に付けた姿勢のモーションを返す。
+		//----------------------------------------------------------------------------
 		const CharacterFigure::Clip& CharacterFigure::SelectCoverClip(bool crouching, bool wallOnRight) const noexcept
 		{
 			// 壁が体の右にある時は、体を左へ向けて背中を付け、右（進む向き）へ顔を向ける。左にある時はその逆。
@@ -812,6 +903,11 @@ namespace Game {
 			return wallOnRight ? m_clips.CoverStandRight : m_clips.CoverStandLeft;
 		}
 
+		//----------------------------------------------------------------------------
+		//! Enemyがその場で大きく向きを変えている間の、足を踏み替えて回るモーションと、その再生位置を返す。
+		//! @detail 再生位置は時間で進めず、体（Transform）が回った角度から決める（モーションの腰の回り方を逆に引く）。
+		//! 回り方が合計と違う時（90°の素材で180°回るなど）は、角度の比で合わせる。
+		//----------------------------------------------------------------------------
 		const CharacterFigure::Clip* CharacterFigure::SelectTurnClip(const MotionTargets& targets, float& outTime) noexcept
 		{
 			outTime = 0.0f;
@@ -838,6 +934,10 @@ namespace Game {
 			return &clip;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体から見た動く向きに合う、構えたまま歩くモーションを選ぶ。
+		//! @detail 各モーションが進む向き（取り込みで取り除いた、1周で進む向き）と比べるので、名前と中身の向きが違っても、合う物だけを使う。
+		//----------------------------------------------------------------------------
 		CharacterFigure::AimWalk CharacterFigure::SelectAimWalk(const Engine::Vector3& direction) const noexcept
 		{
 			// 各モーションの進む向きと、動く向きの間の角度（符号付き。どちら側にあるか）を求め、一番近い物と、反対側で一番近い物を選ぶ。
@@ -916,6 +1016,10 @@ namespace Game {
 			return result;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 状態に合った全身のモーションを選ぶ（無い物は代用する）。
+		//! @detail 眠り・倒れる・カバー・匍匐・構え・しゃがみ・歩き／走り・待機の順に見る。
+		//----------------------------------------------------------------------------
 		const CharacterFigure::Clip& CharacterFigure::SelectBaseClip(
 			const MotionTargets& targets, const AimWalk& aimWalk,
 			bool& outIsLocomotion, bool& outIsCoverPose, bool& outIsAimPose) const noexcept
@@ -996,11 +1100,17 @@ namespace Game {
 			return m_clips.Idle;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 全身のモーションの再生の速さを返す（自己検証用）。
+		//----------------------------------------------------------------------------
 		float CharacterFigure::GetPlaybackSpeed() const noexcept
 		{
 			return m_animator ? m_animator->GetSpeed() : 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! クリップが足を滑らせずに進む速さを返す。
+		//----------------------------------------------------------------------------
 		float CharacterFigure::GetNaturalSpeed(const Clip& clip) const noexcept
 		{
 			if (!clip || clip->GetDuration() <= 0.0f) {
@@ -1010,20 +1120,28 @@ namespace Game {
 			return clip->GetRootTravel().Length() * m_scale / clip->GetDuration();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 体と手に持つ銃を、出すか消すかを決める。
+		//! @detail 右手の骨が無ければ、銃は出さない。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::ApplyVisibility()
 		{
 			if (m_model) {
 				m_model->SetActive(m_isVisible);
 			}
 			if (m_weapon) {
-				// プレイヤーの麻酔銃は、構えている間だけ右手に持つ（エディタで構えのモーションを確かめている間も出して、持ち方を合わせられるようにする）。
-				// 警備兵のライフルは、姿が見えていて起きている間ずっと持つ。眠っている間は出さない
+				// Playerの麻酔銃は、構えている間だけ右手に持つ（エディタで構えのモーションを確かめている間も出して、持ち方を合わせられるようにする）。
+				// Enemyのライフルは、姿が見えていて起きている間ずっと持つ。眠っている間は出さない
 				// （座り込んでうなだれる姿勢では、手に付けたライフルが体や床にめり込む）。
 				const bool isHeld = (m_isWeaponAlwaysHeld && !m_isSleeping) || m_aim >= 0.5f || IsPreviewingAim();
 				m_weapon->SetActive(m_isVisible && isHeld && m_rightHandBone >= 0);
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頭の上の高さを残し、銃を右手の骨に付けて、左手を銃へ添える。
+		//! @detail 銃口の向きと位置、左の手のひらと添える点の距離も、ここで決めて残す。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::UpdateAttachments()
 		{
 			if (!m_animator) {
@@ -1066,6 +1184,11 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 止まっている姿勢・伏せた姿勢の、体の前後の広がりを測る。
+		//! @detail 待機・しゃがみ待機・背中を壁に付けた姿勢・伏せた待機と這う動きを測る。
+		//! Initで1回だけ呼ぶ（モーションを即座に切り替えるので、再生中には呼ばない）。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::MeasureCoverExtents()
 		{
 			// 止まっている姿勢の骨の位置から、壁に沿って進む向きの前後の一番遠い所を測る。手足の先まで、すべての骨を見る。
@@ -1144,6 +1267,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 進むクリップで、左足が右足より進む向きへ一番出る時刻を測って覚える。
+		//! @detail 進むクリップは、歩き・走り・横歩きなど。時刻は再生位置の割合（0〜1）。Initで1回だけ呼ぶ。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::MeasureStridePhase(const Clip& clip)
 		{
 			const int leftFoot = m_animator->FindBone(LeftFootBone);
@@ -1179,6 +1306,9 @@ namespace Game {
 			m_stridePhases.emplace_back(clip.get(), bestPhase);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 覚えた、左足が一番前へ出る時刻を返す。
+		//----------------------------------------------------------------------------
 		bool CharacterFigure::FindStridePhase(const Clip& clip, float& outPhase) const noexcept
 		{
 			for (const auto& [measured, phase] : m_stridePhases) {
@@ -1190,6 +1320,11 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! カバーで落ち着いた姿勢（止まっていて構えていない）の見た目の体の、前後の広がりを返す。
+		//! @detail カバーで体が全部壁の陰に入る所を決める時に使う。
+		//! 姿勢が移り変わる途中の広がりは使わない（止まる位置が揺れないように）。
+		//----------------------------------------------------------------------------
 		CharacterFigure::CoverExtent CharacterFigure::GetCoverExtent(bool wallOnRight, bool crouching) const noexcept
 		{
 			// 止まると背中を壁に付ける。そのモーションがある側は、その姿勢の広がりを返す（左右は鏡写しなので同じ値）。
@@ -1205,32 +1340,36 @@ namespace Game {
 			return crouching ? m_crouchExtent : m_standExtent;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 混ぜる秒数・カバーで体を回す秒数・銃の持ち方などを、Player・Enemyそれぞれの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。その人型が持つモーション・銃に関わる値だけを出す。
+		//----------------------------------------------------------------------------
 		void CharacterFigure::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
 			visitor.Float("blendSeconds", "モーションを混ぜる秒数", m_tuning.BlendSeconds, { 0.01f, 0.5f, "%.2f" });
 			visitor.Float("coverBlendSeconds", "カバーでモーションを混ぜる秒数", m_tuning.CoverBlendSeconds, { 0.01f, 1.0f, "%.2f" });
-			// しゃがんで構えるモーションを持つ人型（プレイヤー）だけ出す。
+			// しゃがんで構えるモーションを持つ人型（Player）だけ出す。
 			if (m_clips.AimCrouchIdle) {
 				visitor.Float("crouchAimMoveBlendSeconds", "しゃがんで構えたまま歩き出す・止まる時に混ぜる秒数",
 					m_tuning.CrouchAimMoveBlendSeconds, { 0.01f, 1.0f, "%.2f" });
 			}
 			visitor.Float("coverTurnSeconds", "カバーで体を回す秒数", m_tuning.CoverTurnSeconds, { 0.01f, 1.0f, "%.2f" });
 			visitor.Float("speedSmoothingSeconds", "速さを均す秒数", m_tuning.SpeedSmoothingSeconds, { 0.01f, 0.5f, "%.2f" });
-			// 倒れるモーションを持つ人型（プレイヤー）だけ出す。
+			// 倒れるモーションを持つ人型（Player）だけ出す。
 			if (m_clips.Death) {
 				visitor.Float("deathSpeed", "倒れるモーションの速さ", m_tuning.DeathSpeed, { 0.25f, 3.0f, "%.2f" });
 			}
-			// その場で向きを変えるモーションを持つ人型（警備兵）だけ出す。
+			// その場で向きを変えるモーションを持つ人型（Enemy）だけ出す。
 			if (m_clips.TurnLeft || m_clips.TurnRight) {
 				visitor.Angle("turnClipMinAngle", "足を踏み替えて回る最小の角度", m_tuning.TurnClipMinAngle, 0.0f, 180.0f);
 			}
-			// 構えた上半身を視点の上下に合わせて曲げるのは、プレイヤーだけ。
+			// 構えた上半身を視点の上下に合わせて曲げるのは、Playerだけ。
 			if (m_player) {
 				visitor.Float("aimPitchScale", "構えで上半身を視点の上下に合わせる割合", m_tuning.AimPitchScale, { 0.0f, 1.5f, "%.2f" });
 				visitor.Angle("aimPitchLimit", "構えで上半身を上下へ曲げる上限", m_tuning.AimPitchLimit, 0.0f, 90.0f);
 			}
-			// 銃を持つ人型だけ、持ち方を出す（プレイヤーは麻酔銃、警備兵はライフル）。
+			// 銃を持つ人型だけ、持ち方を出す（Playerは麻酔銃、Enemyはライフル）。
 			if (m_weapon && visitor.BeginGroup("銃の持ち方")) {
 				visitor.Vec3("weaponOffset", "右手からの位置", m_tuning.WeaponOffset, { -40.0f, 40.0f, "%.1f" });
 				// 角度は、ほかの調整値と同じく度で出す（中ではラジアンで持つ）。

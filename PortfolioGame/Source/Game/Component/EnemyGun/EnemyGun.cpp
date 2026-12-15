@@ -1,4 +1,7 @@
-﻿#include "EnemyGun.h"
+﻿//! @file EnemyGun.cpp
+//! @brief EnemyGunコンポーネントの実装
+
+#include "EnemyGun.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,54 +30,74 @@
 namespace Game {
 	namespace Component {
 		namespace {
+			//! 長さをほぼ0とみなす値（正規化の失敗を避ける）。
 			constexpr float DirectionEpsilon = 1.0e-6f;
-			// 狙いの良さの範囲。どんなに条件が悪くても、たまには当たる。どんなに良くても、たまには外れる。
+			//! 狙いの良さの下限。どんなに条件が悪くても、たまには当たる。
 			constexpr float MinQuality = 0.03f;
+			//! 狙いの良さの上限。どんなに条件が良くても、たまには外れる。
 			constexpr float MaxQuality = 0.95f;
-			// 当たり方の境目（狙いの良さ）。これ以下はかすり傷、ここで直撃、これ以上は急所。間は直線で補間する。
+			//! 当たり方の境目（狙いの良さ）：これ以下はかすり傷。
+			//! @detail かすり傷・直撃・急所の3つの境目の間は、直線で補間する。
 			constexpr float GrazeQuality = 0.15f;
-			constexpr float SolidQuality = 0.5f;
-			constexpr float CriticalQuality = 0.85f;
-			// 1フレームに撃つ発数の上限（長いフレームで、たまった発を一度に撃ち尽くさない）。
+			constexpr float SolidQuality = 0.5f;		//!< 当たり方の境目（狙いの良さ）：ここで直撃
+			constexpr float CriticalQuality = 0.85f;	//!< 当たり方の境目（狙いの良さ）：これ以上は急所
+			//! 1フレームに撃つ発数の上限（長いフレームで、たまった発を一度に撃ち尽くさない）。
 			constexpr int MaxShotsPerFrame = 3;
-			// 仲間が射線にいて見送った後、次に撃とうとするまでの秒数。
+			//! 仲間が射線にいて見送った後、次に撃とうとするまでの秒数。
 			constexpr float HoldFireRetrySeconds = 0.2f;
-			// 仲間の体を探すレイが当たる相手（警備兵の体だけ）。
+			//! 仲間の体を探すレイが当たる相手（Enemyの体だけ）。
 			constexpr Engine::LayerMask AllyQueryMask = Engine::LayerMask::FromLayers({ Engine::CollisionLayer::Enemy });
-			// 外れた弾が止まる相手（壁・床）と、飛ぶ距離の上限。
+			//! 外れた弾が止まる相手（壁・床）。
 			constexpr Engine::LayerMask MissQueryMask =
 				Engine::LayerMask::FromLayers({ Engine::CollisionLayer::Wall, Engine::CollisionLayer::Ground });
-			constexpr float MissRange = 1500.0f;
-			// 外れた弾が、狙った点からそれる量（横と上。ワールド単位）。発ごとに、決まった数列で変える。
+			constexpr float MissRange = 1500.0f;	//!< 外れた弾が飛ぶ距離の上限
+			//! 外れた弾が、狙った点から横へそれる量の最小（ワールド単位）。
+			//! @detail 横と上へそれる量は、発ごとに、決まった数列で変える。
 			constexpr float MissSideMin = 18.0f;
-			constexpr float MissSideMax = 45.0f;
-			constexpr float MissUpMax = 25.0f;
-			// 発ごとの値を決める数列の進み（黄金比の小数部。0〜1を、偏らずに埋めていく）。
+			constexpr float MissSideMax = 45.0f;	//!< 外れた弾が、狙った点から横へそれる量の最大（ワールド単位）
+			constexpr float MissUpMax = 25.0f;		//!< 外れた弾が、狙った点から上へそれる量の最大（ワールド単位）
+			//! 発ごとの値を決める数列の進み（黄金比の小数部。0〜1を、偏らずに埋めていく）。
 			constexpr float SequenceStep = 0.6180340f;
-			constexpr float SequenceStepB = 0.7548777f;
-			// 見た目の銃口が分からない時に使う、銃口の位置（足元から上・前へ）。
+			constexpr float SequenceStepB = 0.7548777f;	//!< 上へそれる量に使う、もう1つの数列の進み
+			//! 見た目の銃口が分からない時に使う、銃口の高さ（足元から上へ）。
 			constexpr float FallbackMuzzleHeight = 62.0f;
+			//! 見た目の銃口が分からない時に使う、銃口の前への距離（足元から前へ）。
 			constexpr float FallbackMuzzleForward = 30.0f;
-			// 撃つモーションを続ける長さ（1発ごとの間隔に対する倍率）と、弾の線・銃口の光を出す秒数。
+			//! 撃つモーションを続ける長さ（1発ごとの間隔に対する倍率）。
 			constexpr float FireVisualRatio = 1.6f;
-			// 弾の見た目の粒子の定義。
-			constexpr const char* TrailEffectPath = "Assets/Effects/BulletTrail.json";
-			constexpr const char* MuzzleEffectPath = "Assets/Effects/MuzzleFlash.json";
-			constexpr const char* SparkEffectPath = "Assets/Effects/BulletSparks.json";
-			// 銃口の明かりを置く所（銃口から、撃つ向きへ少し前。銃や手の中で光らないように）。
+			constexpr const char* TrailEffectPath = "Assets/Effects/BulletTrail.json";	//!< 弾の通り道の筋の粒子の定義
+			constexpr const char* MuzzleEffectPath = "Assets/Effects/MuzzleFlash.json";	//!< 銃口の光の粒子の定義
+			constexpr const char* SparkEffectPath = "Assets/Effects/BulletSparks.json";	//!< 壁・床に当たった所の火花の粒子の定義
+			//! 銃口の明かりを置く所（銃口から、撃つ向きへ少し前。銃や手の中で光らないように）。
 			constexpr float FlashForward = 6.0f;
-			// 弾の線・銃口の光の見た目（画面高720pxでの大きさ）。
 
+			//----------------------------------------------------------------------------
+			//! 値の小数部を返す。
+			//! @param [in] value 値
+			//! @return value - floor(value)（0以上1未満）
+			//----------------------------------------------------------------------------
 			float Fraction(float value) noexcept
 			{
 				return value - std::floor(value);
 			}
 
+			//----------------------------------------------------------------------------
+			//! fromからtoへ、ratioで直線補間する。
+			//! @param [in] from  ratioが0の時の値
+			//! @param [in] to    ratioが1の時の値
+			//! @param [in] ratio 割合。0〜1に収める
+			//! @return 補間した値
+			//----------------------------------------------------------------------------
 			float Lerp(float from, float to, float ratio) noexcept
 			{
 				return from + (to - from) * std::clamp(ratio, 0.0f, 1.0f);
 			}
 
+			//----------------------------------------------------------------------------
+			//! 音のファイルがあれば読む。
+			//! @param [in] path 音のファイル
+			//! @return 読んだ音。pathが空・ファイルが無い時はnullptr
+			//----------------------------------------------------------------------------
 			std::shared_ptr<Engine::Resource::SoundResource> LoadSoundIfExists(const std::filesystem::path& path)
 			{
 				std::error_code error;
@@ -85,6 +108,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのComponentと、Playerの物と、音のファイルを受け取って作る。
+		//----------------------------------------------------------------------------
 		EnemyGun::EnemyGun(
 			const EnemyController* controller,
 			EnemyVision* vision,
@@ -103,6 +129,11 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、音と弾の見た目を読み、撃つ状態を作った直後へ戻す。
+		//! @detail EnemyController・EnemyVision・Transformのどれかが無ければ、エラーを出してこのコンポーネントを止める。
+		//! 当たりのため始めの値も、ここで最初に置かれた位置から決める。
+		//----------------------------------------------------------------------------
 		void EnemyGun::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -116,7 +147,7 @@ namespace Game {
 			m_shotSound = LoadSoundIfExists(m_soundPaths.Shot);
 			m_magazineOutSound = LoadSoundIfExists(m_soundPaths.MagazineOut);
 			m_magazineInSound = LoadSoundIfExists(m_soundPaths.MagazineIn);
-			// 当たりのため始めを、警備兵ごとにずらす（最初に置かれた位置から決める。乱数は使わない）。
+			// 当たりのため始めを、Enemyごとにずらす（最初に置かれた位置から決める。乱数は使わない）。
 			const Engine::Vector3 position = m_transform->GetPosition();
 			m_seed = Fraction(std::abs(position.x) * 0.0137f + std::abs(position.z) * 0.0291f);
 			ResetState();
@@ -134,6 +165,9 @@ namespace Game {
 			m_sparkEffect = loadEffect(SparkEffectPath);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾の見た目と音を手放し、ほかのComponentへの参照を手放す。
+		//----------------------------------------------------------------------------
 		void EnemyGun::Uninit()
 		{
 			m_trailEffect.reset();
@@ -152,6 +186,10 @@ namespace Game {
 			m_fireVisualTimer = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 撃った回数・狙い・弾倉を、作った直後の状態へ戻す。
+		//! @detail 自己検証で条件をそろえる時に使う。弾倉は満タンにし、狙いの良さのため始めはEnemyごとの値へ戻す。
+		//----------------------------------------------------------------------------
 		void EnemyGun::ResetState() noexcept
 		{
 			m_aimTime = 0.0f;
@@ -173,6 +211,9 @@ namespace Game {
 			m_fireVisualTimer = 0.0f;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾倉を替える進み具合を返す。
+		//----------------------------------------------------------------------------
 		float EnemyGun::GetReloadProgress() const noexcept
 		{
 			if (m_reloadTimer <= 0.0f || m_reloadSeconds <= 0.0f) {
@@ -181,6 +222,10 @@ namespace Game {
 			return std::clamp(1.0f - m_reloadTimer / m_reloadSeconds, 0.0f, 1.0f);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾倉の交換を進め、構えている間は、間を置いてから連射・小休止を繰り返して撃つ。
+		//! @detail 押し戻し後の位置と、そのフレームの視界の結果で撃つため、LateUpdateで行う。
+		//----------------------------------------------------------------------------
 		void EnemyGun::LateUpdate(float deltaTime)
 		{
 			if (!m_controller || !m_vision || !m_transform || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
@@ -208,7 +253,7 @@ namespace Game {
 				}
 			}
 
-			// 止まって構えていて、主人公の方を向いている間だけ撃つ。倒れた主人公は撃たない。
+			// 止まって構えていて、Playerの方を向いている間だけ撃つ。倒れたPlayerは撃たない。
 			const bool isReady = m_controller->IsReadyToFire() && m_target && !(m_targetHealth && m_targetHealth->IsDown());
 			if (!isReady) {
 				// 構えを解いたら、次に構えた時は、また最初の1発まで間を置く。
@@ -257,6 +302,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! まだ弾が残っていても、弾倉を替え始める。
+		//! @detail 物陰に隠れている間に替えるのに使う。替えている途中・満タンなら何もしない。
+		//----------------------------------------------------------------------------
 		void EnemyGun::RequestReload()
 		{
 			if (m_reloadTimer > 0.0f || m_magazine >= m_magazineSize) {
@@ -265,6 +314,10 @@ namespace Game {
 			StartReload();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾倉を替え始める。
+		//! @detail 今の連射と小休止を打ち切り、弾倉の音を鳴らしたかの記録を戻す。
+		//----------------------------------------------------------------------------
 		void EnemyGun::StartReload()
 		{
 			m_burstShots = 0;
@@ -277,6 +330,10 @@ namespace Game {
 			PlayMagazineSounds();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾倉を替える進み具合が、外す音・入れる音を鳴らす時を過ぎていたら鳴らす（それぞれ1回）。
+		//! @detail 音が無い時・消音中も、鳴らそうとした回数は数える。
+		//----------------------------------------------------------------------------
 		void EnemyGun::PlayMagazineSounds()
 		{
 			// 替え終わったフレーム（残り0以下）は、進み具合を1とみなし、まだ鳴らしていない音を鳴らし切る。
@@ -293,6 +350,12 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 弾倉を替える間の、弾倉を外す音・入れる音を鳴らす時を設定する。
+		//! @detail 弾倉を替えるモーションは、替える秒数ちょうどで1回再生される（CharacterFigure）ので、モーションの中で
+		//! 左手が弾倉を抜く時・入れる時の位置（割合）を渡すと、手の動きと音が合う。モーションを替えたら、測り直して渡す。
+		//! それぞれ0〜1に収め、有限でない値はその方だけ変えない。
+		//----------------------------------------------------------------------------
 		void EnemyGun::SetMagazineSoundRatios(float outRatio, float inRatio) noexcept
 		{
 			if (std::isfinite(outRatio)) {
@@ -303,6 +366,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 銃口の位置を返す。
+		//! @detail 見た目の銃口が分からなければ、足元から決まった高さ・前の所（胸の前）を使う。
+		//----------------------------------------------------------------------------
 		Engine::Vector3 EnemyGun::GetMuzzlePosition() const noexcept
 		{
 			Engine::Vector3 muzzle;
@@ -313,6 +380,11 @@ namespace Game {
 			return m_transform->GetPosition() + Engine::Vector3(0.0f, FallbackMuzzleHeight, 0.0f) + forward * FallbackMuzzleForward;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 狙う点の向こう（外れた弾が飛ぶ先）に、仲間の体があるかを返す。
+		//! @detail 外れた弾が飛ぶ先は、壁・床に当たるか、飛ぶ距離の上限まで。
+		//! 外れた弾は横へそれるので、真ん中と左右のそれる幅の3本で調べる（挟み撃ちの時に、向こうの仲間を撃たない）。
+		//----------------------------------------------------------------------------
 		bool EnemyGun::IsAllyBeyondTarget(const Engine::Vector3& muzzle, const Engine::Vector3& aimPoint) const
 		{
 			Engine::Vector3 toAim = aimPoint - muzzle;
@@ -331,7 +403,7 @@ namespace Game {
 				if (Engine::Manager::ColliderManager::Instance().Raycast(muzzle, path, MissRange, MissQueryMask, wall)) {
 					reach = wall.Distance;
 				}
-				// 狙う点（主人公の体）より先だけを見る。手前はIsAllyInLineが見ている。
+				// 狙う点（Playerの体）より先だけを見る。手前はIsAllyInLineが見ている。
 				if (reach <= aimLength) {
 					continue;
 				}
@@ -347,6 +419,9 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! fromからtoまでの間に、自分以外のEnemyの体があるかを返す。
+		//----------------------------------------------------------------------------
 		bool EnemyGun::IsAllyInLine(const Engine::Vector3& from, const Engine::Vector3& to) const
 		{
 			Engine::Vector3 direction = to - from;
@@ -377,6 +452,10 @@ namespace Game {
 			return false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 今の位置関係・Playerの動きで、aimSeconds秒狙い続けた時の「狙いの良さ」を返す。
+		//! @detail 距離・横への動き・姿勢・頭だけ見えているか・狙い続けた秒数で決め、下限と上限の間に収める。
+		//----------------------------------------------------------------------------
 		float EnemyGun::ComputeQuality(
 			float distance, float lateralSpeed, bool crouching, bool prone, bool headOnly, float aimSeconds) const noexcept
 		{
@@ -402,6 +481,10 @@ namespace Game {
 			return std::clamp(quality, MinQuality, MaxQuality);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 狙いの良さqualityで当たった時の、距離distanceでのダメージを返す。
+		//! @detail 基本の値 × 距離（近いほど大きい）× 当たり方。ばらつきは呼ぶ側（Fire）が掛ける。
+		//----------------------------------------------------------------------------
 		float EnemyGun::ComputeDamage(float distance, float quality) const noexcept
 		{
 			const float farDistance = m_controller ? (std::max)(m_controller->GetHoldDistance(), m_nearDistance + 1.0f) : m_nearDistance + 1.0f;
@@ -413,6 +496,11 @@ namespace Game {
 			return m_shotDamage * distanceScale * hitScale;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 1発撃つ。
+		//! @detail 当たるかを決めて、当たればPlayerの体力を減らす。外れた弾は、壁・床に当たる所まで飛ばす。
+		//! 撃ったら、銃声を物音として出し、音と弾の見た目を出す。
+		//----------------------------------------------------------------------------
 		bool EnemyGun::Fire()
 		{
 			// 物陰で視線が通らなければ撃たない。胴が見えなければ、頭を狙う。
@@ -483,7 +571,7 @@ namespace Game {
 				}
 			}
 
-			// 銃声は、撃った警備兵の足元から広がる（離れた仲間が、物音として調べに来る）。
+			// 銃声は、撃ったEnemyの足元から広がる（離れた仲間が、物音として調べに来る）。
 			Game::Manager::NoiseManager::Instance().Emit(shooter, m_gunshotNoiseRadius);
 			++m_shotSoundCount;
 			Engine::Manager::AudioManager::Instance().Play(m_shotSound, m_shotVolume);
@@ -494,6 +582,10 @@ namespace Game {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 撃った1発の見た目を出す。
+		//! @detail 弾の通り道のかすかな筋・銃口の小さな光と明かり・壁や床に当たった所の火花。
+		//----------------------------------------------------------------------------
 		void EnemyGun::SpawnShotEffects(const Engine::Vector3& direction)
 		{
 			// 消音や自己検証でも出す（見た目だけで、撃つ・当たる結果には関わらない）。
@@ -504,12 +596,16 @@ namespace Game {
 			effects.SpawnBurst(m_muzzleEffect, m_lastShot.From, direction);
 			Game::Manager::FlashLightManager::Instance().Add(m_lastShot.From + direction * FlashForward,
 				Engine::Vector3(m_flashColor.x, m_flashColor.y, m_flashColor.z), m_flashIntensity, m_flashRange, m_flashSeconds);
-			// 外れた弾が壁・床に当たった所に、面から跳ね返る向きへ火花を散らす（主人公に当たった時は出さない）。
+			// 外れた弾が壁・床に当たった所に、面から跳ね返る向きへ火花を散らす（Playerに当たった時は出さない）。
 			if (m_lastShot.HitSurface) {
 				effects.SpawnBurst(m_sparkEffect, m_lastShot.To + m_lastShot.SurfaceNormal * 1.0f, m_lastShot.SurfaceNormal);
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 撃ち方・当たりやすさ・ダメージ・弾の見た目の値を、Enemyの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。秒数・距離などは、負や有限でない値を受け付けない。
+		//----------------------------------------------------------------------------
 		void EnemyGun::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);

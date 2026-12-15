@@ -1,4 +1,7 @@
-﻿#include "EnemyFootsteps.h"
+﻿//! @file EnemyFootsteps.cpp
+//! @brief EnemyFootstepsコンポーネントの実装
+
+#include "EnemyFootsteps.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,9 +19,16 @@
 namespace Game {
 	namespace Component {
 		namespace {
-			// 主人公と警備兵がほぼ重なっている時は、左右を決めない（真ん中で鳴らす）。
+			//! PlayerとEnemyの水平距離がこれ以下の時は、左右を決めない（真ん中で鳴らす）。
+			//! @detail ほぼ重なっている時に、左右が大きく振れないようにする。
 			constexpr float CenterPanDistance = 1.0f;
 
+			//----------------------------------------------------------------------------
+			//! 2点の水平距離（高さを見ない）の2乗を返す。
+			//! @param [in] a 1つ目の点
+			//! @param [in] b 2つ目の点
+			//! @return XZ平面での距離の2乗
+			//----------------------------------------------------------------------------
 			float HorizontalDistanceSquared(const Engine::Vector3& a, const Engine::Vector3& b) noexcept
 			{
 				const float dx = a.x - b.x;
@@ -27,6 +37,9 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのEnemyControllerと見た目、歩きと走りの音を受け取って作る。
+		//----------------------------------------------------------------------------
 		EnemyFootsteps::EnemyFootsteps(const EnemyController* controller, const CharacterFigure* figure,
 			std::vector<std::filesystem::path> walkSoundPaths, std::vector<std::filesystem::path> runSoundPaths) noexcept
 			: m_controller(controller),
@@ -36,6 +49,10 @@ namespace Game {
 		{
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じGameObjectのTransformを探し、足が床に着いた回数の数え始めと、足音の読み込みをする。
+		//! @detail EnemyControllerかTransformが無ければ、エラーを出してこのコンポーネントを止める。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::Init()
 		{
 			Engine::GameObject* owner = GetOwner();
@@ -51,6 +68,10 @@ namespace Game {
 			m_runSounds.Load(m_runSoundPaths);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 見た目がこのフレームに足を床へ着けていたら、1歩ぶん鳴らす。
+		//! @detail 見た目の後に動くよう、LateUpdateで行う。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::LateUpdate(float /*deltaTime*/)
 		{
 			// 見た目が無い・足の骨を追えない時は、足音を鳴らさない（足の運びと合わない音は出さない）。
@@ -67,6 +88,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 聞く人からの距離と向きで、大きさと左右を決めて1歩ぶん鳴らす。
+		//! @detail 聞く人が無い時と、聞こえる距離の外の時は鳴らさず、回数も数えない。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::PlayStep()
 		{
 			if (!m_listener || !m_transform) {
@@ -84,7 +109,7 @@ namespace Game {
 			const bool isRunning = m_controller->IsRunningPace();
 			const float volume = (isRunning ? m_runStepVolume : m_walkStepVolume) * remaining * remaining;
 
-			// 左右：カメラの右向き（水平）と、主人公から警備兵への向きの内積。カメラが無ければ真ん中。
+			// 左右：カメラの右向き（水平）と、PlayerからEnemyへの向きの内積。カメラが無ければ真ん中。
 			float pan = 0.0f;
 			if (m_camera && distance > CenterPanDistance) {
 				const float viewYaw = m_camera->GetViewYaw();
@@ -101,6 +126,9 @@ namespace Game {
 			Engine::Manager::AudioManager::Instance().PlayPanned(isRunning ? m_runSounds.Next() : m_walkSounds.Next(), volume, pan);
 		}
 
+		//----------------------------------------------------------------------------
+		//! ほかのComponentへの参照を手放し、読み込んだ足音を捨てる。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::Uninit()
 		{
 			m_controller = nullptr;
@@ -112,12 +140,19 @@ namespace Game {
 			m_runSounds.Reset();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足音を聞く人と、左右を決めるカメラを設定する。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::SetListener(const Engine::Component::Transform* listener, const PlayerCamera* camera) noexcept
 		{
 			m_listener = listener;
 			m_camera = camera;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 聞こえる距離を設定する。
+		//! @detail 負か有限でない値は受け付けない。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::SetAudibleDistance(float distance) noexcept
 		{
 			if (std::isfinite(distance) && distance >= 0.0f) {
@@ -125,6 +160,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 歩きと走りの足音の大きさを設定する。
+		//! @detail どちらかが負か有限でなければ、どちらも変えない。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::SetStepVolumes(float walking, float running) noexcept
 		{
 			if (std::isfinite(walking) && walking >= 0.0f && std::isfinite(running) && running >= 0.0f) {
@@ -133,6 +172,10 @@ namespace Game {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 起きていて、positionから聞こえる距離の内にいるかを返す。
+		//! @detail ミニマップが、点を出すEnemyを選ぶのに使う。高さは見ない。
+		//----------------------------------------------------------------------------
 		bool EnemyFootsteps::IsAudibleFrom(const Engine::Vector3& position) const noexcept
 		{
 			if (!m_transform || !m_controller || m_controller->IsSleeping() || !(m_audibleDistance > 0.0f)) {
@@ -141,6 +184,10 @@ namespace Game {
 			return HorizontalDistanceSquared(m_transform->GetPosition(), position) < m_audibleDistance * m_audibleDistance;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 足音の聞こえる距離と大きさを、Enemyの調整値としてvisitorへ渡す。
+		//! @detail 値はPropertyScope::Kind（種類ごとの値）で渡す。受け取った値はSetterを通して確かめる。
+		//----------------------------------------------------------------------------
 		void EnemyFootsteps::Reflect(Engine::Reflection::PropertyVisitor& visitor)
 		{
 			visitor.SetScope(Engine::Reflection::PropertyScope::Kind);
