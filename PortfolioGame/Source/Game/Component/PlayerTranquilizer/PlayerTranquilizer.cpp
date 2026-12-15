@@ -39,10 +39,18 @@ namespace Game {
 			constexpr float ReticleOutlineThickness = 4.0f;
 			constexpr ImU32 ReticleColor = IM_COL32(255, 255, 255, 235);
 			constexpr ImU32 OutlineColor = IM_COL32(0, 0, 0, 200);
+			// 残弾は、右下に大きな数字と、その左に最大弾数ぶんの縦長の弾の印を並べる（企画書「画面表示（HUD）」）。
+			// 残っている弾は塗り、撃った分は暗い枠だけにする。弾が無くなったら数字を赤くする。
 			constexpr float AmmoMargin = 24.0f;
-			constexpr ImU32 AmmoColor = IM_COL32(255, 255, 255, 240);
+			constexpr float AmmoNumberScale = 1.3f;		// メニューの太字（36px）に掛ける大きさ
+			constexpr float AmmoBulletWidth = 5.0f;
+			constexpr float AmmoBulletHeight = 17.0f;
+			constexpr float AmmoBulletGap = 3.0f;
+			constexpr float AmmoBulletRounding = 1.0f;
+			constexpr float AmmoNumberGap = 8.0f;		// 弾の印と数字の間
+			constexpr ImU32 AmmoColor = IM_COL32(240, 238, 230, 240);
 			constexpr ImU32 EmptyAmmoColor = IM_COL32(255, 120, 110, 240);
-			constexpr const char* AmmoLabel = "麻酔銃 ";
+			constexpr ImU32 SpentBulletColor = IM_COL32(240, 238, 230, 90);
 		}
 
 		PlayerTranquilizer::PlayerTranquilizer(PlayerController* controller, PlayerCamera* camera) noexcept
@@ -253,25 +261,57 @@ namespace Game {
 				}
 			}
 
-			// 右下に残りの弾数を出す。弾が無くなったら赤くする。
-			ImFont* font = Engine::GameUI::GetInstructionFont();
+			DrawAmmo(*drawList, *viewport, scale);
+		}
+
+		void PlayerTranquilizer::DrawAmmo(ImDrawList& drawList, const ImGuiViewport& viewport, float scale) const
+		{
+			// 数字はメニューの太字で出す（英数字は必ず持っている）。無ければ操作案内の字体。
+			ImFont* font = Engine::GameUI::GetMenuFont();
+			if (!font) {
+				font = Engine::GameUI::GetInstructionFont();
+			}
 			if (!font) {
 				font = ImGui::GetFont();
 			}
-			const std::string text = AmmoLabel + std::to_string(m_ammo);
-			const float fontSize = font->FontSize * scale;
+			const std::string text = std::to_string(m_ammo);
+			const float fontSize = font->FontSize * AmmoNumberScale * scale;
 			const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, text.c_str());
-			const ImVec2 position(
-				viewport->Pos.x + viewport->Size.x - AmmoMargin * scale - textSize.x,
-				viewport->Pos.y + viewport->Size.y - AmmoMargin * scale - textSize.y);
+			const float right = viewport.Pos.x + viewport.Size.x - AmmoMargin * scale;
+			const float bottom = viewport.Pos.y + viewport.Size.y - AmmoMargin * scale;
+			const ImVec2 textPosition(right - textSize.x, bottom - textSize.y);
 			const ImVec2 outlineOffsets[] = {
 				ImVec2(-1.5f, 0.0f), ImVec2(1.5f, 0.0f), ImVec2(0.0f, -1.5f), ImVec2(0.0f, 1.5f) };
 			for (const ImVec2& offset : outlineOffsets) {
-				drawList->AddText(font, fontSize,
-					ImVec2(position.x + offset.x * scale, position.y + offset.y * scale),
+				drawList.AddText(font, fontSize,
+					ImVec2(textPosition.x + offset.x * scale, textPosition.y + offset.y * scale),
 					OutlineColor, text.c_str());
 			}
-			drawList->AddText(font, fontSize, position, m_ammo > 0 ? AmmoColor : EmptyAmmoColor, text.c_str());
+			drawList.AddText(font, fontSize, textPosition, m_ammo > 0 ? AmmoColor : EmptyAmmoColor, text.c_str());
+
+			// 弾の印。数字の左へ、右から順に、残っている弾（塗り）→ 撃った弾（枠だけ）の並びにする（左ほど先に撃った弾）。
+			// 印の下端は、数字の字の下端（基準線の少し上）に合わせる。
+			const float bulletWidth = AmmoBulletWidth * scale;
+			const float bulletHeight = AmmoBulletHeight * scale;
+			const float bulletGap = AmmoBulletGap * scale;
+			const float rounding = AmmoBulletRounding * scale;
+			const float bulletBottom = textPosition.y + font->Ascent * (fontSize / font->FontSize);
+			float bulletRight = textPosition.x - AmmoNumberGap * scale;
+			for (int index = 0; index < m_maxAmmo; ++index) {
+				const ImVec2 topLeft(bulletRight - bulletWidth, bulletBottom - bulletHeight);
+				const ImVec2 bottomRight(bulletRight, bulletBottom);
+				const bool isLoaded = index < m_ammo;
+				// 縁取り（暗い背景でも明るい背景でも見えるように）。
+				drawList.AddRect(ImVec2(topLeft.x - 1.0f * scale, topLeft.y - 1.0f * scale), ImVec2(bottomRight.x + 1.0f * scale, bottomRight.y + 1.0f * scale),
+					OutlineColor, rounding, 0, 2.0f * scale);
+				if (isLoaded) {
+					drawList.AddRectFilled(topLeft, bottomRight, AmmoColor, rounding);
+				}
+				else {
+					drawList.AddRect(topLeft, bottomRight, SpentBulletColor, rounding, 0, 1.0f * scale);
+				}
+				bulletRight -= bulletWidth + bulletGap;
+			}
 		}
 
 		void PlayerTranquilizer::Reflect(Engine::Reflection::PropertyVisitor& visitor)

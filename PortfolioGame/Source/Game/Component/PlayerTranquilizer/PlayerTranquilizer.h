@@ -7,6 +7,9 @@
 #include "../../../Engine/Component/Component.h"
 #include "../../../Engine/Utility/CommonTypes.h"
 
+struct ImDrawList;
+struct ImGuiViewport;
+
 namespace Engine {
 	namespace Component {
 		class Transform;
@@ -79,6 +82,8 @@ namespace Game {
 		private:
 			void Fire();
 			void DrawOverlay();
+			// 右下の残弾（大きな数字と、最大弾数ぶんの弾の印）を描く。
+			void DrawAmmo(ImDrawList& drawList, const ImGuiViewport& viewport, float scale) const;
 
 			PlayerController* m_controller = nullptr;				// 同じGameObjectが所有する。
 			PlayerCamera* m_camera = nullptr;						// カメラのGameObjectが所有する。
