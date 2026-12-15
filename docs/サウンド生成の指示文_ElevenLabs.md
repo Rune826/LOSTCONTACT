@@ -23,7 +23,9 @@ ElevenLabs で SE（Sound Effects）と BGM（Eleven Music）を作る時に、�
 
 | 音 | 保存する名前（`AssetSources/Sounds/`） | ゲームの中の名前（`Assets/Sounds/`） | 状況 |
 | --- | --- | --- | --- |
-| 足音・歩き / 走り | `Footstep_Walk_1.wav` / `Footstep_Run_1.wav` | `Footstep_Walk.wav` / `Footstep_Run.wav` | 取り込み済み。2026-12-11 から、歩きも走りの音で鳴らす（歩きの音は今は使っていない。ファイルは残してある） |
+| 足音・歩き / 走り（最初の音） | `Footstep_Walk_1.wav` / `Footstep_Run_1.wav` | `Footstep_Walk.wav` / `Footstep_Run.wav` | 取り込み済み。2026-12-15 に、下の主人公と警備兵の足音へ替えた |
+| 主人公の足音・歩き / 走り（裸足・厚い金属の床） | `Footstep_Player_Walk_1.wav` / `Footstep_Player_Run_1.wav` | `Footstep_Player_Walk_1`〜`_5.wav` / `Footstep_Player_Run_1`〜`_4.wav` | 取り込み済み（2026-12-15。10 秒ほど続けて歩いた音から、1 歩ずつ切り出した） |
+| 警備兵の足音・歩き / 走り（革靴・厚い金属の床） | `Footstep_Enemy_Walk_1.wav` / `Footstep_Enemy_Run_1.wav` | `Footstep_Enemy_Walk_1`〜`_5.wav` / `Footstep_Enemy_Run_1`〜`_5.wav` | 取り込み済み（2026-12-15。同じく切り出した） |
 | 警備兵の銃声 | `ShotSubMachineGun.wav` | 同じ | 取り込み済み |
 | 麻酔銃の発射音 | `SleepGun.wav` | 同じ | 取り込み済み |
 | 弾倉を外す音 / 入れる音 | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 同じ | 取り込み済み |
@@ -53,7 +55,37 @@ Single footstep, tactical combat boot on a concrete floor, indoor, close-mic, dr
 Single heavy running footstep, combat boot striking a concrete floor, quick impact with slight gear rattle, indoor, dry, one step only
 ```
 
-足音を数種類から選んで鳴らすには、コードの変更も要る。0.5 秒ちょうどに合わせにくい時は、少し長く作ってよい（後ろの無音は取り込む時に切る）。
+2026-12-15 に、下の主人公と警備兵の足音へ替えた。
+
+### 主人公の足音（裸足・厚い金属の床）— `Footstep_Player_Walk_1.wav` / `Footstep_Player_Run_1.wav`
+
+靴を履いていない主人公の、柔らかく鈍い足音。肌のぺちゃっとした音が出ないよう、打ち消す言葉を入れる。
+1 歩ぶんの音は軽くなりがちなので、長さを 10 秒にして続けて歩く音を作り、取り込む時に 1 歩ずつ切り出した。
+
+```
+Single soft padded footstep on solid thick steel floor, dry muffled low thump with a very faint metallic resonance, quiet and careful, no slap, no wet sound, no shoes, no rattle, close-mic, dry, no reverb, no music, under 0.5 seconds
+```
+
+```
+Single fast soft padded footfall on solid thick steel floor, dry muffled heavier thump with a short low metallic resonance, no slap, no wet sound, no shoes, no rattle, close-mic, dry, no reverb, no music, under 0.4 seconds
+```
+
+まだぺちゃっと聞こえる時は、`soft padded` を `soft rubbery padded` に替える。
+
+### 警備兵の足音（革靴・厚い金属の床）— `Footstep_Enemy_Walk_1.wav` / `Footstep_Enemy_Run_1.wav`
+
+網目の床のカタカタではなく、厚い鉄板の重く詰まった音。これも 10 秒で作って切り出した。
+
+```
+Single footstep of a leather boot on solid thick steel floor, dense heavy heel thud with a short low metallic resonance, no rattle, no grating, steady walking pace, close-mic, dry, no reverb, no music, under 0.5 seconds
+```
+
+```
+Single running footstep of a leather boot on solid thick steel floor, hard heavy impact with a slightly brighter short metallic resonance, no rattle, close-mic, dry, no reverb, no music, under 0.4 seconds
+```
+
+かかとの音が強すぎる時は `leather boot` を `rubber-soled boot` に、床の下が空洞のように鈍く響かせたい時は `solid` の後ろに `slightly hollow` を足す。
+切り出しに使う歩（前に別の音がかぶっていない歩）の時刻は、`Tools/import_sounds.py` の表に書いてある。作り直したら、選び直す。
 
 ### 警備兵の銃声（0.6 秒）— `ShotSubMachineGun.wav`
 

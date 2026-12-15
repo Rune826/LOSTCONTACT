@@ -17,6 +17,8 @@ numpy だけを使う。
     1 回だけ鳴らす音は、モノラルへまとめ、前後を切り（出だしは小さい前置きも切る）、切り口をなだらかにし、最大の大きさを表の値へそろえる。
     繰り返す音（環境音）は、ElevenLabs のループで作った継ぎ目を壊さないよう、切らず・なだらかにせず、ステレオのまま
     最大の大きさだけをそろえる。
+    足音は、数歩続けて歩いた 10 秒ほどの音から、前に別の音がかぶっていない 1 歩を何本か切り出し、
+    「元の名前_1.wav」「_2.wav」… として書き出す（ゲームは、その中から毎回違う 1 本を選んで鳴らす）。
 """
 import os
 import sys
@@ -111,11 +113,90 @@ def loop(peak):
     return recipe
 
 
+def high_pass(samples, rate, cutoff):
+    """cutoff（Hz）より低い音を削る（2 次のバターワース型を 2 回かけ、1 オクターブで 24dB 下げる）。
+
+    耳にもスピーカーにもほとんど届かない低い唸りが大きいと、最大の大きさをそろえた時に、聞こえる所が小さくなるため。
+    """
+    w = 2.0 * np.pi * cutoff / rate
+    alpha = np.sin(w) / (2.0 * np.sqrt(0.5))
+    a0 = 1.0 + alpha
+    b = np.array([(1.0 + np.cos(w)) / 2.0, -(1.0 + np.cos(w)), (1.0 + np.cos(w)) / 2.0]) / a0
+    a1 = -2.0 * np.cos(w) / a0
+    a2 = (1.0 - alpha) / a0
+    out = samples.astype(np.float64)
+    for _ in range(2):
+        filtered = np.zeros_like(out)
+        x1 = x2 = y1 = y2 = 0.0
+        for i, x0 in enumerate(out):
+            y0 = b[0] * x0 + b[1] * x1 + b[2] * x2 - a1 * y1 - a2 * y2
+            filtered[i] = y0
+            x2, x1, y2, y1 = x1, x0, y1, y0
+        out = filtered
+    return out
+
+
+def footsteps(onsets, peak, max_length=0.45, cutoff=45.0, spread_db=1.0, decay=None):
+    """続けて歩いた音から、1 歩ずつ切り出す直し方。何本かの音（リスト）を返す。
+
+    onsets は、使う 1 歩の始まりの時刻（秒）。前の 0.1 秒に別の音がかぶっていない歩を、聞いて・測って選んだ物。
+    各歩は、始まりの少し前から、次の歩の手前（最長 max_length 秒）までを取り、低い唸りを削ってから、
+    余韻が一番大きい所の -40dB を下回った所で切る。
+    大きさは、出だし 0.15 秒の RMS を全部の歩の真ん中の値へ寄せ（差を spread_db 以内に縮め、歩ごとの強弱を少しだけ残す）、
+    一番大きい歩が peak になるよう全体をそろえる。
+    decay（秒）を渡すと、一番大きい所から先を decay 秒ごとに 1/e へ小さくし、長く残る低い響きを締める。
+    """
+    def recipe(samples, rate):
+        mono = to_mono(samples)
+        pre_roll = int(round(0.05 * rate))
+        lead = int(round(0.015 * rate))
+        cuts = []
+        for k, onset in enumerate(onsets):
+            start = int(round(onset * rate))
+            limit = len(mono)
+            if k + 1 < len(onsets) and onsets[k + 1] > onset:
+                limit = min(limit, int(round(onsets[k + 1] * rate)) - int(round(0.03 * rate)))
+            limit = min(limit, start + int(round(max_length * rate)))
+            # 低い唸りを削る時の立ち上がりが音に入らないよう、少し前から削ってから、前置きを捨てる。
+            begin = max(0, start - lead - pre_roll)
+            filtered = high_pass(mono[begin:limit], rate, cutoff)[start - lead - begin:]
+            window = max(1, int(round(0.005 * rate)))
+            envelope = np.sqrt(np.convolve(filtered * filtered, np.ones(window) / window, mode="same"))
+            top = int(np.argmax(envelope))
+            if decay is not None:
+                filtered = filtered.copy()
+                filtered[top:] *= np.exp(-np.arange(len(filtered) - top) / (decay * rate))
+                envelope = np.sqrt(np.convolve(filtered * filtered, np.ones(window) / window, mode="same"))
+            quiet = np.where(envelope[top:] < envelope[top] * 10.0 ** (-40.0 / 20.0))[0]
+            end = len(filtered) if len(quiet) == 0 else min(len(filtered), top + int(quiet[0]) + int(round(0.03 * rate)))
+            step = fade(filtered[:end], rate, 0.003, min(0.06, end / rate * 0.4))
+            rms = np.sqrt(np.mean(step[:int(round(0.15 * rate))] ** 2))
+            cuts.append((step, rms))
+        middle = np.median([20.0 * np.log10(rms) for _, rms in cuts])
+        leveled = []
+        for step, rms in cuts:
+            difference = 20.0 * np.log10(rms) - middle
+            kept = np.clip(difference, -spread_db, spread_db)
+            leveled.append(step * 10.0 ** ((kept - difference) / 20.0))
+        top = max(np.abs(step).max() for step in leveled)
+        for step, (_, rms) in zip(leveled, cuts):
+            print("  1 歩 %.3f 秒・出だしの RMS %.1f dB" % (len(step) / rate, 20.0 * np.log10(rms)))
+        return [step * (peak / top) for step in leveled]
+    return recipe
+
+
 # (元のファイル名, 書き出すファイル名, 直し方)。最大の大きさは、前の音に合わせた値（足音は 0.8・銃声は 0.9 など）。
 # ゲームの中での大きさは、鳴らす所の音量（調整値）でも変えられる。
 RECIPES = [
     ("Footstep_Walk_1", "Footstep_Walk", one_shot(0.8, 0.08)),
     ("Footstep_Run_1", "Footstep_Run", one_shot(0.8, 0.08)),
+    # 足音（10 秒ほど続けて歩いた音から、1 歩ずつ切り出す）。主人公は裸足、警備兵は革靴で、どちらも厚い金属の床。
+    # 主人公の歩きは録った音が小さく、大半が 40Hz より低い唸りなので、削ってからそろえる。
+    # 低い響きが 0.4 秒を超えて残る歩があるので、0.1 秒ごとに 1/e へ小さくして、柔らかく短い足音にする。
+    ("Footstep_Player_Walk_1", "Footstep_Player_Walk", footsteps([1.03, 2.66, 4.30, 5.84, 7.34], 0.8, decay=0.1)),
+    ("Footstep_Player_Run_1", "Footstep_Player_Run", footsteps([0.51, 2.34, 6.54, 8.32], 0.8)),
+    ("Footstep_Enemy_Walk_1", "Footstep_Enemy_Walk", footsteps([0.99, 3.97, 6.44, 7.59, 8.76], 0.8)),
+    ("Footstep_Enemy_Run_1", "Footstep_Enemy_Run", footsteps([1.45, 3.43, 4.68, 6.67, 7.32], 0.8)),
     ("ShotSubMachineGun", "ShotSubMachineGun", one_shot(0.9, 0.3)),
     ("SleepGun", "SleepGun", one_shot(0.55, 0.1)),
     ("RemoveSubMachineGun", "RemoveSubMachineGun", one_shot(0.7, 0.1)),
@@ -143,7 +224,13 @@ def main():
             print("無いので飛ばします: " + source)
             continue
         samples, rate = load(source)
-        save(os.path.join(output_folder, output_name + ".wav"), recipe(samples, rate), rate)
+        result = recipe(samples, rate)
+        if isinstance(result, list):
+            # 何本かに分けた音は、「書き出す名前_1.wav」から順に書き出す。
+            for number, part in enumerate(result, start=1):
+                save(os.path.join(output_folder, "%s_%d.wav" % (output_name, number)), part, rate)
+        else:
+            save(os.path.join(output_folder, output_name + ".wav"), result, rate)
 
 
 if __name__ == "__main__":
