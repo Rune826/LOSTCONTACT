@@ -57,20 +57,21 @@ namespace Game {
 				return;
 			}
 
-			// しゃがみ歩きと、止まっている間は足音を出さない。
-			// しゃがみ中・匍匐中とカバー中（壁に沿った横移動）は足音を出さない。
-			const bool isStepping = m_controller->IsMoving() && !m_controller->IsCrouching() && !m_controller->IsProne() &&
-				!m_controller->IsInCover();
+			// 止まっている間・匍匐中・カバー中（壁に沿った横移動）は足音を出さない。
+			const bool isStepping = m_controller->IsMoving() && !m_controller->IsProne() && !m_controller->IsInCover();
 			if (!isStepping) {
 				m_wasStepping = false;
 				return;
 			}
 
-			const bool isRunning = m_controller->IsRunning();
+			const Gait gait = m_controller->IsCrouching() ? Gait::Crouch : (m_controller->IsRunning() ? Gait::Run : Gait::Walk);
 			m_isStepping = true;
-			m_isRunning = isRunning;
-			m_currentNoiseRadius = isRunning ? m_runNoiseRadius : m_walkNoiseRadius;
-			Game::Manager::NoiseManager::Instance().Emit(m_transform->GetPosition(), m_currentNoiseRadius);
+			m_gait = gait;
+			// しゃがみ歩きは、鬼が聞く物音を出さない（スピーカーの足音だけ小さく鳴らす）。
+			if (gait != Gait::Crouch) {
+				m_currentNoiseRadius = gait == Gait::Run ? m_runNoiseRadius : m_walkNoiseRadius;
+				Game::Manager::NoiseManager::Instance().Emit(m_transform->GetPosition(), m_currentNoiseRadius);
+			}
 
 			// 見た目がある時は、足が床に着いた時にLateUpdateで鳴らす。
 			if (FollowsFigure()) {
@@ -78,7 +79,7 @@ namespace Game {
 				return;
 			}
 			// 見た目が無い時は、動き出した瞬間に1歩目を鳴らし、その後は間隔ごとに鳴らす。
-			const float interval = isRunning ? m_runStepInterval : m_walkStepInterval;
+			const float interval = gait == Gait::Run ? m_runStepInterval : (gait == Gait::Crouch ? m_crouchStepInterval : m_walkStepInterval);
 			if (!m_wasStepping) {
 				m_stepTimer = interval;
 				m_wasStepping = true;
@@ -92,7 +93,7 @@ namespace Game {
 				if (m_stepTimer >= interval) {
 					m_stepTimer = 0.0f;
 				}
-				PlayStep(isRunning);
+				PlayStep(gait);
 			}
 		}
 
@@ -102,12 +103,12 @@ namespace Game {
 				return;
 			}
 			// 見た目がこのフレームの姿勢から数えた、足が床に着いた回数。増えていれば、このフレームに足が着いた。
-			// 足音を出さない動き方（しゃがみ・匍匐・カバー・止まっている）の間に着いた分は、鳴らさずに読み捨てる。
+			// 足音を出さない動き方（匍匐・カバー・止まっている）の間に着いた分は、鳴らさずに読み捨てる。
 			const std::uint32_t contactCount = m_figure->GetFootContactCount();
 			const bool hasLanded = contactCount != m_lastFootContactCount;
 			m_lastFootContactCount = contactCount;
 			if (hasLanded && m_isStepping) {
-				PlayStep(m_isRunning);
+				PlayStep(m_gait);
 			}
 		}
 
@@ -116,11 +117,13 @@ namespace Game {
 			return m_figure && m_figure->IsActive() && m_figure->TracksFootContacts();
 		}
 
-		void PlayerFootsteps::PlayStep(bool isRunning)
+		void PlayerFootsteps::PlayStep(Gait gait)
 		{
 			++m_stepCount;
-			Engine::Manager::AudioManager::Instance().Play(
-				isRunning ? m_runSound : m_walkSound, isRunning ? m_runStepVolume : m_walkStepVolume);
+			// しゃがみ歩きは、歩きの音を小さく鳴らす。
+			const float volume = gait == Gait::Run ? m_runStepVolume : (gait == Gait::Crouch ? m_crouchStepVolume : m_walkStepVolume);
+			m_lastStepVolume = volume;
+			Engine::Manager::AudioManager::Instance().Play(gait == Gait::Run ? m_runSound : m_walkSound, volume);
 		}
 
 		void PlayerFootsteps::Uninit()
@@ -162,6 +165,14 @@ namespace Game {
 			}
 		}
 
+		void PlayerFootsteps::SetCrouchStep(float volume, float interval) noexcept
+		{
+			if (std::isfinite(volume) && volume >= 0.0f && IsFinitePositive(interval)) {
+				m_crouchStepVolume = volume;
+				m_crouchStepInterval = interval;
+			}
+		}
+
 		void PlayerFootsteps::OnDrawGizmos()
 		{
 			// 物音を出している間だけ、届く範囲を床の上に円で示す。
@@ -197,6 +208,14 @@ namespace Game {
 			changed |= visitor.Float("runStepVolume", "走りの足音の音量", running, { 0.0f, 1.0f, "%.2f" });
 			if (changed) {
 				SetStepVolumes(walking, running);
+			}
+			// しゃがみ歩きの足音（物音は出さないので、鬼には届かない）。
+			float crouchVolume = m_crouchStepVolume;
+			float crouchInterval = m_crouchStepInterval;
+			changed = visitor.Float("crouchStepVolume", "しゃがみ歩きの足音の音量（鬼には届かない）", crouchVolume, { 0.0f, 1.0f, "%.2f" });
+			changed |= visitor.Float("crouchStepInterval", "しゃがみ歩きの足音の間隔（秒。見た目が無い時だけ）", crouchInterval, { 0.05f, 2.0f, "%.2f" });
+			if (changed) {
+				SetCrouchStep(crouchVolume, crouchInterval);
 			}
 		}
 	} // namespace Component

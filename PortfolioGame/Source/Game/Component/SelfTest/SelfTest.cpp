@@ -1015,7 +1015,7 @@ namespace Game {
 				PlacePlayer(Engine::Vector3(100.0f, 0.0f, 100.0f), false);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, true, true);
 			}, SpecRunNoiseRadius });
-			m_cases.push_back({ "足音・しゃがみ歩きは鳴らない", CaseKind::NoiseSilent, [this]() {
+			m_cases.push_back({ "足音・しゃがみ歩きは小さく鳴り、物音は出ない（消音のまま）", CaseKind::CrouchStep, [this]() {
 				PlacePlayer(Engine::Vector3(300.0f, 0.0f, 100.0f), true);
 				m_targets.PlayerControl->SetScriptedInput(1.0f, 0.0f, false, true);
 			} });
@@ -2019,6 +2019,23 @@ namespace Game {
 					FinishCase(!isHeard && steps == 0,
 						Format("足音を鳴らそうとした回数 %.0f", static_cast<double>(steps)) +
 						(isHeard ? "、すぐ横で物音が聞こえる" : "、すぐ横でも物音は聞こえない"));
+				}
+				break;
+			case CaseKind::CrouchStep:
+				if (m_caseTime >= StepMeasureSeconds) {
+					Engine::Vector3 heard;
+					const bool isHeard = Game::Manager::NoiseManager::Instance().FindNearestAudible(
+						m_targets.Player->GetPosition() + Engine::Vector3(NoiseRangeMargin, 0.0f, 0.0f), heard);
+					const std::uint64_t steps = m_targets.Footsteps->GetStepCount() - m_startStepCount;
+					const float volume = m_targets.Footsteps->GetLastStepVolume();
+					const std::uint64_t played =
+						Engine::Manager::AudioManager::Instance().GetPlayedCount() - m_startPlayed;
+					// 歩きの音量は、調整値の初期値（0.5）より小さければよい（正確な値は調整値で変わる）。
+					FinishCase(!isHeard && steps >= 1 && volume > 0.0f && volume < 0.5f && played == 0 &&
+						m_targets.Footsteps->GetCurrentNoiseRadius() <= 0.0f,
+						Format("%.2f 秒で足音 %.0f 歩・大きさ %.2f", m_caseTime, static_cast<double>(steps), volume) +
+						(isHeard ? "、すぐ横で物音が聞こえる" : "、すぐ横でも物音は聞こえない") +
+						Format("、実際に鳴らした回数 %.0f 回", static_cast<double>(played)));
 				}
 				break;
 			case CaseKind::StepCount:

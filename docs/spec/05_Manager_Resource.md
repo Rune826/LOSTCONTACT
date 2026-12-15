@@ -435,7 +435,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
   | 鳴らす所 | ファイル（`Assets/Sounds/`） | いつ | 大きさ |
   | --- | --- | --- | --- |
-  | `PlayerFootsteps::LateUpdate`（`a26146a`。見た目が無い時は `Update`） | `Footstep_Run.wav`（歩きも走りも同じ音。`f55266b`） | 見た目の足が床に着いたフレーム（`CharacterFigure::GetFootContactCount` が増えた時。見た目が無い時だけ、歩き 0.5 秒・走り 0.3 秒ごと） | 歩き 0.5・走り 1.0 |
+  | `PlayerFootsteps::LateUpdate`（`a26146a`。見た目が無い時は `Update`） | `Footstep_Run.wav`（歩きも走りも同じ音。`f55266b`） | 見た目の足が床に着いたフレーム（`CharacterFigure::GetFootContactCount` が増えた時。見た目が無い時だけ、歩き 0.5 秒・走り 0.3 秒・しゃがみ 0.6 秒ごと） | 歩き 0.5・走り 1.0・しゃがみ歩き 0.15 |
   | `EnemyFootsteps::LateUpdate`（`PlayPanned`） | `Footstep_Walk.wav`（歩き）/ `Footstep_Run.wav`（走り） | 鬼の見た目の足が床に着いたフレーム。主人公から聞こえる距離（600）の内だけ。眠り中は鳴らさない | 歩き 0.5・走り 0.9 × (1 − 距離 / 600)²。左右はカメラから見た向き |
   | `PlayerTranquilizer::Fire`（`3b96827`） | `SleepGun.wav` | 麻酔銃を撃った時 | `shotVolume` 0.7 |
   | `EnemyGun::Fire`（`8e99ec4`） | `ShotSubMachineGun.wav` | 警備兵が 1 発撃つたび | `shotVolume` 0.8 |
