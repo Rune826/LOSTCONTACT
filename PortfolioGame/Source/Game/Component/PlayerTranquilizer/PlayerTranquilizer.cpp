@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #include "../EnemyController/EnemyController.h"
 #include "../PlayerCamera/PlayerCamera.h"
@@ -83,10 +85,8 @@ namespace Game {
 			}
 			m_ammo = m_maxAmmo;
 			// 発射音。無ければ鳴らさない（撃つ事・物音を出す事は変わらない）。
-			std::error_code soundError;
-			if (!m_shotSoundPath.empty() && std::filesystem::exists(m_shotSoundPath, soundError)) {
-				m_shotSound = Engine::Manager::AudioManager::Instance().Load(m_shotSoundPath);
-			}
+			// AddComponentから呼ばれた時はまだパスが無いので、SetShotSoundでも読む。
+			LoadShotSound();
 			// ゲームUIへ登録し、毎フレーム描いてもらう。
 			m_uiFunctionId = Engine::GameUI::Register(
 				[this]() {
@@ -141,6 +141,21 @@ namespace Game {
 			m_isFireRequested = false;
 			m_lastShot = {};
 			m_shotSound.reset();
+		}
+
+		void PlayerTranquilizer::SetShotSound(std::filesystem::path path)
+		{
+			m_shotSoundPath = std::move(path);
+			LoadShotSound();
+		}
+
+		void PlayerTranquilizer::LoadShotSound()
+		{
+			m_shotSound.reset();
+			std::error_code error;
+			if (!m_shotSoundPath.empty() && std::filesystem::exists(m_shotSoundPath, error)) {
+				m_shotSound = Engine::Manager::AudioManager::Instance().Load(m_shotSoundPath);
+			}
 		}
 
 		void PlayerTranquilizer::SetMaxAmmo(int ammo) noexcept

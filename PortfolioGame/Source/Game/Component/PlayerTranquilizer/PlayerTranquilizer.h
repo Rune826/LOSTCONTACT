@@ -59,8 +59,10 @@ namespace Game {
 			void SetSleepSeconds(float seconds) noexcept;
 			// 発射音と着弾音の届く半径。
 			void SetNoiseRadii(float shotRadius, float impactRadius) noexcept;
-			// スピーカーから鳴らす発射音（消音器を付けたような音）。Initより前に渡す。無ければ鳴らさない。
-			void SetShotSound(std::filesystem::path path) { m_shotSoundPath = std::move(path); }
+			// スピーカーから鳴らす発射音（消音器を付けたような音）。渡した時に読む（AddComponentはInitを先に呼ぶため）。無ければ鳴らさない。
+			void SetShotSound(std::filesystem::path path);
+			// 発射音を読めているか。自己検証に使う。
+			bool HasShotSound() const noexcept { return m_shotSound != nullptr; }
 
 			bool IsAiming() const noexcept { return m_isAiming; }
 			// これまでに撃った回数と、直前の1発の結果。
@@ -81,6 +83,8 @@ namespace Game {
 
 		private:
 			void Fire();
+			// 発射音を読み直す。ファイルが無ければ、読み込みの失敗を出さずに鳴らさない。
+			void LoadShotSound();
 			void DrawOverlay();
 			// 右下の残弾（大きな数字と、最大弾数ぶんの弾の印）を描く。
 			void DrawAmmo(ImDrawList& drawList, const ImGuiViewport& viewport, float scale) const;
