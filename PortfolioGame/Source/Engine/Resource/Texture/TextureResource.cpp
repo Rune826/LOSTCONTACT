@@ -1,3 +1,6 @@
+//! @file TextureResource.cpp
+//! @brief TextureResourceの実装
+
 #include "TextureResource.h"
 
 #include <algorithm>
@@ -14,7 +17,11 @@
 namespace Engine {
 	namespace Resource {
 		namespace {
-			// 変換ツールが作った圧縮画像の名前（元の画像の名前 + .dds）。
+			//----------------------------------------------------------------------------
+			//! 変換ツールが作った圧縮画像の名前（元の画像の名前 + .dds）を作る。
+			//! @param [in] filePath 元の画像のパス
+			//! @return 圧縮画像のパス
+			//----------------------------------------------------------------------------
 			std::filesystem::path GetCompressedPath(const std::filesystem::path& filePath)
 			{
 				std::filesystem::path compressedPath = filePath;
@@ -22,14 +29,24 @@ namespace Engine {
 				return compressedPath;
 			}
 
-			// 元の画像か、その圧縮画像があるか（配る時に、元の画像を入れなくても読めるように、圧縮画像だけでもよい）。
+			//----------------------------------------------------------------------------
+			//! 元の画像か、その圧縮画像があるかを調べる。
+			//! @detail 配る時に、元の画像を入れなくても読めるように、圧縮画像だけでもよい。
+			//! @param [in] filePath 元の画像のパス
+			//! @retval true  元の画像か、圧縮画像がある
+			//! @retval false どちらも無い
+			//----------------------------------------------------------------------------
 			bool ExistsWithCompressed(const std::filesystem::path& filePath)
 			{
 				std::error_code error;
 				return std::filesystem::exists(filePath, error) || std::filesystem::exists(GetCompressedPath(filePath), error);
 			}
 
-			// 実行フォルダとプロジェクトフォルダの両方から画像を探す。
+			//----------------------------------------------------------------------------
+			//! 実行フォルダとプロジェクトフォルダの両方から画像を探す。
+			//! @param [in] filePath 探す画像のパス
+			//! @return 見つけた画像のパス（正規化した物。圧縮画像だけがある時も、元の画像の名前）。見つからなければ空
+			//----------------------------------------------------------------------------
 			std::filesystem::path ResolveTexturePath(const std::filesystem::path& filePath)
 			{
 				if (filePath.empty()) {
@@ -52,8 +69,15 @@ namespace Engine {
 				return {};
 			}
 
-			// 隣の圧縮画像を、元の画像の代わりに読んでよいか。今の版で、今の元の画像から作った物だけ
-			// （元の画像が無ければ、版だけを見る）。元の画像が変換の後で変わっていたら、元の画像を読む（警告を出す）。
+			//----------------------------------------------------------------------------
+			//! 隣の圧縮画像を、元の画像の代わりに読んでよいかを調べる。
+			//! @detail 今の版で、今の元の画像から作った物だけ（元の画像が無ければ、版だけを見る）。
+			//! 元の画像が変換の後で変わっていたら、元の画像を読む（警告を出す）。
+			//! @param [in] filePath       元の画像のパス
+			//! @param [in] compressedPath 圧縮画像のパス
+			//! @retval true  圧縮画像を読んでよい
+			//! @retval false 圧縮画像が無い・版が違う・元の画像が変わっている
+			//----------------------------------------------------------------------------
 			bool CanUseCompressed(const std::filesystem::path& filePath, const std::filesystem::path& compressedPath)
 			{
 				AssetBinary::CompressedTextureStamp written;
@@ -73,6 +97,12 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! HRESULTの結果からエラーメッセージを生成する。
+			//! @param [in] operation 失敗した操作の名前
+			//! @param [in] result    失敗した時のHRESULT
+			//! @return 「操作の名前に失敗しました。HRESULT=0x…」の形の文
+			//----------------------------------------------------------------------------
 			std::string CreateHResultMessage(const char* operation, HRESULT result)
 			{
 				std::ostringstream stream;
@@ -81,6 +111,11 @@ namespace Engine {
 				return stream.str();
 			}
 
+			//----------------------------------------------------------------------------
+			//! 文字列を小文字にする（拡張子を比べるのに使う）。
+			//! @param [in] value 元の文字列
+			//! @return 小文字にした文字列
+			//----------------------------------------------------------------------------
 			std::wstring ToLower(std::wstring value)
 			{
 				std::transform(
@@ -95,6 +130,10 @@ namespace Engine {
 
 		}
 
+		//----------------------------------------------------------------------------
+		//! PNG・JPG・BMP・TIFF・DDSなどの2D画像をGPUへ読み込む。
+		//! @detail 2Dテクスチャでない画像は失敗にする。失敗した時は、理由をm_lastErrorへ入れる。
+		//----------------------------------------------------------------------------
 		bool TextureResource::Load(const std::filesystem::path& filePath, TextureColorSpace colorSpace)
 		{
 			// 再読み込み時に前回のGPU Viewやサイズを残さないよう、最初に状態を空にする。
@@ -186,6 +225,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! テクスチャを手放し、パス・失敗の理由・大きさも空にする。
+		//----------------------------------------------------------------------------
 		void TextureResource::Unload() noexcept
 		{
 			m_shaderResourceView.Reset();
@@ -196,6 +238,9 @@ namespace Engine {
 			m_height = 0;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 指定したピクセルシェーダーのtスロットへテクスチャ参照Viewを設定する。
+		//----------------------------------------------------------------------------
 		bool TextureResource::Bind(uint32_t slot) const noexcept
 		{
 			ID3D11DeviceContext* context = Renderer::GetDeviceContext();
@@ -214,6 +259,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 指定したピクセルシェーダーのtスロットを空にする。
+		//! @detail 既に空なら設定し直さない。
+		//----------------------------------------------------------------------------
 		void TextureResource::Unbind(uint32_t slot) noexcept
 		{
 			ID3D11DeviceContext* context = Renderer::GetDeviceContext();

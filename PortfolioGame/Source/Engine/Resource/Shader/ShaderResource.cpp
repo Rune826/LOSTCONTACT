@@ -1,4 +1,7 @@
-﻿#include "ShaderResource.h"
+﻿//! @file ShaderResource.cpp
+//! @brief ShaderResourceの実装（コンパイル結果の保存を含む）
+
+#include "ShaderResource.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -17,7 +20,12 @@
 namespace Engine {
 	namespace Resource {
 		namespace {
-			// 実行フォルダとソリューション直下の両方からリソースを探す。
+			//----------------------------------------------------------------------------
+			//! 実行フォルダとソリューション直下の両方からリソースを探す。
+			//! @detail 実行フォルダに無い相対パスは、ソリューション直下から起動した時の PortfolioGame/ からも探す。
+			//! @param [in] filePath 探すファイルのパス
+			//! @return 見つけたファイルのパス。見つからなければ空
+			//----------------------------------------------------------------------------
 			std::filesystem::path ResolveShaderPath(const std::filesystem::path& filePath)
 			{
 				if (filePath.empty()) {
@@ -40,6 +48,12 @@ namespace Engine {
 				return {};
 			}
 
+			//----------------------------------------------------------------------------
+			//! HRESULTの結果からエラーメッセージを生成する。
+			//! @param [in] operation 失敗した操作の名前
+			//! @param [in] result    失敗した時のHRESULT
+			//! @return 「操作の名前に失敗しました。HRESULT=0x…」の形の文
+			//----------------------------------------------------------------------------
 			std::string CreateHResultMessage(const char* operation, HRESULT result)
 			{
 				std::ostringstream stream;
@@ -50,15 +64,23 @@ namespace Engine {
 
 			// ---------------------------------------------------------------------------------
 			// コンパイル結果の保存
-			// 今まで：起動のたびに、全部のHLSLをコンパイルしていた（起動時間のうち約0.3秒）。
-			// 変更後：コンパイル結果を実行フォルダの Cache/Shaders へ保存し、次の起動からは、それを読むだけにする。
-			// ・保存したファイルの名前に、HLSLの中身から作った値（ハッシュ）を入れる。HLSLを1文字でも変えると名前が変わるので、
-			//   古い結果を使ってしまう事は無い。
-			// ・#include した先の変更も拾えるよう、ハッシュは「同じフォルダにある全部の .hlsl / .hlsli」から作る。
-			// ・保存できない（書き込めないフォルダ）・読めない・壊れている時は、今までどおりコンパイルする。
 			// ---------------------------------------------------------------------------------
+
+			//! コンパイル結果を保存するフォルダ（実行フォルダから見た場所）。
+			//! @detail 今まで：起動のたびに、全部のHLSLをコンパイルしていた（起動時間のうち約0.3秒）。
+			//! 変更後：コンパイル結果を実行フォルダの Cache/Shaders へ保存し、次の起動からは、それを読むだけにする。
+			//! （1）保存したファイルの名前に、HLSLの中身から作った値（ハッシュ）を入れる。HLSLを1文字でも変えると名前が変わるので、
+			//! 古い結果を使ってしまう事は無い。
+			//! （2）`#include` した先の変更も拾えるよう、ハッシュは「同じフォルダにある全部の .hlsl / .hlsli」から作る。
+			//! （3）保存できない（書き込めないフォルダ）・読めない・壊れている時は、今までどおりコンパイルする。
 			constexpr const char* ShaderCacheFolder = "Cache/Shaders";
 
+			//----------------------------------------------------------------------------
+			//! バイト列を、ハッシュの値へ混ぜ込む（FNV-1a、64ビット）。
+			//! @param [in,out] hash 混ぜ込む先のハッシュの値
+			//! @param [in]     data 混ぜ込むバイト列の先頭
+			//! @param [in]     size 混ぜ込むバイト数
+			//----------------------------------------------------------------------------
 			void HashBytes(std::uint64_t& hash, const void* data, std::size_t size) noexcept
 			{
 				// FNV-1a（64ビット）。
@@ -69,7 +91,15 @@ namespace Engine {
 				}
 			}
 
-			// シェーダーのフォルダにある全部のHLSLと、コンパイルの条件から、保存するファイルの名前を作る。作れなければ空。
+			//----------------------------------------------------------------------------
+			//! シェーダーのフォルダにある全部のHLSLと、コンパイルの条件から、保存するファイルの名前を作る。
+			//! @detail 名前は「`シェーダー名_入口_種類_ハッシュ.cso`」。
+			//! @param [in] shaderPath   HLSLのファイルのパス
+			//! @param [in] entryPoint   入口の関数名
+			//! @param [in] target       コンパイルの種類（`vs_5_0` など）
+			//! @param [in] compileFlags コンパイルの指定
+			//! @return 保存するファイルのパス。フォルダを読めない・HLSLが無い時は空
+			//----------------------------------------------------------------------------
 			std::filesystem::path MakeShaderCachePath(
 				const std::filesystem::path& shaderPath, const char* entryPoint, const char* target, UINT compileFlags)
 			{
@@ -113,7 +143,13 @@ namespace Engine {
 					(shaderPath.stem().string() + "_" + entryPoint + "_" + target + "_" + hashText + ".cso");
 			}
 
-			// 保存してあるコンパイル結果を読む。無い・壊れている時はfalse。
+			//----------------------------------------------------------------------------
+			//! 保存してあるコンパイル結果を読む。
+			//! @param [in]  cachePath  保存したファイルのパス
+			//! @param [out] shaderBlob 読んだコンパイル結果。失敗した時は変えない
+			//! @retval true  読めた
+			//! @retval false 無い・壊れている
+			//----------------------------------------------------------------------------
 			bool LoadCachedShader(const std::filesystem::path& cachePath, Microsoft::WRL::ComPtr<ID3DBlob>& shaderBlob)
 			{
 				std::ifstream file(cachePath, std::ios::binary | std::ios::ate);
@@ -145,7 +181,12 @@ namespace Engine {
 				return true;
 			}
 
-			// コンパイル結果を保存する。同じシェーダーの古い結果（HLSLを変える前の物）は消す。失敗しても何もしない。
+			//----------------------------------------------------------------------------
+			//! コンパイル結果を保存する。
+			//! @detail 同じシェーダーの古い結果（HLSLを変える前の物）は消す。失敗しても何もしない。
+			//! @param [in] cachePath  保存先のパス（MakeShaderCachePathで作った物）
+			//! @param [in] shaderBlob 保存するコンパイル結果
+			//----------------------------------------------------------------------------
 			void SaveCachedShader(const std::filesystem::path& cachePath, ID3DBlob* shaderBlob)
 			{
 				std::error_code error;
@@ -182,6 +223,18 @@ namespace Engine {
 				}
 			}
 
+			//----------------------------------------------------------------------------
+			//! HLSLの1つの入口をコンパイルする。
+			//! @detail 保存してあるコンパイル結果があれば、それを使う。無ければコンパイルして、結果を保存する。
+			//! Debugのビルドでは、デバッグ情報を付け、最適化をしない。
+			//! @param [in]  shaderPath   HLSLのファイルのパス
+			//! @param [in]  entryPoint   入口の関数名
+			//! @param [in]  target       コンパイルの種類（`vs_5_0` など）
+			//! @param [out] shaderBlob   コンパイル結果
+			//! @param [out] errorMessage 失敗した時の理由（コンパイラのエラー文を含む）
+			//! @retval true  コンパイル結果を得られた
+			//! @retval false 読めない・コンパイルできなかった
+			//----------------------------------------------------------------------------
 			bool CompileShader(
 				const std::filesystem::path& shaderPath,
 				const char* entryPoint,
@@ -261,6 +314,10 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 同じHLSLから頂点・ピクセルShaderをコンパイルし、頂点形式もGPUへ登録する。
+		//! @detail 失敗した時は、理由をm_lastErrorへ入れる（シェーダーは持たないまま）。
+		//----------------------------------------------------------------------------
 		bool ShaderResource::Load(
 			const std::filesystem::path& filePath,
 			const std::vector<D3D11_INPUT_ELEMENT_DESC>& inputElements,
@@ -353,6 +410,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! シェーダーを手放し、パス・関数名・失敗の理由も空にする。
+		//----------------------------------------------------------------------------
 		void ShaderResource::Unload() noexcept
 		{
 			m_vertexShader.Reset();
@@ -364,6 +424,11 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頂点入力形式・頂点シェーダー・ピクセルシェーダーを現在の描画処理へ設定する。
+		//! @detail 直前と同じシェーダー（Renderer::IsShaderBound）なら設定し直さない。
+		//! 影の地図・深度の下描きの間は、ピクセルシェーダーを付けない。
+		//----------------------------------------------------------------------------
 		bool ShaderResource::Bind() const noexcept
 		{
 			// Input Assembler、Vertex Shader、Pixel Shaderの3段階を同じResourceへそろえる。
@@ -386,6 +451,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読み込み済み（頂点・ピクセルシェーダーと入力レイアウトがそろっている）かを返す。
+		//----------------------------------------------------------------------------
 		bool ShaderResource::IsLoaded() const noexcept
 		{
 			return m_vertexShader && m_pixelShader && m_inputLayout;

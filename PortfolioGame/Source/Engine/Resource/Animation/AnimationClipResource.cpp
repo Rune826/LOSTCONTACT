@@ -1,4 +1,7 @@
-﻿#include "AnimationClipResource.h"
+﻿//! @file AnimationClipResource.cpp
+//! @brief AnimationClipResourceの実装
+
+#include "AnimationClipResource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,8 +13,15 @@
 namespace Engine {
 	namespace Resource {
 		namespace {
-			// times（昇順）の中で、timeを挟む2つのキーの番号と、その間の割合（0〜1）を求める。
-			// 範囲の外は端のキーに丸める。timesは空でないこと。
+			//----------------------------------------------------------------------------
+			//! times（昇順）の中で、timeを挟む2つのキーの番号と、その間の割合（0〜1）を求める。
+			//! @detail 範囲の外は端のキーに丸める。timesは空でないこと。
+			//! @param [in]  times  キーの時刻（秒。昇順。空でないこと）
+			//! @param [in]  time   探す時刻（秒）
+			//! @param [out] first  前のキーの番号
+			//! @param [out] second 後のキーの番号
+			//! @param [out] ratio  前のキーから後のキーまでの割合（0〜1）
+			//----------------------------------------------------------------------------
 			void FindKeys(
 				const std::vector<float>& times,
 				float time,
@@ -38,9 +48,12 @@ namespace Engine {
 			}
 		}
 
-		// 変換後のモーションのファイルを読み込む。
-		// 今まで：ここでAssimpを呼び、FBXを解析して、キーを秒へ直し、前へ進むぶんを取り除いていた（起動のたびに行っていた）。
-		// 変更後：そこまでを変換ツール（Tools/AssetConverter）がビルドの時に済ませる。ここでは、キーの並びを読むだけ。
+		//----------------------------------------------------------------------------
+		//! 変換後のモーションのファイルを読み込む。
+		//! @detail 今まで：ここでAssimpを呼び、FBXを解析して、キーを秒へ直し、前へ進むぶんを取り除いていた（起動のたびに行っていた）。
+		//! 変更後：そこまでを変換ツール（Tools/AssetConverter）がビルドの時に済ませる。ここでは、キーの並びを読むだけ。
+		//! 中身が途中で足りない・骨の動きが1つも無い時は失敗にし、理由をm_lastErrorへ入れる。
+		//----------------------------------------------------------------------------
 		bool AnimationClipResource::Load(const std::filesystem::path& filePath)
 		{
 			Unload();
@@ -114,6 +127,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 読み込んだ動きを捨てる。
+		//! @detail 骨ごとの動き・長さ・取り除いた進む量と回る角度を空へ戻す。ファイルのパスと失敗の理由は残す。
+		//----------------------------------------------------------------------------
 		void AnimationClipResource::Unload() noexcept
 		{
 			m_tracks.clear();
@@ -125,6 +142,11 @@ namespace Engine {
 			m_rootTurnAngles.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! 最初から角度angleだけ回った時刻（秒）を返す。
+		//! @detail 体（Transform）が回った角度から再生位置を決めると、モーションの足運びが体の回り方に付いて来て、足が床を滑らない。
+		//! 回り方を持っていない・angleが有限でない時は0を返す。
+		//----------------------------------------------------------------------------
 		float AnimationClipResource::FindTimeAtRootTurn(float angle) const noexcept
 		{
 			if (m_rootTurnTimes.size() < 2 || m_rootTurn == 0.0f || !std::isfinite(angle)) {
@@ -146,6 +168,10 @@ namespace Engine {
 			return m_rootTurnTimes.back();
 		}
 
+		//----------------------------------------------------------------------------
+		//! trackの、時刻timeでの位置・回転・拡大率を、キーの間を補間して求める。
+		//! @detail 位置と拡大率は線形補間、回転は球面線形補間（Slerp）。キーが無い成分は引数の値を変えない。
+		//----------------------------------------------------------------------------
 		void AnimationClipResource::Sample(
 			std::size_t trackIndex,
 			float time,

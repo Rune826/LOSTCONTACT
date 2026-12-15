@@ -1,4 +1,7 @@
-﻿#include "ModelResource.h"
+﻿//! @file ModelResource.cpp
+//! @brief ModelResourceと、材質の画像を扱う共通の関数の実装
+
+#include "ModelResource.h"
 
 #include <cstddef>
 #include <limits>
@@ -26,12 +29,22 @@ namespace Engine {
 			static_assert(offsetof(ModelVertex, Tangent) == offsetof(AssetBinary::StaticVertexRecord, Tangent),
 				"ModelVertexと、変換後のファイルの頂点の並びを同じにする");
 
+			//----------------------------------------------------------------------------
+			//! float 4つ（RGBA）の配列を色にする。
+			//! @param [in] values R・G・B・Aの順の4つの値
+			//! @return 色
+			//----------------------------------------------------------------------------
 			Color ToColor(const float values[4]) noexcept
 			{
 				return Color(values[0], values[1], values[2], values[3]);
 			}
 
-			// HRESULTの結果からエラーメッセージを生成する。
+			//----------------------------------------------------------------------------
+			//! HRESULTの結果からエラーメッセージを生成する。
+			//! @param [in] operation 失敗した操作の名前
+			//! @param [in] result    失敗した時のHRESULT
+			//! @return 「操作の名前に失敗しました。HRESULT=0x…」の形の文
+			//----------------------------------------------------------------------------
 			std::string CreateHResultMessage(const char* operation, HRESULT result)
 			{
 				std::ostringstream stream;
@@ -41,10 +54,13 @@ namespace Engine {
 			}
 		}
 
-		// 変換後のモデルファイルを読み込み、頂点・インデックスバッファを作成する。
-		// 今まで：ここでAssimpを呼び、FBX・OBJを解析して頂点・材質へ変換していた（起動のたびに行っていた）。
-		// 変更後：解析は変換ツール（Tools/AssetConverter）がビルドの時に済ませる。ここでは、変換後のファイルを丸ごと読み、
-		//         中に入っている頂点・インデックスを、そのままGPU Bufferにする。
+		//----------------------------------------------------------------------------
+		//! モデルを読み込み、頂点・インデックスバッファと全体境界を作成する。
+		//! @detail 今まで：ここでAssimpを呼び、FBX・OBJを解析して頂点・材質へ変換していた（起動のたびに行っていた）。
+		//! 変更後：解析は変換ツール（Tools/AssetConverter）がビルドの時に済ませる。ここでは、変換後のファイルを丸ごと読み、
+		//! 中に入っている頂点・インデックスを、そのままGPU Bufferにする。
+		//! Rendererの初期化前・壊れたファイル・メッシュが1つも無い時は失敗にし、理由をm_lastErrorへ入れる。
+		//----------------------------------------------------------------------------
 		bool ModelResource::Load(const std::filesystem::path& filePath)
 		{
 			// 再読み込み時に古いGPU Bufferや境界が混ざらないよう、最初に状態を空にする。
@@ -114,7 +130,7 @@ namespace Engine {
 					material.SetRoughness(record.Roughness);
 				}
 
-				// 材質が色の画像を指していて、そのファイルが Textures/ にあれば読み込む。
+				// 材質が色の画像を指していて、そのファイルが Textures/（またはモデルと同じフォルダ）にあれば読み込む。
 				// 見つからない時は、材質の色だけで描く（画像を同梱していないモデルもあるので、知らせない）。
 				// 材質の拡散色はここでは変えない（画像を貼る時に白にするのは、ModelRenderer::Draw）。
 				std::shared_ptr<TextureResource> texture;
@@ -191,6 +207,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! プログラムで作った頂点・インデックス（三角形リスト）から、既定マテリアル1つのモデルを作る。
+		//! @detail 境界は、渡した頂点から求める。インデックスが3の倍数でない・頂点の数を超える時は失敗にする。
+		//----------------------------------------------------------------------------
 		bool ModelResource::CreateFromMeshData(
 			const std::filesystem::path& name,
 			const std::vector<ModelVertex>& vertices,
@@ -238,6 +258,11 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 頂点・インデックスから変更しないGPU Bufferを作り、メッシュとして追加する。
+		//! @detail 変換後のファイルから読んだ中身を、写さずにそのまま渡せるよう、ポインターで受け取る。
+		//! 空の時と、GPUバッファの大きさ（UINT）に収まらない時は失敗にする。失敗時はm_lastErrorを設定する。
+		//----------------------------------------------------------------------------
 		bool ModelResource::AddMesh(
 			ID3D11Device* device,
 			const void* vertices,
@@ -293,6 +318,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ModelVertexのメモリ配置をGPUへ伝える入力レイアウトを返す。
+		//----------------------------------------------------------------------------
 		const std::vector<D3D11_INPUT_ELEMENT_DESC>& ModelResource::GetInputLayout() noexcept
 		{
 			// オフセットはModelVertexのPosition(12)・Normal(12)・TexCoord(8)・Tangent(16)に合わせる。
@@ -309,6 +337,10 @@ namespace Engine {
 			return inputElements;
 		}
 
+		//----------------------------------------------------------------------------
+		//! メッシュ・材質・画像・境界を捨てる。
+		//! @detail ファイルのパスと失敗の理由は残す。
+		//----------------------------------------------------------------------------
 		void ModelResource::Unload() noexcept
 		{
 			// ModelMesh内のComPtrがvector破棄と同時にGPU Buffer参照を解放する。
@@ -320,6 +352,11 @@ namespace Engine {
 			m_hasBounds = false;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 材質の色の画像を返す。
+		//! @detail モデルファイルの材質が画像を指していて、モデルと同じフォルダの Textures/（またはモデルと同じフォルダ）に
+		//! 同じ名前のファイルがあった時だけ入る。部品ごとに違う画像を貼ったモデル（モジュール式のキットなど）で使う。
+		//----------------------------------------------------------------------------
 		const std::shared_ptr<TextureResource>& ModelResource::GetDiffuseTexture(uint32_t materialIndex) const noexcept
 		{
 			if (materialIndex < m_diffuseTextures.size()) {
@@ -329,6 +366,9 @@ namespace Engine {
 			return noTexture;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 色の画像に添える画像（法線・ORM・発光）を返す。
+		//----------------------------------------------------------------------------
 		const MaterialCompanionTextures& ModelResource::GetCompanionTextures(uint32_t materialIndex) const noexcept
 		{
 			if (materialIndex < m_companionTextures.size()) {
@@ -338,6 +378,11 @@ namespace Engine {
 			return noTextures;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 色の画像の名前から、隣の法線・ORM・発光の画像を探して読む（→ FindCompanionTexture）。
+		//! @detail 法線・ORMは色の空間を変えずに（Linear）、発光はsRGBとして読む。
+		//! 見つかったのに読めなかった画像だけ、警告を出す。
+		//----------------------------------------------------------------------------
 		void LoadCompanionTextures(
 			const std::filesystem::path& colorTextureFile,
 			MaterialCompanionTextures& textures)
@@ -361,6 +406,12 @@ namespace Engine {
 			textures.Emissive = load(L"Emissive", TextureColorSpace::Srgb);
 		}
 
+		//----------------------------------------------------------------------------
+		//! 法線・ORM・発光の画像を t3〜t5 へ貼り、無い物は外す。
+		//! @detail materialは、この描画へ送る材質の写し。画像の値をそのまま使うよう、ORMを貼った時は金属・粗さを1に、
+		//! 発光の画像を貼った時は発光の色を白にする（材質の値は、画像に掛ける倍率）。貼った時にだけ変えるので、
+		//! 画像を貼らない描き方（texturesがnullptr）では、材質の元の値のまま描かれる。
+		//----------------------------------------------------------------------------
 		std::int32_t BindCompanionTextures(const MaterialCompanionTextures* textures, bool useNormalMap, MaterialData& material)
 		{
 			std::int32_t bits = 0;
@@ -388,6 +439,10 @@ namespace Engine {
 			return bits;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 材質を返す。
+		//! @detail 範囲外の場合は、必ず存在する既定マテリアル（関数の中のstaticの物）を返す。
+		//----------------------------------------------------------------------------
 		const MaterialResource& ModelResource::GetMaterial(uint32_t materialIndex) const noexcept
 		{
 			if (materialIndex < m_materials.size()) {

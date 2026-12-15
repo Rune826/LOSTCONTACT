@@ -1,3 +1,6 @@
+//! @file SoundResource.cpp
+//! @brief SoundResourceの実装
+
 #include "SoundResource.h"
 
 #include <cstring>
@@ -8,6 +11,12 @@
 namespace Engine {
 	namespace Resource {
 		namespace {
+			//----------------------------------------------------------------------------
+			//! バイト列のoffsetの位置から、リトルエンディアンの32ビットの値を読む。
+			//! @param [in] bytes  読むバイト列（offsetから4バイトあること）
+			//! @param [in] offset 読む位置
+			//! @return 読んだ値
+			//----------------------------------------------------------------------------
 			std::uint32_t ReadUInt32(const std::vector<std::uint8_t>& bytes, std::size_t offset) noexcept
 			{
 				return static_cast<std::uint32_t>(bytes[offset]) |
@@ -16,12 +25,25 @@ namespace Engine {
 					(static_cast<std::uint32_t>(bytes[offset + 3]) << 24);
 			}
 
+			//----------------------------------------------------------------------------
+			//! バイト列のoffsetの位置に、4文字の印（"RIFF"・"fmt " など）があるかを調べる。
+			//! @param [in] bytes  調べるバイト列（offsetから4バイトあること）
+			//! @param [in] offset 調べる位置
+			//! @param [in] tag    4文字の印
+			//! @retval true  印がある
+			//! @retval false 印が違う
+			//----------------------------------------------------------------------------
 			bool HasTag(const std::vector<std::uint8_t>& bytes, std::size_t offset, const char* tag) noexcept
 			{
 				return std::memcmp(bytes.data() + offset, tag, 4) == 0;
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! WAVファイルを読み込む。
+		//! @detail RIFF形式で、fmtとdataのチャンクがあるPCMだけを読める。
+		//! 読み込みに失敗したらfalseを返し、理由をm_lastErrorへ残す。前回の内容は破棄される。
+		//----------------------------------------------------------------------------
 		bool SoundResource::Load(const std::filesystem::path& filePath)
 		{
 			// 途中で失敗しても前回の音を使い続けないよう、最初に破棄する。
@@ -81,6 +103,9 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 波形とフォーマットを捨て、パスと失敗の理由も空にする。
+		//----------------------------------------------------------------------------
 		void SoundResource::Unload() noexcept
 		{
 			m_format.clear();
@@ -89,6 +114,10 @@ namespace Engine {
 			m_lastError.clear();
 		}
 
+		//----------------------------------------------------------------------------
+		//! フォーマット（WAVのfmtチャンクをそのまま持つ物）を返す。
+		//! @detail Loadで、WAVEFORMATEXの大きさに足りない分を0で埋めてある。
+		//----------------------------------------------------------------------------
 		const WAVEFORMATEX* SoundResource::GetFormat() const noexcept
 		{
 			return m_format.size() >= sizeof(WAVEFORMATEX)
@@ -96,6 +125,10 @@ namespace Engine {
 				: nullptr;
 		}
 
+		//----------------------------------------------------------------------------
+		//! ファイルの場所を探す。
+		//! @detail 実行フォルダ以外から起動された場合も考え、ModelResourceと同じく"PortfolioGame"直下も探す。
+		//----------------------------------------------------------------------------
 		std::filesystem::path SoundResource::ResolvePath(const std::filesystem::path& filePath)
 		{
 			std::error_code error;

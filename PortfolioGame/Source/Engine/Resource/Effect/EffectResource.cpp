@@ -1,3 +1,6 @@
+//! @file EffectResource.cpp
+//! @brief EffectResourceの実装
+
 #include "EffectResource.h"
 
 #include <algorithm>
@@ -15,10 +18,16 @@
 namespace Engine {
 	namespace Resource {
 		namespace {
+			//! JSONの型の短い名前。
 			using Json = nlohmann::json;
+			//! JSONのmaxParticlesに許す上限。これを超える定義は読み込みを失敗にする。
 			constexpr std::size_t MaximumParticleCount = 4096;
 
-			// 相対パスを実行フォルダーとプロジェクトのAssets配置の両方から解決する。
+			//----------------------------------------------------------------------------
+			//! 相対パスを実行フォルダーとプロジェクトのAssets配置の両方から解決する。
+			//! @param [in] path 探すファイルのパス
+			//! @return 見つけたファイルのパス（正規化した物）。見つからなければ空
+			//----------------------------------------------------------------------------
 			std::filesystem::path ResolvePath(const std::filesystem::path& path)
 			{
 				if (path.empty()) {
@@ -41,7 +50,13 @@ namespace Engine {
 				return {};
 			}
 
-			// 粒子の画像を探す。元の画像が無くても、圧縮画像があればよい（配る時に、元の画像を入れなくても読めるように）。
+			//----------------------------------------------------------------------------
+			//! 粒子の画像を探す。
+			//! @detail 元の画像が無くても、圧縮画像があればよい（配る時に、元の画像を入れなくても読めるように）。
+			//! 実行フォルダーから見つからない相対パスは、プロジェクトのAssets配置からも探す。
+			//! @param [in] path 探す画像のパス
+			//! @return 見つけた画像のパス（正規化した物）。見つからなければ空
+			//----------------------------------------------------------------------------
 			std::filesystem::path ResolveTexturePath(const std::filesystem::path& path)
 			{
 				if (path.empty()) {
@@ -64,11 +79,25 @@ namespace Engine {
 				return {};
 			}
 
+			//----------------------------------------------------------------------------
+			//! 値が有限かを調べる。
+			//! @detail std::all_ofへ関数として渡すために、std::isfiniteを包んである。
+			//! @param [in] value 調べる値
+			//! @retval true  有限
+			//! @retval false 無限大かNaN
+			//----------------------------------------------------------------------------
 			bool IsFinite(float value) noexcept
 			{
 				return std::isfinite(value);
 			}
 
+			//----------------------------------------------------------------------------
+			//! JSONの `{ "min": 数, "max": 数 }` を、浮動小数点の範囲として読む。
+			//! @param [in]  value 読むJSON
+			//! @param [out] range 読んだ範囲
+			//! @retval true  どちらも有限で、最小が最大以下
+			//! @retval false 値が正しくない
+			//----------------------------------------------------------------------------
 			bool ReadFloatRange(const Json& value, EffectFloatRange& range)
 			{
 				range.Min = value.at("min").get<float>();
@@ -76,6 +105,18 @@ namespace Engine {
 				return IsFinite(range.Min) && IsFinite(range.Max) && range.Min <= range.Max;
 			}
 
+			//----------------------------------------------------------------------------
+			//! JSONの `{ "min": [数…], "max": [数…] }` を、成分ごとの範囲として読む。
+			//! @detail 値が正しくない時は、minimumとmaximumを書き換えない。
+			//! @tparam Size 成分の数（ベクトルは3、色は4）
+			//! @param [in]  value              読むJSON
+			//! @param [out] minimum            読んだ最小値
+			//! @param [out] maximum            読んだ最大値
+			//! @param [in]  requireNonNegative trueなら、最小値が負の成分を正しくないとする
+			//! @param [in]  requireUnitRange   trueなら、最大値が1を超える成分を正しくないとする
+			//! @retval true  全部の成分が有限で、最小が最大以下（と、求めた条件を満たす）
+			//! @retval false 値が正しくない
+			//----------------------------------------------------------------------------
 			template <std::size_t Size>
 			bool ReadArrayRange(
 				const Json& value,
@@ -100,6 +141,13 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! JSONの混ぜ方の名前を、EffectBlendModeへ直す。
+			//! @param [in]  name      混ぜ方の名前（"alpha"・"additive"・"subtractive"・"none"）
+			//! @param [out] blendMode 直した混ぜ方
+			//! @retval true  知っている名前だった
+			//! @retval false 知らない名前で、blendModeは書き換えていない
+			//----------------------------------------------------------------------------
 			bool ReadBlendMode(const std::string& name, EffectBlendMode& blendMode)
 			{
 				if (name == "alpha") {
@@ -120,6 +168,14 @@ namespace Engine {
 				return true;
 			}
 
+			//----------------------------------------------------------------------------
+			//! エフェクト定義のJSON全体から粒子設定を読み、値を検証する。
+			//! @detail versionが1でない時は失敗にする。必須の項目が無い時は、JSONの例外がそのまま投げられる。
+			//! @param [in]  root     エフェクト定義のJSON全体
+			//! @param [out] settings 読んだ粒子設定。失敗した時は途中まで書き換わっている事がある
+			//! @retval true  読めて、値が正しかった
+			//! @retval false 未対応のバージョンか、値が正しくない
+			//----------------------------------------------------------------------------
 			bool ReadSettings(const Json& root, EffectEmitterSettings& settings)
 			{
 				if (root.at("version").get<int>() != 1) {
@@ -204,6 +260,12 @@ namespace Engine {
 			}
 		} // namespace
 
+		//----------------------------------------------------------------------------
+		//! バージョン付きJSONとTextureを読み込み、値を検証して保持する。
+		//! @detail 画像は、まず定義ファイルの隣を基準に探し、無ければ実行フォルダーとプロジェクトのAssets配置から探す。
+		//! 画像はTextureManagerから受け取るので、同じ画像を使う別のエフェクトと共有する。
+		//! 失敗した時は、理由をm_lastErrorへ入れ、設定と画像を捨てる。
+		//----------------------------------------------------------------------------
 		bool EffectResource::Load(const std::filesystem::path& filePath)
 		{
 			Unload();
@@ -265,6 +327,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 画像を手放し、設定を既定値へ戻す。
+		//! @detail ファイルのパスと失敗の理由は残す。
+		//----------------------------------------------------------------------------
 		void EffectResource::Unload() noexcept
 		{
 			m_texture.reset();

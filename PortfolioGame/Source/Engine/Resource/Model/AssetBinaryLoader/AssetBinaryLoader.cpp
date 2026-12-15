@@ -1,4 +1,7 @@
-﻿#include "AssetBinaryLoader.h"
+﻿//! @file AssetBinaryLoader.cpp
+//! @brief 変換後のファイルを開く共通の手順の実装
+
+#include "AssetBinaryLoader.h"
 
 #include <system_error>
 
@@ -7,6 +10,12 @@
 namespace Engine {
 	namespace Resource {
 		namespace {
+			//----------------------------------------------------------------------------
+			//! パスの後ろに拡張子を足す（元の拡張子は残す）。
+			//! @param [in] path      元のパス
+			//! @param [in] extension 足す拡張子
+			//! @return 拡張子を足したパス（例：`AlienSoldier.fbx` → `AlienSoldier.fbx.pgskn`）
+			//----------------------------------------------------------------------------
 			std::filesystem::path AppendExtension(std::filesystem::path path, const char* extension)
 			{
 				path += extension;
@@ -14,6 +23,11 @@ namespace Engine {
 			}
 		}
 
+		//----------------------------------------------------------------------------
+		//! 元のファイルのパスにextensionを足した「変換後のファイル」を丸ごと読み、ヘッダーを確かめる。
+		//! @detail 元のファイルが残っていて、変換した時から変わっていれば警告を出す（読み込みは続ける）。
+		//! 素材だけを差し替えて、ビルド（変換）をし忘れた時に気づけるようにするため。
+		//----------------------------------------------------------------------------
 		bool OpenConvertedAsset(
 			const std::filesystem::path& filePath,
 			const char* extension,
@@ -70,6 +84,10 @@ namespace Engine {
 			return true;
 		}
 
+		//----------------------------------------------------------------------------
+		//! 変換後のファイルの中身が、途中で足りなくなった時のエラー文を作る。
+		//! @detail 消してからビルドし直すよう促す。
+		//----------------------------------------------------------------------------
 		std::string MakeBrokenAssetError(const std::filesystem::path& sourcePath, const char* extension)
 		{
 			return "変換後のファイルが壊れています（消してから、ソリューションをビルドして変換し直してください）: " +
