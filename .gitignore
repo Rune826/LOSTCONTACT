@@ -438,3 +438,7 @@ doxygen_warnings.txt
 # Mixamo のキャラクターとモーション（FBX と、そこから分けた画像）。元ファイルを配れないので入れない。
 # 入手と置き方は README.md の「キャラクター素材の入れ方」。
 PortfolioGame/Assets/Characters/
+
+# 今は読んでいない素材（出どころの記録が無いので入れない）。手元に置いてあっても動きは変わらない。
+PortfolioGame/Assets/BuildingKit/
+PortfolioGame/Assets/Texture/Ground.png
