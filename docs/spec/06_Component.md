@@ -1,8 +1,8 @@
 # 06. Component（Engine 側）
 
-対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `ea929dd`、2026-11-17。一覧の `LooseEffectLayer` の行と、`EffectEmitter` の節の持ち主の居ない粒子は `e0b6b62`、2026-11-24。`Animator` の節で挙げるレイヤーの使い道（上半身の構え・構えて歩く 2 本目）は `65e0aee`、2026-11-24）
-`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
-`9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
+対象コミット: `ca191d9`（`CameraController` の露出と、`LocalLight` の色をリニアへ直す記述は `0be8a04`、2026-11-17。一覧の `LooseEffectLayer` の行と、`EffectEmitter` の節の持ち主の居ない粒子は `ade523d`、2026-11-24。`Animator` の節で挙げるレイヤーの使い道（上半身の構え・構えて歩く 2 本目）は `e434c36`、2026-11-24）
+`8b41495`・`ceaa9ff`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
+`404d92c..8e22e5a`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
 
 `Source/Engine/Component` のうち、Collider 系は → [07 衝突判定](07_衝突判定.md)。
 Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
@@ -18,7 +18,7 @@ Game 側の Component は → [09 ゲーム実装](09_ゲーム実装.md)。
 | `SkinnedModelRenderer` | 74 / 149 | 骨で動かすモデルの描画。姿勢は `Animator` から受け取る | 不透明度で自動切替 |
 | `Animator` | 225 / 716 | アニメーションクリップの再生・切り替え（慣性補間）・レイヤーの重ね合わせ、腕を曲げて手を届かせる（2 ボーン IK） | −（`LateUpdate` で姿勢を作る） |
 | `EffectEmitter` | 54 / 162 | JSON定義のCPU粒子EmitterをManagerへ登録・再生 | `Transparent` |
-| `LooseEffectLayer` | 16 / 12 | 持ち主の居ない粒子（`EffectManager::SpawnBurst` / `SpawnStreak` で出した火花・弾の筋）を描くだけ（`EffectManager::DrawLoose`）。Scene が 1 つ置く（名前と種類を付けないので、保存もヒエラルキーへの表示もしない）。`e0b6b62` | `Transparent` |
+| `LooseEffectLayer` | 16 / 12 | 持ち主の居ない粒子（`EffectManager::SpawnBurst` / `SpawnStreak` で出した火花・弾の筋）を描くだけ（`EffectManager::DrawLoose`）。Scene が 1 つ置く（名前と種類を付けないので、保存もヒエラルキーへの表示もしない）。`ade523d` | `Transparent` |
 | `CameraController` | 85 / 212 | View / Projection 行列の生成と転送 | `Opaque`（行列転送のみ） |
 | `LocalLight` | 77 / 187 | 場所ごとの明かり（点光源・スポットライト）。位置は `Transform`、値は `Reflect` | − |
 | `ReflectionProbe` | 57 / 112 | 反射のプローブ（IBL）。位置から周りを撮り、箱の中の物の環境光と映り込みに使う | − |
@@ -126,13 +126,13 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
    （Transform の Scale は 1 のまま）。1 つの `GameObject` に複数の `ModelRenderer` を付けられるので、人型は 1 体で 17〜19 個を持つ。
 2. `IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)`
    影の地図・深度の下描きでなければ、物を包む球へ光が届く明かりを選んで物ごとの箱へ書き（`Renderer::SetObjectLights`）、
-   ワールド行列と一緒に `Renderer::CommitObjectConstants` で 1 回送る（`7bdf136`）。
+   ワールド行列と一緒に `Renderer::CommitObjectConstants` で 1 回送る（`cfe0b92`）。
 3. **メッシュごとに、モデルが材質ごとに持つ画像（`ModelResource::GetDiffuseTexture`）を貼る。**
    無ければ `TextureResource::Unbind(0)` で前の物体の画像を外し、材質の色だけで描く。
    貼った時は材質の拡散色を白にして、画像の色をそのまま出す（スキンモデルと同じ扱い）。
    添える画像（法線・ORM・発光）も `Resource::BindCompanionTextures` で `t3`〜`t5` へ貼り、貼った画像を `TextureEnabled` のビットで伝える
    （ORM・発光を貼った時は、送る材質の写しの金属・粗さ・発光の色も、ここで「画像の値をそのまま使う」値にする）。`SkinnedModelRenderer` も同じ。
-   以前は同じ `GameObject` の `TextureRenderer` の画像で上書きできたが、付ける所が無くなったので `2def1c2` で消した。
+   以前は同じ `GameObject` の `TextureRenderer` の画像で上書きできたが、付ける所が無くなったので `2a2a9e3` で消した。
 4. メッシュごとのループ（`ModelRenderer.cpp:120-140`）
    - `IASetVertexBuffers`（stride = `sizeof(ModelVertex)` = 48）
    - `IASetIndexBuffer(DXGI_FORMAT_R32_UINT)`
@@ -201,7 +201,7 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
   3. レイヤー 0（全身）の姿勢を土台にし、上のレイヤーを、**効く骨（`Mask`）にだけ**重み（`Weight`）で重ねる。
      **重みが 0 のレイヤーは、2 の姿勢づくりから飛ばす**（使っていない間の上半身の構え・構えて歩く 2 本目を計算しない）。
      飛ばしたレイヤーは姿勢を持っていない扱い（`HasPose = false`）にし、その間に `Play` で切り替えても古い姿勢から混ぜない（混ぜずに切り替わる。重みが 0 なので見えない）。
-     以前は重み 0 でも毎フレーム姿勢を作っていて、しゃがみの素手の腕のレイヤー 2 つ（今は無い。`be2583d` で消した）を足した時に、Debug で 1 フレームの CPU が約 0.25 ms 増えた
+     以前は重み 0 でも毎フレーム姿勢を作っていて、しゃがみの素手の腕のレイヤー 2 つ（今は無い。`f0d4f5c` で消した）を足した時に、Debug で 1 フレームの CPU が約 0.25 ms 増えた
   4. 親から見た姿勢を、根から順に掛けてモデルの座標の行列にする（`自分 × 親`。親は必ず前にあるので 1 回の走査で済む）
   5. スキン行列 `Offset × モデルの座標の行列` を作り、`SkinnedModelRenderer::SetSkinMatrices` へ渡す
 - **慣性補間**（クリップの切り替え。以前のクロスフェードを置き換えた。→ [12](12_開発経緯と課題.md) 第 88 段階）:
@@ -410,4 +410,4 @@ Collider は表示だけ（大きさは `Transform` の拡大率で変える）�
 - 半透明にしたいときは `ModelRenderer::SetOpacity()` だけでよい。描画パスは自動で切り替わる。
 - 個体ごとの描画パラメータは `SetEffectParameters` / `SetEffectHeightBounds` で渡す。
   中身の意味は → [08 描画とシェーダー](08_描画とシェーダー.md)。
-- Collider を目で確認したいときは、その Component の `OnDrawGizmos` に `Editor::Gizmos` の関数で形を描く（以前の `DebugRenderer` は `75e1311` で消した）。
+- Collider を目で確認したいときは、その Component の `OnDrawGizmos` に `Editor::Gizmos` の関数で形を描く（以前の `DebugRenderer` は `8fcd4a3` で消した）。

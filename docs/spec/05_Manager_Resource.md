@@ -1,13 +1,13 @@
 # 05. Manager と Resource
 
-対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `ad1e51c`（繰り返す音・止める・鳴らす所の表は `5bd328a`、2026-12-11）、`NoiseManager` の節は `d7c1328`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `d26970a`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `0f34e18`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `cb011ef`、`NavigationManager` の部屋と出入口・行き先の宣言は `201d46e`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `1dab645`（2026-11-24）、
-`d5bf0ae`（2026-12-01）で、後処理（トーンマップ・FXAA・画面全体の効果。b11・t7・s4・s3）を `Renderer` から `PostProcessRenderer` へ分けたので、その記述を直した（HDR の画像・どこへ写すか・露出の b9 は `Renderer` に残る）。
-`e4df9fc`・`808b3bc`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
-`9eb3fac..601202e`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
-「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `a076898`。
-`TextureResource` の、画像を sRGB の形式で作る記述は `ea929dd`、圧縮画像（DDS）を先に読む記述は `cc056ed`。変換ツールが新しい版を上書きしない記述は `aaf4d3b`・`661b98e`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
-`760ef4a..45d149e`（2026-11-24。5 回目の全体デバッグの修正）に合わせて直した所: `TextureResource` の節（画像を探す側も圧縮画像だけで「ある」とする `Engine::ExistsAsTexture`、元のファイルの更新日時は 2 秒以内の違いなら同じとみなす `IsSameSourceForLoading`）と、`EffectResource`・`AssetBinaryFormat.h` の行数。
-`4e0d222`・`e02ec81`（2026-12-08。クリア画面の Scene と、R でのやり直しをやめた事）に合わせて直した所: `SceneManager` の節（ファクトリの `Clear`、`ChangeScene` を呼ぶ所、行数と行番号）。
+対象コミット: `5894dd7`（`AudioManager` / `SoundResource` の節は `bed19c5`（繰り返す音・止める・鳴らす所の表は `1aa1f3b`、2026-12-11）、`NoiseManager` の節は `1d6f048`、`AudioManager` の「鳴らす所と音のファイル」・`TextureManager` の `blood.png`・銃声の物音は `930c854`（2026-11-20）、`CalloutManager` の節と一覧の行・Manager の本数は `205d3c9`、警備兵が叫ぶ・聞く使い方と時刻の使い道は `7252c77`、`NavigationManager` の部屋と出入口・行き先の宣言は `2bcef41`（2026-11-22）、`NavigationManager` の物陰の候補点は `8184783`（2026-11-23）、`EffectManager` の持ち主の居ない粒子・`EffectResource` の `stretch` / `intensity`・`FlashLightManager` の節と一覧の行・Manager の本数・`SoftDot.png` の使い道は `e3a0189`（2026-11-24）、
+`a125b6d`（2026-12-01）で、後処理（トーンマップ・FXAA・画面全体の効果。b11・t7・s4・s3）を `Renderer` から `PostProcessRenderer` へ分けたので、その記述を直した（HDR の画像・どこへ写すか・露出の b9 は `Renderer` に残る）。
+`8b41495`・`ceaa9ff`（2026-12-01）で、描画前の準備（物の仕分け・影・明かり・反射のプローブ）を `Game.cpp` から `Game/Core/RenderPreparation/RenderPreparation` へ移し、経路探索のメッシュの組み立て直しを描画の準備から `Game::Update` の始めへ移したので、その記述を直した。
+`404d92c..8e22e5a`（2026-12-01）で、使っていなかった `TextureRenderer`・`DebugRenderer`（と `ColliderDebug.hlsl`）・`Collider` のタグ（`ObjectType`）・`Renderer.h` の古い型を消したので、その記述を消した。
+「自前形式のファイルと変換ツール」の節と、`ModelResource` / `SkinnedModelResource` / `AnimationClipResource` の読み込みの記述は `8bbf982`。
+`TextureResource` の、画像を sRGB の形式で作る記述は `0be8a04`、圧縮画像（DDS）を先に読む記述は `424f2ae`。変換ツールが新しい版を上書きしない記述は `562f3cd`・`d7badd3`。形式の版 3（接線・金属・粗さ）と、法線・ORM・発光の画像の記述は PBR の ③、2026-11-17）
+`da2fa03..1344b2e`（2026-11-24。5 回目の全体デバッグの修正）に合わせて直した所: `TextureResource` の節（画像を探す側も圧縮画像だけで「ある」とする `Engine::ExistsAsTexture`、元のファイルの更新日時は 2 秒以内の違いなら同じとみなす `IsSameSourceForLoading`）と、`EffectResource`・`AssetBinaryFormat.h` の行数。
+`71fa35e`・`df9deb7`（2026-12-08。クリア画面の Scene と、R でのやり直しをやめた事）に合わせて直した所: `SceneManager` の節（ファクトリの `Clear`、`ChangeScene` を呼ぶ所、行数と行番号）。
 
 Manager は 14 本（Engine 9 本 + Game 5 本）、Resource は 6 種。
 **「どの Manager が何を持っているか」がこの章の主題。**
@@ -133,7 +133,7 @@ flowchart LR
 - **役割**: JSON定義から`EffectResource`をロードして共有し、実行中Emitterの状態・CPU粒子・描画用GPU資源も集約する。
 - **公開 API**: `Instance()` / `Load(path)` / `Get(path)` / `Contains(path)` /
   `Unload(path)` / `Clear()` / `GetCount()` / `GetLastError()`に加え、Emitter向けの
-  `RegisterEmitter` / `ReleaseEmitter` / `Play` / `Stop` / `SetOverrides` / `Update` / `DrawEmitter`、持ち主の居ない粒子の `SpawnBurst` / `SpawnStreak` / `DrawLoose` / `ClearLoose` / `GetLooseParticleCount`（`e0b6b62`）。
+  `RegisterEmitter` / `ReleaseEmitter` / `Play` / `Stop` / `SetOverrides` / `Update` / `DrawEmitter`、持ち主の居ない粒子の `SpawnBurst` / `SpawnStreak` / `DrawLoose` / `ClearLoose` / `GetLooseParticleCount`（`ade523d`）。
 - **キャッシュ**: `std::unordered_map<std::wstring, std::shared_ptr<EffectResource>>`。
   既存ファイルは実パスへ解決し、キーは小文字化する。
 - **依存**: `EffectResource::Load()` が`TextureManager`経由でTextureを共有する。
@@ -151,7 +151,7 @@ flowchart LR
 - **描画**: `EffectEmitter`のTransparentパスから`DrawEmitter()`を呼ぶ。
   共有動的頂点バッファ、両面ビルボード用RasterizerState、ShaderManager経由の内蔵Shaderを使う。
   同一Emitter内ではビュー空間の奥から手前へ粒子を描く。
-- **持ち主の居ない粒子**（`e0b6b62`）: 発生口の Component を置かずに、ある所へ一度だけ出す粒子（警備兵の銃の火花・銃口の光・弾の筋）。定義（`EffectResource`）ごとに `LooseState`（粒子の並びと乱数器）を持つ。
+- **持ち主の居ない粒子**（`ade523d`）: 発生口の Component を置かずに、ある所へ一度だけ出す粒子（警備兵の銃の火花・銃口の光・弾の筋）。定義（`EffectResource`）ごとに `LooseState`（粒子の並びと乱数器）を持つ。
   - `SpawnBurst(resource, position, up)`: 定義の `burstCount` だけ（定義の上限まで）、`position` から出す。発生箱と速さは、+Y を `up` へ回した向き（`MakeUpBasis`）で抽選する（面から跳ね返る向き・撃つ向き）。
   - `SpawnStreak(resource, from, to)`: `from` と `to` を結ぶ 1 枚の帯（真ん中に置き、伸ばす向きと長さの半分を持たせる）。動かない。太さ・色・寿命は定義の値。
   - `Update` が発生口の粒子と一緒に動かし（帯は動かさない）、寿命の切れた物を消す。`DrawLoose()` は、Scene が置く描くだけの Component（`Engine::Component::LooseEffectLayer`。半透明の段）から呼ばれ、反射のプローブを撮る時と影を描く時は描かない（一瞬の光を写し込まない）。`ClearLoose()` は `GameScene::OnBuild` / `OnDestroyed` と `Clear()` が呼ぶ。
@@ -192,7 +192,7 @@ flowchart LR
     `DWORD GetKeyHoldTime(int)` / `DWORD GetKeyLastHoldTime(int)`
   - マウスボタン: `IsMousePressed(MouseButton)` / `IsMouseTriggered` / `IsMouseReleased` /
     `GetMouseHoldTime` / `GetMouseLastHoldTime`
-  - マウス座標: `int GetMouseX() / GetMouseY()`、`int GetMouseDeltaX() / GetMouseDeltaY() noexcept`、ホイール `int GetMouseWheel() const noexcept`（このフレームの回転量。奥へ回すと正。`e51ab35`）
+  - マウス座標: `int GetMouseX() / GetMouseY()`、`int GetMouseDeltaX() / GetMouseDeltaY() noexcept`、ホイール `int GetMouseWheel() const noexcept`（このフレームの回転量。奥へ回すと正。`c9a1c9d`）
   - カーソル: `void SetMouseLocked(bool) noexcept` / `bool IsMouseLocked() const noexcept`
   - 実際の入力を止める: `void SetDeviceInputBlocked(bool) noexcept` / `bool IsDeviceInputBlocked() const noexcept`。止めている間はキー・マウスボタンを押していない扱いにし、マウスの移動量も捨てる（止めた時にマウスの取り込みも解く）。自己検証（`SelfTest`）とステージの検査（`StageCheck`）が、手で触った入力を結果へ混ぜないために使う
 - **保持するもの**（**動的コンテナを使わない唯一の Manager**）
@@ -315,7 +315,7 @@ flowchart LR
 | `__engine_builtin_effect_billboard` | `Shaders/Builtin/EffectBillboard.hlsl` | `EffectManager.cpp` | `EffectVertex`（POSITION / TEXCOORD0-2 / COLOR0） |
 
 命名規約は **Engine 予約が `__engine_builtin_*`、Game 側が `__game_*`**（衝突回避）。
-現在 Game 側のシェーダーはない（前作の GhostVision・裾揺れ用 4 本は `5187f7f` で削除）。
+現在 Game 側のシェーダーはない（前作の GhostVision・裾揺れ用 4 本は `d7dae21` で削除）。
 
 ### 壊れたキャッシュの自己修復パターン
 
@@ -343,11 +343,11 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   キー生成ロジックは `ModelManager` と同一。
   ただし、値の画像（`TextureColorSpace::Linear`）で読んだ物は、キーの終わりに `|linear` の印を付けて、色として読んだ同じファイルと分ける。
   印を付けるのは `CreateKey(filePath, colorSpace)` の 1 か所で、`Load` / `Get` / `Contains` / `Unload` はどれも同じ `colorSpace`（既定は sRGB）を受けて同じキーで探す
-  （`3805f02`、2026-12-15。それまで `Get` / `Contains` / `Unload` は印を付けずに探していて、Linear で読んだ画像を見つけられなかった。呼んでいる所は無く、実害は出ていなかった）。
+  （`aa16424`、2026-12-15。それまで `Get` / `Contains` / `Unload` は印を付けずに探していて、Linear で読んだ画像を見つけられなかった。呼んでいる所は無く、実害は出ていなかった）。
 - **重複回避は 1 段のみ**（`ModelManager` との差分）。
   ロード前パスのキーで find してヒットなら即 return。成功後は解決済みパスのキーで `emplace` するが、
   **再チェックはしない**（`TextureManager.cpp:44-61`）。
-- **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:89`。体力が減った時に画面へ重ねる血しぶきの画像。`599000e`、2026-11-20）
+- **呼び出し元**: `ModelResource`（材質の画像）、Game 側の `PlayerDamageScreen::Init`（`PlayerDamageScreen.cpp:89`。体力が減った時に画面へ重ねる血しぶきの画像。`de0277d`、2026-11-20）
 - **読み込まれる実パス**
   - `Assets/Texture/blood.png`（`PlayerDamageScreen` が、ファイルか変換後の `.dds` がある時だけ読む。読んだ画像の SRV を `PostProcessRenderer::SetScreenEffectTexture` へ渡す。→ [08](08_描画とシェーダー.md)「画面全体へ掛ける効果」）
   - `Assets/Stage/SciFiKit/Textures/` の色の画像（モデルの材質が指す物を `ModelResource` が読む）。
@@ -361,7 +361,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 
 - **役割**: 現在の Scene を**唯一の所有者として 1 つだけ** `unique_ptr` で保持し、
   更新境界（次フレーム冒頭）で安全に次 Scene へ切り替える。`SceneType` → 具象 Scene のファクトリを内包。
-  切り替えの前に暗転を挟み、作った後に黒から戻す（企画書「画面の切り替わり」。`85ecc3d`）。
+  切り替えの前に暗転を挟み、作った後に黒から戻す（企画書「画面の切り替わり」。`476db3b`）。
 - `NoiseManager`・`NavigationManager`・`CalloutManager` とともに **`Game::Manager` 名前空間**にある（Engine ではなくゲーム側の都合なので）。
 - **公開 API**
   - `static SceneManager& Instance()`
@@ -376,7 +376,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   - 暗転: `m_fadePhase`（`None`・`Out` 黒くしていく・`In` 黒から戻す）、`m_fadeAmount`（黒さ 0〜1）、`m_fadeTarget`（黒くしきった時に切り替える Scene）、`m_quitAfterFade`
 - **切り替えプロトコル**（`SceneManager.cpp:22-48`）
   1. `ChangeScene(type)` は暗転を始めるだけ（`m_fadeTarget` に覚えて `Out`。`Immediate` は `m_nextScene` に書くだけ）。**その場では何も破棄しない**
-     暗転は `Update` の中で `ApplyPendingSceneChange` の後に進め（`UpdateFade`。0.35 秒で黒く、1 フレームに 1/30 秒まで）、黒くしきったら `m_nextScene` に書いて `In` にする（`QuitWithFade` の時は `WM_CLOSE` を送り、`In` にする。閉じるのをやめた時に、黒いまま確認の窓を覆わないように。`6d53d47`）。
+     暗転は `Update` の中で `ApplyPendingSceneChange` の後に進め（`UpdateFade`。0.35 秒で黒く、1 フレームに 1/30 秒まで）、黒くしきったら `m_nextScene` に書いて `In` にする（`QuitWithFade` の時は `WM_CLOSE` を送り、`In` にする。閉じるのをやめた時に、黒いまま確認の窓を覆わないように。`b9fcaff`）。
      黒から戻る途中にもう一度呼ばれたら、今の黒さから黒くしていく。
   2. 次フレームの `Update()` 冒頭で `m_nextScene != None` を見て、
      現 Scene `Uninit()` → `CreateScene()`（`unique_ptr` 代入で旧 Scene が破棄）→ 新 Scene `Init()` →
@@ -391,9 +391,9 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   | `SceneType` | 生成 |
   | --- | --- |
   | `None` | 切り替え要求なしを表す番兵 |
-  | `Title` | `std::make_unique<Scene::TitleScene>()`（`ead06a6`） |
+  | `Title` | `std::make_unique<Scene::TitleScene>()`（`ecd09d7`） |
   | `Game` | `std::make_unique<Scene::GameScene>()` |
-  | `Clear` | `std::make_unique<Scene::ClearScene>()`（`4e0d222`。クリア画面） |
+  | `Clear` | `std::make_unique<Scene::ClearScene>()`（`71fa35e`。クリア画面） |
   | `Ending` | **コメントアウト（未実装）** |
 
   初期シーンは `Init()` で決める。ふだんは `SceneType::Title`、診断（`GameScene::IsDiagnosticRunRequested()`）を頼まれた時は `SceneType::Game`（`SceneManager.cpp:33-44`）。
@@ -414,7 +414,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `void Stop(id) noexcept`（その番号のボイスを止めて破棄。鳴り終わった・知らない・0 の番号なら何もしない）/
   `SetMuted(bool)` / `IsMuted()` / `IsAvailable()` / `SetVolumes(全体, 効果音, 環境音)` / `GetMasterVolume()` / `GetEffectsVolume()` / `GetAmbienceVolume()` /
   `GetPlayRequestCount()` / `GetPlayedCount()` / `GetActiveVoiceCount()` / `GetLastError()`
-- **音の種類**（`SoundCategory`。`ef53219`）: `Effects`（効果音。足音・銃声・メニューの音など）と `Ambience`（環境音と BGM）。鳴らす時に渡し、その種類の音量を掛ける。
+- **音の種類**（`SoundCategory`。`f015fa4`）: `Effects`（効果音。足音・銃声・メニューの音など）と `Ambience`（環境音と BGM）。鳴らす時に渡し、その種類の音量を掛ける。
 - **再生**（`Play` / `PlayLoop`。どちらも `StartVoice`）: 要求回数を数えてから、消音中・未初期化・未読み込みなら何もせず false（0）。
   そうでなければ `CreateSourceVoice(SoundResource の fmt)` → `SubmitSourceBuffer(data, END_OF_STREAM。繰り返す音は LoopCount = XAUDIO2_LOOP_INFINITE)` → `SetVolume(volume × 種類の音量)` → `Start`。
   ボイスには 1 から順に番号を振り、鳴らす時の大きさ（種類の音量を掛ける前）と種類と一緒に覚える。形式はボイスごとなので、サンプリングレートやチャンネル数の違う音が混ざってもよい。
@@ -434,20 +434,20 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **リンク**: `#pragma comment(lib, "xaudio2.lib")`（Windows SDK の XAudio2 2.9。外部ライブラリは増やしていない）。
 - **COM**: `main.cpp` の `CoInitializeEx(COINIT_MULTITHREADED)` の後で `Init` される。
 - **解放順**: `Game::Uninit` で `SceneManager::Uninit` の後に `Uninit`（Scene のコンポーネントが音を持たなくなってから）。
-- **鳴らす所と音のファイル**（`5bd328a`、2026-12-11 の時点。メニューの音のほかは Game 側の Component が `Init` で `Load` し、`Uninit` で `shared_ptr` を手放す。足音と環境音のほかは、ファイルが無ければ読まずに、鳴らさないまま動く）
+- **鳴らす所と音のファイル**（`1aa1f3b`、2026-12-11 の時点。メニューの音のほかは Game 側の Component が `Init` で `Load` し、`Uninit` で `shared_ptr` を手放す。足音と環境音のほかは、ファイルが無ければ読まずに、鳴らさないまま動く）
 
   | 鳴らす所 | ファイル（`Assets/Sounds/`） | いつ | 大きさ |
   | --- | --- | --- | --- |
-  | `PlayerFootsteps::LateUpdate`（`a26146a`。見た目が無い時は `Update`） | 歩きは `Footstep_Player_Walk_1`〜`_5.wav`、走りは `Footstep_Player_Run_1`〜`_4.wav`（裸足。鳴らすたびに前と違う 1 本を `SoundVariations` で選ぶ） | 見た目の足が床に着いたフレーム（`CharacterFigure::GetFootContactCount` が増えた時。見た目が無い時だけ、歩き 0.5 秒・走り 0.3 秒・しゃがみ 0.6 秒ごと） | 歩き 0.5・走り 1.0・しゃがみ歩き 0.15 |
+  | `PlayerFootsteps::LateUpdate`（`15a1b97`。見た目が無い時は `Update`） | 歩きは `Footstep_Player_Walk_1`〜`_5.wav`、走りは `Footstep_Player_Run_1`〜`_4.wav`（裸足。鳴らすたびに前と違う 1 本を `SoundVariations` で選ぶ） | 見た目の足が床に着いたフレーム（`CharacterFigure::GetFootContactCount` が増えた時。見た目が無い時だけ、歩き 0.5 秒・走り 0.3 秒・しゃがみ 0.6 秒ごと） | 歩き 0.5・走り 1.0・しゃがみ歩き 0.15 |
   | `EnemyFootsteps::LateUpdate`（`PlayPanned`） | 歩きは `Footstep_Enemy_Walk_1`〜`_5.wav`、走りは `Footstep_Enemy_Run_1`〜`_5.wav`（革靴。同じく前と違う 1 本） | 鬼の見た目の足が床に着いたフレーム。主人公から聞こえる距離（600）の内だけ。眠り中は鳴らさない | 歩き 0.5・走り 0.9 × (1 − 距離 / 600)²。左右はカメラから見た向き |
-  | `PlayerTranquilizer::Fire`（`3b96827`） | `SleepGun.wav` | 麻酔銃を撃った時 | `shotVolume` 0.7 |
-  | `EnemyGun::Fire`（`8e99ec4`） | `ShotSubMachineGun.wav` | 警備兵が 1 発撃つたび | `shotVolume` 0.8 |
-  | `EnemyGun::PlayMagazineSounds`（`53346a5`。`LateUpdate` と `StartReload` から呼ぶ） | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替える進み具合が 0.19 の所（モーションで左手が弾倉を抜き始める）/ 0.48 の所（差し込み終える） | 同じ `shotVolume` |
-  | `PlayerDamageScreen::LateUpdate`（`599000e`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
-  | `EnemyController::UpdateCollapseSound`（`95608b3`。`Update` から呼ぶ） | `EnemyCollapse.wav` | 警備兵が麻酔で眠ってから 1.36 秒（倒れるモーションで膝が床に着く）と 2.24 秒（手と胸が床に着く）。眠り 1 回に 1 回ずつ | 膝は `collapseVolume` 0.8 × 0.5、体は 0.8 |
-  | `StageAmbience::Init`（`7312920`。`PlayLoop`、種類は `Ambience`（`db06309`）） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.1（`GameScene.cpp` の `AmbienceVolume`。2026-12-15 に 0.6 から 0.4、さらに 0.1 へ下げた） |
-  | `MenuSounds::PlayMove` / `PlayConfirm`（`5bd328a`） | `UI_Move.wav`（どちらも同じ音。`1911a79`） | メニュー（`MenuList`）と設定画面で、選びが変わった時（設定画面・一時停止を ESC で戻る時も。`0b40ef4`） / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6（どちらも） |
-  | `MenuSounds::PlayChange`（`e7efb74`） | `UI_Change.wav` | 設定画面で値（選択肢・入り切り・スライダーの刻み）が変わった時。スライダーのドラッグでは鳴らさない | 0.6 |
+  | `PlayerTranquilizer::Fire`（`606502d`） | `SleepGun.wav` | 麻酔銃を撃った時 | `shotVolume` 0.7 |
+  | `EnemyGun::Fire`（`8d15579`） | `ShotSubMachineGun.wav` | 警備兵が 1 発撃つたび | `shotVolume` 0.8 |
+  | `EnemyGun::PlayMagazineSounds`（`80a6b89`。`LateUpdate` と `StartReload` から呼ぶ） | `RemoveSubMachineGun.wav` / `SetSubMachineGun.wav` | 弾倉を替える進み具合が 0.19 の所（モーションで左手が弾倉を抜き始める）/ 0.48 の所（差し込み終える） | 同じ `shotVolume` |
+  | `PlayerDamageScreen::LateUpdate`（`de0277d`） | `Hit.wav` | 主人公が撃たれた次のフレーム | `hitVolume` 0.8 × ダメージの大きさ（0.5〜1） |
+  | `EnemyController::UpdateCollapseSound`（`88f607d`。`Update` から呼ぶ） | `EnemyCollapse.wav` | 警備兵が麻酔で眠ってから 1.36 秒（倒れるモーションで膝が床に着く）と 2.24 秒（手と胸が床に着く）。眠り 1 回に 1 回ずつ | 膝は `collapseVolume` 0.8 × 0.5、体は 0.8 |
+  | `StageAmbience::Init`（`7312920`。`PlayLoop`、種類は `Ambience`（`4086a7d`）） | `Ambience_Facility.wav` | `GameScene` にいる間ずっと（`Uninit` で `Stop`。一時停止中も鳴る） | 0.1（`GameScene.cpp` の `AmbienceVolume`。2026-12-15 に 0.6 から 0.4、さらに 0.1 へ下げた） |
+  | `MenuSounds::PlayMove` / `PlayConfirm`（`1aa1f3b`） | `UI_Move.wav`（どちらも同じ音。`f1d733f`） | メニュー（`MenuList`）と設定画面で、選びが変わった時（設定画面・一時停止を ESC で戻る時も。`78afeae`） / 決めた時。鳴らす時に毎回 `Load` から受け取る | 0.6（どちらも） |
+  | `MenuSounds::PlayChange`（`b803baf`） | `UI_Change.wav` | 設定画面で値（選択肢・入り切り・スライダーの刻み）が変わった時。スライダーのドラッグでは鳴らさない | 0.6 |
 
   大きさはコードの初期値（調整値。→ [10](10_ゲームメカニクス.md)）。同じ音を続けて鳴らすと、鳴らすたびに別のボイスを作る（連射の銃声は重なって鳴る）。
   元の音（ElevenLabs で作った WAV）からゲームの WAV を作る道具は `Tools/import_sounds.py`（→ [01](01_プロジェクト概要.md)）。
@@ -460,23 +460,23 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   `bool FindNearestAudible(listener, outPosition)`（届く物音のうち、いちばん近い発生位置）/ `GetCurrentNoises()`
 - **2 フレームだけ聞こえる**: `GameScene::Update` の冒頭の `BeginFrame()` で、今のフレームの物音を「1 つ前」へ移し、それより古いものを捨てる。
   `FindNearestAudible` は今と 1 つ前の両方を調べる。足音（`Update` で出す）は同じフレームの鬼の `Update` で聞こえ、
-  `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、警備兵の銃声（`EnemyGun::Fire`。半径 700。`8e99ec4`）、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
+  `LateUpdate` で出した物音（麻酔銃の発射音・着弾音、警備兵の銃声（`EnemyGun::Fire`。半径 700。`8d15579`）、自己検証など）も次のフレームの鬼の `Update` で聞こえる。
 - `GameScene::OnBuild` / `OnDestroyed` で `Clear()` し、前の Scene の物音を持ち越さない。
 
 ## NavigationManager（`Source/Game/Manager/NavigationManager/` — 66 / 127 行）
 
 - **役割**: 警備兵が経路を引くための、今のステージのナビゲーションメッシュを 1 つ持つ（`NoiseManager` と同じ形のシングルトン）。詳しくは → [14 経路探索](14_経路探索.md)。
 - **公開 API**: `Build()` / `RebuildIfChanged()` / `Clear()` / `HasMesh()` / `GetMesh()` / `GetRegions()` / `GetCoverPoints()` / `FindPath(from, to, outPoints)` / `GetLastBuildStats()` / `GetBuildCount()` / `DrawGizmos()`
-- **物陰の候補点**（`4c4297d`）: 部屋分けの後に、メッシュの縁から物陰の候補点（`Engine::Navigation::NavMeshCoverPoints`。値は `NavMeshCoverSettings` の初期値）も作り直し、`Clear()` で捨てる。ログに物陰の候補の数も出す。警備兵が物陰で撃ち合う時に読む。ギズモでは、メッシュの表示を入れた時に、候補点（低い物陰は黄緑・高い物陰は青）と守る向き・身を出す点への線も描く（→ [14](14_経路探索.md)）。
-- **部屋と出入口**（`fe50a6d`）: 組み立てる・作り直すたびに、メッシュのマス目から出入口（狭い通り口）と部屋を見分けた `Engine::Navigation::NavMeshRegions` も作り直し（見分け方の値は `NavMeshRegionSettings` の初期値）、`Clear()` で捨てる。組み立てのログに部屋と部屋の出入口の数も出す。警備兵が出口を押さえる・回り込む・手分けして探す時に読む（→ [14](14_経路探索.md)・[09](09_ゲーム実装.md)）。ギズモでは、メッシュの表示を入れた時に、出入口の線（桃色の 2 本の線）と部屋の探す地点（紫の印）も描く。
+- **物陰の候補点**（`17c8f7a`）: 部屋分けの後に、メッシュの縁から物陰の候補点（`Engine::Navigation::NavMeshCoverPoints`。値は `NavMeshCoverSettings` の初期値）も作り直し、`Clear()` で捨てる。ログに物陰の候補の数も出す。警備兵が物陰で撃ち合う時に読む。ギズモでは、メッシュの表示を入れた時に、候補点（低い物陰は黄緑・高い物陰は青）と守る向き・身を出す点への線も描く（→ [14](14_経路探索.md)）。
+- **部屋と出入口**（`9579073`）: 組み立てる・作り直すたびに、メッシュのマス目から出入口（狭い通り口）と部屋を見分けた `Engine::Navigation::NavMeshRegions` も作り直し（見分け方の値は `NavMeshRegionSettings` の初期値）、`Clear()` で捨てる。組み立てのログに部屋と部屋の出入口の数も出す。警備兵が出口を押さえる・回り込む・手分けして探す時に読む（→ [14](14_経路探索.md)・[09](09_ゲーム実装.md)）。ギズモでは、メッシュの表示を入れた時に、出入口の線（桃色の 2 本の線）と部屋の探す地点（紫の印）も描く。
 - **作る・作り直す・捨てる**: `GameScene::OnBuild` の最後（全部置いた後）に `Build()`。エディタで止めたまま壁や箱を動かした時は、描画の準備（`RenderPreparation`）が影の焼き直しと同じ
-  「動かない物の配置のしるし」の変化に気づき、次の `Game::Update` の始めが `RebuildIfChanged()` を呼び（`e4df9fc` までは描画の準備の中で呼んでいた）、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
+  「動かない物の配置のしるし」の変化に気づき、次の `Game::Update` の始めが `RebuildIfChanged()` を呼び（`8b41495` までは描画の準備の中で呼んでいた）、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
 
 ## CalloutManager（`Source/Game/Manager/CalloutManager/` — 111 / 70 行）
 
-- **役割**: 警備兵の声（内部の知らせ。**実際の音は鳴らさない**）を、届く仲間へ運ぶ「空気」の役（`0f34e18`、2026-11-22）。
+- **役割**: 警備兵の声（内部の知らせ。**実際の音は鳴らさない**）を、届く仲間へ運ぶ「空気」の役（`205d3c9`、2026-11-22）。
   誰にも命令せず、何も決めない。声は叫んだ位置から**水平距離が半径以内**の仲間へ、決めた遅れの後に届く。
-  **叫ぶのは警備兵**（`EnemyController`。`7362a40`）: 自分の目で見て戦闘態勢になった時の発見の叫び（`Kind::Alert`、1 回）と、戦闘態勢で見えている間に間隔ごとに出す居場所の叫び（`Kind::Spotted`）。届く半径・遅れ・間隔は警備兵の調整値（`alertRadius` / `calloutDelay` / `spottedCalloutInterval`）。行き先の宣言（`Kind::Intent`。役・行き先・決めた時刻・入る向き、見失った後の名乗り）は、戦闘態勢・追跡で見えていない間の立ち位置を決めた警備兵と、全員が見失った後に名乗った警備兵が出す（`5a166c5`・`850cb7f`）。見つからないの知らせ（`Kind::AllClear`）は、見失った後に最後に知った所を確かめた警備兵が、見つけられずに戦闘扱いを解く時に出す（`850cb7f`・`e29ba39`）。
+  **叫ぶのは警備兵**（`EnemyController`。`ed02c14`）: 自分の目で見て戦闘態勢になった時の発見の叫び（`Kind::Alert`、1 回）と、戦闘態勢で見えている間に間隔ごとに出す居場所の叫び（`Kind::Spotted`）。届く半径・遅れ・間隔は警備兵の調整値（`alertRadius` / `calloutDelay` / `spottedCalloutInterval`）。行き先の宣言（`Kind::Intent`。役・行き先・決めた時刻・入る向き、見失った後の名乗り）は、戦闘態勢・追跡で見えていない間の立ち位置を決めた警備兵と、全員が見失った後に名乗った警備兵が出す（`f94fb87`・`b99d378`）。見つからないの知らせ（`Kind::AllClear`）は、見失った後に最後に知った所を確かめた警備兵が、見つけられずに戦闘扱いを解く時に出す（`b99d378`・`3e5eb51`）。
   聞くのも警備兵で、`UpdateState` の始めの `HearCallouts` が `GetArrived()` を読み、自分の番号（`SpeakerId`）の声と、`Reaches` で届いていない声を飛ばす（→ [09](09_ゲーム実装.md)）。声で名乗る番号は、`GameScene::OnBuild` が置いた順に 1 から振る（`SetCalloutId`）。
 - **公開 API**: `BeginFrame(deltaTime)` / `Clear()` / `Emit(callout, delaySeconds)`（`SentTime`・`ArriveTime` はここで決める。半径 0 以下と非有限は無視）/
   `GetArrived()`（このフレームに届いた声。叫んだ順）/ `static Reaches(callout, listenerPosition)`（半径の内側か。高さは見ない）/
@@ -486,10 +486,10 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **届いたフレームだけ読める**: `GameScene::Update` の冒頭（`NoiseManager::BeginFrame()` の後）の `BeginFrame(deltaTime)` で時刻を進め、
   前のフレームに届いた声を捨て、届く時刻になった声を叫んだ順のまま「このフレームに届いた声」へ移す。
   届いたかの距離は、叫んだ時の位置と、聞く側のそのフレームの始めの位置で測るので、警備兵の更新の順に左右されない（ヘッダーのコメントより）。
-- **時刻**: このManagerがゲームの時間を数える（`BeginFrame` で進む。`Clear()` では戻さない）。警備兵の記憶（`EnemyMemory`）の「いつ知ったか」と、そこから広げる推定の半径もこの時刻で測る（`142b6ad`・`8c7085d`）。声は、送った側が見た時刻（`ObservedTime`）を運ぶ。
+- **時刻**: このManagerがゲームの時間を数える（`BeginFrame` で進む。`Clear()` では戻さない）。警備兵の記憶（`EnemyMemory`）の「いつ知ったか」と、そこから広げる推定の半径もこの時刻で測る（`d543e95`・`31ae857`）。声は、送った側が見た時刻（`ObservedTime`）を運ぶ。
 - `GameScene::OnBuild` / `OnDestroyed` と、自己検証の項目の始めで `Clear()` し、届く途中の声と届いた声を持ち越さない。
 
-## FlashLightManager（`Source/Game/Manager/FlashLightManager/` — 45 / 63 行。`6b0e0c1`）
+## FlashLightManager（`Source/Game/Manager/FlashLightManager/` — 45 / 63 行。`7073b1a`）
 
 - **役割**: 一瞬だけ光る明かり（銃口の閃光など）の置き場所。点光源で、影は落とさない。警備兵の銃が撃つたびに置く（`EnemyGun::SpawnShotEffects`）。
 - **公開 API**: `Add(position, color, intensity, range, seconds)`（色は sRGB の 0〜1 を受けてリニアへ直し、明るさを掛けて持つ。明るさ・距離・秒数が 0 以下・非有限なら置かない）/ `Update(deltaTime)` / `Clear()` / `AppendLightData(outLights)` / `GetCount()`
@@ -517,7 +517,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
   寿命は正、サイズは非負、色はRGBA各成分0〜1、粒子上限は1〜4096。
   `particle.spawnBox`（`{min:[x,y,z], max:[x,y,z]}`、Ownerローカル）と
   `particle.acceleration`（`[x,y,z]`、ワールド）は**省略可能**。省略時はどちらも0で、versionは1のまま。
-  `particle.stretch`（速さの向きに板を伸ばす秒数。板の長さは「速さ × この秒数」。0 以上。省略時 0 で伸ばさない）と `particle.intensity`（色に掛ける明るさ。0 以上。1 を超えると HDR の画像で光って見える。省略時 1）も**省略可能**（`e0b6b62`）。
+  `particle.stretch`（速さの向きに板を伸ばす秒数。板の長さは「速さ × この秒数」。0 以上。省略時 0 で伸ばさない）と `particle.intensity`（色に掛ける明るさ。0 以上。1 を超えると HDR の画像で光って見える。省略時 1）も**省略可能**（`ade523d`）。
 - **上書き**: `EffectEmitterOverrides`は`BurstCount` / `EmissionInterval` / `Lifetime` / `SpawnBox` /
   `Velocity` / `StartSize` / `EndSize` / `StartColor` / `EndColor`を任意指定できる。
 - **Texture**: 定義JSONからの相対パスを優先し、`TextureManager::Load()`で共有する。
@@ -553,7 +553,7 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **公開 API**: `MaterialResource() noexcept` / `explicit MaterialResource(const MaterialData&) noexcept` /
   `SetData` / `GetData` / `SetAmbient` / `SetDiffuse` / `SetSpecular` / `SetEmission` /
   `SetShininess` / `SetMetallic` / `SetRoughness` / `SetTextureEnabled(bool)` / `void Apply() const`。
-  `SetTextureEnabled` は、`TextureEnabled` の色の画像のビット（`TextureDiffuseBit`）だけを立てる・下ろす（`055067d`、2026-12-15。それまでは 1 / 0 を入れていて、法線などのビットも消える作りだった。呼ぶのは `SkinnedModelResource::Load` の 1 か所で、結果は変わらない）。
+  `SetTextureEnabled` は、`TextureEnabled` の色の画像のビット（`TextureDiffuseBit`）だけを立てる・下ろす（`6cdab1c`、2026-12-15。それまでは 1 / 0 を入れていて、法線などのビットも消える作りだった。呼ぶのは `SkinnedModelResource::Load` の 1 か所で、結果は変わらない）。
   `Ambient` / `Specular` / `Shininess` は、今どのシェーダーも読まない（光の計算は `Surface` の金属・粗さを使う）
 - **既定値**（`MaterialResource.cpp:14-23`。モデル側に材質情報がなくても暗くなり過ぎない値）:
   `Ambient(0.25, 0.25, 0.25, 1)` / `Diffuse(0.85, 0.85, 0.85, 1)` / `Specular(0.1, 0.1, 0.1, 1)` /
