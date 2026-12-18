@@ -869,8 +869,9 @@ namespace Game {
 		//! このフレームに届いた仲間の声を聞く。
 		//! @detail 発見の叫びなら（巡回・警戒・捜索の間）戦闘態勢になる。
 		//! 戦闘態勢・追跡の間は、自分の知っている事より新しい位置なら覚える。行き先の宣言は、覚えておくだけ。
-		//! 見つからないの知らせは、戦闘態勢で見えていない時と、追跡で見張っている時に、自分の知っている位置と同じ所の物だけを聞き、
-		//! 同じフレームに新しい位置を知らなければ、戦闘扱いを解いた警戒へ移る（戦っていない時は何もしない）。
+		//! 見つからないの知らせは、見失った後に様子を見ている・見張っている時（戦闘態勢でも追跡でも）に、自分の知っている位置と
+		//! 同じ所で、知った時刻が自分の記憶より古くない物だけを聞き、同じフレームに新しい位置を知らなければ、
+		//! 戦闘扱いを解いた警戒へ移る（それ以外の時は何もしない）。
 		//----------------------------------------------------------------------------
 		bool EnemyController::HearCallouts() noexcept
 		{
@@ -890,11 +891,14 @@ namespace Game {
 					continue;
 				}
 				if (callout.Type == CalloutManager::Kind::AllClear) {
-					// 確かめた仲間が見つけられなかった。同じ所を、見えないまま戦っている・見張っている時だけ聞く。
-					const bool isListening = (m_state == State::Combat && !m_vision->CanSeeTarget()) ||
-						(m_state == State::Pursuit && IsWatchingRole());
+					// 確かめた仲間が見つけられなかった。見失った後に名乗って（様子を見ている・見張っている）、見えていない時だけ、
+					// 同じ所を知っていて、仲間の知った時刻が自分の記憶より古くない物を聞く（後から新しい位置を知った見張り役は、
+					// 古い知らせで戦闘扱いを解かない）。自分の目で最後に見た時刻は、最後の居場所の叫びより叫ぶ間隔ぶん新しい事がある。
+					const bool isListening = (m_state == State::Combat || m_state == State::Pursuit) &&
+						IsWatchingRole() && !m_vision->CanSeeTarget();
 					if (m_tactics.UseSingleInvestigator && isListening && m_memory.HasValue &&
-						HorizontalDistance(callout.Subject, m_memory.Center) <= m_tactics.ClaimSameSpotRadius) {
+						HorizontalDistance(callout.Subject, m_memory.Center) <= m_tactics.ClaimSameSpotRadius &&
+						callout.ObservedTime + m_tactics.SpottedCalloutInterval >= m_memory.ObservedTime) {
 						heardAllClear = true;
 					}
 					continue;
