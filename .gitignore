@@ -434,3 +434,7 @@ PortfolioGame/Assets/**/*.dds.tmp
 # Doxygenが作る説明書（HTML）と警告の一覧。Doxyfileから作り直せるので入れない
 docs/doxygen/
 doxygen_warnings.txt
+
+# Mixamo のキャラクターとモーション（FBX と、そこから分けた画像）。元ファイルを配れないので入れない。
+# 入手と置き方は README.md の「キャラクター素材の入れ方」。
+PortfolioGame/Assets/Characters/
