@@ -174,16 +174,18 @@ namespace Game {
 				CoverFlanked,
 				//! Playerの向こう（外れた弾が飛ぶ先）に仲間がいる間は撃たず、どくと撃つ事を確かめる（挟み撃ちの誤射を防ぐ）。
 				GunAllyBeyond,
-				//! 出口が1つの小部屋の中のPlayerを知ったEnemyが、Playerより先に着ける扉の外に立ち、
-				//! 部屋の中を向いて構えて待ち続ける事を確かめる。
+				//! 出口が1つの小部屋の中のPlayerを2体が知り、近い1体が確かめに行く間、もう1体（見張り役）が
+				//! Playerより先に着ける扉の外に立ち、部屋の中を向いて構えて待ち続ける事を確かめる。
 				//! @detail 見えない設定にして、立ち位置だけを見る。
 				TacticsHoldExit,
-				//! 同じ所で見失った2体が、追跡で探す地点を、同じ時に同じ所にしない（手分けする）事を確かめる。
+				//! 確かめる役を1人にしない設定で、同じ所で見失った2体が、追跡で探す地点を、同じ時に同じ所にしない（手分けする）事を確かめる。
 				TacticsSplitSearch,
 				//! 壁の向こうのPlayerを知った2体が、壁の両端に分かれて回り込み、連携を切ると同じ側から回る事を確かめる。
+				//! @detail 見ている仲間がいる時と同じに、検証の側から居場所の叫びを間隔ごとに叫び、知っている位置を新しく保つ。
 				TacticsFlank,
 				//! 同じ置き方で、壁を回った後もPlayerが見えないままの時、2体が「追う」と「回り込む」を行き来しない事を確かめる。
 				//! @detail 先に追うと決めた方は追い続け、回り込んだ方は着いた後に回り込みへ戻らない。
+				//! 見ている仲間がいる時と同じに、検証の側から居場所の叫びを間隔ごとに叫ぶ。
 				TacticsFlankSteady,
 				//! 立ち位置の計算が、Playerより先に着ける出口を押さえ、先に決めた仲間の出口は譲る事を確かめる（計算だけ）。
 				//! @detail 仲間と違う向きから回り込み、同じ入力なら仲間の宣言の順に関わらず同じ答えを返す事も確かめる。
@@ -376,6 +378,16 @@ namespace Game {
 
 			//!@}
 
+			//  検証の側から、Enemyの声（居場所の叫び・見つからないの知らせ）を1つ叫ぶ。
+			//! @param [in] kind         声の種類（CalloutManager::Kindの番号）
+			//! @param [in] subject      知らせるPlayerの位置（叫ぶ位置も同じ所）
+			//! @param [in] observedTime 知った時刻（CalloutManagerの時計）
+			void EmitTestCallout(std::uint8_t kind, const Engine::Vector3& subject, float observedTime);
+			//  Playerを見ている仲間がいる時と同じに、居場所の叫びを間隔ごとに叫ぶ（毎フレーム呼ぶ）。
+			//! @param [in] subject   知らせるPlayerの位置
+			//! @param [in] deltaTime 前のフレームからの秒数
+			void UpdateAllySighting(const Engine::Vector3& subject, float deltaTime);
+
 			//  全員のEnemyの視認係数を0へ戻す。
 			void ResetAllVisibility();
 			//  index番目のEnemyとPlayerの水平な距離を返す。
@@ -518,6 +530,8 @@ namespace Game {
 			float m_flankPreviousZ[2] = {};		//!< 回り込みの項目：前のフレームのZ
 			bool m_flankSplit = false;			//!< 回り込みの項目：連携ありで、2体が両端に分かれたか
 			float m_flankFirstX[2] = {};		//!< 回り込みの項目：連携ありの1回目に、壁の線を越えた時のX
+			//! 回り込みの項目：次に、見ている仲間の代わりの居場所の叫びを叫ぶまでの秒数（0以下ならすぐ叫ぶ）。
+			float m_allySightingTimer = 0.0f;
 			// 役を行き来しない項目。2体それぞれの、役（追う・回り込む）が替わった回数と、前に見た役（まだなら負）。
 			int m_steadyRoleChanges[2] = {};		//!< 役を行き来しない項目：役が替わった回数
 			int m_steadyLastRole[2] = { -1, -1 };	//!< 役を行き来しない項目：前に見た役（まだなら負）

@@ -444,6 +444,9 @@ namespace Game {
 			constexpr float FlankWallEast = 525.0f;		//!< 回り込みの項目：壁の東の端のX
 			constexpr float FlankTimeout = 10.0f;		//!< 回り込みの項目：2体が壁の線を越えるまで待つ上限（秒）
 			constexpr float FlankRepeatTolerance = 5.0f;	//!< 回り込みの項目：同じ置き方で2回回った時の、越えたXの許すずれ
+			// 検証の側から叫ぶ声。番号はEnemyの番号（置いた順に1から）と重ならない物、届く半径は検証用の部屋の全体。
+			constexpr std::uint32_t TestSpeakerId = 1000;	//!< 検証の側から叫ぶ声の番号
+			constexpr float TestCalloutRadius = 2000.0f;	//!< 検証の側から叫ぶ声の届く半径
 			//! 役を行き来しない項目で見る秒数。
 			//! @detail 回り込みを選ぶのは、推定が6秒より新しい間。戦闘態勢は7秒で追跡へ移る。
 			constexpr float FlankSteadySeconds = 6.5f;
@@ -458,7 +461,10 @@ namespace Game {
 			constexpr float SplitYieldSeconds = 1.0f;
 			constexpr float SplitTimeout = 26.0f;	//!< 手分けして探す項目：見る時間の上限（秒）
 			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西にEnemy、部屋の中にPlayer。
-			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);	//!< 出口を押さえる項目：Enemyの位置
+			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);	//!< 出口を押さえる項目：出口を押さえるEnemyの位置
+			//! 出口を押さえる項目：部屋の中でPlayerのすぐ近くにいて、確かめる役になるEnemyの位置。
+			//! @detail Playerより先に扉へは着けない（扉まで遠い）ので、出口を押さえる役にはならない。
+			const Engine::Vector3 ExitNearPosition(610.0f, 0.0f, 540.0f);
 			const Engine::Vector3 ExitPlayerPosition(560.0f, 0.0f, 520.0f);	//!< 出口を押さえる項目：Playerの位置
 			constexpr float ExitDoorX = 440.0f;	//!< 小部屋の扉のX
 			constexpr float ExitDoorZ = 530.0f;	//!< 小部屋の扉のZ
@@ -1391,20 +1397,24 @@ namespace Game {
 			m_cases.push_back({ "物陰：回り込んだ主人公を仲間の声で知ると、役に立たなくなった物陰から移るか出る", CaseKind::CoverFlanked, [this]() {
 				PlaceCoverFight();
 			} });
-			m_cases.push_back({ "連携：出口が1つの部屋の主人公を知ると、先に着ける扉の外に立ち、部屋の中を向いて構えて待つ", CaseKind::TacticsHoldExit, [this]() {
+			m_cases.push_back({ "連携：出口が1つの部屋の主人公を2体が知ると、近い1体が確かめに行き、もう1体は先に着ける扉の外に立ち、部屋の中を向いて構えて待つ", CaseKind::TacticsHoldExit, [this]() {
 				PlaceExitRoom();
 				PlaceEnemy(EnemyA, ExitGuardPosition, FaceRight, false);
 				UseGun(EnemyA);
 				m_targets.Enemies[EnemyA].Vision->SetTarget(nullptr);
+				PlaceEnemy(EnemyB, ExitNearPosition, FaceLeft, false);
+				m_targets.Enemies[EnemyB].Vision->SetTarget(nullptr);
 				PlacePlayer(ExitPlayerPosition, false);
 				m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
 				m_exitHoldStart = -1.0f;
 				m_exitMinFacing = 1.0f;
 			} });
-			m_cases.push_back({ "連携：同じ所で見失った2体は、探す地点を手分けし、同じ時に同じ所を探さない", CaseKind::TacticsSplitSearch, [this]() {
+			m_cases.push_back({ "連携：同じ所で見失った2体は、探す地点を手分けし、同じ時に同じ所を探さない（確かめる役を1人にしない設定）", CaseKind::TacticsSplitSearch, [this]() {
 				PlaceEnemy(EnemyA, SplitEnemyAPosition, FaceForward, false);
 				PlaceEnemy(EnemyB, SplitEnemyBPosition, FaceForward, false);
 				for (const EnemyRefs& each : m_targets.Enemies) {
+					// 2体とも最後に知った所を確かめに行く設定（声の届かない2体が、それぞれ確かめる時と同じ）で、手分けを見る。
+					each.Controller->SetSingleInvestigatorEnabled(false);
 					each.Vision->SetTarget(nullptr);
 					each.Controller->ReceiveAlert(SplitKnownPosition);
 				}
@@ -1599,6 +1609,8 @@ namespace Game {
 					controller->SetChaseSpeed(m_enemyDefaults[i].ChaseSpeed);
 					controller->SetAlertRadius(m_enemyDefaults[i].AlertRadius);
 					controller->SetTacticsEnabled(true, true);
+					// 見失った後に確かめる役を1人にする（既定）。使わない項目は、配置の中で切る。
+					controller->SetSingleInvestigatorEnabled(true);
 					// 物陰で撃ち合うのは、物陰の項目だけ（ほかの項目は、止まって撃つ前提で作ってある）。
 					controller->SetCoverEnabled(false);
 					// 射程は0にして、撃たずに体が触れる手前まで詰めるEnemyにする（状態の移り変わり・追い方・経路を見る項目が、
@@ -5202,9 +5214,11 @@ namespace Game {
 			}
 			case CaseKind::TacticsHoldExit: {
 				const EnemyRefs& guard = m_targets.Enemies[EnemyA];
-				// 部屋の作り直しは項目の始めに済んでいるので、最初のフレームで知らせる。
+				const EnemyRefs& closer = m_targets.Enemies[EnemyB];
+				// 部屋の作り直しは項目の始めに済んでいるので、最初のフレームで2体へ同じ位置を知らせる。
 				if (m_caseFrames == 1) {
 					guard.Controller->ReceiveAlert(ExitPlayerPosition);
+					closer.Controller->ReceiveAlert(ExitPlayerPosition);
 				}
 				const Engine::Vector3 position = guard.Body->GetPosition();
 				const float facing = DirectionOfYaw(BodyYaw(*guard.Body)).Dot(Engine::Vector3(1.0f, 0.0f, 0.0f));
@@ -5230,10 +5244,15 @@ namespace Game {
 						m_caseTime - m_exitHoldStart, position.x, position.z));
 				}
 				else if (m_caseTime - m_exitHoldStart >= ExitHoldWatchSeconds) {
-					FinishCase(m_exitMinFacing >= 0.9f,
+					// 見続けた終わりには、見失った後の受け持ちが決まっている（押さえる方が見張り役、部屋の中の方が確かめる役）。
+					const bool rolesOk = guard.Controller->IsLostWatcher() && closer.Controller->IsLostInvestigator();
+					FinishCase(m_exitMinFacing >= 0.9f && rolesOk,
 						Format("%.1f 秒で扉から %.0f の所で押さえ始め", m_exitHoldStart, m_recordedDistance) +
 						Format("、%.1f 秒構えて待ち続けた（部屋の向きとの内積の最小 %.2f）", ExitHoldWatchSeconds, m_exitMinFacing) +
-						Format("。押さえる所 (%.0f, %.0f)", guard.Controller->GetTacticDestination().x, guard.Controller->GetTacticDestination().z));
+						Format("。押さえる所 (%.0f, %.0f)", guard.Controller->GetTacticDestination().x, guard.Controller->GetTacticDestination().z) +
+						"。押さえる方は" + (guard.Controller->IsLostWatcher() ? "見張り役" : "見張り役でない") +
+						"、部屋の中の方は" + (closer.Controller->IsLostInvestigator() ? "確かめる役" : "確かめる役でない") +
+						Format("（最後に知った所まで %.0f）", HorizontalDistance(closer.Body->GetPosition(), ExitPlayerPosition)));
 				}
 				break;
 			}
@@ -5274,6 +5293,8 @@ namespace Game {
 			}
 			case CaseKind::TacticsFlank: {
 				m_phaseTime += deltaTime;
+				// 回り込むのは仲間がまだ見ている間だけなので、見ている仲間の代わりに居場所を叫び続ける（見失った扱いにしない）。
+				UpdateAllySighting(FlankPlayerPosition, deltaTime);
 				// 壁の線（z 375）を南から越えた時のXを記録する（壁の両端のどちらを回ったか）。
 				for (std::size_t index = 0; index < 2; ++index) {
 					const Engine::Vector3 position = m_targets.Enemies[index].Body->GetPosition();
@@ -5324,6 +5345,8 @@ namespace Game {
 			}
 			case CaseKind::TacticsFlankSteady: {
 				m_phaseTime += deltaTime;
+				// 回り込むのは仲間がまだ見ている間だけなので、見ている仲間の代わりに居場所を叫び続ける（見失った扱いにしない）。
+				UpdateAllySighting(FlankPlayerPosition, deltaTime);
 				// 戦闘態勢で「追う」「回り込む」を宣言している間の、役が替わった回数を数える。
 				for (std::size_t index = 0; index < 2; ++index) {
 					const EnemyController& controller = *m_targets.Enemies[index].Controller;
@@ -6289,6 +6312,41 @@ namespace Game {
 				m_flankPreviousZ[index] = m_targets.Enemies[index].Body->GetPosition().z;
 			}
 			m_phaseTime = 0.0f;
+			// 見ている仲間の代わりの居場所の叫びは、置いた次のフレームから叫ぶ。
+			m_allySightingTimer = 0.0f;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 検証の側から、Enemyの声（居場所の叫び・見つからないの知らせ）を1つ叫ぶ。
+		//! @detail 叫ぶ位置は知らせるPlayerの位置と同じ所で、検証用の部屋の全体へ、Enemyと同じ遅れで届く。
+		//! 番号はEnemyと重ならないので、どのEnemyも自分の声として読み飛ばさない。
+		//----------------------------------------------------------------------------
+		void SelfTest::EmitTestCallout(std::uint8_t kind, const Engine::Vector3& subject, float observedTime)
+		{
+			using Game::Manager::CalloutManager;
+			CalloutManager::Callout callout;
+			callout.Type = static_cast<CalloutManager::Kind>(kind);
+			callout.SpeakerId = TestSpeakerId;
+			callout.SpeakerPosition = subject;
+			callout.Radius = TestCalloutRadius;
+			callout.Subject = subject;
+			callout.ObservedTime = observedTime;
+			CalloutManager::Instance().Emit(callout, m_targets.Enemies[EnemyB].Controller->GetCalloutDelay());
+		}
+
+		//----------------------------------------------------------------------------
+		//! Playerを見ている仲間がいる時と同じに、居場所の叫びを間隔ごとに叫ぶ（毎フレーム呼ぶ）。
+		//! @detail 知った時刻は叫んだ時刻にする（見ている仲間は、叫ぶたびに今の位置を知らせる）。間隔はEnemyの叫ぶ間隔。
+		//----------------------------------------------------------------------------
+		void SelfTest::UpdateAllySighting(const Engine::Vector3& subject, float deltaTime)
+		{
+			using Game::Manager::CalloutManager;
+			m_allySightingTimer -= deltaTime;
+			if (m_allySightingTimer > 0.0f) {
+				return;
+			}
+			EmitTestCallout(static_cast<std::uint8_t>(CalloutManager::Kind::Spotted), subject, CalloutManager::Instance().GetNow());
+			m_allySightingTimer = m_targets.Enemies[EnemyB].Controller->GetSpottedCalloutInterval();
 		}
 
 		//----------------------------------------------------------------------------
