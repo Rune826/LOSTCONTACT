@@ -29,6 +29,8 @@ namespace Game {
 				Flank = 2,		//!< 仲間と違う入口・向きから推定の中心へ回り込む
 				Search = 3,		//!< 見失った後、推定の範囲の中の探す地点を、仲間と分けて見て回る
 				Cover = 4,		//!< 見えているPlayerと、物陰に隠れては身を出して撃ち合う（EnemyCoverが物陰を選ぶ）
+				//! 見失った後、確かめる役でない時に、近くの物陰（無ければその場）で最後に知った所へ構えて見張る
+				Watch = 5,
 			};
 
 			//! 仲間が声で宣言した行き先。
@@ -38,6 +40,9 @@ namespace Game {
 				Engine::Vector3 Destination = Engine::Vector3::Zero;	//!< 宣言した行き先
 				Engine::Vector3 EntryDirection = Engine::Vector3::Zero;	//!< 行き先へ入る時の進む向き（長さ1か0）
 				float DecidedTime = 0.0f;								//!< その役を決めた時刻（先に決めた方が優先）
+				//! 見失った後に名乗った、最後に知った位置までの道のり。負は名乗っていない。
+				float ClaimDistance = -1.0f;
+				Engine::Vector3 Subject = Engine::Vector3::Zero;		//!< 宣言した仲間の知っているPlayerの位置
 			};
 
 			//! 今の自分の宣言（続けている役。揺れ止めの比べに使う）。
@@ -128,6 +133,17 @@ namespace Game {
 			//! @return 決めた役と行き先
 			Decision Decide(const Input& input, const Settings& settings,
 				const Engine::Navigation::NavMesh* mesh, const Engine::Navigation::NavMeshRegions* regions);
+
+			//  見失った後に、自分が最後に知った所を確かめる役か（名乗りがいちばん小さいか）を調べる。
+			//! @param [in] selfId         自分の、声で名乗る番号
+			//! @param [in] selfDistance   自分が名乗った、最後に知った位置までの道のり。負なら名乗っていない
+			//! @param [in] selfCenter     自分の知っているPlayerの位置
+			//! @param [in] allies         聞いた仲間の宣言（並びは問わない。自分の番号の物は比べない）
+			//! @param [in] sameSpotRadius 仲間の知っている位置が、これより近ければ同じ所とみなす
+			//! @retval true  自分が確かめる役
+			//! @retval false 自分より小さく名乗った仲間がいる（自分が名乗っていない時も）
+			bool IsNearestClaimant(std::uint32_t selfId, float selfDistance, const Engine::Vector3& selfCenter,
+				const std::vector<AllyIntent>& allies, float sameSpotRadius) noexcept;
 
 			//  役の名前を返す（ギズモ・インスペクター用）。
 			//! @param [in] role 役

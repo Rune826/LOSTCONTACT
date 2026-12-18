@@ -365,11 +365,36 @@ namespace Game {
 			}
 
 			//----------------------------------------------------------------------------
+			//! 見失った後に、自分が最後に知った所を確かめる役か（名乗りがいちばん小さいか）を調べる。
+			//! @detail 仲間の宣言のうち、名乗っていて、知っている位置が自分の知っている位置からsameSpotRadius以内の物だけを比べる。
+			//! （名乗った道のり, 番号）が自分より小さい仲間が1人もいなければ、自分が確かめる役。全員が同じ決め方をするので、
+			//! 同じ所を知る仲間の中で確かめる役は必ず1人になる。宣言の並びに左右されない。
+			//----------------------------------------------------------------------------
+			bool IsNearestClaimant(std::uint32_t selfId, float selfDistance, const Engine::Vector3& selfCenter,
+				const std::vector<AllyIntent>& allies, float sameSpotRadius) noexcept
+			{
+				if (!(selfDistance >= 0.0f)) {
+					return false;
+				}
+				for (const AllyIntent& ally : allies) {
+					if (ally.SpeakerId == selfId || !(ally.ClaimDistance >= 0.0f) ||
+						HorizontalDistance(ally.Subject, selfCenter) > sameSpotRadius) {
+						continue;
+					}
+					if (ally.ClaimDistance < selfDistance || (ally.ClaimDistance == selfDistance && ally.SpeakerId < selfId)) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			//----------------------------------------------------------------------------
 			//! 役の名前を返す（ギズモ・インスペクター用）。
 			//----------------------------------------------------------------------------
 			const char* GetRoleName(Role role) noexcept
 			{
 				switch (role) {
+				case Role::Watch: return "見張る";
 				case Role::Search: return "探す";
 				case Role::Cover: return "物陰";
 				case Role::HoldExit: return "出口を押さえる";

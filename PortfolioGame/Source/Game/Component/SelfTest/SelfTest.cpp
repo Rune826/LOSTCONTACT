@@ -1474,6 +1474,7 @@ namespace Game {
 			m_cases.push_back({ "経路：箱の周りに低い物陰、壁の端に身を出せる高い物陰の候補を作り、柱の脇には作らない", CaseKind::NavCoverPoints, nullptr });
 			m_cases.push_back({ "物陰：主人公との間に箱を挟む面を選び、先に決めた仲間の物陰と仲間の射線は避け、宣言の順に左右されない", CaseKind::CoverChoice, nullptr });
 			m_cases.push_back({ "連携：先に着ける出口を押さえ、先に決めた仲間には譲り、違う向きから回り込み、宣言の順に左右されない", CaseKind::TacticsChoice, nullptr });
+			m_cases.push_back({ "連携：見失った後に確かめる役は、名乗った道のりの小さい方・同じなら番号の小さい方で、離れた所を知る仲間と名乗っていない仲間とは比べない", CaseKind::TacticsClaim, nullptr });
 			m_cases.push_back({ "壁の向こうへの経路は壁を回り込み（直線より長い）、どの区間も通れない所を通らない", CaseKind::NavPathDetour, nullptr });
 			// EnemyBを壁の南に北向き（壁の方）で置き、視界を切って、壁の北で物音を出す。
 			m_cases.push_back({ "壁の向こうの物音へ、壁を回り込んで阻まれずに歩いて着く", CaseKind::EnemyPathNoise, [this]() {
@@ -5403,6 +5404,56 @@ namespace Game {
 					"、回り込み：" + GetRoleName(flanks.DecidedRole) +
 					Format("（入る向き (%.2f, %.2f)）", flanks.EntryDirection.x, flanks.EntryDirection.z) +
 					(sameOk ? "、宣言の順を変えても同じ" : "、宣言の順で答えが変わる"));
+				break;
+			}
+			case CaseKind::TacticsClaim: {
+				using namespace Game::Component::EnemyTactics;
+				constexpr float SameSpot = 150.0f;
+				const Engine::Vector3 center(0.0f, 0.0f, 0.0f);
+				const Engine::Vector3 nearSpot(50.0f, 0.0f, 0.0f);	// 同じ所とみなす（150以内）
+				const Engine::Vector3 farSpot(400.0f, 0.0f, 0.0f);	// 離れた所
+				// 仲間の名乗り（番号・道のり・知っている位置）を宣言にする。
+				const auto claim = [](std::uint32_t id, float distance, const Engine::Vector3& subject) {
+					AllyIntent ally;
+					ally.SpeakerId = id;
+					ally.IntentRole = Role::Chase;
+					ally.ClaimDistance = distance;
+					ally.Subject = subject;
+					return ally;
+				};
+				// 1. 自分（番号2・道のり200）より遠い仲間だけなら、自分が確かめる。近い仲間がいれば譲る。
+				const bool nearestOk = IsNearestClaimant(2, 200.0f, center, { claim(1, 300.0f, nearSpot) }, SameSpot);
+				const bool yieldOk = !IsNearestClaimant(2, 200.0f, center, { claim(3, 150.0f, nearSpot) }, SameSpot);
+				// 2. 同じ道のりなら、番号の小さい方が確かめる。
+				const bool tieOk = !IsNearestClaimant(2, 200.0f, center, { claim(1, 200.0f, nearSpot) }, SameSpot) &&
+					IsNearestClaimant(2, 200.0f, center, { claim(3, 200.0f, nearSpot) }, SameSpot);
+				// 3. 離れた所を知っている仲間・名乗っていない仲間とは比べない。自分が名乗っていなければ確かめる役ではない。
+				const bool farOk = IsNearestClaimant(2, 200.0f, center, { claim(1, 50.0f, farSpot) }, SameSpot);
+				const bool unclaimedOk = IsNearestClaimant(2, 200.0f, center, { claim(1, -1.0f, nearSpot) }, SameSpot) &&
+					!IsNearestClaimant(2, -1.0f, center, {}, SameSpot);
+				// 4. 宣言の順を入れ替えても同じ答え。同じ所を知る3体では、確かめる役はちょうど1体（道のりのいちばん小さい番号2）。
+				const std::vector<AllyIntent> forward = { claim(3, 150.0f, nearSpot), claim(1, 300.0f, nearSpot) };
+				const std::vector<AllyIntent> backward = { claim(1, 300.0f, nearSpot), claim(3, 150.0f, nearSpot) };
+				const bool orderOk = IsNearestClaimant(2, 200.0f, center, forward, SameSpot) ==
+					IsNearestClaimant(2, 200.0f, center, backward, SameSpot);
+				const std::vector<AllyIntent> trio = { claim(1, 300.0f, center), claim(2, 200.0f, center), claim(3, 250.0f, center) };
+				int investigators = 0;
+				bool secondIsInvestigator = false;
+				for (const AllyIntent& self : trio) {
+					if (IsNearestClaimant(self.SpeakerId, self.ClaimDistance, self.Subject, trio, SameSpot)) {
+						++investigators;
+						secondIsInvestigator = self.SpeakerId == 2;
+					}
+				}
+				const bool trioOk = investigators == 1 && secondIsInvestigator;
+				FinishCase(nearestOk && yieldOk && tieOk && farOk && unclaimedOk && orderOk && trioOk,
+					std::string(nearestOk && yieldOk ? "近い方が確かめる" : "近い方を選べない") +
+					(tieOk ? "、同じ道のりなら番号の小さい方" : "、同じ道のりの比べ方が違う") +
+					(farOk ? "、離れた所の仲間とは比べない" : "、離れた所の仲間と比べてしまう") +
+					(unclaimedOk ? "、名乗っていない仲間とは比べない" : "、名乗っていない仲間の扱いが違う") +
+					(orderOk ? "、宣言の順に左右されない" : "、宣言の順で答えが変わる") +
+					Format("、同じ所を知る3体のうち確かめる役 %.0f 体", static_cast<double>(investigators)) +
+					(secondIsInvestigator ? "（道のり200の番号2）" : ""));
 				break;
 			}
 			case CaseKind::CoverChoice: {
