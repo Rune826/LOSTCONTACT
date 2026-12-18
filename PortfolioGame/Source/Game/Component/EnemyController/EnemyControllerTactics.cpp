@@ -3,6 +3,7 @@
 //! @detail 役と行き先はEnemyTactics::Decideが自分の記憶・位置・聞いた仲間の宣言から決め、決めた物を声（行き先の宣言）で知らせる。
 //! 決め直しはEnemyごとに時刻をずらし、一度決めたら決めた秒数は続ける（揺れ止め）。
 //! 見失った後（追跡）に仲間と分けて探す所も、ここで選ぶ。
+//! 全員が見失った後に、最後に知った所を確かめる1人と見張り役を、声で知らせた名乗り（道のり）だけで決めるのも、ここ。
 
 #include "EnemyController.h"
 
@@ -37,6 +38,10 @@ namespace Game {
 			constexpr ImU32 FlankColor = IM_COL32(110, 200, 255, 230);
 			//! ギズモ：役「探す」の色。
 			constexpr ImU32 SearchColor = IM_COL32(170, 140, 255, 230);
+			//! ギズモ：役「見張る」の色。
+			constexpr ImU32 WatchColor = IM_COL32(255, 220, 90, 230);
+			//! 名乗ってから様子を見る秒数の、声が届くまでの秒数に足す余裕（仲間の名乗りが届いてから決める）。
+			constexpr float ClaimWaitMargin = 0.2f;
 			//! ギズモ：行き先の文字の高さ。
 			constexpr float RoleTextHeight = 40.0f;
 
@@ -86,12 +91,14 @@ namespace Game {
 
 		//----------------------------------------------------------------------------
 		//! 今の宣言を、声にして知らせる。
-		//! @detail 宣言していなければ何もしない。役・行き先・決めた時刻・入る向きと、知っている位置を一緒に送る。
+		//! @detail 宣言も名乗りもしていなければ何もしない。役・行き先・決めた時刻・入る向きと、知っている位置・名乗りの道のりを一緒に送る。
+		//! 見失った後に名乗っていて、役をまだ宣言していない時は、役「追う」・行き先は知っている位置として送る（名乗りを仲間に届け続ける）。
 		//----------------------------------------------------------------------------
 		void EnemyController::EmitIntent() noexcept
 		{
 			using Game::Manager::CalloutManager;
-			if (!m_intent.HasValue) {
+			const bool isClaimed = m_lost.Role != LostRole::None;
+			if (!m_intent.HasValue && !isClaimed) {
 				return;
 			}
 			CalloutManager::Callout callout;
@@ -101,10 +108,18 @@ namespace Game {
 			callout.Radius = m_tactics.AlertRadius;
 			callout.Subject = m_memory.Center;
 			callout.ObservedTime = m_memory.ObservedTime;
-			callout.Destination = m_intent.Destination;
-			callout.Role = static_cast<std::uint8_t>(m_intent.IntentRole);
-			callout.DecidedTime = m_intent.DecidedTime;
-			callout.EntryDirection = m_decision.EntryDirection;
+			if (m_intent.HasValue) {
+				callout.Destination = m_intent.Destination;
+				callout.Role = static_cast<std::uint8_t>(m_intent.IntentRole);
+				callout.DecidedTime = m_intent.DecidedTime;
+				callout.EntryDirection = m_decision.EntryDirection;
+			}
+			else {
+				callout.Destination = m_memory.Center;
+				callout.Role = static_cast<std::uint8_t>(EnemyTactics::Role::Chase);
+				callout.DecidedTime = m_lost.ClaimTime;
+			}
+			callout.ClaimDistance = isClaimed ? m_lost.ClaimDistance : -1.0f;
 			CalloutManager::Instance().Emit(callout, m_tactics.CalloutDelay);
 		}
 
@@ -150,6 +165,9 @@ namespace Game {
 			m_intent = { true, decision.DecidedRole, decision.Destination, now };
 			m_decision = decision;
 			m_tacticArrived = false;
+			if (decision.DecidedRole == EnemyTactics::Role::Watch) {
+				m_lost.IsSpotArrived = false;
+			}
 			m_mover.ResetProgress();
 			m_mover.ClearPath();
 			// 出口・回り込みから追うへ戻る時は、推定の中心へ向かい直す（前に着いた事にしない）。
@@ -165,10 +183,16 @@ namespace Game {
 		//----------------------------------------------------------------------------
 		//! 役と行き先を決め直す。
 		//! @detail 自分の目で見てすぐは、まっすぐ追う。それ以外はEnemyTactics::Decideで決める。
+		//! 見失った後は、確かめる役ならまっすぐ追う（最後に知った所へ）。見張り役なら回り込みを使わずに決め、
+		//! 出口を押さえる役にならなければ「見張る」にする。名乗って様子を見ている間は決め直さない。
 		//! 同じ役・ほぼ同じ所なら、決めた時刻は変えずに行き先だけ合わせる。
 		//----------------------------------------------------------------------------
 		void EnemyController::DecideTactics(float now, bool isForced) noexcept
 		{
+			const LostRole lostRole = m_lost.Role;
+			if (lostRole == LostRole::Pending) {
+				return;
+			}
 			EnemyTactics::Decision decision;
 			decision.DecidedRole = EnemyTactics::Role::Chase;
 			decision.Destination = m_memory.Center;
@@ -180,7 +204,8 @@ namespace Game {
 			const float age = m_memory.GetAge(now);
 			// 自分の目で見てすぐは、まっすぐ追う（最後に見た所へ走る）。
 			const bool isFreshSight = m_memory.Origin == EnemyMemory::Source::Sight && age < m_tactics.FreshSightSeconds;
-			if (!isFreshSight) {
+			// 確かめる役は、最後に知った所へまっすぐ向かう。見張り役は、自分の目で見てすぐでも決める。
+			if (lostRole == LostRole::Watcher || (lostRole != LostRole::Investigator && !isFreshSight)) {
 				EnemyTactics::Input input;
 				input.SelfId = m_calloutId;
 				input.SelfPosition = m_transform->GetPosition();
@@ -189,18 +214,12 @@ namespace Game {
 				input.TargetAge = age;
 				input.Now = now;
 				input.Current = m_intent;
-				for (const HeardIntent& heard : m_heardIntents) {
-					if (heard.Intent.SpeakerId != m_calloutId) {
-						input.Allies.push_back(heard.Intent);
-					}
-				}
 				// 聞いた順に左右されないよう、番号順に並べる。
-				std::sort(input.Allies.begin(), input.Allies.end(), [](const EnemyTactics::AllyIntent& a, const EnemyTactics::AllyIntent& b) {
-					return a.SpeakerId < b.SpeakerId;
-				});
+				input.Allies = GetHeardAllies();
 				EnemyTactics::Settings settings;
 				settings.UseHoldExit = m_tactics.UseHoldExit;
-				settings.UseFlank = m_tactics.UseFlank;
+				// 回り込むのは、仲間がまだ見ている（見失った扱いでない）間だけ。
+				settings.UseFlank = m_tactics.UseFlank && lostRole != LostRole::Watcher;
 				settings.SelfSpeed = m_chaseSpeed;
 				settings.AssumedTargetSpeed = m_tactics.AssumedTargetSpeed;
 				settings.ExitMarginSeconds = m_tactics.ExitMarginSeconds;
@@ -212,6 +231,10 @@ namespace Game {
 				const auto& navigation = Game::Manager::NavigationManager::Instance();
 				decision = EnemyTactics::Decide(input, settings,
 					navigation.HasMesh() ? &navigation.GetMesh() : nullptr, &navigation.GetRegions());
+				// 見張り役は、先に着ける出口が無ければ、物陰（無ければその場）で見張る。
+				if (lostRole == LostRole::Watcher && decision.DecidedRole != EnemyTactics::Role::HoldExit) {
+					decision = MakeWatchDecision(now);
+				}
 			}
 			// この推定に対して、もう回り込み終えたか（推定が大きく動いたら、また回り込んでよい）。
 			if (m_hasFlanked && HorizontalDistance(m_memory.Center, m_flankedCenter) > m_tactics.RedecideJumpDistance) {
@@ -263,8 +286,8 @@ namespace Game {
 			m_heardIntents.erase(std::remove_if(m_heardIntents.begin(), m_heardIntents.end(), [&](const HeardIntent& heard) {
 				return now - heard.HeardTime > m_tactics.IntentForgetSeconds;
 			}), m_heardIntents.end());
-			// 宣言の念押し。
-			if (m_intent.HasValue) {
+			// 宣言の念押し（見失った後に名乗っている間は、役を宣言していなくても名乗りを届け続ける）。
+			if (m_intent.HasValue || m_lost.Role != LostRole::None) {
 				m_intentRepeatTimer -= deltaTime;
 				if (m_intentRepeatTimer <= 0.0f) {
 					EmitIntent();
@@ -312,6 +335,284 @@ namespace Game {
 				}
 			}
 			UpdateIntentUpkeep(deltaTime);
+		}
+
+		//----------------------------------------------------------------------------
+		//! 聞いた仲間の宣言を、自分の物を除いて番号順に並べて返す。
+		//! @detail 聞いた順に左右されないよう、番号順に並べる。
+		//----------------------------------------------------------------------------
+		std::vector<EnemyTactics::AllyIntent> EnemyController::GetHeardAllies() const
+		{
+			std::vector<EnemyTactics::AllyIntent> allies;
+			for (const HeardIntent& heard : m_heardIntents) {
+				if (heard.Intent.SpeakerId != m_calloutId) {
+					allies.push_back(heard.Intent);
+				}
+			}
+			std::sort(allies.begin(), allies.end(), [](const EnemyTactics::AllyIntent& a, const EnemyTactics::AllyIntent& b) {
+				return a.SpeakerId < b.SpeakerId;
+			});
+			return allies;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 全員が見失った扱いか（見失った後の受け持ちを決める時か）を返す。
+		//! @detail 戦闘態勢では、自分に見えておらず、知ってから決めた秒数が過ぎた時（仲間が見ている間は、居場所の叫びで
+		//! 新しい位置が届き続けるので、ここまで古くならない）。追跡はいつも見失った扱い。
+		//----------------------------------------------------------------------------
+		bool EnemyController::IsLostConfirmed(float now) const noexcept
+		{
+			if (!m_tactics.UseSingleInvestigator || !m_memory.HasValue || !m_vision || m_vision->CanSeeTarget()) {
+				return false;
+			}
+			if (m_state == State::Pursuit) {
+				return true;
+			}
+			return m_state == State::Combat && m_memory.GetAge(now) >= m_tactics.LostConfirmSeconds;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 最後に知った位置までの道のりを名乗り、様子を見始める。
+		//! @detail 道のりはナビゲーションメッシュの経路の長さ（引けなければ水平の距離）で、名乗った時に固定する
+		//! （歩いて縮むたびに名乗り直すと、譲り合いが揺れる）。見張る所も選び直す。名乗りはすぐ声で知らせる。
+		//----------------------------------------------------------------------------
+		void EnemyController::ClaimLostDuty(float now) noexcept
+		{
+			const Engine::Vector3 position = m_transform->GetPosition();
+			float distance = HorizontalDistance(position, m_memory.Center);
+			const auto& navigation = Game::Manager::NavigationManager::Instance();
+			std::vector<Engine::Vector3> path;
+			if (navigation.HasMesh() && navigation.GetMesh().FindPath(position, m_memory.Center, path) && !path.empty()) {
+				float length = 0.0f;
+				Engine::Vector3 from = position;
+				for (const Engine::Vector3& point : path) {
+					length += HorizontalDistance(from, point);
+					from = point;
+				}
+				distance = length;
+			}
+			// 推定が大きく動いて名乗り直した時も、仲間の名乗りが届くまで様子を見る（見張る所も選び直す）。
+			m_lost = LostDuty{};
+			m_lost.Role = LostRole::Pending;
+			m_lost.ClaimDistance = distance;
+			m_lost.ClaimCenter = m_memory.Center;
+			m_lost.ClaimTime = now;
+			EmitIntent();
+			m_intentRepeatTimer = m_tactics.IntentRepeatSeconds;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見失った後の受け持ち（名乗り・確かめる役・見張り役）を決め直す（戦闘態勢・追跡の間、毎フレーム）。
+		//! @detail 見失った扱いになった時（と推定が大きく動いた時）に名乗り、仲間の名乗りが届くまで様子を見てから、
+		//! 聞いた名乗りと比べて受け持ちを決める（EnemyTactics::IsNearestClaimant）。その後も毎フレーム比べ直すので、
+		//! 後から小さい名乗りが届けば見張り役へ、確かめる役の宣言が忘れられれば（眠った・声の届かない所へ行った）確かめる役へ替わる。
+		//! 見失った扱いでなくなれば（見えた・新しい位置を知った）、受け持ちを消す。
+		//----------------------------------------------------------------------------
+		void EnemyController::UpdateLostDuty(float now) noexcept
+		{
+			if (!IsLostConfirmed(now)) {
+				if (m_lost.Role != LostRole::None) {
+					ClearLostDuty();
+				}
+				return;
+			}
+			if (m_lost.Role == LostRole::None ||
+				HorizontalDistance(m_memory.Center, m_lost.ClaimCenter) > m_tactics.RedecideJumpDistance) {
+				ClaimLostDuty(now);
+			}
+			const std::vector<EnemyTactics::AllyIntent> allies = GetHeardAllies();
+			// 仲間の宣言を聞いていなければ（仲間のいない1人の時）、待たずに決める。
+			if (m_lost.Role == LostRole::Pending && !allies.empty() &&
+				now - m_lost.ClaimTime < m_tactics.CalloutDelay + ClaimWaitMargin) {
+				return;
+			}
+			const LostRole next = EnemyTactics::IsNearestClaimant(m_calloutId, m_lost.ClaimDistance, m_memory.Center,
+				allies, m_tactics.ClaimSameSpotRadius) ? LostRole::Investigator : LostRole::Watcher;
+			if (next != m_lost.Role) {
+				ChangeLostRole(next, now);
+			}
+		}
+
+		//----------------------------------------------------------------------------
+		//! 確かめる役・見張り役を替える。
+		//! @detail 見張り役になる時は、確かめに向かう・探す事をやめ、撃ち合っていた物陰があれば、そこを見張る所として引き継ぐ。
+		//! 確かめる役になる時は見張りをやめ、見張り役から替わった（引き継いだ）時は、最後に知った所へ向かい直す。
+		//! どちらも、すぐ役と行き先を決め直す（撃ち合っている確かめる役は、物陰を出るまで決め直さない）。
+		//----------------------------------------------------------------------------
+		void EnemyController::ChangeLostRole(LostRole next, float now) noexcept
+		{
+			const LostRole previous = m_lost.Role;
+			m_lost.Role = next;
+			if (next == LostRole::Watcher) {
+				if (m_cover.IsActive) {
+					m_lost.HasSpot = true;
+					m_lost.IsCoverSpot = true;
+					m_lost.IsLowCover = m_cover.Choice.CoverKind == Engine::Navigation::NavMeshCoverPoints::Kind::Low;
+					m_lost.Spot = m_cover.Choice.Position;
+					LeaveCover();
+				}
+				if (m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Search) {
+					m_intent = EnemyTactics::CurrentIntent{};
+				}
+				m_isLooking = false;
+				m_searchPoints.clear();
+				m_mover.ResetProgress();
+				m_mover.ClearPath();
+			}
+			else {
+				const bool wasWatching = m_intent.HasValue &&
+					(m_intent.IntentRole == EnemyTactics::Role::Watch || m_intent.IntentRole == EnemyTactics::Role::HoldExit);
+				if (previous == LostRole::Watcher || wasWatching) {
+					m_hasArrived = false;
+					m_isLooking = false;
+					m_searchPoints.clear();
+				}
+				m_lost.HasSpot = false;
+				m_lost.IsSpotArrived = false;
+				if (wasWatching) {
+					m_intent = EnemyTactics::CurrentIntent{};
+				}
+				if (!m_cover.IsActive) {
+					SetCrouched(false);
+				}
+				m_mover.ResetProgress();
+				m_mover.ClearPath();
+			}
+			if (!m_cover.IsActive) {
+				DecideTactics(now, true);
+				m_decideTimer = m_tactics.DecideInterval;
+			}
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見失った後の受け持ちを消す（見張りの宣言も消し、立つ）。
+		//! @detail 次のフレームに、役と行き先を決め直させる。
+		//----------------------------------------------------------------------------
+		void EnemyController::ClearLostDuty() noexcept
+		{
+			if (m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Watch) {
+				m_intent = EnemyTactics::CurrentIntent{};
+				m_decision = EnemyTactics::Decision{};
+			}
+			if (!m_cover.IsActive) {
+				SetCrouched(false);
+			}
+			m_lost = LostDuty{};
+			m_decideTimer = 0.0f;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見張る役と行き先（見張る所）を作る。
+		//! @detail 見張る所をまだ選んでいなければ選ぶ。向く所は最後に知った所。
+		//----------------------------------------------------------------------------
+		EnemyTactics::Decision EnemyController::MakeWatchDecision(float now) noexcept
+		{
+			if (!m_lost.HasSpot) {
+				ChooseWatchSpot(now);
+			}
+			EnemyTactics::Decision decision;
+			decision.DecidedRole = EnemyTactics::Role::Watch;
+			decision.Destination = m_lost.Spot;
+			decision.FacePoint = m_memory.Center;
+			Engine::Vector3 toCenter = m_memory.Center - m_lost.Spot;
+			toCenter.y = 0.0f;
+			const float length = toCenter.Length();
+			decision.EntryDirection = length > 1.0e-4f ? toCenter / length : Engine::Vector3::Zero;
+			return decision;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見失った後に、様子を見ているか見張り役かを返す（ビヘイビアツリーの条件）。
+		//----------------------------------------------------------------------------
+		bool EnemyController::IsWatchingRole() const
+		{
+			return m_lost.Role == LostRole::Pending || m_lost.Role == LostRole::Watcher;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見張る所へ走り、着いたら（低い物陰ではしゃがんで）最後に知った所へ構えて見回す。出口の役なら出口を押さえる。
+		//! @detail 様子を見ている間と、見張る所を決めていない間は、その場で構えて見回す。撃つのは見えた時
+		//! （見えたら「見えている」の枝へ移るか、追跡なら戦闘態勢へ戻る）。見張る所へ行けなければ、その場で見張る。
+		//----------------------------------------------------------------------------
+		NodeStatus EnemyController::ActWatch(float deltaTime)
+		{
+			if (IsHoldingExitRole()) {
+				return ActHoldExit(deltaTime);
+			}
+			const bool hasSpot = m_lost.Role == LostRole::Watcher && m_intent.HasValue &&
+				m_intent.IntentRole == EnemyTactics::Role::Watch;
+			if (hasSpot && !m_lost.IsSpotArrived) {
+				SetCrouched(false);
+				m_isLooking = false;
+				const MoveResult result = m_mover.MoveTowards(
+					m_intent.Destination, m_chaseSpeed, TacticArriveDistance, false, true, false, deltaTime);
+				if (result == MoveResult::Moving) {
+					return NodeStatus::Running;
+				}
+				if (result == MoveResult::Blocked) {
+					// 行けない物陰だった。着いた所で見張る。
+					const Engine::Vector3 here = m_transform->GetPosition();
+					m_lost.IsCoverSpot = false;
+					m_lost.IsLowCover = false;
+					m_lost.Spot = here;
+					m_intent.Destination = here;
+					m_decision.Destination = here;
+				}
+				m_lost.IsSpotArrived = true;
+			}
+			// 最後に知った所へ構え、頭で左右を見回す（低い物陰ではしゃがむ）。
+			const Engine::Vector3 position = m_transform->GetPosition();
+			const Engine::Vector3 center = m_memory.Center;
+			SetCrouched(hasSpot && m_lost.IsSpotArrived && m_lost.IsCoverSpot && m_lost.IsLowCover);
+			m_mover.SetMoveTarget(center);
+			m_mover.TurnTowards(center - position, deltaTime);
+			m_isAiming = m_holdDistance > m_chaseStopDistance;
+			if (!m_isLooking) {
+				StartLook();
+			}
+			else {
+				m_lookTimer += deltaTime;
+				UpdateLookSweep();
+				if (m_lookTimer >= m_searchLookSeconds) {
+					m_isLooking = false;
+				}
+			}
+			return NodeStatus::Running;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見張る所で構えて止まっているかを返す（走りのモーションにしない）。
+		//----------------------------------------------------------------------------
+		bool EnemyController::IsWatchStanding() const noexcept
+		{
+			if (!IsWatchingRole() || IsFlankingRole()) {
+				return false;
+			}
+			if (IsHoldingExitRole()) {
+				return m_tacticArrived;
+			}
+			if (m_lost.Role == LostRole::Watcher && m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Watch) {
+				return m_lost.IsSpotArrived;
+			}
+			return true;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見失った後の受け持ちの名前を返す（インスペクター用）。
+		//----------------------------------------------------------------------------
+		std::string EnemyController::GetLostDutyText() const
+		{
+			const char* name = nullptr;
+			switch (m_lost.Role) {
+			case LostRole::Pending: name = "様子を見る"; break;
+			case LostRole::Investigator: name = "確かめる役"; break;
+			case LostRole::Watcher: name = "見張り役"; break;
+			case LostRole::None:
+			default: return {};
+			}
+			char text[96];
+			std::snprintf(text, sizeof(text), "%s（名乗り %.0f）", name, m_lost.ClaimDistance);
+			return text;
 		}
 
 		//----------------------------------------------------------------------------
@@ -486,7 +787,7 @@ namespace Game {
 		//----------------------------------------------------------------------------
 		//! 宣言している役と行き先を、ギズモとして描く。
 		//! @detail 戦闘態勢・追跡で宣言している間だけ、自分から行き先へ役の色で線を引き、役の名前を出す。
-		//! 出口を押さえる役は、行き先から向く所へも線を引く。
+		//! 出口を押さえる役と見張る役は、行き先から向く所へも線を引く。
 		//----------------------------------------------------------------------------
 		void EnemyController::DrawTacticsGizmos() const
 		{
@@ -496,13 +797,14 @@ namespace Game {
 			const ImU32 color = m_intent.IntentRole == EnemyTactics::Role::HoldExit ? HoldExitColor
 				: m_intent.IntentRole == EnemyTactics::Role::Flank ? FlankColor
 				: m_intent.IntentRole == EnemyTactics::Role::Search ? SearchColor
+				: m_intent.IntentRole == EnemyTactics::Role::Watch ? WatchColor
 				: ChaseColor;
 			const Engine::Vector3 lift(0.0f, 4.0f, 0.0f);
 			Engine::Editor::Gizmos::Line(m_transform->GetPosition() + lift, m_intent.Destination + lift, color);
 			Engine::Editor::Gizmos::Marker(m_intent.Destination + lift, color, 7.0f);
 			Engine::Editor::Gizmos::Text(m_intent.Destination + Engine::Vector3(0.0f, RoleTextHeight, 0.0f),
 				EnemyTactics::GetRoleName(m_intent.IntentRole), color);
-			if (m_intent.IntentRole == EnemyTactics::Role::HoldExit) {
+			if (m_intent.IntentRole == EnemyTactics::Role::HoldExit || m_intent.IntentRole == EnemyTactics::Role::Watch) {
 				Engine::Editor::Gizmos::Line(m_intent.Destination + lift, m_decision.FacePoint + lift, color);
 			}
 		}

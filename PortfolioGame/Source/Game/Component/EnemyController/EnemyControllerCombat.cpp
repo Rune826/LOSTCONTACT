@@ -7,6 +7,7 @@
 
 #include "EnemyControllerDetail.h"
 #include "../EnemyVision/EnemyVision.h"
+#include "../../Manager/CalloutManager/CalloutManager.h"
 #include "../../../Engine/Component/Transform/Transform.h"
 
 namespace Game {
@@ -39,14 +40,21 @@ namespace Game {
 					tree.MakeSequence("回り込む", {
 						tree.MakeCondition("回り込む役か", &EnemyController::IsFlankingRole),
 						tree.MakeAction("回り込む所へ走る", &EnemyController::ActFlank) }),
+					// 全員が見失った後、確かめる役でなければ、物陰（無ければその場）で最後に知った所へ構えて見張る。
+					tree.MakeSequence("見張る", {
+						tree.MakeCondition("見張り役か", &EnemyController::IsWatchingRole),
+						tree.MakeAction("構えて見張る", &EnemyController::ActWatch) }),
 					tree.MakeSequence("最後に知った所へ", {
 						tree.MakeCondition("まだ着いていないか", &EnemyController::IsNotArrived),
 						tree.MakeAction("走って向かう", &EnemyController::ActRunToKnownInCombat) }),
 					tree.MakeAction("その場で見回す", &EnemyController::ActLookAroundHere) }) });
-			// 追跡：最後に知った所へ走り、着いたら周りを見て回る。
+			// 追跡：見張り役は見張り続ける。確かめる役は最後に知った所へ走り、着いたら周りを見て回る。
 			auto* pursuit = tree.MakeSequence("追跡", {
 				tree.MakeCondition("追跡か", &EnemyController::IsPursuitState),
 				tree.MakeSelector("動き", {
+					tree.MakeSequence("見張る", {
+						tree.MakeCondition("見張り役か", &EnemyController::IsWatchingRole),
+						tree.MakeAction("構えて見張る", &EnemyController::ActWatch) }),
 					tree.MakeSequence("最後に知った所へ", {
 						tree.MakeCondition("まだ着いていないか", &EnemyController::IsNotArrived),
 						tree.MakeAction("走って向かう", &EnemyController::ActRunToKnownInPursuit) }),
@@ -72,8 +80,10 @@ namespace Game {
 				m_isHolding = false;
 				m_lostTimer += deltaTime;
 			}
-			// 見えている間は物陰を選び、撃ち合う間は見直す。撃ち合っていなければ、見えていない間の役と行き先を決め直す。
+			// 見えている間は物陰を選び、撃ち合う間は見直す。全員が見失った後は、確かめる役か見張り役かを決める。
+			// 撃ち合っていなければ、見えていない間の役と行き先を決め直す。
 			UpdateCover(deltaTime);
+			UpdateLostDuty(Game::Manager::CalloutManager::Instance().GetNow());
 			if (m_cover.IsActive) {
 				UpdateIntentUpkeep(deltaTime);
 			}
@@ -91,6 +101,13 @@ namespace Game {
 			// 探す地点の宣言を念押しし、古い仲間の宣言を忘れる。選び直しを待つ時間も進める。
 			UpdateIntentUpkeep(deltaTime);
 			m_decideTimer -= deltaTime;
+			// 確かめる役か見張り役かを決め直す。見張り役で役を宣言していなければ（出口へ行けなかった時など）、決め直す。
+			const float now = Game::Manager::CalloutManager::Instance().GetNow();
+			UpdateLostDuty(now);
+			if (m_lost.Role == LostRole::Watcher && !m_intent.HasValue && m_decideTimer <= 0.0f) {
+				DecideTactics(now, false);
+				m_decideTimer = m_tactics.DecideInterval;
+			}
 			m_combatTree.Tick(*this, deltaTime);
 		}
 

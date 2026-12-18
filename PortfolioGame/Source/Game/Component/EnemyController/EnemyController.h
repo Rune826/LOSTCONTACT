@@ -398,6 +398,17 @@ namespace Game {
 			//! 見失った後に、仲間と探す所を分けるかを設定する（自己検証で、使わない時と比べる）。
 			//! @param [in] enabled trueで分ける
 			void SetSplitSearchEnabled(bool enabled) noexcept { m_tactics.UseSplitSearch = enabled; }
+			//! 見失った後に、いちばん近い1人だけが確かめに行き、ほかは見張るかを設定する（自己検証で、使わない時と比べる）。
+			//! @param [in] enabled trueで1人だけが確かめる。falseで全員が最後に知った所へ向かう（前の挙動）
+			void SetSingleInvestigatorEnabled(bool enabled) noexcept { m_tactics.UseSingleInvestigator = enabled; }
+			//! 見失った後に、最後に知った所を確かめる役かを返す。
+			//! @retval true  確かめる役（名乗りがいちばん小さい。仲間のいない1人の時も）
+			//! @retval false そうでない（見失っていない・様子を見ている・見張り役）
+			bool IsLostInvestigator() const noexcept { return m_lost.Role == LostRole::Investigator; }
+			//! 見失った後に、見張り役かを返す。
+			//! @retval true  見張り役（出口を押さえるか、物陰・その場で最後に知った所へ構えて見張る）
+			//! @retval false そうでない
+			bool IsLostWatcher() const noexcept { return m_lost.Role == LostRole::Watcher; }
 			//! 戦闘態勢で見えていない間の役と行き先を、宣言しているかを返す。
 			//! @retval true  宣言している
 			//! @retval false 宣言していない（GetTacticRole・GetTacticDestinationは使わない）
@@ -475,6 +486,27 @@ namespace Game {
 		private:
 			//! MoveTowardsの結果（EnemyMover::MoveResult）。
 			using MoveResult = EnemyMover::MoveResult;
+
+			//! 見失った後の受け持ち。
+			enum class LostRole : std::uint8_t {
+				None,			//!< 見失っていない（名乗っていない）
+				Pending,		//!< 名乗って、仲間の名乗りが届くまで、その場で構えて様子を見ている
+				Investigator,	//!< 最後に知った所を確かめる役（名乗りがいちばん小さい）
+				Watcher,		//!< 見張り役（出口を押さえるか、物陰・その場で最後に知った所へ構えて見張る）
+			};
+
+			//! 見失った後の受け持ち（名乗りと見張る所）。
+			struct LostDuty {
+				LostRole Role = LostRole::None;							//!< 受け持ち
+				float ClaimDistance = -1.0f;							//!< 名乗った、最後に知った位置までの道のり（負は名乗っていない）
+				Engine::Vector3 ClaimCenter = Engine::Vector3::Zero;	//!< 名乗った時の、最後に知った位置
+				float ClaimTime = 0.0f;									//!< 名乗った時刻
+				bool HasSpot = false;									//!< 見張る所を選んだか
+				bool IsCoverSpot = false;								//!< 見張る所が物陰か（falseなら選んだ時にいた所）
+				bool IsLowCover = false;								//!< 見張る所が低い物陰か（着いたらしゃがむ）
+				Engine::Vector3 Spot = Engine::Vector3::Zero;			//!< 見張る所
+				bool IsSpotArrived = false;								//!< 見張る所に着いたか
+			};
 
 			//  同じGameObjectのTransform・EnemyVision・CapsuleColliderを探し直し、体を動かす部品へ渡す。
 			void ResolveComponents() noexcept;
@@ -578,6 +610,48 @@ namespace Game {
 			Engine::AI::NodeStatus ActFlank(float deltaTime);
 			//  宣言している役と行き先を、ギズモとして描く。
 			void DrawTacticsGizmos() const;
+			//  全員が見失った扱いか（見失った後の受け持ちを決める時か）を返す。
+			//! @param [in] now 今の時刻
+			//! @retval true  1人だけが確かめる設定で、自分に見えておらず、追跡か、知ってから決めた秒数が過ぎた戦闘態勢
+			//! @retval false そうでない
+			bool IsLostConfirmed(float now) const noexcept;
+			//  見失った後の受け持ち（名乗り・確かめる役・見張り役）を決め直す（戦闘態勢・追跡の間、毎フレーム）。
+			//! @param [in] now 今の時刻
+			void UpdateLostDuty(float now) noexcept;
+			//  最後に知った位置までの道のりを名乗り、様子を見始める。
+			//! @param [in] now 今の時刻
+			void ClaimLostDuty(float now) noexcept;
+			//  確かめる役・見張り役を替える。
+			//! @param [in] next 新しい受け持ち（確かめる役か見張り役）
+			//! @param [in] now  今の時刻
+			void ChangeLostRole(LostRole next, float now) noexcept;
+			//  見失った後の受け持ちを消す（見張りの宣言も消し、立つ）。
+			void ClearLostDuty() noexcept;
+			//  聞いた仲間の宣言を、自分の物を除いて番号順に並べて返す。
+			//! @return 聞いた仲間の宣言（番号順）
+			std::vector<EnemyTactics::AllyIntent> GetHeardAllies() const;
+			//  見張る所（物陰。選べなければ今いる所）を選ぶ。
+			//! @param [in] now 今の時刻
+			void ChooseWatchSpot(float now) noexcept;
+			//  見張る役と行き先（見張る所）を作る。
+			//! @param [in] now 今の時刻
+			//! @return 役「見張る」の決めた物
+			EnemyTactics::Decision MakeWatchDecision(float now) noexcept;
+			//  見失った後に、様子を見ているか見張り役かを返す（ビヘイビアツリーの条件）。
+			//! @retval true  様子を見ているか見張り役
+			//! @retval false そうでない
+			bool IsWatchingRole() const;
+			//  見張る所へ走り、着いたら（低い物陰ではしゃがんで）最後に知った所へ構えて見回す。出口の役なら出口を押さえる。
+			//! @param [in] deltaTime 前のフレームからの秒数
+			//! @return 出口へ行けなければFailure。それ以外はRunning
+			Engine::AI::NodeStatus ActWatch(float deltaTime);
+			//  見張る所で構えて止まっているかを返す（走りのモーションにしない）。
+			//! @retval true  様子を見ている・見張る所に着いている・出口に着いている
+			//! @retval false 見張っていないか、見張る所・出口へ向かっている
+			bool IsWatchStanding() const noexcept;
+			//  見失った後の受け持ちの名前を返す（インスペクター用）。
+			//! @return 「確かめる役（名乗り 道のり）」など。見失っていなければ空
+			std::string GetLostDutyText() const;
 			//  見えている間に物陰を選び、撃ち合う間は物陰を見直す。
 			//! @param [in] deltaTime 前のフレームからの秒数
 			void UpdateCover(float deltaTime) noexcept;
@@ -589,6 +663,10 @@ namespace Game {
 			bool ChooseCover(float now, int excluded) noexcept;
 			//  物陰を出る（物陰の宣言を消し、立つ）。
 			void LeaveCover() noexcept;
+			//  物陰を選ぶ時の材料を、自分の位置・知っている位置・宣言・聞いた仲間の宣言・仲間の今の位置から作る。
+			//! @param [in] now 今の時刻
+			//! @return 物陰を選ぶ時の材料（選ばない候補点は入れない）
+			EnemyCover::Input MakeCoverInput(float now) const;
 			//  物陰を選ぶ時の調整値を、自分の調整値から作る。
 			//! @return 物陰を選ぶ時の調整値
 			EnemyCover::Settings MakeCoverSettings() const noexcept;
@@ -800,6 +878,9 @@ namespace Game {
 			Engine::Vector3 m_flankedEntry = Engine::Vector3::Zero;		//!< 回り込み終えた時の、推定の中心へ入る向き
 			//! 見失った後に、もう見た所（追跡を始めた時に空にする）。
 			std::vector<Engine::Vector3> m_searchedPoints;
+			//! 見失った後の受け持ち。
+			//! @detail 戦闘態勢から追跡へ移っても消さない。見えた時・新しい位置を知った時（見失った扱いでなくなった時）に消す。
+			LostDuty m_lost;
 
 			//!@}
 

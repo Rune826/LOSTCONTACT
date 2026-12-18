@@ -129,10 +129,10 @@ namespace Game {
 		}
 
 		//----------------------------------------------------------------------------
-		//! 物陰を選び、選べたら向かい始めて、役「物陰」として宣言する。
+		//! 物陰を選ぶ時の材料を、自分の位置・知っている位置・宣言・聞いた仲間の宣言・仲間の今の位置から作る。
 		//! @detail 仲間の宣言は、聞いた順に左右されないよう番号順に並べて渡す。
 		//----------------------------------------------------------------------------
-		bool EnemyController::ChooseCover(float now, int excluded) noexcept
+		EnemyCover::Input EnemyController::MakeCoverInput(float now) const
 		{
 			EnemyCover::Input input;
 			input.SelfId = m_calloutId;
@@ -140,20 +140,63 @@ namespace Game {
 			input.TargetPosition = m_memory.Center;
 			input.Now = now;
 			input.Current = m_intent;
-			for (const HeardIntent& heard : m_heardIntents) {
-				if (heard.Intent.SpeakerId != m_calloutId) {
-					input.Allies.push_back(heard.Intent);
-				}
-			}
-			std::sort(input.Allies.begin(), input.Allies.end(), [](const EnemyTactics::AllyIntent& a, const EnemyTactics::AllyIntent& b) {
-				return a.SpeakerId < b.SpeakerId;
-			});
+			input.Allies = GetHeardAllies();
 			// 起きている仲間の今の位置（射線の上に立たない・射線に仲間がいる物陰を選ばない）。並びは仲間の登録順。
 			for (const EnemyController* ally : m_allies) {
 				if (ally && !ally->IsSleeping()) {
 					input.AllyPositions.push_back(ally->GetPosition());
 				}
 			}
+			return input;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見張る所（物陰。選べなければ今いる所）を選ぶ。
+		//! @detail 物陰で撃ち合う時と同じ選び方（EnemyCover::Choose）を、Playerの位置を最後に知った所にして使う
+		//! （最後に知った所との間に障害物を挟み、身を出せばそこを撃てる物陰）。距離の上限は見張りの上限にする。
+		//! 仲間の物陰・見張る所と重ならないよう、仲間の「見張る」宣言も物陰の受け持ちとして比べる。
+		//! 物陰を使わない設定か、選べなければ、選んだ時にいた所で見張る。
+		//----------------------------------------------------------------------------
+		void EnemyController::ChooseWatchSpot(float now) noexcept
+		{
+			m_lost.HasSpot = true;
+			m_lost.IsCoverSpot = false;
+			m_lost.IsLowCover = false;
+			m_lost.Spot = m_transform->GetPosition();
+			m_lost.IsSpotArrived = false;
+			if (!m_tactics.UseCover) {
+				return;
+			}
+			EnemyCover::Input input = MakeCoverInput(now);
+			for (EnemyTactics::AllyIntent& ally : input.Allies) {
+				if (ally.IntentRole == EnemyTactics::Role::Watch) {
+					ally.IntentRole = EnemyTactics::Role::Cover;
+				}
+			}
+			if (input.Current.HasValue && input.Current.IntentRole == EnemyTactics::Role::Watch) {
+				input.Current.IntentRole = EnemyTactics::Role::Cover;
+			}
+			EnemyCover::Settings settings = MakeCoverSettings();
+			settings.MaxRange = m_tactics.WatchCoverMaxRange;
+			settings.PreferredRange = (std::min)(m_tactics.CoverPreferredRange, m_tactics.WatchCoverMaxRange);
+			const auto& navigation = Game::Manager::NavigationManager::Instance();
+			const EnemyCover::Choice choice = EnemyCover::Choose(input, settings,
+				navigation.HasMesh() ? &navigation.GetMesh() : nullptr, &navigation.GetCoverPoints(), IsLineClear);
+			if (!choice.Found) {
+				return;
+			}
+			m_lost.IsCoverSpot = true;
+			m_lost.IsLowCover = choice.CoverKind == Engine::Navigation::NavMeshCoverPoints::Kind::Low;
+			m_lost.Spot = choice.Position;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 物陰を選び、選べたら向かい始めて、役「物陰」として宣言する。
+		//! @detail 仲間の宣言は、聞いた順に左右されないよう番号順に並べて渡す。
+		//----------------------------------------------------------------------------
+		bool EnemyController::ChooseCover(float now, int excluded) noexcept
+		{
+			EnemyCover::Input input = MakeCoverInput(now);
 			if (excluded >= 0) {
 				input.Excluded.push_back(excluded);
 			}

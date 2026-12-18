@@ -310,6 +310,7 @@ namespace Game {
 			m_collapseElapsed = 0.0f;
 			m_collapseSound.reset();
 			m_memory.Forget();
+			m_lost = LostDuty{};
 			m_hasArrived = false;
 			m_isAfterCombat = false;
 			m_returnToNearest = false;
@@ -346,7 +347,10 @@ namespace Game {
 		//----------------------------------------------------------------------------
 		bool EnemyController::IsRunningPace() const noexcept
 		{
-			// 出口に着いて構えて待っている間は走りではない。
+			// 出口に着いて構えて待っている間・見失った後に見張っている間は走りではない。見張る所・出口へ向かう間は走る。
+			if ((m_state == State::Combat || m_state == State::Pursuit) && IsWatchingRole()) {
+				return !IsWatchStanding();
+			}
 			return (m_state == State::Combat && !IsTacticHolding()) || (m_state == State::Pursuit && !m_hasArrived);
 		}
 
@@ -576,6 +580,8 @@ namespace Game {
 			m_isAfterCombat = false;
 			m_reactTimer = 0.0f;
 			m_lostTimer = 0.0f;
+			// 眠ると名乗りも宣言も止まり、仲間はやがて忘れる（確かめる役なら、次に近い仲間が引き継ぐ）。
+			m_lost = LostDuty{};
 			m_mover.ResetProgress();
 			m_mover.ClearPath();
 			ResetHead();
@@ -613,6 +619,7 @@ namespace Game {
 			EnterPatrol(false);
 			m_memory.Forget();
 			ClearTactics();
+			m_lost = LostDuty{};
 			SetCrouched(false);
 			m_heardIntents.clear();
 			m_reactTimer = 0.0f;
@@ -876,7 +883,7 @@ namespace Game {
 				if (callout.Type == CalloutManager::Kind::Intent) {
 					// 行き先の宣言は覚えておくだけ（自分の役を決める時に、仲間の受け持ちとして使う）。
 					StoreAllyIntent({ callout.SpeakerId, static_cast<EnemyTactics::Role>(callout.Role),
-						callout.Destination, callout.EntryDirection, callout.DecidedTime });
+						callout.Destination, callout.EntryDirection, callout.DecidedTime, callout.ClaimDistance, callout.Subject });
 					continue;
 				}
 				if (callout.Type != CalloutManager::Kind::Alert && callout.Type != CalloutManager::Kind::Spotted) {
@@ -1457,6 +1464,8 @@ namespace Game {
 			m_state = State::Combat;
 			m_combatTree.Reset(*this);
 			ClearTactics();
+			// 戦闘態勢へ戻るのは、見つけた・新しい位置を知った時なので、見失った後の受け持ちは消す。
+			m_lost = LostDuty{};
 			m_lostTimer = 0.0f;
 			m_hasArrived = false;
 			m_isAfterCombat = false;
@@ -1478,19 +1487,29 @@ namespace Game {
 		//----------------------------------------------------------------------------
 		//! 追跡へ移る。
 		//! @detail ビヘイビアツリーと立ち位置をやり直し、見失った後にもう見た所を空にする。
+		//! 見失った後の受け持ちは続け、見張っている（様子を見ている）なら、見張る所・押さえている出口の決めた物も消さない。
 		//----------------------------------------------------------------------------
 		void EnemyController::EnterPursuit() noexcept
 		{
 			m_state = State::Pursuit;
 			m_combatTree.Reset(*this);
+			const bool keepsWatch = IsWatchingRole();
+			const EnemyTactics::CurrentIntent intent = m_intent;
+			const EnemyTactics::Decision decision = m_decision;
+			const bool tacticArrived = m_tacticArrived;
 			ClearTactics();
+			if (keepsWatch) {
+				m_intent = intent;
+				m_decision = decision;
+				m_tacticArrived = tacticArrived;
+			}
 			m_searchedPoints.clear();
 			m_isLooking = false;
 			m_searchPoints.clear();
 			m_mover.ResetProgress();
 			m_mover.ClearPath();
-			// もう最後に知った位置に着いているなら、そこから周りを見て回る。
-			if (m_hasArrived) {
+			// もう最後に知った位置に着いているなら、そこから周りを見て回る（見張っているなら見張り続ける）。
+			if (m_hasArrived && !keepsWatch) {
 				BeginLookAround();
 			}
 		}
@@ -1503,6 +1522,7 @@ namespace Game {
 			// 見て回っている途中（地点・見回し）はそのまま続け、歩く速さと緩急だけが変わる。探す地点の宣言はやめる。
 			m_state = State::Search;
 			ClearTactics();
+			m_lost = LostDuty{};
 			m_isAfterCombat = true;
 			m_returnToNearest = true;
 			m_reactTimer = 0.0f;
@@ -1785,6 +1805,11 @@ namespace Game {
 				ReflectFloat(visitor, "flankMaxAge", "回り込むのをやめる推定の古さ（秒）", m_tactics.FlankMaxAge, { 0.0f, 30.0f, "%.1f" }, positive(m_tactics.FlankMaxAge));
 				ReflectFloat(visitor, "flankRadius", "開けた所で回り込む点の、推定の中心からの距離", m_tactics.FlankRadius, { 0.0f, 600.0f, "%.0f" }, positive(m_tactics.FlankRadius));
 				ReflectFloat(visitor, "searchMinRadius", "見失った後に探す地点を選ぶ範囲（推定の中心からの道のり）", m_tactics.SearchMinRadius, { 0.0f, 2000.0f, "%.0f" }, positive(m_tactics.SearchMinRadius));
+				// 見失った後（いちばん近い1人だけが確かめ、ほかは見張る）。
+				visitor.Bool("useSingleInvestigator", "見失った後、いちばん近い1人だけが確かめに行き、ほかは見張る", m_tactics.UseSingleInvestigator);
+				ReflectFloat(visitor, "lostConfirmSeconds", "見えないまま、知ってからこの秒数で見失ったとみなす", m_tactics.LostConfirmSeconds, { 0.0f, 10.0f, "%.2f" }, positive(m_tactics.LostConfirmSeconds));
+				ReflectFloat(visitor, "claimSameSpotRadius", "確かめる役を比べる、仲間の知る位置との距離", m_tactics.ClaimSameSpotRadius, { 0.0f, 1000.0f, "%.0f" }, positive(m_tactics.ClaimSameSpotRadius));
+				ReflectFloat(visitor, "watchCoverMaxRange", "見張りの物陰の、最後に知った所からの距離の上限", m_tactics.WatchCoverMaxRange, { 0.0f, 2000.0f, "%.0f" }, positive(m_tactics.WatchCoverMaxRange));
 				visitor.EndGroup();
 			}
 			// 物陰で撃ち合う（見えている間）。後で難易度の段階として束ごと差し替える。
@@ -1827,6 +1852,9 @@ namespace Game {
 			}
 			if (const std::string tactic = GetTacticText(); !tactic.empty()) {
 				visitor.Text("立ち位置の役", tactic);
+			}
+			if (const std::string lostDuty = GetLostDutyText(); !lostDuty.empty()) {
+				visitor.Text("見失った後", lostDuty);
 			}
 			if (const std::string cover = GetCoverText(); !cover.empty()) {
 				visitor.Text("物陰", cover);
