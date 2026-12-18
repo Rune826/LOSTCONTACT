@@ -645,7 +645,7 @@ namespace Game {
 			bool IsWatchingRole() const;
 			//  見張る所へ走り、着いたら（低い物陰ではしゃがんで）最後に知った所へ構えて見回す。出口の役なら出口を押さえる。
 			//! @param [in] deltaTime 前のフレームからの秒数
-			//! @return 出口へ行けなければFailure。それ以外はRunning
+			//! @return いつもRunning（見張る所・出口へ行けなくても、その場で見張る）
 			Engine::AI::NodeStatus ActWatch(float deltaTime);
 			//  見張る所で構えて止まっているかを返す（走りのモーションにしない）。
 			//! @retval true  様子を見ている・見張る所に着いている・出口に着いている

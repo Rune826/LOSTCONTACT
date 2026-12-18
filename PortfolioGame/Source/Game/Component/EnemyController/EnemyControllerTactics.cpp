@@ -557,12 +557,18 @@ namespace Game {
 		//----------------------------------------------------------------------------
 		//! 見張る所へ走り、着いたら（低い物陰ではしゃがんで）最後に知った所へ構えて見回す。出口の役なら出口を押さえる。
 		//! @detail 様子を見ている間と、見張る所を決めていない間は、その場で構えて見回す。撃つのは見えた時
-		//! （見えたら「見えている」の枝へ移るか、追跡なら戦闘態勢へ戻る）。見張る所へ行けなければ、その場で見張る。
+		//! （見えたら「見えている」の枝へ移るか、追跡なら戦闘態勢へ戻る）。見張る所・出口へ行けなければ、その場で見張る
+		//! （失敗は返さない。戦闘態勢の木で「出口を押さえる」の枝が失敗した時も、この枝が拾ってその場で見張る）。
 		//----------------------------------------------------------------------------
 		NodeStatus EnemyController::ActWatch(float deltaTime)
 		{
 			if (IsHoldingExitRole()) {
-				return ActHoldExit(deltaTime);
+				// 行けない出口だった時は、ここで失敗を返すと次の枝（最後に知った所へ）が走らせてしまうので、
+				// その場で構えて見張る（役は次の決め直しで「見張る」になる）。
+				const NodeStatus status = ActHoldExit(deltaTime);
+				if (status != NodeStatus::Failure) {
+					return status;
+				}
 			}
 			const bool hasSpot = m_lost.Role == LostRole::Watcher && m_intent.HasValue &&
 				m_intent.IntentRole == EnemyTactics::Role::Watch;
