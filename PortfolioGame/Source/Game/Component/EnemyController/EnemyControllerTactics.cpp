@@ -184,7 +184,8 @@ namespace Game {
 
 		//----------------------------------------------------------------------------
 		//! 役と行き先を決め直す。
-		//! @detail 自分の目で見てすぐは、まっすぐ追う。それ以外はEnemyTactics::Decideで決める。
+		//! @detail 自分の目で見てすぐ（1人だけが確かめる設定では、見失った扱いになるまで）は、まっすぐ追う。
+		//! それ以外はEnemyTactics::Decideで決める。
 		//! 見失った後は、確かめる役ならまっすぐ追う（最後に知った所へ）。見張り役なら回り込みを使わずに決め、
 		//! 出口を押さえる役にならなければ「見張る」にする。名乗って様子を見ている間は決め直さない。
 		//! 同じ役・ほぼ同じ所なら、決めた時刻は変えずに行き先だけ合わせる。
@@ -204,8 +205,12 @@ namespace Game {
 			const float toCenterLength = toCenter.Length();
 			decision.EntryDirection = toCenterLength > 1.0e-4f ? toCenter / toCenterLength : Engine::Vector3::Zero;
 			const float age = m_memory.GetAge(now);
-			// 自分の目で見てすぐは、まっすぐ追う（最後に見た所へ走る）。
-			const bool isFreshSight = m_memory.Origin == EnemyMemory::Source::Sight && age < m_tactics.FreshSightSeconds;
+			// 自分の目で見てすぐは、まっすぐ追う（最後に見た所へ走る）。1人だけが確かめる設定では、見失った扱いになるまで延ばす
+			// （自分の目がいちばん新しいなら、仲間の居場所の叫びは届いていない＝仲間にも見えていない見込みなので、
+			// 出口・回り込みへ向かいかけてから確かめる役へ替わる、を避ける）。
+			const float freshSightSeconds = m_tactics.UseSingleInvestigator
+				? (std::max)(m_tactics.FreshSightSeconds, m_tactics.LostConfirmSeconds) : m_tactics.FreshSightSeconds;
+			const bool isFreshSight = m_memory.Origin == EnemyMemory::Source::Sight && age < freshSightSeconds;
 			// 確かめる役は、最後に知った所へまっすぐ向かう。見張り役は、自分の目で見てすぐでも決める。
 			if (lostRole == LostRole::Watcher || (lostRole != LostRole::Investigator && !isFreshSight)) {
 				EnemyTactics::Input input;
