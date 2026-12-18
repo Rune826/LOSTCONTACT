@@ -382,6 +382,7 @@ namespace Game {
 		//! 最後に知った位置までの道のりを名乗り、様子を見始める。
 		//! @detail 道のりはナビゲーションメッシュの経路の長さ（引けなければ水平の距離）で、名乗った時に固定する
 		//! （歩いて縮むたびに名乗り直すと、譲り合いが揺れる）。見張る所も選び直す。名乗りはすぐ声で知らせる。
+		//! 回り込む役だったら、それをやめる（回り込むのは仲間がまだ見ている間だけ）。
 		//----------------------------------------------------------------------------
 		void EnemyController::ClaimLostDuty(float now) noexcept
 		{
@@ -397,6 +398,14 @@ namespace Game {
 					from = point;
 				}
 				distance = length;
+			}
+			// 回り込むのは仲間がまだ見ている間だけ。見失った扱いになったら回り込む点へ走るのをやめ、ほかと同じに様子を見る
+			// （戦闘態勢の木では「回り込む」の枝が「見張る」より上にあるので、役を残すと様子見の間も走り続ける）。
+			if (m_intent.HasValue && m_intent.IntentRole == EnemyTactics::Role::Flank) {
+				m_intent = EnemyTactics::CurrentIntent{};
+				m_decision = EnemyTactics::Decision{};
+				m_mover.ResetProgress();
+				m_mover.ClearPath();
 			}
 			// 推定が大きく動いて名乗り直した時も、仲間の名乗りが届くまで様子を見る（見張る所も選び直す）。
 			m_lost = LostDuty{};
