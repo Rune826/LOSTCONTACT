@@ -442,3 +442,6 @@ PortfolioGame/Assets/Characters/
 # 今は読んでいない素材（出どころの記録が無いので入れない）。手元に置いてあっても動きは変わらない。
 PortfolioGame/Assets/BuildingKit/
 PortfolioGame/Assets/Texture/Ground.png
+
+# 外部の参考資料（PDF と書き起こし）。自分の物ではないので入れない。手元にだけ置く。
+docs/参考資料/
