@@ -460,6 +460,31 @@ namespace Game {
 			//! 声が届いたら、後の方が譲って選び直す。それより長く重なっていれば、譲れていない。
 			constexpr float SplitYieldSeconds = 1.0f;
 			constexpr float SplitTimeout = 26.0f;	//!< 手分けして探す項目：見る時間の上限（秒）
+			// 見失った後の受け持ちの項目。2体を北の同じ所から違う距離（約158と約216。間に壁は無い）に置き、その所を知らせて見失わせる。
+			const Engine::Vector3 LostEnemyAPosition(250.0f, 0.0f, 150.0f);	//!< 受け持ちの項目：EnemyAの位置（近い方）
+			const Engine::Vector3 LostEnemyBPosition(420.0f, 0.0f, 120.0f);	//!< 受け持ちの項目：EnemyBの位置（遠い方）
+			const Engine::Vector3 LostKnownPosition(300.0f, 0.0f, 300.0f);	//!< 受け持ちの項目：知らせる所
+			//! 受け持ちの項目：様子見の始めから受け持ちが決まるまでに動いてよい距離。
+			//! @detail 走る速さ120から加速度の上限240で止まり切るまでの30に、余裕を足す（走り続けると約0.6秒で70ほど動く）。
+			constexpr float LostPendingMaxMove = 35.0f;
+			//! 受け持ちの項目：最後に知った所へ着いたとみなす距離（EnemyControllerの20に、止まる時の余裕を足す）。
+			constexpr float LostArriveDistance = 25.0f;
+			constexpr float LostWatchSeconds = 4.0f;		//!< 受け持ちの項目：受け持ちが決まってから見張りを見続ける秒数
+			//! 受け持ちの項目：見張り役が、見張り始めた時より最後に知った所へ近づいてよい距離（止まり切るまでの滑り）。
+			constexpr float LostWatchApproachSlack = 15.0f;
+			constexpr float LostAimSettleSeconds = 0.1f;	//!< 受け持ちの項目：見張り役になってから構えを見始めるまでの秒数
+			constexpr float LostRolesTimeout = 15.0f;		//!< 受け持ちの項目：確かめる役が着くまで待つ上限（秒）
+			//! 戦闘扱いを解く項目：確かめる役と見張り役が戦闘扱いを解いた時刻の差の、声の遅れに足す余裕（数フレームぶん）。
+			constexpr float LostAllClearFrameSlack = 0.1f;
+			constexpr float LostCoolDownTimeout = 45.0f;	//!< 戦闘扱いを解く項目：2体が巡回へ戻るまで待つ上限（秒）
+			constexpr float LostHandoverSleepDelay = 0.5f;		//!< 引き継ぎの項目：受け持ちが決まってから確かめる役を眠らせるまでの秒数
+			constexpr float LostHandoverSleepSeconds = 60.0f;	//!< 引き継ぎの項目：眠らせる秒数（項目の間は起きない）
+			//! 引き継ぎの項目：眠らせてから引き継ぐまでの上限に、宣言を忘れる秒数と声の遅れへ足す余裕。
+			constexpr float LostHandoverSlack = 0.3f;
+			constexpr float LostHandoverArriveTimeout = 10.0f;	//!< 引き継ぎの項目：引き継いでから最後に知った所へ着くまで待つ上限（秒）
+			constexpr float LostStaleSpottedDelay = 0.5f;	//!< 古い知らせの項目：受け持ちが決まってから、新しい居場所を叫ぶまでの秒数
+			constexpr float LostStaleGapSeconds = 0.2f;		//!< 古い知らせの項目：居場所の叫びから、古い見つからないの知らせを叫ぶまでの秒数
+			constexpr float LostStaleWatchSeconds = 1.0f;	//!< 古い知らせの項目：古い知らせが届いてから、戦闘扱いのままかを見る秒数
 			// 出口を押さえる項目。小部屋（PlaceExitRoom）の扉の西にEnemy、部屋の中にPlayer。
 			const Engine::Vector3 ExitGuardPosition(330.0f, 0.0f, 530.0f);	//!< 出口を押さえる項目：出口を押さえるEnemyの位置
 			//! 出口を押さえる項目：部屋の中でPlayerのすぐ近くにいて、確かめる役になるEnemyの位置。
@@ -1439,6 +1464,18 @@ namespace Game {
 					m_steadyRoleChanges[index] = 0;
 					m_steadyLastRole[index] = -1;
 				}
+			} });
+			m_cases.push_back({ "連携：同じ所で見失った2体は、いちばん近い1体だけが最後に知った所へ着き、ほかは近づかずに構えて見張る", CaseKind::TacticsLostRoles, [this]() {
+				PlaceLostPair();
+			} });
+			m_cases.push_back({ "連携：確かめた1体が見つけられないと、同じ時に全員が戦闘扱いを解き、見張りは警戒→巡回へ戻る", CaseKind::TacticsLostAllClear, [this]() {
+				PlaceLostPair();
+			} });
+			m_cases.push_back({ "連携：確かめる役が眠ると、次に近い1体が引き継いで確かめに行く", CaseKind::TacticsLostHandover, [this]() {
+				PlaceLostPair();
+			} });
+			m_cases.push_back({ "連携：見張り役は、見つからないの知らせより新しい居場所を先に聞いていれば、遅れて届いた古い知らせで戦闘扱いを解かない", CaseKind::TacticsLostStaleAllClear, [this]() {
+				PlaceLostPair();
 			} });
 			m_cases.push_back({ "見失うと、戦闘態勢→追跡→捜索→警戒→巡回の順に戻る（7秒・10秒・10秒・2秒）", CaseKind::EnemyCoolDown, [this]() {
 				PlaceEnemy(EnemyB, AlertWatcherPosition, FaceForward, false);
@@ -5374,6 +5411,173 @@ namespace Game {
 					"（どちらも2回まで・合わせて1回以上なら合格）");
 				break;
 			}
+			case CaseKind::TacticsLostRoles: {
+				TrackLostRoles();
+				const LostRecord& record = m_lostRecord;
+				const bool arrived = record.ArriveTime >= 0.0f;
+				const bool watched = record.DecideTime >= 0.0f && m_caseTime - record.DecideTime >= LostWatchSeconds;
+				if (!(arrived && watched) && m_caseTime < LostRolesTimeout) {
+					break;
+				}
+				if (record.DecideTime < 0.0f) {
+					FinishCase(false, Format("%.1f 秒たっても、確かめる役1体と見張り役1体に決まらない", m_caseTime));
+					break;
+				}
+				const int watcher = 1 - record.FirstInvestigator;
+				const float pendingMove = (std::max)(record.PendingMove[0], record.PendingMove[1]);
+				const bool rolesOk = record.MaxInvestigators == 1 && record.InvestigatorChanges == 0 &&
+					record.FirstInvestigator == record.Nearest;
+				const bool watchOk = record.WatchMinDistance >= record.WatchStartDistance - LostWatchApproachSlack &&
+					record.WatchFrames > 0 && record.WatchNotAimingFrames == 0;
+				FinishCase(rolesOk && arrived && watchOk && pendingMove <= LostPendingMaxMove,
+					Format("%.2f 秒で受け持ちが決まり、確かめる役は", record.DecideTime) + (record.FirstInvestigator == 0 ? "鬼A" : "鬼B") +
+					Format("（最後に知った所まで 鬼A %.0f・鬼B %.0f）", record.DecideDistance[0], record.DecideDistance[1]) +
+					Format("、同時に確かめる役だった数の最大 %.0f・替わった回数 %.0f", record.MaxInvestigators, record.InvestigatorChanges) +
+					(arrived ? Format("。確かめる役は %.2f 秒で着いた", record.ArriveTime)
+						: Format("。確かめる役は着かない（最も近づいて %.0f）", record.InvestigatorMinDistance)) +
+					Format("。見張り役は %.0f から見張り始め、最も近づいて %.0f", record.WatchStartDistance, record.WatchMinDistance) +
+					Format("（構えていないフレーム %.0f / %.0f）", record.WatchNotAimingFrames, record.WatchFrames) +
+					Format("。様子見の間に動いた距離 鬼A %.1f・鬼B %.1f", record.PendingMove[0], record.PendingMove[1]) +
+					Format("（%.0f まで。見張り役は", LostPendingMaxMove) + (watcher == 0 ? "鬼A）" : "鬼B）"));
+				break;
+			}
+			case CaseKind::TacticsLostAllClear: {
+				TrackLostRoles();
+				const LostRecord& record = m_lostRecord;
+				const bool bothPatrol = m_targets.Enemies[0].Controller->GetState() == EnemyController::State::Patrol &&
+					m_targets.Enemies[1].Controller->GetState() == EnemyController::State::Patrol;
+				if (!(record.DecideTime >= 0.0f && bothPatrol) && m_caseTime < LostCoolDownTimeout) {
+					break;
+				}
+				if (record.DecideTime < 0.0f) {
+					FinishCase(false, Format("%.1f 秒たっても、確かめる役1体と見張り役1体に決まらない", m_caseTime));
+					break;
+				}
+				using State = EnemyController::State;
+				const int investigator = record.FirstInvestigator;
+				const int watcher = 1 - investigator;
+				const std::vector<int> investigatorExpected = { static_cast<int>(State::Combat), static_cast<int>(State::Pursuit),
+					static_cast<int>(State::Search), static_cast<int>(State::Caution), static_cast<int>(State::Patrol) };
+				const std::vector<int> watcherExpected = { static_cast<int>(State::Combat), static_cast<int>(State::Pursuit),
+					static_cast<int>(State::Caution), static_cast<int>(State::Patrol) };
+				const auto stateText = [](const std::vector<int>& states) {
+					static const char* const names[] = { "巡回", "警戒", "捜索", "発見", "戦闘態勢", "追跡", "眠り" };
+					std::string text;
+					for (const int state : states) {
+						text += (text.empty() ? "" : "→") + std::string(state >= 0 && state < 7 ? names[state] : "?");
+					}
+					return text;
+				};
+				const float delay = m_targets.Enemies[EnemyB].Controller->GetCalloutDelay();
+				const float gap = record.EndTime[watcher] - record.EndTime[investigator];
+				const bool endsOk = record.EndTime[investigator] >= 0.0f && record.EndTime[watcher] >= 0.0f &&
+					gap >= 0.0f && gap <= delay + LostAllClearFrameSlack;
+				const bool statesOk = record.States[investigator] == investigatorExpected && record.States[watcher] == watcherExpected &&
+					record.EndAfterCombat[watcher];
+				FinishCase(endsOk && statesOk && record.MaxInvestigators == 1,
+					std::string(investigator == 0 ? "確かめる役（鬼A）" : "確かめる役（鬼B）") + Format("は %.2f 秒、", record.EndTime[investigator]) +
+					Format("見張り役は %.2f 秒で戦闘扱いを解いた（差 %.2f 秒", record.EndTime[watcher], gap) +
+					Format("、%.2f 秒までなら合格）。", delay + LostAllClearFrameSlack) +
+					"確かめる役：" + stateText(record.States[investigator]) + "、見張り役：" + stateText(record.States[watcher]) +
+					(record.EndAfterCombat[watcher] ? "（戦闘明けの警戒）" : "（戦闘明けの扱いでない）") +
+					Format("。%.1f 秒で終えた", m_caseTime));
+				break;
+			}
+			case CaseKind::TacticsLostHandover: {
+				TrackLostRoles();
+				LostRecord& record = m_lostRecord;
+				if (record.DecideTime < 0.0f) {
+					if (m_caseTime >= LostRolesTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても、確かめる役1体と見張り役1体に決まらない", m_caseTime));
+					}
+					break;
+				}
+				const int sleeper = record.FirstInvestigator;
+				const int successor = 1 - sleeper;
+				if (record.MarkTime < 0.0f) {
+					// 受け持ちが決まって少したったら、確かめる役を眠らせる。
+					if (m_caseTime - record.DecideTime >= LostHandoverSleepDelay) {
+						m_targets.Enemies[static_cast<std::size_t>(sleeper)].Controller->Sleep(LostHandoverSleepSeconds, AlertPlayerAwayPosition);
+						record.MarkTime = m_caseTime;
+						record.InvestigatorMinDistance = 1.0e9f;
+						record.ArriveTime = -1.0f;
+					}
+					break;
+				}
+				const EnemyController& next = *m_targets.Enemies[static_cast<std::size_t>(successor)].Controller;
+				if (record.HandoverTime < 0.0f && next.IsLostInvestigator()) {
+					record.HandoverTime = m_caseTime;
+				}
+				const auto& tuning = next.GetTacticsTuning();
+				const float limit = tuning.IntentForgetSeconds + tuning.CalloutDelay + LostHandoverSlack;
+				const bool handedOver = record.HandoverTime >= 0.0f;
+				const bool arrived = handedOver && record.Investigator == successor && record.ArriveTime >= 0.0f;
+				const bool timedOut = handedOver ? m_caseTime - record.HandoverTime >= LostHandoverArriveTimeout
+					: m_caseTime - record.MarkTime >= limit + 1.0f;
+				if (!arrived && !timedOut) {
+					break;
+				}
+				const float waited = handedOver ? record.HandoverTime - record.MarkTime : -1.0f;
+				FinishCase(arrived && waited <= limit && record.MaxInvestigators == 1,
+					std::string(sleeper == 0 ? "確かめる役（鬼A）" : "確かめる役（鬼B）") + Format("を %.2f 秒で眠らせ、", record.MarkTime) +
+					(handedOver ? Format("%.2f 秒後に見張り役が引き継いだ（%.2f 秒までなら合格）", waited, limit)
+						: Format("%.2f 秒たっても見張り役が引き継がない", m_caseTime - record.MarkTime)) +
+					(arrived ? Format("。引き継いで %.2f 秒で最後に知った所へ着いた", record.ArriveTime - record.HandoverTime)
+						: Format("。最後に知った所へ着かない（最も近づいて %.0f）", record.InvestigatorMinDistance)) +
+					Format("。同時に確かめる役だった数の最大 %.0f", record.MaxInvestigators));
+				break;
+			}
+			case CaseKind::TacticsLostStaleAllClear: {
+				using Game::Manager::CalloutManager;
+				TrackLostRoles();
+				LostRecord& record = m_lostRecord;
+				if (record.DecideTime < 0.0f) {
+					if (m_caseTime >= LostRolesTimeout) {
+						FinishCase(false, Format("%.1f 秒たっても、確かめる役1体と見張り役1体に決まらない", m_caseTime));
+					}
+					break;
+				}
+				const int investigator = record.FirstInvestigator;
+				const int watcher = 1 - investigator;
+				const EnemyController& watching = *m_targets.Enemies[static_cast<std::size_t>(watcher)].Controller;
+				if (m_phase == 0) {
+					// 受け持ちが決まって少したったら、見つけ直した仲間の代わりに、最後に知った所の新しい居場所を叫ぶ。
+					if (m_caseTime - record.DecideTime >= LostStaleSpottedDelay) {
+						record.MarkObservedTime = m_targets.Enemies[static_cast<std::size_t>(investigator)].Controller->GetMemory().ObservedTime;
+						EmitTestCallout(static_cast<std::uint8_t>(CalloutManager::Kind::Spotted), LostKnownPosition, CalloutManager::Instance().GetNow());
+						record.MarkTime = m_caseTime;
+						m_phase = 1;
+					}
+					break;
+				}
+				if (m_phase == 1) {
+					// 少し後に、確かめる役が上げたのと同じ形の、居場所の叫びより古い見つからないの知らせを叫ぶ（居場所の叫びの後に届く）。
+					if (m_caseTime - record.MarkTime >= LostStaleGapSeconds) {
+						EmitTestCallout(static_cast<std::uint8_t>(CalloutManager::Kind::AllClear), LostKnownPosition, record.MarkObservedTime);
+						record.MarkTime = m_caseTime;
+						m_phase = 2;
+					}
+					break;
+				}
+				for (const EnemyRefs& each : m_targets.Enemies) {
+					const EnemyController::State state = each.Controller->GetState();
+					if (state != EnemyController::State::Combat && state != EnemyController::State::Pursuit) {
+						record.StaleFallback = true;
+					}
+				}
+				const float delay = watching.GetCalloutDelay();
+				if (m_caseTime - record.MarkTime < delay + LostStaleWatchSeconds) {
+					break;
+				}
+				// 居場所の叫びを聞いて、見張り役の記憶は古い知らせより新しくなっている（このつくりが成り立っている）。
+				const bool heardNewer = watching.GetMemory().ObservedTime > record.MarkObservedTime;
+				FinishCase(heardNewer && !record.StaleFallback,
+					std::string("見張り役（鬼") + (watcher == 0 ? "A" : "B") + "）は居場所の叫びを" + (heardNewer ? "聞いて記憶が新しくなり" : "聞いていない") +
+					Format("、古い知らせ（知った時刻 %.2f）が届いてから %.1f 秒の間", record.MarkObservedTime, LostStaleWatchSeconds) +
+					(record.StaleFallback ? "に、どちらかが戦闘扱いを解いた" : "、2体とも戦闘扱いのまま") +
+					Format("（見張り役の記憶の知った時刻 %.2f）", watching.GetMemory().ObservedTime));
+				break;
+			}
 			case CaseKind::TacticsChoice: {
 				using namespace Game::Component::EnemyTactics;
 				Engine::Navigation::NavMesh mesh;
@@ -6314,6 +6518,111 @@ namespace Game {
 			m_phaseTime = 0.0f;
 			// 見ている仲間の代わりの居場所の叫びは、置いた次のフレームから叫ぶ。
 			m_allySightingTimer = 0.0f;
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見失った後の受け持ちの項目の置き方（2体を最後に知らせる所から違う距離に置き、同じ所を知らせて見失わせる）。
+		//! @detail 2体とも見えない設定にし、構えが見えるよう射程を戻す。Playerは離れた所で動かさない。記録も初めに戻す。
+		//----------------------------------------------------------------------------
+		void SelfTest::PlaceLostPair()
+		{
+			PlaceEnemy(EnemyA, LostEnemyAPosition, FaceForward, false);
+			PlaceEnemy(EnemyB, LostEnemyBPosition, FaceForward, false);
+			for (std::size_t index = 0; index < 2; ++index) {
+				UseGun(index);
+				m_targets.Enemies[index].Vision->SetTarget(nullptr);
+				m_targets.Enemies[index].Controller->ReceiveAlert(LostKnownPosition);
+			}
+			PlacePlayer(AlertPlayerAwayPosition, false);
+			m_targets.PlayerControl->SetScriptedInput(0.0f, 0.0f, false, true);
+			m_lostRecord = LostRecord{};
+		}
+
+		//----------------------------------------------------------------------------
+		//! 見失った後の受け持ちの項目で、受け持ち・位置・構え・状態の移り変わりを記録する（毎フレーム呼ぶ）。
+		//! @detail 見失った扱いになる時刻（知らせてから決めた秒数）の位置を覚え、受け持ちが決まるまでに動いた距離を測る。
+		//! 確かめる役1体と見張り役1体がそろったフレームを「受け持ちが決まった時」とし、その後は確かめる役の替わり・
+		//! 最後に知った所へ着いたか・見張り役の近づき方と構えを測る。状態は、替わるたびに並べ、戦闘扱いを解いた時刻も覚える。
+		//----------------------------------------------------------------------------
+		void SelfTest::TrackLostRoles()
+		{
+			using State = EnemyController::State;
+			LostRecord& record = m_lostRecord;
+			const auto isFighting = [](int state) {
+				return state == static_cast<int>(State::Combat) || state == static_cast<int>(State::Pursuit);
+			};
+			for (std::size_t index = 0; index < 2; ++index) {
+				const EnemyController& controller = *m_targets.Enemies[index].Controller;
+				const int state = static_cast<int>(controller.GetState());
+				std::vector<int>& states = record.States[index];
+				if (!states.empty() && states.back() == state) {
+					continue;
+				}
+				if (!states.empty() && isFighting(states.back()) && !isFighting(state) && record.EndTime[index] < 0.0f) {
+					record.EndTime[index] = m_caseTime;
+					record.EndAfterCombat[index] = controller.IsAfterCombat();
+				}
+				states.push_back(state);
+			}
+			const float confirmSeconds = m_targets.Enemies[EnemyB].Controller->GetTacticsTuning().LostConfirmSeconds;
+			if (!record.HasPendingMark && m_caseTime >= confirmSeconds) {
+				for (std::size_t index = 0; index < 2; ++index) {
+					record.PendingMark[index] = m_targets.Enemies[index].Body->GetPosition();
+				}
+				record.HasPendingMark = true;
+			}
+			int investigators = 0;
+			int current = -1;
+			for (std::size_t index = 0; index < 2; ++index) {
+				if (m_targets.Enemies[index].Controller->IsLostInvestigator()) {
+					++investigators;
+					current = static_cast<int>(index);
+				}
+			}
+			record.MaxInvestigators = (std::max)(record.MaxInvestigators, investigators);
+			if (record.DecideTime < 0.0f) {
+				if (record.HasPendingMark) {
+					for (std::size_t index = 0; index < 2; ++index) {
+						record.PendingMove[index] = (std::max)(record.PendingMove[index],
+							HorizontalDistance(m_targets.Enemies[index].Body->GetPosition(), record.PendingMark[index]));
+					}
+				}
+				if (investigators != 1 || !m_targets.Enemies[static_cast<std::size_t>(1 - current)].Controller->IsLostWatcher()) {
+					return;
+				}
+				record.DecideTime = m_caseTime;
+				record.FirstInvestigator = current;
+				record.Investigator = current;
+				for (std::size_t index = 0; index < 2; ++index) {
+					record.DecideDistance[index] = HorizontalDistance(m_targets.Enemies[index].Body->GetPosition(), LostKnownPosition);
+				}
+				record.Nearest = record.DecideDistance[0] <= record.DecideDistance[1] ? 0 : 1;
+				record.WatchStartDistance = record.DecideDistance[1 - current];
+			}
+			else if (current >= 0 && current != record.Investigator) {
+				++record.InvestigatorChanges;
+				record.Investigator = current;
+				record.InvestigatorMinDistance = 1.0e9f;
+				record.ArriveTime = -1.0f;
+			}
+			// 今の確かめる役が、最後に知った所へ着いたか。
+			const float investigatorDistance = HorizontalDistance(
+				m_targets.Enemies[static_cast<std::size_t>(record.Investigator)].Body->GetPosition(), LostKnownPosition);
+			record.InvestigatorMinDistance = (std::min)(record.InvestigatorMinDistance, investigatorDistance);
+			if (record.ArriveTime < 0.0f && investigatorDistance <= LostArriveDistance) {
+				record.ArriveTime = m_caseTime;
+			}
+			// 最初に見張り役になった方が、見張っている間の近づき方と構え。
+			const std::size_t watcher = static_cast<std::size_t>(1 - record.FirstInvestigator);
+			const EnemyController& watching = *m_targets.Enemies[watcher].Controller;
+			if (watching.IsLostWatcher()) {
+				record.WatchMinDistance = (std::min)(record.WatchMinDistance,
+					HorizontalDistance(m_targets.Enemies[watcher].Body->GetPosition(), LostKnownPosition));
+				++record.WatchFrames;
+				if (m_caseTime - record.DecideTime >= LostAimSettleSeconds && !watching.IsAiming()) {
+					++record.WatchNotAimingFrames;
+				}
+			}
 		}
 
 		//----------------------------------------------------------------------------

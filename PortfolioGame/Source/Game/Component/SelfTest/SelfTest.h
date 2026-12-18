@@ -187,6 +187,19 @@ namespace Game {
 				//! @detail 先に追うと決めた方は追い続け、回り込んだ方は着いた後に回り込みへ戻らない。
 				//! 見ている仲間がいる時と同じに、検証の側から居場所の叫びを間隔ごとに叫ぶ。
 				TacticsFlankSteady,
+				//! 同じ所で見失った2体のうち、最後に知った所にいちばん近い1体だけが確かめる役になってそこへ着き、
+				//! もう1体は見張り役になって、近づかずに構えて見張る事を確かめる。
+				//! @detail 声が届いて受け持ちが決まるまでの様子見の間に、走り続けない事も確かめる。
+				TacticsLostRoles,
+				//! 同じ置き方で最後まで待ち、確かめる役が戦闘扱いを解くと、見つからないの知らせで見張り役も同じ時に解き、
+				//! 見張り役は警戒→巡回、確かめる役は捜索→警戒→巡回と戻る事を確かめる。
+				TacticsLostAllClear,
+				//! 同じ置き方で、受け持ちが決まった後に確かめる役を眠らせると、宣言が忘れられた所で
+				//! もう1体が確かめる役を引き継ぎ、最後に知った所へ着く事を確かめる。
+				TacticsLostHandover,
+				//! 同じ置き方で、受け持ちが決まった後に、新しい居場所の叫びと、それより古い見つからないの知らせを続けて届け、
+				//! 見張り役が古い知らせで戦闘扱いを解かない事を確かめる。
+				TacticsLostStaleAllClear,
 				//! 立ち位置の計算が、Playerより先に着ける出口を押さえ、先に決めた仲間の出口は譲る事を確かめる（計算だけ）。
 				//! @detail 仲間と違う向きから回り込み、同じ入力なら仲間の宣言の順に関わらず同じ答えを返す事も確かめる。
 				TacticsChoice,
@@ -378,6 +391,11 @@ namespace Game {
 
 			//!@}
 
+			//  見失った後の受け持ちの項目の置き方（2体を最後に知らせる所から違う距離に置き、同じ所を知らせて見失わせる）。
+			void PlaceLostPair();
+			//  見失った後の受け持ちの項目で、受け持ち・位置・構え・状態の移り変わりを記録する（毎フレーム呼ぶ）。
+			void TrackLostRoles();
+
 			//  検証の側から、Enemyの声（居場所の叫び・見つからないの知らせ）を1つ叫ぶ。
 			//! @param [in] kind         声の種類（CalloutManager::Kindの番号）
 			//! @param [in] subject      知らせるPlayerの位置（叫ぶ位置も同じ所）
@@ -532,6 +550,33 @@ namespace Game {
 			float m_flankFirstX[2] = {};		//!< 回り込みの項目：連携ありの1回目に、壁の線を越えた時のX
 			//! 回り込みの項目：次に、見ている仲間の代わりの居場所の叫びを叫ぶまでの秒数（0以下ならすぐ叫ぶ）。
 			float m_allySightingTimer = 0.0f;
+			//! 見失った後の受け持ちの項目の記録（配置で初期値へ戻す）。添字はTargets::Enemiesの物。
+			struct LostRecord {
+				bool HasPendingMark = false;		//!< 様子見の始め（見失った扱いになる時刻）の位置を覚えたか
+				Engine::Vector3 PendingMark[2];		//!< 様子見の始めの位置
+				float PendingMove[2] = {};			//!< 様子見の始めから受け持ちが決まるまでに動いた距離の最大
+				float DecideTime = -1.0f;			//!< 2体の受け持ちが決まった時刻（まだなら負）
+				int FirstInvestigator = -1;			//!< 最初に確かめる役になった添字（まだなら負）
+				int Investigator = -1;				//!< 今の確かめる役の添字（まだなら負）
+				int Nearest = -1;					//!< 受け持ちが決まった時に、最後に知った所へ近かった添字
+				float DecideDistance[2] = {};		//!< 受け持ちが決まった時の、最後に知った所までの距離
+				int MaxInvestigators = 0;			//!< 同時に確かめる役だった数の最大
+				int InvestigatorChanges = 0;		//!< 確かめる役が替わった回数
+				float WatchStartDistance = 0.0f;	//!< 見張り始めた時の、見張り役から最後に知った所までの距離
+				float WatchMinDistance = 1.0e9f;	//!< 見張っている間の、見張り役から最後に知った所までの距離の最小
+				int WatchFrames = 0;				//!< 見張っていたフレーム数
+				int WatchNotAimingFrames = 0;		//!< そのうち構えていなかったフレーム数
+				float InvestigatorMinDistance = 1.0e9f;	//!< 今の確かめる役から最後に知った所までの距離の最小
+				float ArriveTime = -1.0f;			//!< 今の確かめる役が最後に知った所へ着いた時刻（まだなら負）
+				std::vector<int> States[2];			//!< それぞれの状態の移り変わり（初めの状態から。State の番号）
+				float EndTime[2] = { -1.0f, -1.0f };	//!< それぞれが戦闘扱いを解いた時刻（まだなら負）
+				bool EndAfterCombat[2] = {};		//!< それぞれが戦闘扱いを解いた直後に、戦闘明けの扱いだったか
+				float MarkTime = -1.0f;				//!< 項目ごとの時刻の印（眠らせた・声を叫んだ時刻。まだなら負）
+				float MarkObservedTime = 0.0f;		//!< 項目ごとに覚える、知った時刻（古い見つからないの知らせに載せる）
+				float HandoverTime = -1.0f;			//!< 確かめる役を引き継いだ時刻（まだなら負）
+				bool StaleFallback = false;			//!< 古い知らせを叫んだ後に、どちらかが戦闘扱いを解いたか
+			};
+			LostRecord m_lostRecord;	//!< 見失った後の受け持ちの項目の記録
 			// 役を行き来しない項目。2体それぞれの、役（追う・回り込む）が替わった回数と、前に見た役（まだなら負）。
 			int m_steadyRoleChanges[2] = {};		//!< 役を行き来しない項目：役が替わった回数
 			int m_steadyLastRole[2] = { -1, -1 };	//!< 役を行き来しない項目：前に見た役（まだなら負）
