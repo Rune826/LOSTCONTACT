@@ -869,6 +869,8 @@ namespace Game {
 		//! このフレームに届いた仲間の声を聞く。
 		//! @detail 発見の叫びなら（巡回・警戒・捜索の間）戦闘態勢になる。
 		//! 戦闘態勢・追跡の間は、自分の知っている事より新しい位置なら覚える。行き先の宣言は、覚えておくだけ。
+		//! 見つからないの知らせは、戦闘態勢で見えていない時と、追跡で見張っている時に、自分の知っている位置と同じ所の物だけを聞き、
+		//! 同じフレームに新しい位置を知らなければ、戦闘扱いを解いた警戒へ移る（戦っていない時は何もしない）。
 		//----------------------------------------------------------------------------
 		bool EnemyController::HearCallouts() noexcept
 		{
@@ -876,6 +878,7 @@ namespace Game {
 			// 届いたかは、叫んだ時の位置と、聞く側のこのフレームの始めの位置（まだ動いていない）で測る。
 			const Engine::Vector3 position = m_transform->GetPosition();
 			bool heardNewer = false;
+			bool heardAllClear = false;
 			for (const CalloutManager::Callout& callout : CalloutManager::Instance().GetArrived()) {
 				if (callout.SpeakerId == m_calloutId || !CalloutManager::Reaches(callout, position)) {
 					continue;
@@ -884,6 +887,16 @@ namespace Game {
 					// 行き先の宣言は覚えておくだけ（自分の役を決める時に、仲間の受け持ちとして使う）。
 					StoreAllyIntent({ callout.SpeakerId, static_cast<EnemyTactics::Role>(callout.Role),
 						callout.Destination, callout.EntryDirection, callout.DecidedTime, callout.ClaimDistance, callout.Subject });
+					continue;
+				}
+				if (callout.Type == CalloutManager::Kind::AllClear) {
+					// 確かめた仲間が見つけられなかった。同じ所を、見えないまま戦っている・見張っている時だけ聞く。
+					const bool isListening = (m_state == State::Combat && !m_vision->CanSeeTarget()) ||
+						(m_state == State::Pursuit && IsWatchingRole());
+					if (m_tactics.UseSingleInvestigator && isListening && m_memory.HasValue &&
+						HorizontalDistance(callout.Subject, m_memory.Center) <= m_tactics.ClaimSameSpotRadius) {
+						heardAllClear = true;
+					}
 					continue;
 				}
 				if (callout.Type != CalloutManager::Kind::Alert && callout.Type != CalloutManager::Kind::Spotted) {
@@ -906,6 +919,10 @@ namespace Game {
 					m_memory.Remember(callout.Subject, callout.ObservedTime, EnemyMemory::Source::Callout);
 					heardNewer = true;
 				}
+			}
+			// 同じフレームに新しい位置を知った時は、そちらを優先する（戦闘扱いのまま）。
+			if (heardAllClear && !heardNewer) {
+				EnterCautionAfterCombat();
 			}
 			return heardNewer;
 		}
@@ -1064,8 +1081,13 @@ namespace Game {
 		{
 			const float visibility = m_vision->GetVisibility();
 			const bool isSeeing = SyncKnownPositionFromSight();
-			// 仲間の声を聞く（発見の叫びなら、ここで戦闘態勢になる）。
+			// 仲間の声を聞く（発見の叫びなら、ここで戦闘態勢になる。見つからないの知らせなら、ここで警戒になる）。
+			const State stateBeforeCallouts = m_state;
 			const bool heardNewer = HearCallouts();
+			if (m_state == State::Caution && stateBeforeCallouts != State::Caution) {
+				// 視認係数は聞く前の値なので、このフレームは警戒の判定をしない。
+				return;
+			}
 			// 自分に見えているか、仲間の声で新しい位置を知ったか（戦闘態勢の間だけ使う）。
 			bool isKnown = isSeeing;
 			// 物音と眠った仲間は、巡回・警戒・捜索の間だけ気にする。発見・戦闘態勢の間は目の前のPlayerを優先する。
@@ -1149,7 +1171,17 @@ namespace Game {
 					EnterCombat(false);
 				}
 				else if (visibility < m_combatEndThreshold) {
-					EnterSearchAfterCombat();
+					if (IsWatchingRole() && (m_lost.Role == LostRole::Pending || HasNearerClaimant())) {
+						// 見張り役は、確かめる役の宣言が聞こえている間（様子を見ている間も）、戦闘扱いを解かずに待つ。
+						m_vision->SetVisibility(m_combatEndThreshold);
+					}
+					else if (m_lost.Role == LostRole::Watcher) {
+						// 確かめる役の宣言が聞こえなくなった（眠った・声の届かない所へ行った）。引き継いで確かめに行く。
+						ChangeLostRole(LostRole::Investigator, Game::Manager::CalloutManager::Instance().GetNow());
+					}
+					else {
+						EnterSearchAfterCombat();
+					}
 				}
 				else if (HearNoise(noticedPosition)) {
 					// 探す位置を音の地点へ変える（視認係数は変えない）。
@@ -1516,9 +1548,13 @@ namespace Game {
 
 		//----------------------------------------------------------------------------
 		//! 追跡から、戦闘扱いを解いた捜索（戦闘明けの捜索）へ移る。
+		//! @detail 最後に知った所を確かめた役（仲間のいない1人の時も）は、見つからないの知らせを上げ、同じ所を見張っていた仲間の戦闘扱いも解かせる。
 		//----------------------------------------------------------------------------
 		void EnemyController::EnterSearchAfterCombat() noexcept
 		{
+			if (m_lost.Role == LostRole::Investigator && m_memory.HasValue) {
+				EmitCallout(static_cast<std::uint8_t>(Game::Manager::CalloutManager::Kind::AllClear));
+			}
 			// 見て回っている途中（地点・見回し）はそのまま続け、歩く速さと緩急だけが変わる。探す地点の宣言はやめる。
 			m_state = State::Search;
 			ClearTactics();
@@ -1528,6 +1564,25 @@ namespace Game {
 			m_reactTimer = 0.0f;
 			m_searchRetargets = 0;
 			m_lastSearchReport = SearchReport{};
+		}
+
+		//----------------------------------------------------------------------------
+		//! 確かめた仲間の「見つからない」を聞いて、戦闘扱いを解いた警戒（戦闘明け）へ移る。
+		//! @detail 宣言と物陰・見張りの決めた物を消して立ち、視認係数を捜索に入る値以下へ下げる。
+		//! その後は警戒の流れ（視認係数が0になれば、いちばん近い巡回地点から巡回へ戻る）。
+		//----------------------------------------------------------------------------
+		void EnemyController::EnterCautionAfterCombat() noexcept
+		{
+			ClearTactics();
+			m_lost = LostDuty{};
+			m_hasArrived = false;
+			m_reactTimer = 0.0f;
+			m_lostTimer = 0.0f;
+			EnterCaution(true);
+			m_isAfterCombat = true;
+			if (m_vision && m_vision->GetVisibility() > m_searchThreshold) {
+				m_vision->SetVisibility(m_searchThreshold);
+			}
 		}
 
 		//----------------------------------------------------------------------------

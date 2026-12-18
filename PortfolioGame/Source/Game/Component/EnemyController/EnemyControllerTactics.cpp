@@ -42,6 +42,8 @@ namespace Game {
 			constexpr ImU32 WatchColor = IM_COL32(255, 220, 90, 230);
 			//! 名乗ってから様子を見る秒数の、声が届くまでの秒数に足す余裕（仲間の名乗りが届いてから決める）。
 			constexpr float ClaimWaitMargin = 0.2f;
+			//! 追跡で確かめる役を引き継いだ時に、視認係数を追跡に移る値のこれだけ下まで引き上げる（確かめる時間を持たせる）。
+			constexpr float HandoverVisibilityMargin = 1.0f;
 			//! ギズモ：行き先の文字の高さ。
 			constexpr float RoleTextHeight = 40.0f;
 
@@ -434,9 +436,23 @@ namespace Game {
 		}
 
 		//----------------------------------------------------------------------------
+		//! 同じ所を知る仲間に、自分より小さく名乗った者（確かめる役）がいるかを返す。
+		//! @detail 聞いた宣言だけで比べる（仲間の記憶や状態は読まない）。宣言が忘れられれば、いない事になる。
+		//----------------------------------------------------------------------------
+		bool EnemyController::HasNearerClaimant() const
+		{
+			if (m_lost.Role == LostRole::None) {
+				return false;
+			}
+			return !EnemyTactics::IsNearestClaimant(m_calloutId, m_lost.ClaimDistance, m_memory.Center,
+				GetHeardAllies(), m_tactics.ClaimSameSpotRadius);
+		}
+
+		//----------------------------------------------------------------------------
 		//! 確かめる役・見張り役を替える。
 		//! @detail 見張り役になる時は、確かめに向かう・探す事をやめ、撃ち合っていた物陰があれば、そこを見張る所として引き継ぐ。
-		//! 確かめる役になる時は見張りをやめ、見張り役から替わった（引き継いだ）時は、最後に知った所へ向かい直す。
+		//! 確かめる役になる時は見張りをやめ、見張り役から替わった（引き継いだ）時は、最後に知った所へ向かい直す
+		//! （追跡なら、視認係数を追跡に移る値のすぐ下まで引き上げる）。
 		//! どちらも、すぐ役と行き先を決め直す（撃ち合っている確かめる役は、物陰を出るまで決め直さない）。
 		//----------------------------------------------------------------------------
 		void EnemyController::ChangeLostRole(LostRole next, float now) noexcept
@@ -466,6 +482,10 @@ namespace Game {
 					m_hasArrived = false;
 					m_isLooking = false;
 					m_searchPoints.clear();
+				}
+				// 見張り役から引き継いだ時、追跡なら視認係数を追跡の上限近くまで引き上げる（追跡のまま、確かめる時間を持たせる）。
+				if (previous == LostRole::Watcher && m_state == State::Pursuit && m_vision) {
+					m_vision->RaiseVisibility((std::max)(m_pursuitThreshold - HandoverVisibilityMargin, m_combatEndThreshold));
 				}
 				m_lost.HasSpot = false;
 				m_lost.IsSpotArrived = false;
