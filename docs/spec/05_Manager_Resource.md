@@ -472,17 +472,17 @@ auto shader = ShaderManager::Instance().Load(Key, Path, layout);
 - **作る・作り直す・捨てる**: `GameScene::OnBuild` の最後（全部置いた後）に `Build()`。エディタで止めたまま壁や箱を動かした時は、描画の準備（`RenderPreparation`）が影の焼き直しと同じ
   「動かない物の配置のしるし」の変化に気づき、次の `Game::Update` の始めが `RebuildIfChanged()` を呼び（`e4df9fc` までは描画の準備の中で呼んでいた）、当たり判定の置き方のしるしが組み立てた時と違えば組み立て直す。`OnBuild` の冒頭と `OnDestroyed` で `Clear()`。
 
-## CalloutManager（`Source/Game/Manager/CalloutManager/` — 77 / 51 行）
+## CalloutManager（`Source/Game/Manager/CalloutManager/` — 111 / 70 行）
 
 - **役割**: 警備兵の声（内部の知らせ。**実際の音は鳴らさない**）を、届く仲間へ運ぶ「空気」の役（`0f34e18`、2026-11-22）。
   誰にも命令せず、何も決めない。声は叫んだ位置から**水平距離が半径以内**の仲間へ、決めた遅れの後に届く。
-  **叫ぶのは警備兵**（`EnemyController`。`7362a40`）: 自分の目で見て戦闘態勢になった時の発見の叫び（`Kind::Alert`、1 回）と、戦闘態勢で見えている間に間隔ごとに出す居場所の叫び（`Kind::Spotted`）。届く半径・遅れ・間隔は警備兵の調整値（`alertRadius` / `calloutDelay` / `spottedCalloutInterval`）。行き先の宣言（`Kind::Intent`。役・行き先・決めた時刻・入る向き）は、戦闘態勢・追跡で見えていない間の立ち位置を決めた警備兵が出す（`5a166c5`）。
+  **叫ぶのは警備兵**（`EnemyController`。`7362a40`）: 自分の目で見て戦闘態勢になった時の発見の叫び（`Kind::Alert`、1 回）と、戦闘態勢で見えている間に間隔ごとに出す居場所の叫び（`Kind::Spotted`）。届く半径・遅れ・間隔は警備兵の調整値（`alertRadius` / `calloutDelay` / `spottedCalloutInterval`）。行き先の宣言（`Kind::Intent`。役・行き先・決めた時刻・入る向き、見失った後の名乗り）は、戦闘態勢・追跡で見えていない間の立ち位置を決めた警備兵と、全員が見失った後に名乗った警備兵が出す（`5a166c5`・`850cb7f`）。見つからないの知らせ（`Kind::AllClear`）は、見失った後に最後に知った所を確かめた警備兵が、見つけられずに戦闘扱いを解く時に出す（`850cb7f`・`e29ba39`）。
   聞くのも警備兵で、`UpdateState` の始めの `HearCallouts` が `GetArrived()` を読み、自分の番号（`SpeakerId`）の声と、`Reaches` で届いていない声を飛ばす（→ [09](09_ゲーム実装.md)）。声で名乗る番号は、`GameScene::OnBuild` が置いた順に 1 から振る（`SetCalloutId`）。
 - **公開 API**: `BeginFrame(deltaTime)` / `Clear()` / `Emit(callout, delaySeconds)`（`SentTime`・`ArriveTime` はここで決める。半径 0 以下と非有限は無視）/
   `GetArrived()`（このフレームに届いた声。叫んだ順）/ `static Reaches(callout, listenerPosition)`（半径の内側か。高さは見ない）/
   `GetNow()`（今の時刻）/ `GetEmittedCount()`（叫ばれた数。自己検証・調査用）/ `GetPending()`（届く途中の声）
-- **声の形**（`Callout`）: 種類（`Kind::Alert` 発見の叫び / `Spotted` 居場所の叫び / `Intent` 行き先の宣言）、叫んだ警備兵の番号と位置、届く半径、
-  叫んだ・届く時刻、主人公について知った位置・時刻・速さ、行き先の宣言（向かう所・役割・決めた時刻・入る向き）。
+- **声の形**（`Callout`）: 種類（`Kind::Alert` 発見の叫び / `Spotted` 居場所の叫び / `Intent` 行き先の宣言 / `AllClear` 見つからないの知らせ）、叫んだ警備兵の番号と位置、届く半径、
+  叫んだ・届く時刻、主人公について知った位置・時刻・速さ、行き先の宣言（向かう所・役割・決めた時刻・入る向き、見失った後に名乗った最後に知った位置までの道のり `ClaimDistance`。負は名乗っていない）。
 - **届いたフレームだけ読める**: `GameScene::Update` の冒頭（`NoiseManager::BeginFrame()` の後）の `BeginFrame(deltaTime)` で時刻を進め、
   前のフレームに届いた声を捨て、届く時刻になった声を叫んだ順のまま「このフレームに届いた声」へ移す。
   届いたかの距離は、叫んだ時の位置と、聞く側のそのフレームの始めの位置で測るので、警備兵の更新の順に左右されない（ヘッダーのコメントより）。
