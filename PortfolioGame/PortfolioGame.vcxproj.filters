@@ -925,9 +925,6 @@
     <None Include="Assets\Models\SampleCube.obj">
       <Filter>Assets</Filter>
     </None>
-    <None Include="Assets\Texture\Ground.png">
-      <Filter>Assets</Filter>
-    </None>
     <None Include="Shaders\Builtin\ModelSkinned.hlsl">
       <Filter>Assets</Filter>
     </None>

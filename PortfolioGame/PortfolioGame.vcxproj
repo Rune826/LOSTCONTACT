@@ -506,7 +506,6 @@ if exist "$(ProjectDir)Assets" xcopy /E /I /Y "$(ProjectDir)Assets" "$(OutDir)As
     <None Include="Assets\Effects\Textures\SoftDot.png" />
     <None Include="Assets\Models\SampleCube.mtl" />
     <None Include="Assets\Models\SampleCube.obj" />
-    <None Include="Assets\Texture\Ground.png" />
     <None Include="Shaders\Builtin\EffectBillboard.hlsl">
       <FileType>Document</FileType>
     </None>
