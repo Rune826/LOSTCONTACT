@@ -1,6 +1,6 @@
 # LOST CONTACT
 
-DirectX 11 の上に自作のエンジンを載せた、3 人称のステルスアクションゲームです。コンセプトは「かくれんぼ」。
+C++20 と DirectX 11 で作った、3 人称のステルスアクションゲームです。コンセプトは「かくれんぼ」。
 見回る警備兵の視界と物音を避け、物陰やロッカーでやり過ごし、麻酔銃で眠らせながら施設の奥を目指す。1 人用。
 
 就職活動の作品として、ソース一式とコミットの履歴を公開しています。
@@ -16,7 +16,7 @@ DirectX 11 の上に自作のエンジンを載せた、3 人称のステルス�
 | 警備兵の AI（ビヘイビアツリー・視界・聴覚・仲間との連携） | `PortfolioGame/Source/Game/Component/EnemyController/` |
 | 姿勢の切り替え（立つ・しゃがむ・伏せる）とモーションのつなぎ | `PortfolioGame/Source/Game/Component/CharacterFigure/` |
 | カバーアクション | `PortfolioGame/Source/Game/Component/PlayerCover/` |
-| 自作エンジン（描画・当たり判定・リソース・エディタ） | `PortfolioGame/Source/Engine/` |
+| ゲームの土台（描画・当たり判定・リソース・エディタ） | `PortfolioGame/Source/Engine/` |
 | シェーダー | `PortfolioGame/Shaders/` |
 | 技術資料（どのコードがどう実現しているか） | [docs/spec/](docs/spec/README.md) |
 | 使っている技術の一覧 | [docs/使用技術一覧.md](docs/使用技術一覧.md) |
@@ -142,7 +142,7 @@ Player（`AlienSoldier/`）
 ```
 PortfolioGame.slnx          ソリューション（ゲームと変換ツールの 2 プロジェクト）
 PortfolioGame/
-  Source/Engine/            自作エンジン（描画・当たり判定・リソース・入力・音・エディタ）
+  Source/Engine/            ゲームの土台（描画・当たり判定・リソース・入力・音・エディタ）
   Source/Game/              ゲームの実装（Player・警備兵・ステージ・UI・自己検証）
   Source/Library/           外部ライブラリ（Dear ImGui・ImGuizmo）
   Shaders/                  シェーダー（HLSL。実行時にコンパイルする）
